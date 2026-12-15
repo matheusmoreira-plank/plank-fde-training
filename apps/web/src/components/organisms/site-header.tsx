@@ -13,7 +13,7 @@ export function SiteHeader() {
             <Link href="/requests">Requests</Link>
           </Button>
           <Button asChild variant="ghost" size="sm">
-            <Link href="/settings">Settings</Link>
+            <Link href="/admin">Admin</Link>
           </Button>
         </nav>
       </div>
