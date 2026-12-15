@@ -1,0 +1,19 @@
+import Link from "next/link";
+import { Button } from "@/components/atoms/button";
+
+export function SiteHeader() {
+  return (
+    <header className="border-b">
+      <div className="mx-auto flex h-14 w-full max-w-3xl items-center justify-between px-6">
+        <Link href="/" className="font-semibold tracking-tight">
+          WorkBot
+        </Link>
+        <nav aria-label="Main">
+          <Button asChild variant="ghost" size="sm">
+            <Link href="/settings">Settings</Link>
+          </Button>
+        </nav>
+      </div>
+    </header>
+  );
+}
