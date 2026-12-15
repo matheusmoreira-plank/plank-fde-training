@@ -13,7 +13,7 @@ export default function HomePage() {
       </p>
       <div className="flex flex-wrap gap-3">
         <Button asChild>
-          <Link href="/settings">Settings</Link>
+          <Link href="/admin/settings">Settings</Link>
         </Button>
         <Button asChild variant="outline">
           {/* Plain <a>: a route handler, so no <Link> prefetch. */}

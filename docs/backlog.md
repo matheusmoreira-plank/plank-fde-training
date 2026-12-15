@@ -113,8 +113,8 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 ### WB-11 Move settings into the admin console
 
 - The settings page moves to `/admin/settings`, inside the admin layout.
-- `/settings` redirects to `/admin/settings`, and the header and footer link
-  to the new address.
+- `/settings` redirects to `/admin/settings`. The header links to the admin
+  console, and the footer and the landing page link to the new address.
 
 ### WB-12 Request detail page
 
