@@ -19,7 +19,16 @@ const filedAt = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC",
 });
 
-export function RequestsTable({ requests }: { requests: WorkRequest[] }) {
+export type RequestsTableProps = {
+  requests: WorkRequest[];
+  // The admin overview leaves the filed time out to fit its narrower column.
+  showFiledAt?: boolean;
+};
+
+export function RequestsTable({
+  requests,
+  showFiledAt = true,
+}: RequestsTableProps) {
   if (requests.length === 0) {
     return (
       <div className="flex flex-col items-start gap-3 rounded-xl border border-dashed p-8">
@@ -42,7 +51,9 @@ export function RequestsTable({ requests }: { requests: WorkRequest[] }) {
           <TableHead>Team</TableHead>
           <TableHead>Priority</TableHead>
           <TableHead>Status</TableHead>
-          <TableHead className="text-right">Filed (UTC)</TableHead>
+          {showFiledAt && (
+            <TableHead className="text-right">Filed (UTC)</TableHead>
+          )}
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -58,11 +69,13 @@ export function RequestsTable({ requests }: { requests: WorkRequest[] }) {
             <TableCell>
               <StatusBadge status={request.status} />
             </TableCell>
-            <TableCell className="text-right text-muted-foreground">
-              <time dateTime={request.createdAt}>
-                {filedAt.format(new Date(request.createdAt))}
-              </time>
-            </TableCell>
+            {showFiledAt && (
+              <TableCell className="text-right text-muted-foreground">
+                <time dateTime={request.createdAt}>
+                  {filedAt.format(new Date(request.createdAt))}
+                </time>
+              </TableCell>
+            )}
           </TableRow>
         ))}
       </TableBody>
