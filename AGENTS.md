@@ -1,0 +1,69 @@
+# WorkBot
+
+WorkBot is an enterprise workflow platform built across Plank's AI FDE
+course. It starts as one Next.js app and grows week by week; from Week 6 it
+becomes a config-first monorepo, so keep code where it can move cleanly.
+
+## Commands
+
+Run from the repo root (pnpm workspace, pnpm only):
+
+- `pnpm dev`: start the web app at http://localhost:3000
+- `pnpm build`: production build
+- `pnpm lint`: ESLint
+- `pnpm --filter web add <pkg>`: add a dependency to the web app
+- `pnpm dlx shadcn@latest add <component>`: add a shadcn/ui component (run
+  inside `apps/web`)
+
+## Code conventions
+
+- **Next.js 16 is newer than your training data.** Before writing Next.js
+  code, read the relevant guide in `apps/web/node_modules/next/dist/docs/`.
+- **Server Components by default.** Add `"use client"` only for state,
+  effects, event handlers or browser APIs, and keep that component small.
+- **Cache Components is on.** Pages prerender a static shell; wrap anything
+  that reads request-time data in `<Suspense>`.
+- **One config module.** Read environment variables only in
+  `src/lib/config.ts` and import its exported object instead. Never read
+  `process.env` directly in pages, components or route handlers.
+- **Atomic design.** Components are atoms, molecules, organisms or
+  templates under `src/components/`; see File organization. Reuse an
+  existing piece before writing a new one. Use `<Button asChild>` around
+  `next/link`.
+- **Theme tokens, not raw colors.** Style with Tailwind using the tokens in
+  `globals.css` (`bg-background`, `text-muted-foreground`, ...).
+- TypeScript strict; no `any`. Import with the `@/` alias, not `../../`.
+
+## File organization
+
+```
+apps/web/src/
+├── app/                  # pages: routes, layout.tsx, not-found.tsx
+│   └── api/<name>/route.ts   # route handlers
+├── components/
+│   ├── atoms/            # smallest pieces: shadcn/ui primitives (Button, Card)
+│   ├── molecules/        # a few atoms with one job (labelled field, env badge)
+│   ├── organisms/        # page sections (site header, footer, settings card)
+│   └── templates/        # page skeletons with slots; no data
+└── lib/                  # non-UI code: config.ts, utils.ts
+packages/                 # shared packages (none yet)
+```
+
+- **Imports point down.** A layer imports from its own layer or below
+  (atoms ← molecules ← organisms ← templates ← pages), never above.
+- **Data enters at pages.** `app/**/page.tsx` reads config and data and
+  passes it down as props; components below pages don't fetch or read
+  config.
+- `pnpm dlx shadcn@latest add` writes to `atoms/` (`components.json`).
+  Treat those files as vendored: wrap them in a molecule instead of
+  editing them.
+- Create a layer's folder when its first component arrives. One component
+  per file, kebab-case (`site-footer.tsx`).
+- `apps/web/AGENTS.md` is managed by `next dev`; don't edit it.
+
+## Workflow
+
+One feature per branch (`git switch -c <feature>`), small commits with
+honest messages, a PR via `gh pr create --fill` with the time from branch
+to merge recorded in its description, and merge commits
+(`gh pr merge --merge`).
