@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
 
+# The job only reads the code, so its GITHUB_TOKEN gets read access and
+# nothing else.
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
