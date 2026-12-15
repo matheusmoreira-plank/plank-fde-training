@@ -47,6 +47,11 @@ case "$cmd" in
   *"kubectl"*"delete"*)                            block "kubectl delete" ;;
   *"--env=prod"*|*"--env production"*|*"NODE_ENV=production"*"migrate"*)
                                                    block "migration/command targeting production" ;;
+  # WorkBot ships to production by merging into main (Vercel Git integration),
+  # never from the CLI.
+  *"vercel"*"--prod"*|*"vercel"*"promote"*|*"vercel"*"rollback"*)
+                                                   block "Vercel production deploy — prod ships by merging to main" ;;
+  *"vercel env"*|*"vercel"*"alias"*)               block "Vercel env vars / domains — change them in the dashboard" ;;
 esac
 
 # --- 3. Secret exfiltration ----------------------------------------------------
