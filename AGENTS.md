@@ -25,7 +25,9 @@ Claude Code tools in `.claude/`: the skills `/component <Name> [layer]`,
 `/api-route <name> [methods]`, `/pre-deploy` and `/pr-review [n]`, which
 runs the `bug-hunter`, `performance-reviewer` and `security-reviewer`
 agents in parallel, and a hook in `settings.json` that runs Prettier on
-every file Claude edits.
+every file Claude edits. `.mcp.json` connects the Linear, GitHub and Figma
+MCP servers (sign in with `/mcp`), and `docs/backlog.md` holds the tickets
+with their acceptance criteria.
 
 ## Code conventions
 
