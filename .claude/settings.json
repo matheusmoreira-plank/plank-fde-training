@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "jq -r '.tool_input.file_path' | xargs pnpm exec prettier --write --ignore-unknown --log-level warn"
+            "command": "jq -j '.tool_input.file_path + \"\\u0000\"' | xargs -0 pnpm exec prettier --write --ignore-unknown --log-level warn"
           }
         ]
       }
