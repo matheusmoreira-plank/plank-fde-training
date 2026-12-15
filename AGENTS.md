@@ -8,9 +8,14 @@ becomes a config-first monorepo, so keep code where it can move cleanly.
 
 Run from the repo root (pnpm workspace, pnpm only):
 
+- `pnpm check`: lint, format check, typecheck and build; must pass before
+  every PR (CI runs the same)
 - `pnpm dev`: start the web app at http://localhost:3000
+- `pnpm lint`: ESLint, zero warnings; also enforces the atomic layers and
+  the config module
+- `pnpm format`: format everything with Prettier
+- `pnpm typecheck`: generate Next.js route types, then `tsc --noEmit`
 - `pnpm build`: production build
-- `pnpm lint`: ESLint
 - `pnpm --filter web add <pkg>`: add a dependency to the web app
 - `pnpm dlx shadcn@latest add <component>`: add a shadcn/ui component (run
   inside `apps/web`)
