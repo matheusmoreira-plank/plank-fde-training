@@ -45,3 +45,12 @@ describe("RequestsTable", () => {
     expect(html).not.toContain("<table");
   });
 });
+
+test("can leave the filed time out", () => {
+  const html = renderToStaticMarkup(
+    <RequestsTable requests={[request({})]} showFiledAt={false} />,
+  );
+
+  expect(html).not.toContain("Filed (UTC)");
+  expect(html).not.toContain("<time");
+});

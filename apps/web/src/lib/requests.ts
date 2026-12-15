@@ -107,3 +107,14 @@ export async function listRequests(): Promise<WorkRequest[]> {
   await io();
   return [...requests()].reverse();
 }
+
+// Every status appears, at 0 when no request has it.
+export function countByStatus(
+  list: Pick<WorkRequest, "status">[],
+): Record<Status, number> {
+  const counts = Object.fromEntries(
+    STATUSES.map((status) => [status, 0]),
+  ) as Record<Status, number>;
+  for (const request of list) counts[request.status] += 1;
+  return counts;
+}

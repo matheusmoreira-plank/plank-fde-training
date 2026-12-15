@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { createRequest, listRequests, workRequest } from "@/lib/requests";
+import {
+  countByStatus,
+  createRequest,
+  listRequests,
+  workRequest,
+} from "@/lib/requests";
 
 const store = globalThis as typeof globalThis & {
   __workbotRequests?: unknown[];
@@ -94,5 +99,21 @@ describe("listRequests", () => {
     expect((await fresh.listRequests()).map((r) => r.title)).toEqual([
       "Shared",
     ]);
+  });
+});
+
+describe("countByStatus", () => {
+  test("counts each status, with 0 for statuses no request has", () => {
+    expect(
+      countByStatus([
+        { status: "open" },
+        { status: "done" },
+        { status: "open" },
+      ]),
+    ).toEqual({ open: 2, in_progress: 0, done: 1 });
+  });
+
+  test("returns every status at 0 for an empty list", () => {
+    expect(countByStatus([])).toEqual({ open: 0, in_progress: 0, done: 0 });
   });
 });
