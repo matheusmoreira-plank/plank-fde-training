@@ -1,0 +1,98 @@
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { createRequest, listRequests, workRequest } from "@/lib/requests";
+
+const store = globalThis as typeof globalThis & {
+  __workbotRequests?: unknown[];
+};
+
+beforeEach(() => {
+  store.__workbotRequests = [];
+});
+
+describe("createRequest", () => {
+  test("trims the title and details", async () => {
+    const result = await createRequest({
+      title: "  Laptop for the new hire  ",
+      details: "\n Starts Monday. \n",
+      team: "it",
+      priority: "high",
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.request.title).toBe("Laptop for the new hire");
+    expect(result.request.details).toBe("Starts Monday.");
+  });
+
+  test("defaults the priority to normal and the details to empty", async () => {
+    const result = await createRequest({ title: "Refund", team: "finance" });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.request.priority).toBe("normal");
+    expect(result.request.details).toBe("");
+  });
+
+  test("gives the request an id, the status open and a creation time", async () => {
+    const result = await createRequest({ title: "Refund", team: "finance" });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(workRequest.parse(result.request)).toEqual(result.request);
+    expect(result.request.status).toBe("open");
+  });
+
+  test.each([
+    ["an empty title", { title: "   ", team: "support" }, "title"],
+    ["a missing title", { team: "support" }, "title"],
+    [
+      "a title over 120 characters",
+      { title: "x".repeat(121), team: "support" },
+      "title",
+    ],
+    [
+      "details over 2000 characters",
+      { title: "Refund", details: "x".repeat(2001), team: "support" },
+      "details",
+    ],
+    ["an unknown team", { title: "Refund", team: "legal" }, "team"],
+    [
+      "an unknown priority",
+      { title: "Refund", team: "support", priority: "asap" },
+      "priority",
+    ],
+  ])(
+    "rejects %s with a field error and stores nothing",
+    async (_, input, field) => {
+      const result = await createRequest(input);
+
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.errors).toHaveProperty(field);
+      expect(await listRequests()).toEqual([]);
+    },
+  );
+});
+
+describe("listRequests", () => {
+  test("returns every request, newest first", async () => {
+    await createRequest({ title: "First", team: "operations" });
+    await createRequest({ title: "Second", team: "people" });
+
+    const titles = (await listRequests()).map((request) => request.title);
+
+    expect(titles).toEqual(["Second", "First"]);
+  });
+
+  test("shares one list across module instances", async () => {
+    await createRequest({ title: "Shared", team: "operations" });
+
+    // Each Next.js route bundles its own copy of the module.
+    vi.resetModules();
+    const fresh = await import("@/lib/requests");
+
+    expect((await fresh.listRequests()).map((r) => r.title)).toEqual([
+      "Shared",
+    ]);
+  });
+});
