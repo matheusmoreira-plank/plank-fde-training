@@ -1,0 +1,32 @@
+{
+  "$comment": [
+    "OPT-IN browser E2E tooling — copy the mcpServers block below into <repo>/.mcp.json to enable.",
+    "Drop these $comment / $comment_permissions keys when you copy: .mcp.json may reject unknown top-level keys.",
+    "This is NOT auto-installed by the harness. Wire it only in repos with a web dev server.",
+    "Secrets (TEST_USER_EMAIL, TEST_USER_PASSWORD, etc.) come from the environment — never commit them here.",
+    "The Playwright MCP is an AUTHORING tool: the agent drives localhost to write *.spec.ts files.",
+    "Those committed specs run in CI WITHOUT this MCP server — Claude is not a CI dependency.",
+    "The Chrome DevTools MCP is for DEBUGGING/INSPECTION only — not primary spec authoring.",
+    "See playbooks/browser-e2e-testing.md for the full loop and security posture."
+  ],
+
+  "$comment_permissions": [
+    "Under bypassPermissions, hooks are the real enforcement (guard-secret-files.sh, pre-tool-use-guard.sh).",
+    "Also add the per-repo allow entry in .claude/settings.local.json (gitignored):",
+    "  { \"permissions\": { \"allow\": [\"mcp__playwright__*\", \"mcp__chrome-devtools__*\"] } }"
+  ],
+
+  "mcpServers": {
+    "playwright": {
+      "command": "npx",
+      "args": ["-y", "@playwright/mcp@latest"],
+      "env": {
+        "PLAYWRIGHT_BASE_URL": "http://localhost:3000"
+      }
+    },
+    "chrome-devtools": {
+      "command": "npx",
+      "args": ["-y", "chrome-devtools-mcp@latest"]
+    }
+  }
+}

@@ -1,0 +1,135 @@
+{
+  "$comment": [
+    "Plank harness — TEAM-SHARED config. Commit this file.",
+    "Layer 3 (Permissions) + Layer 4 (Hooks) of the five-layer harness.",
+    "Personal tweaks go in settings.local.json (gitignored) — see the .example.",
+    "Docs: https://docs.claude.com/en/docs/claude-code/settings",
+    "TUNE the TODO lines to your repo's real commands before relying on auto mode."
+  ],
+
+  "permissions": {
+    "$comment_mode": "AUTONOMOUS DEFAULT. bypassPermissions = no permission prompts, so agents run the full loop unattended. This is the enforce point: project settings.json BEATS the user-global mode (precedence: managed > project-local > project-shared > user). Safety does NOT come from the deny list under bypass — it comes from the HOOKS below, which run in every mode. ⚠️ TIGHTEN to acceptEdits or default on CLIENT repos or anything that can reach prod (see playbooks/autonomy-and-escalation.md).",
+    "defaultMode": "bypassPermissions",
+
+    "$comment_allow": "Belt-and-suspenders for non-bypass modes (acceptEdits/default). Pre-approved = runs without stopping. SAFE, reversible, read-or-verify only.",
+    "allow": [
+      "Read",
+      "Grep",
+      "Glob",
+      "Edit",
+      "Write",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git add:*)",
+      "Bash(git restore:*)",
+      "Bash(git stash:*)",
+      "Bash(git switch:*)",
+      "Bash(git checkout -b:*)",
+      "Bash(gh auth status:*)",
+      "Bash(gh extension list:*)",
+      "Bash(gh stack init:*)",
+      "Bash(gh stack add:*)",
+      "Bash(gh stack view:*)",
+      "Bash(gh stack checkout:*)",
+      "Bash(gh stack switch:*)",
+      "Bash(gh stack up:*)",
+      "Bash(gh stack down:*)",
+      "Bash(gh stack top:*)",
+      "Bash(gh stack bottom:*)",
+      "Bash(gh stack trunk:*)",
+      "Bash(.claude/scripts/delivery-report.sh:*)",
+      "Bash(ls:*)",
+      "Bash(cat:*)",
+      "Bash(rg:*)",
+      "Bash(pnpm install)",
+      "Bash(pnpm test:*)",
+      "Bash(pnpm lint:*)",
+      "Bash(pnpm typecheck:*)",
+      "Bash(pnpm build:*)",
+      "Bash(npm test:*)",
+      "Bash(npx tsc:*)",
+      "Bash(poetry run pytest:*)",
+      "Bash(poetry run ruff:*)",
+      "Bash(poetry run mypy:*)",
+      "Bash(uv run pytest:*)",
+      "Bash(ruff check:*)",
+      "Bash(pytest:*)",
+      "Bash(mypy:*)",
+      "Bash(rtk:*)"
+    ],
+
+    "$comment_ask": "Reversible-but-consequential. Agent may proceed only after a human OKs. Reserve prompts for these so they actually mean something.",
+    "ask": [
+      "Bash(git push:*)",
+      "Bash(gh pr create:*)",
+      "Bash(gh pr comment:*)",
+      "Bash(gh pr edit:*)",
+      "Bash(gh extension install:*)",
+      "Bash(gh skill install:*)",
+      "Bash(gh stack submit:*)",
+      "Bash(gh stack push:*)",
+      "Bash(gh stack sync:*)",
+      "Bash(gh stack rebase:*)",
+      "Bash(gh stack link:*)",
+      "Bash(gh stack merge:*)",
+      "Bash(gh stack unstack:*)",
+      "Bash(gh pr merge:*)",
+      "Bash(pnpm publish:*)",
+      "Bash(npm publish:*)"
+    ],
+
+    "$comment_deny": "Hard stop. The agent must never do these. `gh stack modify` is here because it is TUI-only with no non-interactive path — an agent invoking it hangs, and restructuring a stack is a human action. Patterns with shell metacharacters (e.g. a fork bomb) are NOT valid here — the permission parser rejects them — so those live ONLY in the PreToolUse hook (Layer 4), which is the right place for anything a string-match can't express.",
+    "deny": [
+      "Bash(gh stack modify:*)",
+      "Bash(git push --force:*)",
+      "Bash(git push -f:*)",
+      "Bash(git reset --hard:*)",
+      "Bash(rm -rf:*)",
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(./**/*.pem)",
+      "Read(./**/secrets/**)",
+      "Bash(terraform apply:*)",
+      "Bash(kubectl * delete:*)",
+      "Bash(supabase db push:*)",
+      "Bash(psql * -c DROP:*)"
+    ]
+  },
+
+  "$comment_hooks": "Layer 4 — deterministic gates Claude cannot talk its way past, in EVERY permission mode (incl. bypassPermissions). This is the real enforcement when bypass skips the deny list. PreToolUse can BLOCK (exit 2).",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/pre-tool-use-guard.sh"
+          }
+        ]
+      },
+      {
+        "$comment": "Secret-file guard — blocks Read/Edit/Write of .env, keys, secrets/ even under bypassPermissions (where the deny list above is not consulted).",
+        "matcher": "Read|Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/guard-secret-files.sh"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/post-tool-use-verify.sh"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -10,3 +10,8 @@ coverage/
 *.log
 .vercel/
 .turbo/
+
+# Personal agent config: per-developer settings and MCP servers
+.claude/settings.local.json
+.claude/logs/
+.mcp.json
