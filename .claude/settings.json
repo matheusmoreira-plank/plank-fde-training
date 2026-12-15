@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "jq -j '.tool_input.file_path + \"\\u0000\"' | xargs -0 pnpm exec prettier --write --ignore-unknown --log-level warn"
+          }
+        ]
+      }
+    ]
+  }
+}

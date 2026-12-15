@@ -8,8 +8,9 @@ becomes a config-first monorepo, so keep code where it can move cleanly.
 
 Run from the repo root (pnpm workspace, pnpm only):
 
-- `pnpm check`: lint, format check, typecheck and build; must pass before
-  every PR (CI runs the same)
+- `pnpm check`: lint, format check, typecheck, tests and build; must pass
+  before every PR (CI runs the same)
+- `pnpm test`: Vitest, once (`*.test.tsx` beside the file it tests)
 - `pnpm dev`: start the web app at http://localhost:3000
 - `pnpm lint`: ESLint, zero warnings; also enforces the atomic layers and
   the config module
@@ -19,6 +20,12 @@ Run from the repo root (pnpm workspace, pnpm only):
 - `pnpm --filter web add <pkg>`: add a dependency to the web app
 - `pnpm dlx shadcn@latest add <component>`: add a shadcn/ui component (run
   inside `apps/web`)
+
+Claude Code tools in `.claude/`: the skills `/component <Name> [layer]`,
+`/api-route <name> [methods]`, `/pre-deploy` and `/pr-review [n]`, which
+runs the `bug-hunter`, `performance-reviewer` and `security-reviewer`
+agents in parallel, and a hook in `settings.json` that runs Prettier on
+every file Claude edits.
 
 ## Code conventions
 
