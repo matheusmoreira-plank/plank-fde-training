@@ -16,9 +16,19 @@ set -euo pipefail
 
 # --- read the command being run ------------------------------------------------
 payload="$(cat)"
-cmd="$(printf '%s' "$payload" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"
 
-# Nothing to inspect (non-Bash or malformed) → allow; other guards/permissions apply.
+# Fail CLOSED: under bypassPermissions this guard is the only stop, so if it
+# cannot read the payload (no jq, malformed JSON) it blocks instead of allowing.
+if ! command -v jq >/dev/null 2>&1; then
+  echo "⛔ BLOCKED by harness pre-tool guard: jq is not installed, so this call cannot be inspected. Install jq (e.g. brew install jq) and retry." >&2
+  exit 2
+fi
+if ! cmd="$(printf '%s' "$payload" | jq -r '.tool_input.command // empty' 2>/dev/null)"; then
+  echo "⛔ BLOCKED by harness pre-tool guard: the hook payload is not valid JSON, so this call cannot be inspected." >&2
+  exit 2
+fi
+
+# Nothing to inspect (not a Bash call) → allow; other guards/permissions apply.
 [ -z "$cmd" ] && exit 0
 
 block() {

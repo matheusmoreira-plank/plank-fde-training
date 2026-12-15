@@ -15,9 +15,19 @@
 set -uo pipefail
 
 payload="$(cat)"
-file="$(printf '%s' "$payload" | jq -r '.tool_input.file_path // .tool_input.path // empty' 2>/dev/null || true)"
 
-# Nothing to inspect → allow.
+# Fail CLOSED: if the payload cannot be read (no jq, malformed JSON), block
+# rather than let a secret read through unchecked.
+if ! command -v jq >/dev/null 2>&1; then
+  echo "⛔ BLOCKED by harness secret-file guard: jq is not installed, so this call cannot be inspected. Install jq (e.g. brew install jq) and retry." >&2
+  exit 2
+fi
+if ! file="$(printf '%s' "$payload" | jq -r '.tool_input.file_path // .tool_input.path // empty' 2>/dev/null)"; then
+  echo "⛔ BLOCKED by harness secret-file guard: the hook payload is not valid JSON, so this call cannot be inspected." >&2
+  exit 2
+fi
+
+# Nothing to inspect (no path in the call) → allow.
 [ -z "$file" ] && exit 0
 
 base="${file##*/}"
