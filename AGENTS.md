@@ -72,3 +72,10 @@ One feature per branch (`git switch -c <feature>`), small commits with
 honest messages, a PR via `gh pr create --fill` with the time from branch
 to merge recorded in its description, and merge commits
 (`gh pr merge --merge`).
+
+Changes come briefed in batches, each in 2 or 3 sentences: the file, the
+behavior, and the check that proves it. Run a batch back to back (branch,
+build, check, PR, review, CI, preview check, merge, then the next brief)
+without stopping between PRs, and check production once after the last
+merge. Stop early only when a check fails, a review finds an issue, or a
+brief needs a decision. Why: `docs/retros/day-1.md`.
