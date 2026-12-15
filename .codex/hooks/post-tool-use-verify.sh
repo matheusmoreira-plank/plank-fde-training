@@ -30,9 +30,16 @@ problems=""
 case "$file" in
   # --- TypeScript / JavaScript -------------------------------------------------
   *.ts|*.tsx|*.js|*.jsx)
-    if command -v pnpm >/dev/null 2>&1 && [ -f package.json ]; then
+    # Run ESLint from the file's own workspace package (apps/web today): in this
+    # pnpm monorepo the eslint binary and config live there, not at the root.
+    case "$file" in /*) abs="$file" ;; *) abs="$PWD/$file" ;; esac
+    dir="$(dirname "$abs")"
+    while [ "$dir" != "/" ] && [ ! -x "$dir/node_modules/.bin/eslint" ]; do
+      dir="$(dirname "$dir")"
+    done
+    if [ -x "$dir/node_modules/.bin/eslint" ]; then
       # Lint just the changed file; capture failures.
-      if ! out="$(pnpm exec eslint "$file" 2>&1)"; then
+      if ! out="$(cd "$dir" && ./node_modules/.bin/eslint "$abs" 2>&1)"; then
         problems="ESLint:\n$out"
       fi
     fi

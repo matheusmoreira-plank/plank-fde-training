@@ -67,7 +67,8 @@ reviewer_known "$REVIEWER" \
 
 # Default BASE to origin/<default-branch>.
 if [ -z "$BASE" ]; then
-  DEF="$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##')"
+  # `|| DEF=""`: a clone without origin/HEAD must reach the fallback, not trip set -e.
+  DEF="$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##')" || DEF=""
   BASE="origin/${DEF:-main}"
 fi
 
