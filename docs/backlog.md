@@ -1,0 +1,212 @@
+# WorkBot backlog
+
+The copy of the Linear backlog that Claude Code reads by path. The team key is
+`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-24 are the
+features of Days 3 to 5. Sizes: **S** is under an hour, **M** is 2 to 4
+hours. "Screen" marks a ticket whose Figma frame belongs on the Linear issue.
+
+Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
+
+| Id    | Title                                | Size | Screen | Day | Status |
+| ----- | ------------------------------------ | ---- | ------ | --- | ------ |
+| WB-1  | Scaffold the app, checks and CI      | M    |        | 1   | Done   |
+| WB-2  | Config module and health endpoint    | S    |        | 1   | Done   |
+| WB-3  | Settings page                        | S    | Yes    | 1   | Done   |
+| WB-4  | Landing page, header and footer      | S    | Yes    | 1   | Done   |
+| WB-5  | Request data model                   | S    |        | 3   | Todo   |
+| WB-6  | Intake form                          | M    | Yes    | 3   | Todo   |
+| WB-7  | Requests list                        | S    | Yes    | 3   | Todo   |
+| WB-8  | Requests API                         | S    |        | 3   | Todo   |
+| WB-9  | Admin layout with side navigation    | S    | Yes    | 3   | Todo   |
+| WB-10 | Admin overview                       | S    | Yes    | 3   | Todo   |
+| WB-11 | Move settings into the admin console | S    |        | 3   | Todo   |
+| WB-12 | Request detail page                  | S    | Yes    | 4   | Todo   |
+| WB-13 | Change a request's status            | S    | Yes    | 4   | Todo   |
+| WB-14 | Filter the list by team and status   | S    | Yes    | 4   | Todo   |
+| WB-15 | Company policies                     | M    | Yes    | 4   | Todo   |
+| WB-16 | Public site as a second app          | M    | Yes    | 4   | Todo   |
+| WB-17 | Folder-level agent instructions      | S    |        | 4   | Todo   |
+| WB-18 | Store requests in Postgres           | M    |        | 5   | Todo   |
+| WB-19 | Health check reports the database    | S    |        | 5   | Todo   |
+| WB-20 | Database MCP server                  | M    |        | 5   | Todo   |
+| WB-21 | Visitor cookie                       | S    |        | 5   | Todo   |
+| WB-22 | Intake funnel analytics              | M    |        | 5   | Todo   |
+| WB-23 | PostHog MCP server                   | M    |        | 5   | Todo   |
+| WB-24 | Close the funnel's analytics gaps    | S    |        | 5   | Todo   |
+
+## Acceptance criteria
+
+### WB-1 Scaffold the app, checks and CI
+
+- `apps/web` is a Next.js 16 app with TypeScript, Tailwind and shadcn/ui.
+- `pnpm check` runs lint, format check, typecheck, tests and build.
+- CI runs `pnpm check` on pushes to `main` and on pull requests.
+
+### WB-2 Config module and health endpoint
+
+- `src/lib/config.ts` is the only module that reads `process.env`.
+- `GET /api/health` returns `{ status: "ok", commit }`, with the 7-character
+  commit on Vercel and `local` elsewhere.
+
+### WB-3 Settings page
+
+- `/settings` shows the environment as a badge and the commit, from config.
+
+### WB-4 Landing page, header and footer
+
+- `/` names WorkBot, says what it is for and links to the settings page and
+  the health check.
+- Every page has the header and the footer.
+
+### WB-5 Request data model
+
+- A request has a title (1 to 120 characters after trimming), details (up to
+  2000 characters, may be empty), a team (operations, finance, support,
+  people or IT) and a priority (low, normal, high or urgent).
+- `createRequest` trims the title and details, defaults the priority to
+  normal, and gives each request an id, the status `open` and a creation
+  time.
+- `createRequest` rejects an empty title, an unknown team or an unknown
+  priority with field errors, and stores nothing.
+- `listRequests` returns every request, newest first, from one list shared
+  across routes in the server process.
+
+### WB-6 Intake form
+
+- `/requests/new` has a title input, a details textarea, and native selects
+  for team and priority, filled from the schema's lists.
+- Submitting a valid form creates the request and redirects to `/requests`.
+- Submitting an invalid form keeps the typed values and shows each error under
+  its field.
+- The form works without JavaScript.
+
+### WB-7 Requests list
+
+- `/requests` shows every request in a table, newest first, with title, team,
+  priority and status, and priority and status as badges.
+- With no requests, it shows an empty state that links to the form.
+- The page has a button to `/requests/new`, and the header links to
+  `/requests`.
+
+### WB-8 Requests API
+
+- `GET /api/requests` returns `{ requests }`, newest first.
+- `POST /api/requests` validates the JSON body with the request schema and
+  answers 201 with the created request.
+- Invalid input or a body that isn't JSON answers 400 with the field errors.
+- Tests parse every response through the response schema in `types.ts`.
+
+### WB-9 Admin layout with side navigation
+
+- Every page under `/admin` shares a layout with side navigation to Overview
+  and Settings, and the current page is marked in the navigation.
+- On a narrow screen the navigation sits above the content, and nothing
+  scrolls sideways.
+
+### WB-10 Admin overview
+
+- `/admin` shows one card per status with the number of requests in it.
+- It lists the 5 latest requests, each with its team, priority and status.
+- A request filed on the form changes the counts and the list on the next
+  page load.
+
+### WB-11 Move settings into the admin console
+
+- The settings page moves to `/admin/settings`, inside the admin layout.
+- `/settings` redirects to `/admin/settings`, and the header and footer link
+  to the new address.
+
+### WB-12 Request detail page
+
+- `/requests/<id>` shows the request in full, with badges for team, priority
+  and status.
+- An unknown id answers with the 404 page.
+- Each title on `/requests` links to its detail page.
+
+### WB-13 Change a request's status
+
+- The detail page has one button for each status the request is not in.
+- A button runs a Server Action that updates the status and refreshes the
+  page.
+- An unknown id or status is rejected without changing anything.
+
+### WB-14 Filter the list by team and status
+
+- `/requests?team=&status=` filters the list, so each filtered view has its
+  own address.
+- Filters show as rows of links, with the active one marked.
+- A schema parses the query and ignores unknown values instead of failing.
+
+### WB-15 Company policies
+
+- 8 company policies, such as expenses and travel, are Markdown files with
+  front matter in `content/policies/`.
+- One module reads and validates them, and an invalid file fails the tests.
+- `/policies` lists them, and `/policies/<slug>` renders one.
+
+### WB-16 Public site as a second app
+
+- `site/` is a second Next.js app named `workbot-site`, on port 3001, in the
+  pnpm workspace.
+- Its landing page says what WorkBot is in one sentence and lists 3
+  capabilities.
+- The root `pnpm check` also runs the site's checks.
+
+### WB-17 Folder-level agent instructions
+
+- `src/app/api/CLAUDE.md` describes a route folder (`route.ts`, `types.ts`,
+  `route.test.ts`), the status codes, and that handlers call `src/lib`.
+- `content/policies/CLAUDE.md` lists the front matter fields and how to write
+  a policy.
+- The root `AGENTS.md` says these files exist.
+
+### WB-18 Store requests in Postgres
+
+- `src/lib/db.ts` runs parameterized queries with postgres.js when
+  `DATABASE_URL` is set, and with PGlite otherwise (in memory for tests).
+- The schema is a list of idempotent statements that run at startup.
+- Every request function reads and writes SQL and parses each row through
+  the request schema.
+- A request filed in the app is still there after a restart.
+
+### WB-19 Health check reports the database
+
+- `/api/health` runs `select 1` and answers 503 when the database is
+  unreachable.
+- The app has an error boundary (`error.tsx`).
+
+### WB-20 Database MCP server
+
+- An MCP server over the database has the tools `query` (read-only, up to 100
+  rows), `schema` and `describe-table`, and the resource `db://tables`.
+- Its entry point connects read-only to `DATABASE_URL` and serves on stdio.
+- `.mcp.json` registers it, and Claude Code can answer questions about the
+  data through it.
+
+### WB-21 Visitor cookie
+
+- `src/proxy.ts` gives every visitor a cookie with a random UUID.
+- Its matcher skips `/api`, `/_next` and the favicon.
+
+### WB-22 Intake funnel analytics
+
+- `track(event, properties)` posts to PostHog after the response, and does
+  nothing without a `POSTHOG_KEY`.
+- The funnel sends an event for viewing the form, submitting a request,
+  viewing a request and changing its status.
+
+### WB-23 PostHog MCP server
+
+- An MCP server over PostHog has the tools `get-events`,
+  `get-event-definitions` and `check-event-fired`, and strips PostHog's own
+  `$` properties.
+- A test against a fake fetch checks the URLs it builds and the shape it
+  returns.
+- `.mcp.json` registers it.
+
+### WB-24 Close the funnel's analytics gaps
+
+- After walking the funnel, Claude Code lists through the PostHog MCP server
+  which events fired, which step had none and which property was missing.
+- The missing events and properties are added, and a second walk shows every
+  step's event.
