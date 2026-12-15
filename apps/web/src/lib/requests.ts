@@ -1,0 +1,109 @@
+import { io } from "next/cache";
+import { z } from "zod";
+
+// A request is a piece of work filed for a team. The schema is the one
+// source of truth: the intake form's Server Action parses FormData with it,
+// the API parses JSON with it, and the types derive from it.
+
+export const TEAMS = [
+  "operations",
+  "finance",
+  "support",
+  "people",
+  "it",
+] as const;
+export const PRIORITIES = ["low", "normal", "high", "urgent"] as const;
+export const STATUSES = ["open", "in_progress", "done"] as const;
+
+export type Team = (typeof TEAMS)[number];
+export type Priority = (typeof PRIORITIES)[number];
+export type Status = (typeof STATUSES)[number];
+
+export const TEAM_LABELS: Record<Team, string> = {
+  operations: "Operations",
+  finance: "Finance",
+  support: "Support",
+  people: "People",
+  it: "IT",
+};
+export const PRIORITY_LABELS: Record<Priority, string> = {
+  low: "Low",
+  normal: "Normal",
+  high: "High",
+  urgent: "Urgent",
+};
+export const STATUS_LABELS: Record<Status, string> = {
+  open: "Open",
+  in_progress: "In progress",
+  done: "Done",
+};
+
+export const requestInput = z.object({
+  title: z
+    .string({ error: "Enter a title." })
+    .trim()
+    .min(1, "Enter a title.")
+    .max(120, "Keep the title to 120 characters or fewer."),
+  details: z
+    .string()
+    .trim()
+    .max(2000, "Keep the details to 2000 characters or fewer.")
+    .default(""),
+  team: z.enum(TEAMS, { error: "Pick a team." }),
+  priority: z.enum(PRIORITIES, { error: "Pick a priority." }).default("normal"),
+});
+
+export const workRequest = requestInput.extend({
+  id: z.uuid(),
+  status: z.enum(STATUSES),
+  createdAt: z.iso.datetime(),
+});
+
+export type RequestInput = z.input<typeof requestInput>;
+export type WorkRequest = z.infer<typeof workRequest>;
+export type RequestFieldErrors = Partial<
+  Record<keyof z.infer<typeof requestInput>, string[]>
+>;
+
+export type CreateRequestResult =
+  | { ok: true; request: WorkRequest }
+  | { ok: false; errors: RequestFieldErrors };
+
+// Next.js bundles each route on its own, so a module-level array would give
+// one list per route. globalThis holds a single list per server process. A
+// restart loses it, which the database fixes on Day 5.
+const store = globalThis as typeof globalThis & {
+  __workbotRequests?: WorkRequest[];
+};
+
+function requests(): WorkRequest[] {
+  return (store.__workbotRequests ??= []);
+}
+
+export async function createRequest(
+  input: unknown,
+): Promise<CreateRequestResult> {
+  const parsed = requestInput.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, errors: z.flattenError(parsed.error).fieldErrors };
+  }
+
+  // The id and time are request-time values, so they must not be captured
+  // during prerendering.
+  await io();
+  const request: WorkRequest = {
+    ...parsed.data,
+    id: crypto.randomUUID(),
+    status: "open",
+    createdAt: new Date().toISOString(),
+  };
+  requests().push(request);
+  return { ok: true, request };
+}
+
+export async function listRequests(): Promise<WorkRequest[]> {
+  // The list changes between requests, so a page that reads it renders at
+  // request time, inside a Suspense boundary.
+  await io();
+  return [...requests()].reverse();
+}
