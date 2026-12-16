@@ -118,3 +118,12 @@ export function countByStatus(
   for (const request of list) counts[request.status] += 1;
   return counts;
 }
+
+// An id that isn't a UUID can't name a request, so it's not found either.
+export async function getRequest(id: string): Promise<WorkRequest | undefined> {
+  // A request can be filed or changed between requests, so it's read at
+  // request time, like the list.
+  await io();
+  if (!workRequest.shape.id.safeParse(id).success) return undefined;
+  return requests().find((request) => request.id === id);
+}

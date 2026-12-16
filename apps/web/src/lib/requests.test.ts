@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import {
   countByStatus,
   createRequest,
+  getRequest,
   listRequests,
   workRequest,
 } from "@/lib/requests";
@@ -115,5 +116,30 @@ describe("countByStatus", () => {
 
   test("returns every status at 0 for an empty list", () => {
     expect(countByStatus([])).toEqual({ open: 0, in_progress: 0, done: 0 });
+  });
+});
+
+describe("getRequest", () => {
+  test("returns the request with that id", async () => {
+    const created = await createRequest({ title: "Refund", team: "finance" });
+    await createRequest({ title: "Other", team: "support" });
+
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    expect(await getRequest(created.request.id)).toEqual(created.request);
+  });
+
+  test("returns undefined for an id no request has", async () => {
+    await createRequest({ title: "Refund", team: "finance" });
+
+    expect(
+      await getRequest("6c1f2e4a-1b2c-4d3e-8f90-123456789abc"),
+    ).toBeUndefined();
+  });
+
+  test("returns undefined for an id that isn't a UUID", async () => {
+    await createRequest({ title: "Refund", team: "finance" });
+
+    expect(await getRequest("not-a-uuid")).toBeUndefined();
   });
 });
