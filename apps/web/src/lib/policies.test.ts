@@ -4,6 +4,7 @@ import path from "node:path";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import {
   getPolicy,
+  isPolicyFile,
   isPolicySlug,
   listPolicies,
   parsePolicy,
@@ -26,7 +27,7 @@ beforeEach(() => {
 });
 
 const dir = path.join(process.cwd(), "content", "policies");
-const files = readdirSync(dir).filter((file) => file.endsWith(".md"));
+const files = readdirSync(dir).filter(isPolicyFile);
 
 describe("content/policies", () => {
   test.each(files)("%s is named by a slug and validates", (file) => {
@@ -40,13 +41,22 @@ describe("content/policies", () => {
     expect(policy.body).not.toBe("");
   });
 
-  test("holds 8 policies, sorted by title", async () => {
+  test("lists every policy file, at least the first 8, sorted by title", async () => {
     const policies = await listPolicies();
 
-    expect(policies).toHaveLength(8);
+    expect(policies.length).toBeGreaterThanOrEqual(8);
+    expect(policies.map((policy) => `${policy.slug}.md`).toSorted()).toEqual(
+      files.toSorted(),
+    );
     expect(policies.map((policy) => policy.title)).toEqual(
       policies.map((policy) => policy.title).toSorted(),
     );
+  });
+
+  test("skips CLAUDE.md, the instructions for writing a policy", () => {
+    expect(isPolicyFile("CLAUDE.md")).toBe(false);
+    expect(isPolicyFile("remote-work.md")).toBe(true);
+    expect(isPolicyFile("notes.txt")).toBe(false);
   });
 });
 
