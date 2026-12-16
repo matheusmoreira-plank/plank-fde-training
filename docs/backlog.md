@@ -13,19 +13,19 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-2  | Config module and health endpoint    | S    |        | 1   | Done   |
 | WB-3  | Settings page                        | S    | Yes    | 1   | Done   |
 | WB-4  | Landing page, header and footer      | S    | Yes    | 1   | Done   |
-| WB-5  | Request data model                   | S    |        | 3   | Todo   |
-| WB-6  | Intake form                          | M    | Yes    | 3   | Todo   |
-| WB-7  | Requests list                        | S    | Yes    | 3   | Todo   |
-| WB-8  | Requests API                         | S    |        | 3   | Todo   |
-| WB-9  | Admin layout with side navigation    | S    | Yes    | 3   | Todo   |
-| WB-10 | Admin overview                       | S    | Yes    | 3   | Todo   |
-| WB-11 | Move settings into the admin console | S    |        | 3   | Todo   |
-| WB-12 | Request detail page                  | S    | Yes    | 4   | Todo   |
-| WB-13 | Change a request's status            | S    | Yes    | 4   | Todo   |
-| WB-14 | Filter the list by team and status   | S    | Yes    | 4   | Todo   |
-| WB-15 | Company policies                     | M    | Yes    | 4   | Todo   |
-| WB-16 | Public site as a second app          | M    | Yes    | 4   | Todo   |
-| WB-17 | Folder-level agent instructions      | S    |        | 4   | Todo   |
+| WB-5  | Request data model                   | S    |        | 3   | Done   |
+| WB-6  | Intake form                          | M    | Yes    | 3   | Done   |
+| WB-7  | Requests list                        | S    | Yes    | 3   | Done   |
+| WB-8  | Requests API                         | S    |        | 3   | Done   |
+| WB-9  | Admin layout with side navigation    | S    | Yes    | 3   | Done   |
+| WB-10 | Admin overview                       | S    | Yes    | 3   | Done   |
+| WB-11 | Move settings into the admin console | S    |        | 3   | Done   |
+| WB-12 | Request detail page                  | S    | Yes    | 4   | Done   |
+| WB-13 | Change a request's status            | S    | Yes    | 4   | Done   |
+| WB-14 | Filter the list by team and status   | S    | Yes    | 4   | Done   |
+| WB-15 | Company policies                     | M    | Yes    | 4   | Done   |
+| WB-16 | Public site as a second app          | M    | Yes    | 4   | Done   |
+| WB-17 | Folder-level agent instructions      | S    |        | 4   | Done   |
 | WB-18 | Store requests in Postgres           | M    |        | 5   | Todo   |
 | WB-19 | Health check reports the database    | S    |        | 5   | Todo   |
 | WB-20 | Database MCP server                  | M    |        | 5   | Todo   |
@@ -146,8 +146,8 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 
 ### WB-16 Public site as a second app
 
-- `site/` is a second Next.js app named `workbot-site`, on port 3001, in the
-  pnpm workspace.
+- `apps/site/` is a second Next.js app named `workbot-site`, on port 3001,
+  in the pnpm workspace.
 - Its landing page says what WorkBot is in one sentence and lists 3
   capabilities.
 - The root `pnpm check` also runs the site's checks.
