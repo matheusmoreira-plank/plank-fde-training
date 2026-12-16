@@ -28,7 +28,10 @@ runs the `bug-hunter`, `performance-reviewer` and `security-reviewer`
 agents in parallel, and a hook in `settings.json` that runs Prettier on
 every file Claude edits. `.mcp.json` connects the Linear, GitHub and Figma
 MCP servers (sign in with `/mcp`), and `docs/backlog.md` holds the tickets
-with their acceptance criteria.
+with their acceptance criteria. Folder-level `CLAUDE.md` files hold the
+rules for one folder, and Claude Code loads each one only when it works
+there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
+`apps/web/content/policies/CLAUDE.md` for policy files.
 
 ## Code conventions
 
