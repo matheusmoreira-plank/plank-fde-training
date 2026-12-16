@@ -145,3 +145,24 @@ export async function updateRequestStatus(
   request.status = parsed.data.status;
   return request;
 }
+
+// The list's filters come from the query string. A value that isn't a team or
+// a status, such as `?team=legal`, drops that filter instead of failing.
+export const requestFilters = z.object({
+  team: z.enum(TEAMS).optional().catch(undefined),
+  status: z.enum(STATUSES).optional().catch(undefined),
+});
+
+export type RequestFilters = z.infer<typeof requestFilters>;
+
+// Keeps the requests that match every filter that is set.
+export function filterRequests<T extends Pick<WorkRequest, "team" | "status">>(
+  list: T[],
+  filters: RequestFilters,
+): T[] {
+  return list.filter(
+    (request) =>
+      (!filters.team || request.team === filters.team) &&
+      (!filters.status || request.status === filters.status),
+  );
+}
