@@ -1,3 +1,17 @@
+# WorkBot site
+
+WorkBot's public marketing site: static pages that say what WorkBot is,
+with no data behind them.
+
+It is not the app. No requests, no auth, no API routes, no environment
+variables, and no imports from `apps/web`; the two apps share nothing
+until Day 29 adds shared packages.
+
+- `pnpm --filter workbot-site dev` (or `pnpm dev:site` from the root):
+  serve the site at http://localhost:3001
+- `pnpm --filter workbot-site check`: lint, typecheck and build; the root
+  `pnpm check` runs it last
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know
