@@ -127,3 +127,21 @@ export async function getRequest(id: string): Promise<WorkRequest | undefined> {
   if (!workRequest.shape.id.safeParse(id).success) return undefined;
   return requests().find((request) => request.id === id);
 }
+
+// Both values come from the client, so an id that isn't a UUID, an id no
+// request has, or a status outside STATUSES returns undefined and changes
+// nothing.
+export async function updateRequestStatus(
+  id: string,
+  status: string,
+): Promise<WorkRequest | undefined> {
+  const parsed = workRequest
+    .pick({ id: true, status: true })
+    .safeParse({ id, status });
+  if (!parsed.success) return undefined;
+
+  const request = requests().find((r) => r.id === parsed.data.id);
+  if (!request) return undefined;
+  request.status = parsed.data.status;
+  return request;
+}

@@ -4,6 +4,7 @@ import {
   createRequest,
   getRequest,
   listRequests,
+  updateRequestStatus,
   workRequest,
 } from "@/lib/requests";
 
@@ -141,5 +142,37 @@ describe("getRequest", () => {
     await createRequest({ title: "Refund", team: "finance" });
 
     expect(await getRequest("not-a-uuid")).toBeUndefined();
+  });
+});
+
+describe("updateRequestStatus", () => {
+  async function filed() {
+    const result = await createRequest({ title: "Refund", team: "finance" });
+    if (!result.ok) throw new Error("The request was not filed.");
+    return result.request;
+  }
+
+  test("changes the status and returns the updated request", async () => {
+    const { id } = await filed();
+
+    const updated = await updateRequestStatus(id, "in_progress");
+
+    expect(updated).toMatchObject({ id, status: "in_progress" });
+    expect((await listRequests())[0].status).toBe("in_progress");
+  });
+
+  test.each([
+    ["an id no request has", () => crypto.randomUUID(), "done"],
+    ["an id that isn't a UUID", () => "not-a-uuid", "done"],
+    ["an unknown status", (id: string) => id, "archived"],
+  ])("rejects %s and changes nothing", async (_, pickId, status) => {
+    const request = await filed();
+    // A copy, because the store holds the request object itself.
+    const before = { ...request };
+
+    expect(await updateRequestStatus(pickId(request.id), status)).toBe(
+      undefined,
+    );
+    expect(await listRequests()).toEqual([before]);
   });
 });
