@@ -4,7 +4,9 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Button } from "@/components/atoms/button";
 import { RequestDetail } from "@/components/organisms/request-detail";
+import { StatusActions } from "@/components/organisms/status-actions";
 import { getRequest } from "@/lib/requests";
+import { setStatus } from "@/app/requests/[id]/actions";
 
 export async function generateMetadata({
   params,
@@ -40,5 +42,14 @@ async function Request({
 }: Pick<PageProps<"/requests/[id]">, "params">) {
   const request = await getRequest((await params).id);
   if (!request) notFound();
-  return <RequestDetail request={request} />;
+  return (
+    <>
+      <RequestDetail request={request} />
+      <StatusActions
+        id={request.id}
+        status={request.status}
+        action={setStatus}
+      />
+    </>
+  );
 }
