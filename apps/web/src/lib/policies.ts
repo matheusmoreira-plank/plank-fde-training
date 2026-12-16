@@ -30,6 +30,12 @@ export function isPolicySlug(slug: string): boolean {
   return SLUG.test(slug);
 }
 
+// The folder also holds CLAUDE.md, the instructions for writing a policy,
+// which is not a policy itself.
+export function isPolicyFile(file: string): boolean {
+  return file.endsWith(".md") && file !== "CLAUDE.md";
+}
+
 export function parsePolicy(slug: string, source: string): Policy {
   const { data, content } = matter(source, {
     // Front matter is YAML. gray-matter would eval a `---js` block.
@@ -60,7 +66,7 @@ export async function listPolicies(): Promise<Policy[]> {
   cacheLife("max");
 
   const slugs = (await readdir(POLICIES_DIR))
-    .filter((file) => file.endsWith(".md"))
+    .filter(isPolicyFile)
     .map((file) => file.slice(0, -".md".length));
   const invalid = slugs.find((slug) => !isPolicySlug(slug));
   if (invalid !== undefined) {
