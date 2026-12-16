@@ -8,10 +8,11 @@ becomes a config-first monorepo, so keep code where it can move cleanly.
 
 Run from the repo root (pnpm workspace, pnpm only):
 
-- `pnpm check`: lint, format check, typecheck, tests and build; must pass
-  before every PR (CI runs the same)
+- `pnpm check`: lint, format check, typecheck, tests and build, then the
+  site's checks last; must pass before every PR (CI runs the same)
 - `pnpm test`: Vitest, once (`*.test.tsx` beside the file it tests)
 - `pnpm dev`: start the web app at http://localhost:3000
+- `pnpm dev:site`: start the public site (`apps/site`) at http://localhost:3001
 - `pnpm lint`: ESLint, zero warnings; also enforces the atomic layers and
   the config module
 - `pnpm format`: format everything with Prettier
@@ -60,6 +61,7 @@ apps/web/src/
 │   ├── organisms/        # page sections (site header, footer, settings card)
 │   └── templates/        # page skeletons with slots; no data
 └── lib/                  # non-UI code: config.ts, utils.ts
+apps/site/                # the public site (workbot-site): static, no data
 packages/                 # shared packages (none yet)
 ```
 
