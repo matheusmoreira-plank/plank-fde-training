@@ -65,6 +65,14 @@ describe("RequestsTable", () => {
     expect(html).toContain('href="/requests/new"');
     expect(html).not.toContain("<table");
   });
+
+  test("says no request matches when filters hid them all", () => {
+    const html = renderToStaticMarkup(<RequestsTable requests={[]} filtered />);
+
+    expect(html).toContain("No requests match these filters");
+    expect(html).toMatch(/href="\/requests"[^>]*>Clear filters</);
+    expect(html).not.toContain("No requests yet");
+  });
 });
 
 test("can leave the filed time out", () => {

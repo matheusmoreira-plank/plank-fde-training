@@ -2,8 +2,10 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import {
   countByStatus,
   createRequest,
+  filterRequests,
   getRequest,
   listRequests,
+  requestFilters,
   updateRequestStatus,
   workRequest,
 } from "@/lib/requests";
@@ -174,5 +176,54 @@ describe("updateRequestStatus", () => {
       undefined,
     );
     expect(await listRequests()).toEqual([before]);
+  });
+});
+
+describe("requestFilters", () => {
+  test("reads a team and a status", () => {
+    expect(requestFilters.parse({ team: "it", status: "done" })).toEqual({
+      team: "it",
+      status: "done",
+    });
+  });
+
+  test("ignores unknown values instead of failing", () => {
+    expect(requestFilters.parse({ team: "legal", status: "archived" })).toEqual(
+      { team: undefined, status: undefined },
+    );
+  });
+
+  test("ignores a repeated value", () => {
+    expect(requestFilters.parse({ team: ["it", "finance"] }).team).toBe(
+      undefined,
+    );
+  });
+
+  test("leaves missing filters unset", () => {
+    expect(requestFilters.parse({})).toEqual({});
+  });
+});
+
+describe("filterRequests", () => {
+  const list = [
+    { title: "A", team: "it", status: "open" },
+    { title: "B", team: "it", status: "done" },
+    { title: "C", team: "finance", status: "open" },
+  ] as const;
+  const titles = (filters: Parameters<typeof filterRequests>[1]) =>
+    filterRequests([...list], filters).map((request) => request.title);
+
+  test("keeps every request when no filter is set", () => {
+    expect(titles({})).toEqual(["A", "B", "C"]);
+  });
+
+  test("keeps the requests that match one filter", () => {
+    expect(titles({ team: "it" })).toEqual(["A", "B"]);
+    expect(titles({ status: "open" })).toEqual(["A", "C"]);
+  });
+
+  test("keeps the requests that match both filters", () => {
+    expect(titles({ team: "it", status: "open" })).toEqual(["A"]);
+    expect(titles({ team: "finance", status: "done" })).toEqual([]);
   });
 });
