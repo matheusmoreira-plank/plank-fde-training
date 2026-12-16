@@ -8,16 +8,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/atoms/table";
+import { FiledAt } from "@/components/molecules/filed-at";
 import { PriorityBadge } from "@/components/molecules/priority-badge";
 import { StatusBadge } from "@/components/molecules/status-badge";
 import { TEAM_LABELS, type WorkRequest } from "@/lib/requests";
-
-// Filed times render on the server, so they're shown in UTC and say so.
-const filedAt = new Intl.DateTimeFormat("en-GB", {
-  dateStyle: "medium",
-  timeStyle: "short",
-  timeZone: "UTC",
-});
 
 export type RequestsTableProps = {
   requests: WorkRequest[];
@@ -71,9 +65,7 @@ export function RequestsTable({
             </TableCell>
             {showFiledAt && (
               <TableCell className="text-right text-muted-foreground">
-                <time dateTime={request.createdAt}>
-                  {filedAt.format(new Date(request.createdAt))}
-                </time>
+                <FiledAt createdAt={request.createdAt} />
               </TableCell>
             )}
           </TableRow>
