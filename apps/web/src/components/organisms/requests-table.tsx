@@ -54,7 +54,12 @@ export function RequestsTable({
         {requests.map((request) => (
           <TableRow key={request.id}>
             <TableCell className="max-w-64 truncate font-medium">
-              {request.title}
+              <Link
+                href={`/requests/${request.id}`}
+                className="underline-offset-4 hover:underline"
+              >
+                {request.title}
+              </Link>
             </TableCell>
             <TableCell>{TEAM_LABELS[request.team]}</TableCell>
             <TableCell>
