@@ -37,6 +37,27 @@ describe("RequestsTable", () => {
     expect(html).toContain('dateTime="2026-12-15T21:20:00.000Z"');
   });
 
+  test("links each title to its detail page", () => {
+    const html = renderToStaticMarkup(
+      <RequestsTable
+        requests={[
+          request({ title: "Newest" }),
+          request({
+            id: "7d2f3e4a-1b2c-4d3e-8f90-123456789abc",
+            title: "Older",
+          }),
+        ]}
+      />,
+    );
+
+    expect(html).toMatch(
+      /<a [^>]*href="\/requests\/6c1f2e4a-1b2c-4d3e-8f90-123456789abc"[^>]*>Newest<\/a>/,
+    );
+    expect(html).toMatch(
+      /<a [^>]*href="\/requests\/7d2f3e4a-1b2c-4d3e-8f90-123456789abc"[^>]*>Older<\/a>/,
+    );
+  });
+
   test("shows an empty state that links to the form", () => {
     const html = renderToStaticMarkup(<RequestsTable requests={[]} />);
 
