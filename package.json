@@ -3,6 +3,7 @@
   "private": true,
   "scripts": {
     "dev": "pnpm --filter web dev",
+    "dev:site": "pnpm --filter workbot-site dev",
     "build": "pnpm --filter web build",
     "start": "pnpm --filter web start",
     "lint": "pnpm --filter web lint",
@@ -10,7 +11,7 @@
     "format:check": "prettier --check .",
     "typecheck": "pnpm --filter web typecheck",
     "test": "pnpm --filter web test",
-    "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm build"
+    "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm build && pnpm --filter workbot-site check"
   },
   "packageManager": "pnpm@12.5.1",
   "devDependencies": {
