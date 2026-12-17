@@ -8,9 +8,12 @@ import { z } from "zod";
 // the tests pass the in-memory database. Read-only access is enforced by
 // that connection, in the database, not by anything this server says.
 
+// Runs one statement and returns its rows. Given maxRows, it may stop
+// reading after that many, so a large result never fills the memory.
 export type Query = (
   text: string,
   params?: unknown[],
+  maxRows?: number,
 ) => Promise<Record<string, unknown>[]>;
 
 const MAX_ROWS = 100;
@@ -64,7 +67,7 @@ export function databaseServer(query: Query): McpServer {
     "query",
     {
       title: "Run a read-only SQL query",
-      description: `Runs one SQL statement on WorkBot's Postgres database and returns up to ${MAX_ROWS} rows as JSON. The connection is read-only, so the database rejects any write. ${ROWS_ARE_DATA}`,
+      description: `Runs one SQL statement on WorkBot's Postgres database and returns up to ${MAX_ROWS} rows as JSON. truncated is true when there were more: narrow the query with a where clause, an aggregate or a limit. The connection is read-only, so the database rejects any write. ${ROWS_ARE_DATA}`,
       inputSchema: {
         sql: z
           .string()
@@ -77,9 +80,9 @@ export function databaseServer(query: Query): McpServer {
     },
     ({ sql }) =>
       respond(async () => {
-        const rows = await query(sql);
+        // One row past the limit tells whether there were more.
+        const rows = await query(sql, [], MAX_ROWS + 1);
         return {
-          rowCount: rows.length,
           rows: rows.slice(0, MAX_ROWS),
           truncated: rows.length > MAX_ROWS,
         };

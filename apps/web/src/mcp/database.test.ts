@@ -65,7 +65,6 @@ describe("query", () => {
     });
 
     expect(result).toEqual({
-      rowCount: 2,
       rows: [
         { team: "finance", count: 1 },
         { team: "it", count: 2 },
@@ -74,14 +73,32 @@ describe("query", () => {
     });
   });
 
-  test("returns at most 100 rows and says how many there were", async () => {
+  test("returns at most 100 rows and says there were more", async () => {
     const result = await callJson("query", {
       sql: "select n from generate_series(1, 150) as n",
     });
 
     expect(result.rows).toHaveLength(100);
-    expect(result.rowCount).toBe(150);
+    expect(result.rows.at(-1)).toEqual({ n: 100 });
     expect(result.truncated).toBe(true);
+  });
+
+  test("asks the database for 101 rows at most, so it can stop reading", async () => {
+    const asked: (number | undefined)[] = [];
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await databaseServer(async (_text, _params, maxRows) => {
+      asked.push(maxRows);
+      return [];
+    }).connect(serverSide);
+    const client = new Client({ name: "test", version: "1.0.0" });
+    await client.connect(clientSide);
+
+    await client.callTool({
+      name: "query",
+      arguments: { sql: "select * from requests" },
+    });
+
+    expect(asked).toEqual([101]);
   });
 
   test("returns a database error as a result the model can read", async () => {

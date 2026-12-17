@@ -19,25 +19,36 @@ if (!url?.startsWith("postgres://") && !url?.startsWith("postgresql://")) {
 const sql = postgres(url, {
   max: 1,
   connect_timeout: 10,
-  // Postgres itself refuses writes on this connection, and stops a query
+  // Postgres itself refuses writes on this connection, and stops a statement
   // after 10 seconds, whatever SQL the model sends.
   connection: {
     application_name: "workbot-mcp-database",
     default_transaction_read_only: true,
     statement_timeout: 10_000,
   },
+  // A backstop for a server or network that stops answering. Cursors don't
+  // count toward it, so statement_timeout is the limit that holds for them.
+  query_timeout: 15,
   onnotice: () => {},
 });
 
-// Each call also runs in its own read-only transaction, so a SET that turns
-// the session default off can't let a later call write. simple: false keeps
-// each call to one statement.
-function query(text: string, params: unknown[] = []) {
-  return sql.begin("read only", (tx) =>
-    tx.unsafe(text, params as postgres.ParameterOrJSON<never>[], {
-      simple: false,
-    }),
-  );
+// Each call runs in its own read-only transaction, which starts with
+// reset all: any SET an earlier call made, such as lifting the timeout or
+// the read-only default, goes back to the options above. simple: false keeps
+// the model's SQL to one statement, and given maxRows, a cursor reads only
+// that many rows instead of the whole result.
+function query(text: string, params: unknown[] = [], maxRows?: number) {
+  return sql.begin("read only", async (tx) => {
+    await tx.unsafe("reset all", [], { simple: false });
+    const pending = tx.unsafe(
+      text,
+      params as postgres.ParameterOrJSON<never>[],
+      { simple: false },
+    );
+    if (maxRows === undefined) return await pending;
+    for await (const rows of pending.cursor(maxRows)) return rows;
+    return [];
+  });
 }
 
 databaseServer(query)
