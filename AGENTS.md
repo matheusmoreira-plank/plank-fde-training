@@ -33,9 +33,11 @@ Claude Code tools in `.claude/`: the skills `/component <Name> [layer]`,
 runs the `bug-hunter`, `performance-reviewer` and `security-reviewer`
 agents in parallel, and a hook in `settings.json` that runs Prettier on
 every file Claude edits. `.mcp.json` connects the Linear, GitHub and Figma
-MCP servers (sign in with `/mcp`) and WorkBot's own `database` server, which
+MCP servers (sign in with `/mcp`) and WorkBot's own servers: `database`
 reads the Postgres in `DATABASE_URL` through a read-only connection
-(`apps/web/mcp/database.ts`). `docs/backlog.md` holds the tickets
+(`apps/web/mcp/database.ts`), and `posthog` reads the analytics events with
+`POSTHOG_PROJECT_ID` and `POSTHOG_PERSONAL_KEY` (`apps/web/mcp/posthog.ts`),
+both from `apps/web/.env.local`. `docs/backlog.md` holds the tickets
 with their acceptance criteria. Folder-level `CLAUDE.md` files hold the
 rules for one folder, and Claude Code loads each one only when it works
 there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
