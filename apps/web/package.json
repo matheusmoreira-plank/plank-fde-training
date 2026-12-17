@@ -11,11 +11,13 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
     "gray-matter": "^4.0.3",
     "lucide-react": "^1.91.0",
     "next": "16.5.1",
+    "postgres": "^4.3.0",
     "radix-ui": "^1.8.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",

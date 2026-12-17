@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "vitest";
+import { query } from "@/lib/db";
 import { GET, POST } from "./route";
 import {
   createRequestResponse,
@@ -16,8 +17,8 @@ function post(body: string) {
   );
 }
 
-beforeEach(() => {
-  (globalThis as { __workbotRequests?: unknown[] }).__workbotRequests = [];
+beforeEach(async () => {
+  await query("delete from requests");
 });
 
 describe("/api/requests", () => {
