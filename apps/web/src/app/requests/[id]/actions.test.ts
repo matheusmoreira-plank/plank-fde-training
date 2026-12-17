@@ -1,6 +1,7 @@
 import { refresh } from "next/cache";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { setStatus } from "@/app/requests/[id]/actions";
+import { track } from "@/lib/analytics";
 import { query } from "@/lib/db";
 import { createRequest, getRequest, listRequests } from "@/lib/requests";
 
@@ -17,9 +18,13 @@ async function filed() {
   return result.request;
 }
 
+// track() posts to PostHog after a real response, which a test doesn't have.
+vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
+
 beforeEach(async () => {
   await query("delete from requests");
   vi.mocked(refresh).mockReset();
+  vi.mocked(track).mockClear();
 });
 
 describe("setStatus", () => {
@@ -35,6 +40,10 @@ describe("setStatus", () => {
 
     expect(refresh).toHaveBeenCalledOnce();
     expect((await atRefresh)?.status).toBe("done");
+    expect(track).toHaveBeenCalledExactlyOnceWith("request_status_changed", {
+      requestId: id,
+      status: "done",
+    });
   });
 
   test.each([
@@ -46,6 +55,7 @@ describe("setStatus", () => {
     await setStatus(pickId(request.id), status);
 
     expect(refresh).not.toHaveBeenCalled();
+    expect(track).not.toHaveBeenCalled();
     expect((await listRequests())[0].status).toBe("open");
   });
 });

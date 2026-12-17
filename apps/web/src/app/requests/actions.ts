@@ -5,6 +5,7 @@ import type {
   RequestFormState,
   RequestFormValues,
 } from "@/components/organisms/request-form";
+import { track } from "@/lib/analytics";
 import { createRequest } from "@/lib/requests";
 
 export async function submitRequest(
@@ -22,6 +23,13 @@ export async function submitRequest(
   if (!result.ok) {
     return { errors: result.errors, values };
   }
+
+  const { request } = result;
+  await track("request_submitted", {
+    requestId: request.id,
+    team: request.team,
+    priority: request.priority,
+  });
 
   // redirect throws, so nothing after it runs.
   redirect("/requests");
