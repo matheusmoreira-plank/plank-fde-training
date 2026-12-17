@@ -33,6 +33,17 @@ export async function query<T extends Row = Row>(
   return (await database.query(text, params)) as T[];
 }
 
+// For the health check: true when the database answers select 1.
+export async function isDatabaseReachable(): Promise<boolean> {
+  try {
+    await query("select 1");
+    return true;
+  } catch (error) {
+    console.error("The database is unreachable.", error);
+    return false;
+  }
+}
+
 function open(): Promise<Database> {
   if (!store.__workbotDatabase) {
     const opening = connect(config.databaseUrl);
