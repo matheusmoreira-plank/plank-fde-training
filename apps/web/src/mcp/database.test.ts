@@ -1,0 +1,187 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { beforeEach, describe, expect, test } from "vitest";
+import { query } from "@/lib/db";
+import { createRequest } from "@/lib/requests";
+import { databaseServer } from "@/mcp/database";
+
+// The server runs in process over the in-memory database, and the SDK's
+// Client calls it the way Claude Code would.
+
+async function connect() {
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await databaseServer(query).connect(serverSide);
+  const client = new Client({ name: "test", version: "1.0.0" });
+  await client.connect(clientSide);
+  return client;
+}
+
+type TextResult = {
+  content: { type: string; text: string }[];
+  isError?: boolean;
+};
+
+async function call(name: string, args: Record<string, unknown> = {}) {
+  const client = await connect();
+  const result = (await client.callTool({
+    name,
+    arguments: args,
+  })) as TextResult;
+  return { isError: result.isError ?? false, text: result.content[0].text };
+}
+
+async function callJson(name: string, args: Record<string, unknown> = {}) {
+  const { isError, text } = await call(name, args);
+  expect(isError).toBe(false);
+  return JSON.parse(text);
+}
+
+beforeEach(async () => {
+  await query("delete from requests");
+  await createRequest({ title: "Refund", team: "finance", priority: "high" });
+  await createRequest({ title: "VPN access", team: "it" });
+  await createRequest({ title: "Laptop", team: "it" });
+});
+
+test("offers the 3 tools, all read-only, and the tables resource", async () => {
+  const client = await connect();
+
+  const { tools } = await client.listTools();
+  const { resources } = await client.listResources();
+
+  expect(tools.map((tool) => tool.name).toSorted()).toEqual([
+    "describe-table",
+    "query",
+    "schema",
+  ]);
+  expect(tools.every((tool) => tool.annotations?.readOnlyHint)).toBe(true);
+  expect(resources.map((resource) => resource.uri)).toEqual(["db://tables"]);
+});
+
+describe("query", () => {
+  test("runs the SQL and returns the rows", async () => {
+    const result = await callJson("query", {
+      sql: "select team, count(*)::int as count from requests group by team order by team",
+    });
+
+    expect(result).toEqual({
+      rowCount: 2,
+      rows: [
+        { team: "finance", count: 1 },
+        { team: "it", count: 2 },
+      ],
+      truncated: false,
+    });
+  });
+
+  test("returns at most 100 rows and says how many there were", async () => {
+    const result = await callJson("query", {
+      sql: "select n from generate_series(1, 150) as n",
+    });
+
+    expect(result.rows).toHaveLength(100);
+    expect(result.rowCount).toBe(150);
+    expect(result.truncated).toBe(true);
+  });
+
+  test("returns a database error as a result the model can read", async () => {
+    const result = await call("query", { sql: "select * from no_such_table" });
+
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("no_such_table");
+  });
+});
+
+test("schema returns the columns and constraints of each table", async () => {
+  const { tables } = await callJson("schema");
+
+  expect(tables.map((table: { name: string }) => table.name)).toEqual([
+    "requests",
+  ]);
+  const [requests] = tables;
+  expect(requests.columns[0]).toMatchObject({
+    name: "id",
+    type: "uuid",
+    nullable: false,
+    default: "gen_random_uuid()",
+  });
+  // An identity column has no column_default, so the server spells it out.
+  expect(requests.columns[1]).toMatchObject({
+    name: "seq",
+    default: "generated always as identity",
+  });
+  expect(requests.constraints).toContainEqual({
+    name: "requests_pkey",
+    type: "primary key",
+    definition: "PRIMARY KEY (id)",
+  });
+  expect(
+    requests.constraints.filter(
+      (constraint: { type: string }) => constraint.type === "check",
+    ),
+  ).toHaveLength(3);
+});
+
+describe("describe-table", () => {
+  test("returns the columns, the row count and up to 5 sample rows", async () => {
+    for (let i = 0; i < 4; i++) {
+      await createRequest({ title: `Extra ${i}`, team: "people" });
+    }
+
+    const result = await callJson("describe-table", { table: "requests" });
+
+    expect(result.table).toBe("requests");
+    expect(
+      result.columns.map((column: { name: string }) => column.name),
+    ).toEqual([
+      "id",
+      "seq",
+      "title",
+      "details",
+      "team",
+      "priority",
+      "status",
+      "created_at",
+    ]);
+    expect(result.rowCount).toBe(7);
+    expect(result.sampleRows).toHaveLength(5);
+    expect(result.sampleRows[0]).toHaveProperty("title");
+  });
+
+  test("refuses a name that isn't a table before it reaches the SQL", async () => {
+    const result = await call("describe-table", {
+      table: 'requests"; delete from requests; --',
+    });
+
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("Tables: requests.");
+    expect(await query("select count(*)::int as count from requests")).toEqual([
+      { count: 3 },
+    ]);
+  });
+});
+
+test("the tables resource lists each table with its columns", async () => {
+  const client = await connect();
+
+  const { contents } = await client.readResource({ uri: "db://tables" });
+
+  const [content] = contents;
+  expect(content.mimeType).toBe("application/json");
+  const { tables } = JSON.parse("text" in content ? content.text : "");
+  expect(tables).toEqual([
+    {
+      name: "requests",
+      columns: [
+        "id uuid",
+        "seq bigint",
+        "title text",
+        "details text",
+        "team text",
+        "priority text",
+        "status text",
+        "created_at timestamp with time zone",
+      ],
+    },
+  ]);
+});
