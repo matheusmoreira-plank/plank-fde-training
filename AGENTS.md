@@ -61,6 +61,10 @@ there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
   in the SQL, and parse every row through its Zod schema. Change the schema by
   adding a statement at the end of `src/lib/schema.ts`, never by editing one.
   Components import the request model from `src/lib/request-model.ts`.
+- **Analytics from the server.** Record events with `track`, `trackView` or
+  `<Track>` from `src/lib/analytics.tsx`, which post to PostHog after the
+  response. Name events in snake_case, add them to `FUNNEL_EVENTS`, and give
+  them properties that name records (`requestId`, `team`), never a person.
 - **Theme tokens, not raw colors.** Style with Tailwind using the tokens in
   `globals.css` (`bg-background`, `text-muted-foreground`, ...).
 - TypeScript strict; no `any`. Import with the `@/` alias, not `../../`.
