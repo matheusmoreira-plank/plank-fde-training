@@ -31,22 +31,22 @@ const eventsPage = z.object({
   ),
 });
 const definitionsPage = z.object({
+  next: z.string().nullish(),
   results: z.array(
     z.object({ name: z.string(), last_seen_at: z.string().nullable() }),
   ),
 });
 
 const MAX_EVENTS = 100;
+// Event definitions come 200 to a page. 10 pages hold 2000 event names.
+const DEFINITIONS_PER_PAGE = 200;
+const MAX_DEFINITION_PAGES = 10;
 
 export function posthogServer(api: PostHogApi): McpServer {
   const server = new McpServer({ name: "workbot-posthog", version: "1.0.0" });
   const send = api.fetch ?? fetch;
 
-  async function get<T extends z.ZodType>(
-    path: string,
-    params: Record<string, string>,
-    schema: T,
-  ): Promise<z.infer<T>> {
+  function projectUrl(path: string, params: Record<string, string>): URL {
     const url = new URL(
       `/api/projects/${encodeURIComponent(api.projectId)}/${path}/`,
       api.host,
@@ -54,6 +54,19 @@ export function posthogServer(api: PostHogApi): McpServer {
     for (const [name, value] of Object.entries(params)) {
       url.searchParams.set(name, value);
     }
+    return url;
+  }
+
+  async function get<T extends z.ZodType>(
+    url: URL,
+    schema: T,
+  ): Promise<z.infer<T>> {
+    // The personal key goes only to the API host, also when PostHog's
+    // answer names the next page.
+    if (url.origin !== new URL(api.host).origin) {
+      throw new Error(`Refused to send the personal key to ${url.origin}.`);
+    }
+    const path = url.pathname;
     const response = await send(url, {
       headers: { Authorization: `Bearer ${api.personalKey}` },
     });
@@ -77,13 +90,12 @@ export function posthogServer(api: PostHogApi): McpServer {
     limit: number;
   }) {
     const { results } = await get(
-      "events",
-      {
+      projectUrl("events", {
         after: minutesAgo(filters.minutes),
         limit: String(filters.limit),
         ...(filters.event && { event: filters.event }),
         ...(filters.distinctId && { distinct_id: filters.distinctId }),
-      },
+      }),
       eventsPage,
     );
     return results.map((event) => ({
@@ -128,20 +140,30 @@ export function posthogServer(api: PostHogApi): McpServer {
     {
       title: "Event definitions",
       description:
-        "Lists every event name the PostHog project has seen, and when each was last seen.",
+        "Lists every event name the PostHog project has seen, and when each was last seen, up to 2000 names. truncated is true when there are more.",
       annotations: { readOnlyHint: true },
     },
     () =>
       respond(async () => {
-        const { results } = await get(
-          "event_definitions",
-          { limit: "200" },
-          definitionsPage,
-        );
-        return results.map((definition) => ({
-          name: definition.name,
-          lastSeenAt: definition.last_seen_at,
-        }));
+        const definitions: { name: string; lastSeenAt: string | null }[] = [];
+        let next: URL | undefined = projectUrl("event_definitions", {
+          limit: String(DEFINITIONS_PER_PAGE),
+        });
+        for (let page = 0; next && page < MAX_DEFINITION_PAGES; page++) {
+          const answer: z.infer<typeof definitionsPage> = await get(
+            next,
+            definitionsPage,
+          );
+          for (const definition of answer.results) {
+            definitions.push({
+              name: definition.name,
+              lastSeenAt: definition.last_seen_at,
+            });
+          }
+          next = answer.next ? new URL(answer.next) : undefined;
+        }
+        // truncated: PostHog has more names than the pages read here.
+        return { definitions, truncated: next !== undefined };
       }),
   );
 

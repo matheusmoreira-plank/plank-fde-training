@@ -7,6 +7,8 @@ import { posthogServer } from "@/mcp/posthog";
 // gives it, so the test checks the URLs the server builds and the shape it
 // returns without a network.
 let answer: { status: number; body: unknown };
+// Answers for the next calls, in order, before falling back to answer.
+const queue: { status: number; body: unknown }[] = [];
 const requests: { url: URL; headers: Headers }[] = [];
 const fakeFetch = vi.fn(
   async (input: URL | RequestInfo, init?: RequestInit) => {
@@ -14,7 +16,8 @@ const fakeFetch = vi.fn(
       url: new URL(String(input)),
       headers: new Headers(init?.headers),
     });
-    return new Response(JSON.stringify(answer.body), { status: answer.status });
+    const { status, body } = queue.shift() ?? answer;
+    return new Response(JSON.stringify(body), { status });
   },
 ) as unknown as typeof fetch;
 
@@ -53,6 +56,7 @@ const submitted = {
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
   requests.length = 0;
+  queue.length = 0;
   answer = { status: 200, body: { results: [] } };
 });
 
@@ -149,38 +153,93 @@ describe("get-events", () => {
 
     expect(result.isError).toBe(true);
     expect(result.text).toContain(
-      "PostHog's answer from events had an unexpected shape",
+      "PostHog's answer from /api/projects/4821/events/ had an unexpected shape",
     );
     expect(result.text).toContain("results");
   });
 });
 
-test("get-event-definitions lists each event name with when it was last seen", async () => {
-  answer = {
+describe("get-event-definitions", () => {
+  const definition = (name: string) => ({
+    id: name,
+    name,
+    last_seen_at: "2026-12-17T17:58:30Z",
+  });
+  const page = (next: string | null, names: string[]) => ({
     status: 200,
-    body: {
-      count: 2,
-      results: [
-        {
-          id: "a1",
-          name: "request_submitted",
-          last_seen_at: "2026-12-17T17:58:30Z",
-        },
-        { id: "a2", name: "request_viewed", last_seen_at: null },
+    body: { count: 3, next, results: names.map(definition) },
+  });
+  const nextPage = (offset: number) =>
+    `https://eu.posthog.com/api/projects/4821/event_definitions/?limit=200&offset=${offset}`;
+
+  test("lists each event name with when it was last seen", async () => {
+    answer = {
+      status: 200,
+      body: {
+        count: 2,
+        next: null,
+        results: [
+          definition("request_submitted"),
+          { ...definition("request_viewed"), last_seen_at: null },
+        ],
+      },
+    };
+
+    const { text } = await call("get-event-definitions");
+
+    const { url } = requests[0];
+    expect(url.origin + url.pathname).toBe(
+      "https://eu.posthog.com/api/projects/4821/event_definitions/",
+    );
+    expect(url.searchParams.get("limit")).toBe("200");
+    expect(JSON.parse(text)).toEqual({
+      definitions: [
+        { name: "request_submitted", lastSeenAt: "2026-12-17T17:58:30Z" },
+        { name: "request_viewed", lastSeenAt: null },
       ],
-    },
-  };
+      truncated: false,
+    });
+  });
 
-  const { text } = await call("get-event-definitions");
+  test("follows PostHog's next pages until the last", async () => {
+    queue.push(
+      page(nextPage(200), ["request_form_viewed"]),
+      page(nextPage(400), ["request_submitted"]),
+      page(null, ["request_viewed"]),
+    );
 
-  const { url } = requests[0];
-  expect(url.origin + url.pathname).toBe(
-    "https://eu.posthog.com/api/projects/4821/event_definitions/",
-  );
-  expect(JSON.parse(text)).toEqual([
-    { name: "request_submitted", lastSeenAt: "2026-12-17T17:58:30Z" },
-    { name: "request_viewed", lastSeenAt: null },
-  ]);
+    const { text } = await call("get-event-definitions");
+
+    expect(requests.map(({ url }) => url.searchParams.get("offset"))).toEqual([
+      null,
+      "200",
+      "400",
+    ]);
+    expect(
+      JSON.parse(text).definitions.map((d: { name: string }) => d.name),
+    ).toEqual(["request_form_viewed", "request_submitted", "request_viewed"]);
+  });
+
+  test("stops after 10 pages and says there are more", async () => {
+    answer = page(nextPage(200), ["request_viewed"]);
+
+    const { text } = await call("get-event-definitions");
+
+    expect(requests).toHaveLength(10);
+    expect(JSON.parse(text)).toMatchObject({ truncated: true });
+  });
+
+  test("never sends the key to a next page on another host", async () => {
+    queue.push(page("https://evil.example/steal?offset=200", ["a"]));
+
+    const result = await call("get-event-definitions");
+
+    expect(result.isError).toBe(true);
+    expect(result.text).toBe(
+      "Refused to send the personal key to https://evil.example.",
+    );
+    expect(requests).toHaveLength(1);
+  });
 });
 
 describe("check-event-fired", () => {
