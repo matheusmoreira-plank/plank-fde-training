@@ -1,5 +1,5 @@
 import { cookies, headers } from "next/headers";
-import { after } from "next/server";
+import { after, connection } from "next/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { config } from "@/lib/config";
 import { track, trackView } from "@/lib/analytics";
@@ -13,6 +13,7 @@ let requestHeaders = new Headers();
 
 vi.mock("next/server", () => ({
   after: vi.fn((callback: () => Promise<void>) => pending.push(callback)),
+  connection: vi.fn(async () => {}),
 }));
 vi.mock("next/headers", () => ({
   headers: vi.fn(async () => requestHeaders),
@@ -37,6 +38,7 @@ beforeEach(() => {
   fetchMock.mockClear();
   vi.stubGlobal("fetch", fetchMock);
   vi.mocked(after).mockClear();
+  vi.mocked(connection).mockClear();
   vi.mocked(cookies).mockClear();
 });
 
@@ -73,6 +75,19 @@ describe("track", () => {
       },
       timestamp: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T.*Z$/),
     });
+  });
+
+  test("waits for a real request before it reads the cookie or the clock", async () => {
+    // A prerender, such as a prefetch of the page's shell, never gets past
+    // connection().
+    vi.mocked(connection).mockReturnValueOnce(new Promise(() => {}));
+
+    void track("request_form_viewed");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    expect(connection).toHaveBeenCalledOnce();
+    expect(cookies).not.toHaveBeenCalled();
+    expect(after).not.toHaveBeenCalled();
   });
 
   test("does nothing without a POSTHOG_KEY", async () => {

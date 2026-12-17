@@ -1,5 +1,5 @@
 import { cookies, headers } from "next/headers";
-import { after } from "next/server";
+import { after, connection } from "next/server";
 import { Suspense } from "react";
 import { config } from "@/lib/config";
 import { isVisitorId, VISITOR_COOKIE } from "@/lib/visitor";
@@ -28,6 +28,12 @@ export async function track(
 ): Promise<void> {
   const { key, host } = config.posthog;
   if (!key) return;
+
+  // Only a real request counts. Partial Prefetching renders a page's shell
+  // with the visitor's cookies, so a link to the form would otherwise count
+  // a view nobody made, and read the clock while prerendering. connection()
+  // stops prerendering here.
+  await connection();
 
   // A Server Component can't read cookies inside after(), so the id is read
   // here. A request that skipped the proxy has no id, so it gets a new one.
