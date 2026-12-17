@@ -1,13 +1,15 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import {
   countByStatus,
-  createRequest,
   filterRequests,
+  requestFilters,
+  workRequest,
+} from "@/lib/request-model";
+import {
+  createRequest,
   getRequest,
   listRequests,
-  requestFilters,
   updateRequestStatus,
-  workRequest,
 } from "@/lib/requests";
 
 const store = globalThis as typeof globalThis & {

@@ -9,7 +9,7 @@ import {
 } from "@/components/atoms/table";
 import { CalendarDate } from "@/components/molecules/calendar-date";
 import type { PolicySummary } from "@/lib/policies";
-import { TEAM_LABELS } from "@/lib/requests";
+import { TEAM_LABELS } from "@/lib/request-model";
 
 export function PoliciesTable({ policies }: { policies: PolicySummary[] }) {
   return (

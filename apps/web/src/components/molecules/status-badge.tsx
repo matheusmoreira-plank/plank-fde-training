@@ -1,6 +1,6 @@
 import type { ComponentProps } from "react";
 import { Badge } from "@/components/atoms/badge";
-import { STATUS_LABELS, type Status } from "@/lib/requests";
+import { STATUS_LABELS, type Status } from "@/lib/request-model";
 
 const variants = {
   open: "default",

@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import { RequestDetail } from "@/components/organisms/request-detail";
-import type { WorkRequest } from "@/lib/requests";
+import type { WorkRequest } from "@/lib/request-model";
 
 const request = (overrides: Partial<WorkRequest>): WorkRequest => ({
   id: "6c1f2e4a-1b2c-4d3e-8f90-123456789abc",

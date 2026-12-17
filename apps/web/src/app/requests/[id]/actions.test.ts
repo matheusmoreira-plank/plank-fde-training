@@ -1,7 +1,8 @@
 import { refresh } from "next/cache";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { setStatus } from "@/app/requests/[id]/actions";
-import { createRequest, listRequests, type WorkRequest } from "@/lib/requests";
+import type { WorkRequest } from "@/lib/request-model";
+import { createRequest, listRequests } from "@/lib/requests";
 
 // refresh() only works inside a Server Action that Next.js runs. The store
 // still needs the real io().
