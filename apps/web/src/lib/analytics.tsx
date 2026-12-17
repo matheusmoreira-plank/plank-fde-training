@@ -1,0 +1,99 @@
+import { cookies, headers } from "next/headers";
+import { after } from "next/server";
+import { Suspense } from "react";
+import { config } from "@/lib/config";
+import { isVisitorId, VISITOR_COOKIE } from "@/lib/visitor";
+
+// Product analytics for the intake funnel, sent to PostHog from the server.
+// Event names are snake_case, and properties name records, such as requestId
+// and team, never a person. The visitor's id is the random one in the
+// visitor cookie (src/proxy.ts).
+
+// The funnel, in order.
+export const FUNNEL_EVENTS = [
+  "request_form_viewed",
+  "request_submitted",
+  "request_viewed",
+  "request_status_changed",
+] as const;
+
+export type FunnelEvent = (typeof FUNNEL_EVENTS)[number];
+export type EventProperties = Record<string, string | number | boolean>;
+
+// Posts the event to PostHog's capture endpoint after the response is sent,
+// so the page never waits for PostHog. Without POSTHOG_KEY it does nothing.
+export async function track(
+  event: FunnelEvent,
+  properties: EventProperties = {},
+): Promise<void> {
+  const { key, host } = config.posthog;
+  if (!key) return;
+
+  // A Server Component can't read cookies inside after(), so the id is read
+  // here. A request that skipped the proxy has no id, so it gets a new one.
+  const cookie = (await cookies()).get(VISITOR_COOKIE)?.value;
+  const distinctId = isVisitorId(cookie) ? cookie : crypto.randomUUID();
+  const timestamp = new Date().toISOString();
+
+  after(async () => {
+    try {
+      const response = await fetch(new URL("/i/v0/e/", host), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          api_key: key,
+          event,
+          distinct_id: distinctId,
+          // No person profile: the id stands for a browser, not a person.
+          properties: { ...properties, $process_person_profile: false },
+          timestamp,
+        }),
+      });
+      if (!response.ok) {
+        console.error(`PostHog answered ${response.status} to ${event}.`);
+      }
+    } catch (error) {
+      console.error(`PostHog did not receive ${event}.`, error);
+    }
+  });
+}
+
+// Records that someone opened a page. A Server Action that calls refresh()
+// renders the page again inside the action's own request, which Next.js
+// marks with the Next-Action header, and that is not a new view.
+export async function trackView(
+  event: FunnelEvent,
+  properties: EventProperties = {},
+): Promise<void> {
+  if (!config.posthog.key) return;
+  if ((await headers()).has("next-action")) return;
+  await track(event, properties);
+}
+
+// Records a page view. With Cache Components, reading cookies is
+// request-time work, so it runs inside its own Suspense boundary and the
+// page around it still prerenders.
+export function Track({
+  event,
+  properties,
+}: {
+  event: FunnelEvent;
+  properties?: EventProperties;
+}) {
+  return (
+    <Suspense fallback={null}>
+      <Capture event={event} properties={properties} />
+    </Suspense>
+  );
+}
+
+async function Capture({
+  event,
+  properties,
+}: {
+  event: FunnelEvent;
+  properties?: EventProperties;
+}) {
+  await trackView(event, properties);
+  return null;
+}
