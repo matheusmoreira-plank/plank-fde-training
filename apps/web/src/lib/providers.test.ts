@@ -691,6 +691,31 @@ describe("the tool loop", () => {
     ]);
   });
 
+  test("anthropic keeps the billed usage when a later request fails", async () => {
+    const { fetch } = fakeFetch(
+      () => serverSentEvents(claude([multiply], "tool_use")),
+      () =>
+        Response.json(
+          {
+            type: "error",
+            error: { type: "invalid_request_error", message: "Bad request." },
+          },
+          { status: 400 },
+        ),
+    );
+
+    await expect(
+      anthropic({ apiKey: "test", fetch }).stream(
+        { ...completion, tools },
+        quiet,
+      ),
+    ).rejects.toMatchObject({
+      name: "UnansweredError",
+      message: expect.stringContaining("Bad request."),
+      usage: [{ inputTokens: 50, outputTokens: 20 }],
+    });
+  });
+
   test("anthropic runs nothing from a reply cut off inside a tool call", async () => {
     const { fetch, sent } = fakeFetch(() =>
       serverSentEvents(
@@ -852,6 +877,22 @@ describe("the tool loop", () => {
       functionCall,
       { type: "function_call_output", call_id: "call_1", output: "7006652" },
     ]);
+  });
+
+  test("openai keeps the billed usage when a later request fails", async () => {
+    const { fetch } = fakeFetch(
+      () => serverSentEvents(gpt("completed", [reasoning, functionCall])),
+      () =>
+        Response.json({ error: { message: "Bad request." } }, { status: 400 }),
+    );
+
+    await expect(
+      openai({ apiKey: "test", fetch }).stream({ ...completion, tools }, quiet),
+    ).rejects.toMatchObject({
+      name: "UnansweredError",
+      message: expect.stringContaining("Bad request."),
+      usage: [{ inputTokens: 60, outputTokens: 15 }],
+    });
   });
 
   test("openai runs nothing from a reply cut off inside a function call", async () => {
