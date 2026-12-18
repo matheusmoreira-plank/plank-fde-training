@@ -176,10 +176,6 @@ async function ask(text: string): Promise<void> {
   }
 }
 
-const prompt = () => {
-  if (interactive) process.stdout.write("\nyou › ");
-};
-
 // The loop awaits each reply before it reads the next line, so WorkBot
 // answers in order, typed or piped.
 async function chat(): Promise<void> {
@@ -188,10 +184,19 @@ async function chat(): Promise<void> {
       `WorkBot on ${session.provider.name} ${session.model}. /help lists the commands.`,
     );
   }
+  // In a terminal, readline echoes what is typed and draws the prompt, so
+  // line editing redraws it. Piped input gets neither.
   const lines = createInterface({
     input: process.stdin,
+    ...(interactive && { output: process.stdout }),
     terminal: interactive,
   });
+  lines.setPrompt("you › ");
+  const prompt = () => {
+    if (!interactive) return;
+    process.stdout.write("\n");
+    lines.prompt();
+  };
   prompt();
   for await (const line of lines) {
     const text = line.trim();
