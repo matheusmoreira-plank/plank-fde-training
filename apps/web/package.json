@@ -9,7 +9,7 @@
     "lint": "eslint --max-warnings 0",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
-    "test:live": "vitest run --config vitest.live.config.ts",
+    "test:live": "vitest run --config vitest.live.config.mts",
     "chat": "node --env-file-if-exists=.env.local --import tsx cli/chat.ts"
   },
   "dependencies": {
