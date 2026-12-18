@@ -2,6 +2,15 @@
   "mcpServers": {
     "linear": { "type": "http", "url": "https://mcp.linear.app/mcp" },
     "github": { "type": "http", "url": "https://api.githubcopilot.com/mcp/" },
-    "figma": { "type": "http", "url": "https://mcp.figma.com/mcp" }
+    "figma": { "type": "http", "url": "https://mcp.figma.com/mcp" },
+    "database": {
+      "command": "node",
+      "args": [
+        "--env-file-if-exists=apps/web/.env.local",
+        "--import",
+        "tsx",
+        "apps/web/mcp/database.ts"
+      ]
+    }
   }
 }
