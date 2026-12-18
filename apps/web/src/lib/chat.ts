@@ -5,6 +5,7 @@ import {
   createUIMessageStreamResponse,
   isStepCount,
   type LanguageModel,
+  type ModelMessage,
   safeValidateUIMessages,
   streamText,
   tool,
@@ -171,6 +172,25 @@ export async function streamChat(
     };
   }
 
+  // A reply stopped between a tool's input and its result leaves a call with
+  // no result in the history, which the SDK refuses to send. Leaving it out
+  // lets the conversation go on. A part that passes validation can still fail
+  // here, such as a file part with a malformed URL, and that is the body's
+  // fault too.
+  let history: ModelMessage[];
+  try {
+    history = await convertToModelMessages(validated.data, {
+      tools,
+      ignoreIncompleteToolCalls: true,
+    });
+  } catch (error) {
+    return {
+      ok: false,
+      status: 400,
+      error: `The messages can't be sent to the model: ${error instanceof Error ? error.message : String(error)}`,
+    };
+  }
+
   let model: LanguageModel;
   try {
     model = options.model ?? chatModel();
@@ -184,13 +204,7 @@ export async function streamChat(
   const result = streamText({
     model,
     instructions: SYSTEM_PROMPT,
-    // A reply stopped between a tool's input and its result leaves a call
-    // with no result in the history, which the SDK refuses to send. Leaving
-    // it out lets the conversation go on.
-    messages: await convertToModelMessages(validated.data, {
-      tools,
-      ignoreIncompleteToolCalls: true,
-    }),
+    messages: history,
     tools,
     maxOutputTokens: MAX_OUTPUT_TOKENS,
     // The 8 rounds of the Day 7 loop. The last one lets the model call no

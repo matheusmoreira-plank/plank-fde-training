@@ -227,6 +227,30 @@ describe("streamChat", () => {
     expect(JSON.stringify(prompt)).not.toContain("call-1");
   });
 
+  test("refuses a part the model can't take, such as a malformed file URL", async () => {
+    const model = new MockLanguageModelV4({ doStream: [textStep("Hi.")] });
+
+    const result = await streamChat(
+      [
+        {
+          id: "m1",
+          role: "user",
+          parts: [
+            { type: "file", mediaType: "image/png", url: "not a url" },
+            { type: "text", text: "What is this?" },
+          ],
+        },
+      ],
+      { model },
+    );
+
+    expect(result).toMatchObject({ ok: false, status: 400 });
+    expect(!result.ok && result.error).toMatch(
+      /^The messages can't be sent to the model: /,
+    );
+    expect(model.doStreamCalls).toHaveLength(0);
+  });
+
   test("refuses a message without parts before calling the model", async () => {
     const model = new MockLanguageModelV4({ doStream: [textStep("Hi.")] });
 
