@@ -4,7 +4,8 @@ import { Suspense } from "react";
 import { Button } from "@/components/atoms/button";
 import { RequestsFilters } from "@/components/organisms/requests-filters";
 import { RequestsTable } from "@/components/organisms/requests-table";
-import { filterRequests, listRequests, requestFilters } from "@/lib/requests";
+import { filterRequests, requestFilters } from "@/lib/request-model";
+import { listRequests } from "@/lib/requests";
 
 export const metadata: Metadata = {
   title: "Requests",

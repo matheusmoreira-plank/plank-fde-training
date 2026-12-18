@@ -3,7 +3,7 @@ import path from "node:path";
 import matter from "gray-matter";
 import { cacheLife } from "next/cache";
 import { z } from "zod";
-import { TEAMS } from "@/lib/requests";
+import { TEAMS } from "@/lib/request-model";
 
 // Company policies are Markdown files with front matter in content/policies,
 // one per file, and the file name is the slug. This is the one module that

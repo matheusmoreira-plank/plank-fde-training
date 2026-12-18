@@ -5,7 +5,7 @@ import {
   CardTitle,
 } from "@/components/atoms/card";
 import { StatusBadge } from "@/components/molecules/status-badge";
-import { STATUSES, type Status } from "@/lib/requests";
+import { STATUSES, type Status } from "@/lib/request-model";
 
 export function StatusCounts({ counts }: { counts: Record<Status, number> }) {
   return (

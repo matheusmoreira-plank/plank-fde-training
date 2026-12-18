@@ -5,7 +5,7 @@ import {
   PRIORITY_LABELS,
   TEAM_LABELS,
   TEAMS,
-} from "@/lib/requests";
+} from "@/lib/request-model";
 import { submitRequest } from "@/app/requests/actions";
 
 export const metadata: Metadata = {

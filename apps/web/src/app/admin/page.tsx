@@ -4,7 +4,8 @@ import { Suspense } from "react";
 import { Button } from "@/components/atoms/button";
 import { RequestsTable } from "@/components/organisms/requests-table";
 import { StatusCounts } from "@/components/organisms/status-counts";
-import { countByStatus, listRequests } from "@/lib/requests";
+import { countByStatus } from "@/lib/request-model";
+import { listRequests } from "@/lib/requests";
 
 export const metadata: Metadata = {
   // The admin layout's title template applies to its child pages, not to

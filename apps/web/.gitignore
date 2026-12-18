@@ -40,3 +40,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# embedded database for local runs without DATABASE_URL (src/lib/db.ts)
+/.data/

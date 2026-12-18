@@ -1,21 +1,20 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { query } from "@/lib/db";
 import {
   countByStatus,
-  createRequest,
   filterRequests,
+  requestFilters,
+  workRequest,
+} from "@/lib/request-model";
+import {
+  createRequest,
   getRequest,
   listRequests,
-  requestFilters,
   updateRequestStatus,
-  workRequest,
 } from "@/lib/requests";
 
-const store = globalThis as typeof globalThis & {
-  __workbotRequests?: unknown[];
-};
-
-beforeEach(() => {
-  store.__workbotRequests = [];
+beforeEach(async () => {
+  await query("delete from requests");
 });
 
 describe("createRequest", () => {
@@ -93,7 +92,24 @@ describe("listRequests", () => {
     expect(titles).toEqual(["Second", "First"]);
   });
 
-  test("shares one list across module instances", async () => {
+  test("parses every row, so a row the schema rejects fails loudly", async () => {
+    await query(
+      "insert into requests (title, team, priority) values ('', 'it', 'low')",
+    );
+
+    await expect(listRequests()).rejects.toThrow("title");
+  });
+
+  test("keeps the filing order for requests filed in the same millisecond", async () => {
+    const titles = Array.from({ length: 20 }, (_, i) => `Request ${i}`);
+    for (const title of titles) await createRequest({ title, team: "it" });
+
+    expect((await listRequests()).map((request) => request.title)).toEqual(
+      titles.toReversed(),
+    );
+  });
+
+  test("shares one database across module instances", async () => {
     await createRequest({ title: "Shared", team: "operations" });
 
     // Each Next.js route bundles its own copy of the module.
@@ -169,13 +185,11 @@ describe("updateRequestStatus", () => {
     ["an unknown status", (id: string) => id, "archived"],
   ])("rejects %s and changes nothing", async (_, pickId, status) => {
     const request = await filed();
-    // A copy, because the store holds the request object itself.
-    const before = { ...request };
 
     expect(await updateRequestStatus(pickId(request.id), status)).toBe(
       undefined,
     );
-    expect(await listRequests()).toEqual([before]);
+    expect(await listRequests()).toEqual([request]);
   });
 });
 

@@ -5,7 +5,7 @@ import {
   TEAMS,
   TEAM_LABELS,
   type RequestFilters,
-} from "@/lib/requests";
+} from "@/lib/request-model";
 
 // The list's address for a set of filters, leaving out the ones not set.
 function requestsHref({ team, status }: RequestFilters) {

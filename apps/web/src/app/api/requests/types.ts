@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { requestInput, workRequest } from "@/lib/requests";
+import { requestInput, workRequest } from "@/lib/request-model";
 
 // The contract of /api/requests. Clients validate responses against these
 // schemas, and the tests parse every response through them.

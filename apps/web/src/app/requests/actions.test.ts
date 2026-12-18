@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import { submitRequest } from "@/app/requests/actions";
 import type { RequestFormState } from "@/components/organisms/request-form";
+import { query } from "@/lib/db";
 import { listRequests } from "@/lib/requests";
 
 const initial: RequestFormState = {
@@ -14,8 +15,8 @@ function form(fields: Record<string, string>) {
   return data;
 }
 
-beforeEach(() => {
-  (globalThis as { __workbotRequests?: unknown[] }).__workbotRequests = [];
+beforeEach(async () => {
+  await query("delete from requests");
 });
 
 describe("submitRequest", () => {

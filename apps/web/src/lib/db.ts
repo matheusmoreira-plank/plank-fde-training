@@ -1,0 +1,99 @@
+import { mkdir } from "node:fs/promises";
+import path from "node:path";
+import { PGlite } from "@electric-sql/pglite";
+import postgres from "postgres";
+import { config } from "@/lib/config";
+import { schema } from "@/lib/schema";
+
+// The one module that opens the database. A postgres:// DATABASE_URL connects
+// with postgres.js. Without one, the same SQL runs on PGlite, Postgres
+// compiled to WebAssembly: in .data/pg for local runs, or in memory when the
+// URL is memory://, as in the tests. Opening it runs the schema.
+
+export type Row = Record<string, unknown>;
+
+type Database = {
+  query(text: string, params: unknown[]): Promise<Row[]>;
+  close(): Promise<void>;
+};
+
+// Each route bundles its own copy of this module, so the connection lives on
+// globalThis, as the in-memory list did. An embedded database can only be
+// open in one process.
+const store = globalThis as typeof globalThis & {
+  __workbotDatabase?: Promise<Database>;
+};
+
+// Runs one statement, with $1 to $n for the params, and returns its rows.
+export async function query<T extends Row = Row>(
+  text: string,
+  params: unknown[] = [],
+): Promise<T[]> {
+  const database = await open();
+  return (await database.query(text, params)) as T[];
+}
+
+function open(): Promise<Database> {
+  if (!store.__workbotDatabase) {
+    const opening = connect(config.databaseUrl);
+    store.__workbotDatabase = opening;
+    // An unreachable server fails the open. Forget it, so the next query
+    // tries again instead of failing for the life of the process.
+    opening.catch(() => {
+      if (store.__workbotDatabase === opening) {
+        store.__workbotDatabase = undefined;
+      }
+    });
+  }
+  return store.__workbotDatabase;
+}
+
+async function connect(url: string | undefined): Promise<Database> {
+  const database = await client(url);
+  try {
+    for (const statement of schema) await database.query(statement, []);
+  } catch (error) {
+    await database.close().catch(() => {});
+    throw error;
+  }
+  return database;
+}
+
+async function client(url: string | undefined): Promise<Database> {
+  if (url?.startsWith("postgres://") || url?.startsWith("postgresql://")) {
+    const sql = postgres(url, {
+      connect_timeout: 10,
+      // Close idle connections before the server or a pooler drops them.
+      idle_timeout: 20,
+      onnotice: () => {},
+    });
+    return {
+      // Without params, postgres.js would use the simple protocol, which
+      // runs several statements. simple: false keeps every call to one.
+      query: (text, params) =>
+        sql.unsafe<Row[]>(text, params as postgres.ParameterOrJSON<never>[], {
+          simple: false,
+        }),
+      close: () => sql.end(),
+    };
+  }
+  if (url !== undefined && url !== "memory://") {
+    throw new Error("DATABASE_URL must be a postgres:// URL or memory://.");
+  }
+  if (url === undefined && config.environment !== "development") {
+    // An embedded database would live on one server instance, and each
+    // instance would have its own.
+    throw new Error("DATABASE_URL is not set. Deployments need Postgres.");
+  }
+
+  const dataDir = url ?? path.join(process.cwd(), ".data", "pg");
+  // PGlite creates its own folder, but not the folders above it.
+  if (dataDir !== "memory://") {
+    await mkdir(path.dirname(dataDir), { recursive: true });
+  }
+  const pg = new PGlite(dataDir);
+  return {
+    query: async (text, params) => (await pg.query<Row>(text, params)).rows,
+    close: () => pg.close(),
+  };
+}

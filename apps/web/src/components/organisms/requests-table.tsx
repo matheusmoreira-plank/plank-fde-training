@@ -11,7 +11,7 @@ import {
 import { FiledAt } from "@/components/molecules/filed-at";
 import { PriorityBadge } from "@/components/molecules/priority-badge";
 import { StatusBadge } from "@/components/molecules/status-badge";
-import { TEAM_LABELS, type WorkRequest } from "@/lib/requests";
+import { TEAM_LABELS, type WorkRequest } from "@/lib/request-model";
 
 export type RequestsTableProps = {
   requests: WorkRequest[];

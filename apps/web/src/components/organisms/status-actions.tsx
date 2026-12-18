@@ -1,5 +1,5 @@
 import { Button } from "@/components/atoms/button";
-import { STATUS_LABELS, STATUSES, type Status } from "@/lib/requests";
+import { STATUS_LABELS, STATUSES, type Status } from "@/lib/request-model";
 
 export type StatusActionsProps = {
   id: string;

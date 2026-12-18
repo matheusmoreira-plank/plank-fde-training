@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import { RequestsFilters } from "@/components/organisms/requests-filters";
-import type { RequestFilters } from "@/lib/requests";
+import type { RequestFilters } from "@/lib/request-model";
 
 // The <a> tag of the link with this label.
 const link = (html: string, label: string) =>

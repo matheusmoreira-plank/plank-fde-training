@@ -1,6 +1,6 @@
 import type { ComponentProps } from "react";
 import { Badge } from "@/components/atoms/badge";
-import { PRIORITY_LABELS, type Priority } from "@/lib/requests";
+import { PRIORITY_LABELS, type Priority } from "@/lib/request-model";
 
 const variants = {
   urgent: "destructive",

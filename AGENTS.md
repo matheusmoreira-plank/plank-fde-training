@@ -22,6 +22,12 @@ Run from the repo root (pnpm workspace, pnpm only):
 - `pnpm dlx shadcn@latest add <component>`: add a shadcn/ui component (run
   inside `apps/web`)
 
+Requests live in Postgres. Locally, run `brew install postgresql@18`,
+`brew services start postgresql@18` and `createdb workbot`, then set
+`DATABASE_URL=postgres://localhost/workbot` in `apps/web/.env.local`. Without
+it the app uses an embedded database in `apps/web/.data/pg`, and the tests use
+an in-memory one.
+
 Claude Code tools in `.claude/`: the skills `/component <Name> [layer]`,
 `/api-route <name> [methods]`, `/pre-deploy` and `/pr-review [n]`, which
 runs the `bug-hunter`, `performance-reviewer` and `security-reviewer`
@@ -48,6 +54,11 @@ there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
   templates under `src/components/`; see File organization. Reuse an
   existing piece before writing a new one. Use `<Button asChild>` around
   `next/link`.
+- **One database module.** `src/lib/db.ts` is the only module that opens the
+  database. Call `query(text, params)` with `$1` to `$n`, never with values
+  in the SQL, and parse every row through its Zod schema. Change the schema by
+  adding a statement at the end of `src/lib/schema.ts`, never by editing one.
+  Components import the request model from `src/lib/request-model.ts`.
 - **Theme tokens, not raw colors.** Style with Tailwind using the tokens in
   `globals.css` (`bg-background`, `text-muted-foreground`, ...).
 - TypeScript strict; no `any`. Import with the `@/` alias, not `../../`.
@@ -63,7 +74,7 @@ apps/web/src/
 │   ├── molecules/        # a few atoms with one job (labelled field, env badge)
 │   ├── organisms/        # page sections (site header, footer, settings card)
 │   └── templates/        # page skeletons with slots; no data
-└── lib/                  # non-UI code: config.ts, utils.ts
+└── lib/                  # non-UI code: config.ts, db.ts, schema.ts, models, queries
 apps/site/                # the public site (workbot-site): static, no data
 packages/                 # shared packages (none yet)
 ```

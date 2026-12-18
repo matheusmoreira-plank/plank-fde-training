@@ -1,18 +1,15 @@
 import { refresh } from "next/cache";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { setStatus } from "@/app/requests/[id]/actions";
-import { createRequest, listRequests, type WorkRequest } from "@/lib/requests";
+import { query } from "@/lib/db";
+import { createRequest, getRequest, listRequests } from "@/lib/requests";
 
-// refresh() only works inside a Server Action that Next.js runs. The store
-// still needs the real io().
+// refresh() only works inside a Server Action that Next.js runs. The
+// queries still need the real io().
 vi.mock("next/cache", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/cache")>()),
   refresh: vi.fn(),
 }));
-
-const store = globalThis as typeof globalThis & {
-  __workbotRequests?: WorkRequest[];
-};
 
 async function filed() {
   const result = await createRequest({ title: "Refund", team: "finance" });
@@ -20,23 +17,24 @@ async function filed() {
   return result.request;
 }
 
-beforeEach(() => {
-  store.__workbotRequests = [];
+beforeEach(async () => {
+  await query("delete from requests");
   vi.mocked(refresh).mockReset();
 });
 
 describe("setStatus", () => {
   test("updates the status, then refreshes the page", async () => {
     const { id } = await filed();
-    let statusAtRefresh: string | undefined;
+    // The read starts when refresh() runs, so it sees what was saved by then.
+    let atRefresh: ReturnType<typeof getRequest> | undefined;
     vi.mocked(refresh).mockImplementation(() => {
-      statusAtRefresh = store.__workbotRequests?.[0]?.status;
+      atRefresh = getRequest(id);
     });
 
     await setStatus(id, "done");
 
     expect(refresh).toHaveBeenCalledOnce();
-    expect(statusAtRefresh).toBe("done");
+    expect((await atRefresh)?.status).toBe("done");
   });
 
   test.each([

@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import { StatusActions } from "@/components/organisms/status-actions";
-import type { Status } from "@/lib/requests";
+import type { Status } from "@/lib/request-model";
 
 const noop = async () => {};
 

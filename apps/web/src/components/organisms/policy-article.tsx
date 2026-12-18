@@ -1,7 +1,7 @@
 import { CalendarDate } from "@/components/molecules/calendar-date";
 import { Markdown } from "@/components/molecules/markdown";
 import type { Policy } from "@/lib/policies";
-import { TEAM_LABELS } from "@/lib/requests";
+import { TEAM_LABELS } from "@/lib/request-model";
 
 export function PolicyArticle({ policy }: { policy: Policy }) {
   return (

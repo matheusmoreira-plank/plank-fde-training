@@ -2,7 +2,7 @@ import { FiledAt } from "@/components/molecules/filed-at";
 import { PriorityBadge } from "@/components/molecules/priority-badge";
 import { StatusBadge } from "@/components/molecules/status-badge";
 import { TeamBadge } from "@/components/molecules/team-badge";
-import type { WorkRequest } from "@/lib/requests";
+import type { WorkRequest } from "@/lib/request-model";
 
 export function RequestDetail({ request }: { request: WorkRequest }) {
   return (
