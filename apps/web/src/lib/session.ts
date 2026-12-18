@@ -4,6 +4,7 @@ import {
   type Price,
   priceOf,
   type Provider,
+  UnansweredError,
   type Usage,
 } from "@/lib/providers";
 
@@ -62,25 +63,27 @@ export class Session {
   async send(text: string, onText: (text: string) => void): Promise<Usage> {
     const question: Message = { role: "user", content: text };
     let reply = "";
-    const usage = await this.provider.stream(
-      {
-        model: this.model,
-        system: this.system,
-        messages: [...this.messages, question],
-        ...this.settings,
-      },
-      (chunk) => {
-        reply += chunk;
-        onText(chunk);
-      },
-    );
+    let usage: Usage;
+    try {
+      usage = await this.provider.stream(
+        {
+          model: this.model,
+          system: this.system,
+          messages: [...this.messages, question],
+          ...this.settings,
+        },
+        (chunk) => {
+          reply += chunk;
+          onText(chunk);
+        },
+      );
+    } catch (error) {
+      // A declined reply was still billed, so the cost counts it.
+      if (error instanceof UnansweredError) this.record(error.usage);
+      throw error;
+    }
     // The call was billed even if it brought no text.
-    this.turns.push({
-      provider: this.provider.name,
-      model: this.model,
-      price: priceOf(this.provider, this.model),
-      usage,
-    });
+    this.record(usage);
     if (!reply) {
       // The APIs reject an empty assistant message on the next turn.
       throw new Error(
@@ -89,6 +92,15 @@ export class Session {
     }
     this.messages.push(question, { role: "assistant", content: reply });
     return usage;
+  }
+
+  private record(usage: Usage): void {
+    this.turns.push({
+      provider: this.provider.name,
+      model: this.model,
+      price: priceOf(this.provider, this.model),
+      usage,
+    });
   }
 
   // Switches the provider and model for the turns that follow. The history

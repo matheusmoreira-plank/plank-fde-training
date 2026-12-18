@@ -208,7 +208,12 @@ describe("anthropic", () => {
 
     await expect(
       anthropic({ apiKey: "test", fetch }).stream(completion, () => {}),
-    ).rejects.toThrow("Claude declined to answer (cyber).");
+    ).rejects.toMatchObject({
+      name: "UnansweredError",
+      message: "Claude declined to answer (cyber).",
+      // The call was billed, so its usage travels with the error.
+      usage: { inputTokens: 31, outputTokens: 7 },
+    });
   });
 
   test("retries an overloaded API 3 times, then gives up", async () => {

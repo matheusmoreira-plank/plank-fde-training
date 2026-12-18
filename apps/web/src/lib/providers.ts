@@ -37,6 +37,19 @@ export type Completion = {
 
 export type Usage = { inputTokens: number; outputTokens: number };
 
+// A call the API billed that brought no answer to keep, such as a reply
+// Claude declined partway through. It carries the usage, so the session's
+// cost still counts the call.
+export class UnansweredError extends Error {
+  readonly usage: Usage;
+
+  constructor(message: string, usage: Usage) {
+    super(message);
+    this.name = "UnansweredError";
+    this.usage = usage;
+  }
+}
+
 export type Provider = {
   name: "anthropic" | "openai";
   // The first model is the default.
@@ -111,24 +124,27 @@ export function anthropic(options: ProviderOptions = {}): Provider {
           onText(event.delta.text);
         }
       }
-      const { usage, stop_reason, stop_details } = await stream.finalMessage();
-      // Claude's safety classifiers can stop a reply, even partway through.
-      // What streamed is then not an answer, so the turn fails.
-      if (stop_reason === "refusal") {
-        const category = stop_details?.category;
-        throw new Error(
-          `Claude declined to answer${category ? ` (${category})` : ""}.`,
-        );
-      }
-      return {
+      const message = await stream.finalMessage();
+      const usage: Usage = {
         // Cache writes and reads are prompt tokens too. WorkBot sets no cache
         // breakpoints, so both are usually 0.
         inputTokens:
-          usage.input_tokens +
-          (usage.cache_creation_input_tokens ?? 0) +
-          (usage.cache_read_input_tokens ?? 0),
-        outputTokens: usage.output_tokens,
+          message.usage.input_tokens +
+          (message.usage.cache_creation_input_tokens ?? 0) +
+          (message.usage.cache_read_input_tokens ?? 0),
+        outputTokens: message.usage.output_tokens,
       };
+      // Claude's safety classifiers can stop a reply, even partway through.
+      // What streamed is then not an answer, so the turn fails, though the
+      // call was billed.
+      if (message.stop_reason === "refusal") {
+        const category = message.stop_details?.category;
+        throw new UnansweredError(
+          `Claude declined to answer${category ? ` (${category})` : ""}.`,
+          usage,
+        );
+      }
+      return usage;
     },
   };
 }

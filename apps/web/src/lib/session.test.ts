@@ -1,5 +1,11 @@
 import { describe, expect, test } from "vitest";
-import type { Completion, Model, Provider, Usage } from "@/lib/providers";
+import {
+  type Completion,
+  type Model,
+  type Provider,
+  UnansweredError,
+  type Usage,
+} from "@/lib/providers";
 import { Session } from "@/lib/session";
 
 // A provider that answers from a script and records every completion it
@@ -110,6 +116,26 @@ describe("Session", () => {
     await expect(chat.send("Hello?", () => {})).rejects.toThrow("sent no text");
     expect(chat.messages).toEqual([]);
     expect(chat.cost().outputTokens).toBe(100);
+  });
+
+  test("counts a declined reply but keeps it out of the history", async () => {
+    const { provider } = fakeProvider(
+      "anthropic",
+      [{ id: "big", price: { input: 4, output: 20 } }],
+      () => {
+        throw new UnansweredError("Claude declined to answer.", usage);
+      },
+    );
+    const chat = session(provider);
+
+    await expect(chat.send("Hello?", () => {})).rejects.toThrow(
+      "Claude declined to answer.",
+    );
+    expect(chat.messages).toEqual([]);
+    expect(chat.cost()).toMatchObject({
+      inputTokens: 1_000,
+      outputTokens: 100,
+    });
   });
 
   test("continues the same conversation on another provider after use()", async () => {
