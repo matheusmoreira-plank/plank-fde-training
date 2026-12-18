@@ -124,7 +124,7 @@ function switchModel(name: string | undefined, model: string | undefined) {
 function reportCost(): void {
   const cost = session.cost();
   console.log(
-    `${session.turns.length} turns: ${cost.inputTokens.toLocaleString("en-US")} input and ${cost.outputTokens.toLocaleString("en-US")} output tokens, ${formatDollars(cost.dollars)}.`,
+    `${session.turns.length} ${session.turns.length === 1 ? "turn" : "turns"}: ${cost.inputTokens.toLocaleString("en-US")} input and ${cost.outputTokens.toLocaleString("en-US")} output tokens, ${formatDollars(cost.dollars)}.`,
   );
   if (cost.unpriced.length > 0) {
     console.log(
