@@ -40,7 +40,7 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-29 | Four tools in one registry           | M    |        | 7   | Done   |
 | WB-30 | The tool loop on both providers      | M    |        | 7   | Done   |
 | WB-31 | A research chain with citations      | M    |        | 7   | Done   |
-| WB-32 | Stream chat from a route             | M    |        | 8   | Todo   |
+| WB-32 | Stream chat from a route             | M    |        | 8   | Done   |
 | WB-33 | The chat window                      | M    | Yes    | 8   | Todo   |
 | WB-34 | Conversations in the browser         | S    | Yes    | 8   | Todo   |
 | WB-35 | The console assistant                | S    | Yes    | 8   | Todo   |
