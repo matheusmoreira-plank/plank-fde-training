@@ -27,12 +27,18 @@ function finish(reason: "stop" | "tool-calls"): StreamPart {
   };
 }
 
-// One step of a scripted model: a tool call, or a reply's text.
-function toolStep(name: string, input: object, id = "call-1"): StreamResult {
+// One step of a scripted model: a tool call, after any parts given, or a
+// reply's text.
+function toolStep(
+  name: string,
+  input: object,
+  before: StreamPart[] = [],
+): StreamResult {
   return stream([
+    ...before,
     {
       type: "tool-call",
-      toolCallId: id,
+      toolCallId: "call-1",
       toolName: name,
       input: JSON.stringify(input),
     },
@@ -80,7 +86,17 @@ describe("streamChat", () => {
   test("streams a tool call, its result and then the answer", async () => {
     const model = new MockLanguageModelV4({
       doStream: [
-        toolStep("calculator", { expression: "1234 * 5678" }),
+        // Reasoning and a provider's own part, which stay on the server.
+        toolStep("calculator", { expression: "1234 * 5678" }, [
+          {
+            type: "custom",
+            kind: "anthropic.message_start",
+            providerMetadata: { anthropic: { id: "msg_1" } },
+          },
+          { type: "reasoning-start", id: "reasoning-1" },
+          { type: "reasoning-delta", id: "reasoning-1", delta: "Multiply." },
+          { type: "reasoning-end", id: "reasoning-1" },
+        ]),
         textStep("It's **7,006,652**."),
       ],
     });
@@ -169,6 +185,46 @@ describe("streamChat", () => {
       8,
     );
     expect(chunks.at(-1)).toMatchObject({ type: "finish" });
+  });
+
+  test("goes on after a reply stopped between a tool's input and its result", async () => {
+    const model = new MockLanguageModelV4({ doStream: [textStep("Hello.")] });
+
+    const result = await streamChat(
+      [
+        ...question,
+        {
+          id: "m2",
+          role: "assistant",
+          parts: [
+            { type: "text", text: "Let me work that out." },
+            {
+              type: "tool-calculator",
+              toolCallId: "call-1",
+              state: "input-available",
+              input: { expression: "1234 * 5678" },
+            },
+          ],
+        },
+        { id: "m3", role: "user", parts: [{ type: "text", text: "Hello?" }] },
+      ],
+      { model },
+    );
+    if (!result.ok) throw new Error(result.error);
+
+    expect((await chunksOf(result.response)).at(-1)).toEqual({
+      type: "finish",
+      finishReason: "stop",
+    });
+    // The call with no result is left out; the text around it stays.
+    const prompt = model.doStreamCalls[0].prompt;
+    expect(prompt.map((message) => message.role)).toEqual([
+      "system",
+      "user",
+      "assistant",
+      "user",
+    ]);
+    expect(JSON.stringify(prompt)).not.toContain("call-1");
   });
 
   test("refuses a message without parts before calling the model", async () => {

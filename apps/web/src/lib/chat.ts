@@ -184,7 +184,13 @@ export async function streamChat(
   const result = streamText({
     model,
     instructions: SYSTEM_PROMPT,
-    messages: await convertToModelMessages(validated.data, { tools }),
+    // A reply stopped between a tool's input and its result leaves a call
+    // with no result in the history, which the SDK refuses to send. Leaving
+    // it out lets the conversation go on.
+    messages: await convertToModelMessages(validated.data, {
+      tools,
+      ignoreIncompleteToolCalls: true,
+    }),
     tools,
     maxOutputTokens: MAX_OUTPUT_TOKENS,
     // The 8 rounds of the Day 7 loop. The last one lets the model call no
@@ -204,11 +210,19 @@ export async function streamChat(
     ok: true,
     response: createUIMessageStreamResponse({
       stream: toUIMessageStream({
-        stream: result.stream,
+        // The history holds text and tool calls only, so it can move between
+        // providers, as in the terminal. Reasoning and provider-specific
+        // parts, such as Anthropic's message_start with its token counts,
+        // stay on the server.
+        stream: result.stream.pipeThrough(
+          new TransformStream({
+            transform(part, controller) {
+              if (part.type !== "custom") controller.enqueue(part);
+            },
+          }),
+        ),
         tools,
         originalMessages: validated.data,
-        // The history holds text and tool calls only, so it can move between
-        // providers, as in the terminal.
         sendReasoning: false,
         // A provider error stays in the server log; the page gets a short
         // message. Tool errors are WorkBot's own, written for the model, so
