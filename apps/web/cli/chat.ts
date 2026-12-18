@@ -117,7 +117,7 @@ function switchModel(name: string | undefined, model: string | undefined) {
   const priced = provider.models.some((entry) => entry.id === session.model);
   console.log(
     `Now on ${provider.name} ${session.model}. The conversation continues.` +
-      (priced ? "" : ` It has no published price, so /cost names it.`),
+      (priced ? "" : ` It isn't on WorkBot's price list, so /cost names it.`),
   );
 }
 
@@ -128,7 +128,7 @@ function reportCost(): void {
   );
   if (cost.unpriced.length > 0) {
     console.log(
-      `Not counted in the dollars: ${cost.unpriced.join(", ")}, with no published price.`,
+      `Not counted in the dollars: ${cost.unpriced.join(", ")}, not on WorkBot's price list.`,
     );
   }
 }
