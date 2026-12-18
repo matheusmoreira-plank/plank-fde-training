@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
+import { parseEnv } from "node:util";
 import { defineConfig } from "vitest/config";
 
 // The live suite: a few tests that call the real model APIs on the small
@@ -6,17 +7,12 @@ import { defineConfig } from "vitest/config";
 // pnpm test:live after changing a provider or the system prompt. `pnpm test`
 // leaves these files out and never touches the network.
 
-// Reads KEY=value lines, as Node's --env-file does. In CI the keys come
-// from the environment instead, and the file doesn't exist.
+// Reads the keys with Node's own parser, the one --env-file uses, so the
+// live suite accepts the same file as pnpm chat: comments, quotes and
+// `export`. In CI the keys come from the environment and the file is absent.
 function readEnvFile(url: URL): Record<string, string> {
   if (!existsSync(url)) return {};
-  const lines = readFileSync(url, "utf8").split("\n");
-  const pairs = lines.map((line) => line.match(/^\s*(\w+)\s*=\s*(.*?)\s*$/));
-  return Object.fromEntries(
-    pairs.flatMap((pair) =>
-      pair ? [[pair[1], pair[2].replace(/^(["'])(.*)\1$/, "$2")]] : [],
-    ),
-  );
+  return parseEnv(readFileSync(url, "utf8")) as Record<string, string>;
 }
 
 export default defineConfig({
