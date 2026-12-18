@@ -13,6 +13,8 @@ Run from the repo root (pnpm workspace, pnpm only):
 - `pnpm test`: Vitest, once (`*.test.tsx` beside the file it tests)
 - `pnpm dev`: start the web app at http://localhost:3000
 - `pnpm dev:site`: start the public site (`apps/site`) at http://localhost:3001
+- `pnpm chat`: talk to WorkBot in the terminal (`apps/web/cli/chat.ts`), with
+  the model keys from `apps/web/.env.local`; `/help` lists its commands
 - `pnpm lint`: ESLint, zero warnings; also enforces the atomic layers and
   the config module
 - `pnpm format`: format everything with Prettier
@@ -67,6 +69,10 @@ there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
   `<Track>` from `src/lib/analytics.tsx`, which post to PostHog after the
   response. Name events in snake_case, add them to `FUNNEL_EVENTS`, and give
   them properties that name records (`requestId`, `team`), never a person.
+- **One model interface.** Call a model through a `Provider` from
+  `src/lib/providers.ts`, never through an SDK directly. Prices live on each
+  provider's model list and nowhere else, and WorkBot's system prompt lives in
+  `src/lib/system-prompt.ts`, as prose with no logic around it.
 - **Theme tokens, not raw colors.** Style with Tailwind using the tokens in
   `globals.css` (`bg-background`, `text-muted-foreground`, ...).
 - TypeScript strict; no `any`. Import with the `@/` alias, not `../../`.
@@ -85,6 +91,7 @@ apps/web/src/
 │   └── templates/        # page skeletons with slots; no data
 ├── lib/                  # non-UI code: config.ts, db.ts, schema.ts, models, queries
 └── mcp/                  # MCP servers for Claude Code; stdio entry points in apps/web/mcp/
+apps/web/cli/             # terminal programs, such as chat.ts (pnpm chat)
 apps/site/                # the public site (workbot-site): static, no data
 packages/                 # shared packages (none yet)
 ```
