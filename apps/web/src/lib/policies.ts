@@ -64,7 +64,13 @@ async function readPolicy(slug: string): Promise<Policy> {
 export async function listPolicies(): Promise<Policy[]> {
   "use cache";
   cacheLife("max");
+  return readPolicies();
+}
 
+// Every policy, read from the files now. Next.js's cache works only inside
+// Next.js, so code that runs outside it, such as the terminal chat's
+// research, reads through this.
+export async function readPolicies(): Promise<Policy[]> {
   const slugs = (await readdir(POLICIES_DIR))
     .filter(isPolicyFile)
     .map((file) => file.slice(0, -".md".length));
