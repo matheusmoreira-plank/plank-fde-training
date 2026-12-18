@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { Button } from "@/components/atoms/button";
 import { RequestsFilters } from "@/components/organisms/requests-filters";
 import { RequestsTable } from "@/components/organisms/requests-table";
+import { trackView } from "@/lib/analytics";
 import { filterRequests, requestFilters } from "@/lib/request-model";
 import { listRequests } from "@/lib/requests";
 
@@ -38,6 +39,13 @@ async function RequestsList({
   const [requests, query] = await Promise.all([listRequests(), searchParams]);
   const filters = requestFilters.parse(query);
   const shown = filterRequests(requests, filters);
+  // The filters are named teamFilter and statusFilter, because team and
+  // status on the other events describe one request.
+  await trackView("request_list_viewed", {
+    shown: shown.length,
+    ...(filters.team && { teamFilter: filters.team }),
+    ...(filters.status && { statusFilter: filters.status }),
+  });
 
   return (
     <>

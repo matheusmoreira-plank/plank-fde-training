@@ -9,10 +9,14 @@ import { isVisitorId, VISITOR_COOKIE } from "@/lib/visitor";
 // and team, never a person. The visitor's id is the random one in the
 // visitor cookie (src/proxy.ts).
 
-// The funnel, in order.
+// The funnel, in order. request_submit_failed is a try at filing that the
+// form sent back with errors, and request_list_viewed is the list a visitor
+// lands on after filing, where they open the request.
 export const FUNNEL_EVENTS = [
   "request_form_viewed",
+  "request_submit_failed",
   "request_submitted",
+  "request_list_viewed",
   "request_viewed",
   "request_status_changed",
 ] as const;

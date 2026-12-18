@@ -42,6 +42,7 @@ describe("setStatus", () => {
     expect((await atRefresh)?.status).toBe("done");
     expect(track).toHaveBeenCalledExactlyOnceWith("request_status_changed", {
       requestId: id,
+      team: "finance",
       status: "done",
     });
   });

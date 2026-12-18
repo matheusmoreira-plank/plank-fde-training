@@ -32,7 +32,7 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-21 | Visitor cookie                       | S    |        | 5   | Done   |
 | WB-22 | Intake funnel analytics              | M    |        | 5   | Done   |
 | WB-23 | PostHog MCP server                   | M    |        | 5   | Done   |
-| WB-24 | Close the funnel's analytics gaps    | S    |        | 5   | Todo   |
+| WB-24 | Close the funnel's analytics gaps    | S    |        | 5   | Done   |
 
 ## Acceptance criteria
 
