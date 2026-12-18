@@ -196,27 +196,43 @@ async function readCapped(
 ): Promise<string> {
   if (!response.body) return "";
   const reader = response.body.getReader();
-  // A pending read doesn't see the deadline by itself, so it races it.
-  const deadline = new Promise<never>((_, reject) => {
-    if (signal.aborted) reject(late());
-    signal.addEventListener("abort", () => reject(late()), { once: true });
-  });
-  deadline.catch(() => {});
   const chunks: Uint8Array[] = [];
   let size = 0;
-  while (size < limit) {
-    const { done, value } = await Promise.race([reader.read(), deadline]).catch(
-      async (error: unknown) => {
-        await reader.cancel().catch(() => {});
-        throw error;
+  try {
+    while (size < limit) {
+      const { done, value } = await beforeDeadline(reader.read(), signal, late);
+      if (done) break;
+      chunks.push(value.subarray(0, limit - size));
+      size += Math.min(value.byteLength, limit - size);
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks));
+}
+
+// A pending read doesn't see an abort signal by itself, so it races the
+// deadline, and loses with the deadline's error.
+function beforeDeadline<T>(
+  pending: Promise<T>,
+  signal: AbortSignal,
+  late: () => Error,
+): Promise<T> {
+  if (signal.aborted) return Promise.reject(late());
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(late());
+    signal.addEventListener("abort", abort, { once: true });
+    pending.then(
+      (value) => {
+        signal.removeEventListener("abort", abort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", abort);
+        reject(signal.aborted ? late() : error);
       },
     );
-    if (done) break;
-    chunks.push(value.subarray(0, limit - size));
-    size += Math.min(value.byteLength, limit - size);
-  }
-  await reader.cancel();
-  return new TextDecoder().decode(Buffer.concat(chunks));
+  });
 }
 
 function cap(text: string): string {
@@ -300,21 +316,40 @@ export type SearchResult = { title: string; url: string; snippet: string };
 // which is dropped.
 export async function searchWeb(
   query: string,
-  options: { key: string; count?: number; fetch?: typeof fetch },
+  options: {
+    key: string;
+    count?: number;
+    fetch?: typeof fetch;
+    deadlineMs?: number;
+  },
 ): Promise<SearchResult[]> {
+  const deadlineMs = options.deadlineMs ?? DEADLINE_MS;
+  const signal = AbortSignal.timeout(deadlineMs);
+  const late = () =>
+    new Error(
+      `Brave Search took longer than ${deadlineMs / 1000} seconds for "${query}".`,
+    );
   const url = new URL("https://api.search.brave.com/res/v1/web/search");
   url.searchParams.set("q", query);
   url.searchParams.set("count", String(options.count ?? 5));
-  const response = await (options.fetch ?? fetch)(url, {
-    headers: {
-      accept: "application/json",
-      "x-subscription-token": options.key,
-    },
-  });
+  const response = await beforeDeadline(
+    (options.fetch ?? fetch)(url, {
+      headers: {
+        accept: "application/json",
+        "x-subscription-token": options.key,
+      },
+      signal,
+    }),
+    signal,
+    late,
+  );
   if (!response.ok) {
+    await response.body?.cancel();
     throw new Error(`Brave Search answered ${response.status} for "${query}".`);
   }
-  const answer = braveAnswer.parse(await response.json());
+  const answer = braveAnswer.parse(
+    await beforeDeadline(response.json(), signal, late),
+  );
   return (answer.web?.results ?? []).map((result) => ({
     title: result.title,
     url: result.url,

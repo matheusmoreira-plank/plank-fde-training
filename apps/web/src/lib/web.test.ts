@@ -256,6 +256,26 @@ describe("searchWeb", () => {
     ]);
   });
 
+  test("stops when Brave keeps its answer open past the deadline", async () => {
+    const stalled = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"web": {"results": ['));
+      },
+    });
+    const fetch = vi.fn<typeof globalThis.fetch>(
+      async () =>
+        new Response(stalled, {
+          headers: { "content-type": "application/json" },
+        }),
+    );
+
+    await expect(
+      searchWeb("refunds", { key: "k", fetch, deadlineMs: 50 }),
+    ).rejects.toThrow(
+      'Brave Search took longer than 0.05 seconds for "refunds".',
+    );
+  });
+
   test("throws Brave's status", async () => {
     const fetch = async () => new Response("", { status: 429 });
     await expect(
