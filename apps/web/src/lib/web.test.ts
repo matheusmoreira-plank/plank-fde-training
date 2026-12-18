@@ -135,6 +135,39 @@ describe("readPage", () => {
     );
   });
 
+  test("stops a body that trickles past the deadline", async () => {
+    const body = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        controller.enqueue(new TextEncoder().encode("a"));
+      },
+    });
+    const { fetch } = fakeFetch(
+      new Response(body, { headers: { "content-type": "text/plain" } }),
+    );
+
+    await expect(
+      readPage("https://example.com/slow", { fetch, deadlineMs: 100 }),
+    ).rejects.toThrow("took longer than 0.1 seconds");
+  });
+
+  test("stops a request that doesn't answer by the deadline", async () => {
+    const fetch = vi.fn<Fetch>(
+      (_url, init) =>
+        new Promise((_, reject) =>
+          init.signal.addEventListener("abort", () =>
+            reject(
+              new DOMException("The operation timed out.", "TimeoutError"),
+            ),
+          ),
+        ),
+    );
+
+    await expect(
+      readPage("https://example.com/hangs", { fetch, deadlineMs: 50 }),
+    ).rejects.toThrow("took longer than 0.05 seconds");
+  });
+
   test("refuses a page that isn't text, and an error status", async () => {
     const image = fakeFetch(
       new Response("PNG", { headers: { "content-type": "image/png" } }),

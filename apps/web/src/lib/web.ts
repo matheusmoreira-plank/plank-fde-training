@@ -12,6 +12,9 @@ import { z } from "zod";
 const MAX_BYTES = 512 * 1024;
 const MAX_CHARACTERS = 8_000;
 const MAX_REDIRECTS = 5;
+// One deadline covers every redirect and the whole body, so a server that
+// trickles bytes can't hold a tool call open.
+const DEADLINE_MS = 15_000;
 
 const blocked = new BlockList();
 for (const [network, prefix] of [
@@ -110,7 +113,11 @@ const guardedAgent = new Agent({ connect: { lookup: guardedLookup } });
 
 export type Fetch = (
   url: URL,
-  init: { redirect: "manual"; headers: Record<string, string> },
+  init: {
+    redirect: "manual";
+    headers: Record<string, string>;
+    signal: AbortSignal;
+  },
 ) => Promise<Response>;
 
 const guardedFetch: Fetch = (url, init) =>
@@ -122,18 +129,27 @@ const guardedFetch: Fetch = (url, init) =>
 export type Page = { url: string; title: string; text: string };
 
 // Fetches a page and returns its text. Redirects are followed by hand, so
-// every hop is checked, and at most 512 KB of the body is read.
+// every hop is checked, at most 512 KB of the body is read, and the whole
+// read stops at a deadline.
 export async function readPage(
   raw: string,
-  options: { fetch?: Fetch } = {},
+  options: { fetch?: Fetch; deadlineMs?: number } = {},
 ): Promise<Page> {
   const send = options.fetch ?? guardedFetch;
+  const deadlineMs = options.deadlineMs ?? DEADLINE_MS;
+  const signal = AbortSignal.timeout(deadlineMs);
+  const late = () =>
+    new Error(
+      `Reading ${raw} took longer than ${deadlineMs / 1000} seconds, so WorkBot stopped.`,
+    );
   let url = checkUrl(raw);
   for (let hop = 0; ; hop++) {
     const response = await send(url, {
       redirect: "manual",
       headers: { "user-agent": "WorkBot/1.0 (+https://joinplank.com)" },
+      signal,
     }).catch((error: unknown) => {
+      if (signal.aborted) throw late();
       // fetch reports "fetch failed" and keeps the reason, such as a refused
       // address, in its cause.
       const cause = error instanceof Error ? error.cause : undefined;
@@ -161,7 +177,7 @@ export async function readPage(
         `${url.href} isn't a text page (${type || "no content type"}).`,
       );
     }
-    const body = await readCapped(response, MAX_BYTES);
+    const body = await readCapped(response, MAX_BYTES, signal, late);
     return type.startsWith("text/plain")
       ? {
           url: url.href,
@@ -172,13 +188,29 @@ export async function readPage(
   }
 }
 
-async function readCapped(response: Response, limit: number): Promise<string> {
+async function readCapped(
+  response: Response,
+  limit: number,
+  signal: AbortSignal,
+  late: () => Error,
+): Promise<string> {
   if (!response.body) return "";
   const reader = response.body.getReader();
+  // A pending read doesn't see the deadline by itself, so it races it.
+  const deadline = new Promise<never>((_, reject) => {
+    if (signal.aborted) reject(late());
+    signal.addEventListener("abort", () => reject(late()), { once: true });
+  });
+  deadline.catch(() => {});
   const chunks: Uint8Array[] = [];
   let size = 0;
   while (size < limit) {
-    const { done, value } = await reader.read();
+    const { done, value } = await Promise.race([reader.read(), deadline]).catch(
+      async (error: unknown) => {
+        await reader.cancel().catch(() => {});
+        throw error;
+      },
+    );
     if (done) break;
     chunks.push(value.subarray(0, limit - size));
     size += Math.min(value.byteLength, limit - size);
