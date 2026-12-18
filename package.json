@@ -11,6 +11,7 @@
     "format:check": "prettier --check .",
     "typecheck": "pnpm --filter web typecheck",
     "test": "pnpm --filter web test",
+    "chat": "pnpm --silent --filter web chat",
     "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm build && pnpm --filter workbot-site check"
   },
   "packageManager": "pnpm@12.5.1",

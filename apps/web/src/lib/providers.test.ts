@@ -187,6 +187,35 @@ describe("anthropic", () => {
     expect(sent[0].body).not.toHaveProperty("temperature");
   });
 
+  test("fails the turn when Claude declines partway through", async () => {
+    const refused = events.map((event): Anthropic.RawMessageStreamEvent =>
+      event.type === "message_delta"
+        ? {
+            ...event,
+            delta: {
+              ...event.delta,
+              stop_reason: "refusal",
+              stop_details: {
+                type: "refusal",
+                category: "cyber",
+                explanation: null,
+              },
+            },
+          }
+        : event,
+    );
+    const { fetch } = fakeFetch(() => serverSentEvents(refused));
+
+    await expect(
+      anthropic({ apiKey: "test", fetch }).stream(completion, () => {}),
+    ).rejects.toMatchObject({
+      name: "UnansweredError",
+      message: "Claude declined to answer (cyber).",
+      // The call was billed, so its usage travels with the error.
+      usage: { inputTokens: 31, outputTokens: 7 },
+    });
+  });
+
   test("retries an overloaded API 3 times, then gives up", async () => {
     const recovers = fakeFetch(overloaded, overloaded, overloaded, () =>
       serverSentEvents(events),
