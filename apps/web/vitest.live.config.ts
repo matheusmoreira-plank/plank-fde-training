@@ -1,0 +1,26 @@
+import { existsSync, readFileSync } from "node:fs";
+import { parseEnv } from "node:util";
+import { defineConfig } from "vitest/config";
+
+// The live suite: a few tests that call the real model APIs on the small
+// models, to show the API still accepts what WorkBot sends. Run it with
+// pnpm test:live after changing a provider or the system prompt. `pnpm test`
+// leaves these files out and never touches the network.
+
+// Reads the keys with Node's own parser, the one --env-file uses, so the
+// live suite accepts the same file as pnpm chat: comments, quotes and
+// `export`. In CI the keys come from the environment and the file is absent.
+function readEnvFile(url: URL): Record<string, string> {
+  if (!existsSync(url)) return {};
+  return parseEnv(readFileSync(url, "utf8")) as Record<string, string>;
+}
+
+export default defineConfig({
+  test: {
+    alias: { "@/": new URL("./src/", import.meta.url).pathname },
+    include: ["src/**/*.live.test.ts"],
+    env: readEnvFile(new URL("./.env.local", import.meta.url)),
+    // From Day 7, a turn that calls tools can take minutes.
+    testTimeout: 180_000,
+  },
+});
