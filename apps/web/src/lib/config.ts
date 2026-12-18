@@ -23,4 +23,8 @@ export const config = {
     key: process.env.POSTHOG_KEY || undefined,
     host: process.env.POSTHOG_HOST || "https://us.i.posthog.com",
   },
+  // Model providers (src/lib/providers.ts). A provider without its key fails
+  // at its first call, not at startup.
+  anthropicApiKey: process.env.ANTHROPIC_API_KEY || undefined,
+  openaiApiKey: process.env.OPENAI_API_KEY || undefined,
 };

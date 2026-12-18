@@ -1,0 +1,419 @@
+import type Anthropic from "@anthropic-ai/sdk";
+import type OpenAI from "openai";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import {
+  anthropic,
+  type Completion,
+  costOf,
+  openai,
+  priceOf,
+} from "@/lib/providers";
+
+// Each SDK gets a fake fetch that answers with a stream of events written
+// from the SDK's own types, so these tests need no network and no key.
+
+type Sent = { url: string; body: Record<string, unknown> };
+
+type StreamEvent =
+  Anthropic.RawMessageStreamEvent | OpenAI.Responses.ResponseStreamEvent;
+
+function serverSentEvents(events: readonly StreamEvent[]): Response {
+  const text = events
+    .map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+    .join("");
+  return new Response(text, {
+    headers: { "content-type": "text/event-stream" },
+  });
+}
+
+function overloaded(): Response {
+  // retry-after-ms keeps the SDK's backoff to 1 ms in tests.
+  return new Response(
+    JSON.stringify({
+      type: "error",
+      error: { type: "overloaded_error", message: "Overloaded" },
+    }),
+    {
+      status: 529,
+      headers: { "content-type": "application/json", "retry-after-ms": "1" },
+    },
+  );
+}
+
+// Answers each call with the next response, then keeps answering with the
+// last one, and records what was sent.
+function fakeFetch(...responses: (() => Response)[]) {
+  const sent: Sent[] = [];
+  const fetch = vi.fn(
+    async (url: string | URL | Request, init?: RequestInit) => {
+      sent.push({
+        url: String(url),
+        body: JSON.parse(String(init?.body ?? "{}")),
+      });
+      const next = responses[Math.min(sent.length, responses.length) - 1];
+      return next();
+    },
+  );
+  return { fetch: fetch as unknown as typeof globalThis.fetch, sent };
+}
+
+const completion: Completion = {
+  model: "test-model",
+  system: "You are WorkBot.",
+  messages: [
+    { role: "user", content: "Hi" },
+    { role: "assistant", content: "Hello." },
+    { role: "user", content: "Which team handles refunds?" },
+  ],
+  maxTokens: 256,
+};
+
+function collect() {
+  const chunks: string[] = [];
+  return { chunks, onText: (text: string) => chunks.push(text) };
+}
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe("anthropic", () => {
+  const usage: Anthropic.Usage = {
+    cache_creation: null,
+    cache_creation_input_tokens: 0,
+    cache_read_input_tokens: 0,
+    inference_geo: null,
+    input_tokens: 31,
+    output_tokens: 1,
+    output_tokens_details: null,
+    server_tool_use: null,
+    service_tier: "standard",
+    speed: null,
+  };
+
+  const events: Anthropic.RawMessageStreamEvent[] = [
+    {
+      type: "message_start",
+      message: {
+        id: "msg_1",
+        type: "message",
+        role: "assistant",
+        model: "test-model",
+        content: [],
+        container: null,
+        diagnostics: null,
+        stop_details: null,
+        stop_reason: null,
+        stop_sequence: null,
+        usage,
+      },
+    },
+    {
+      type: "content_block_start",
+      index: 0,
+      content_block: { type: "text", text: "", citations: null },
+    },
+    {
+      type: "content_block_delta",
+      index: 0,
+      delta: { type: "text_delta", text: "Support " },
+    },
+    {
+      type: "content_block_delta",
+      index: 0,
+      delta: { type: "text_delta", text: "handles refunds." },
+    },
+    { type: "content_block_stop", index: 0 },
+    {
+      type: "message_delta",
+      delta: {
+        container: null,
+        stop_reason: "end_turn",
+        stop_sequence: null,
+        stop_details: null,
+      },
+      // The final event carries the cumulative counts.
+      usage: {
+        cache_creation_input_tokens: 0,
+        cache_read_input_tokens: 0,
+        input_tokens: 31,
+        output_tokens: 7,
+        output_tokens_details: null,
+        server_tool_use: null,
+      },
+    },
+    { type: "message_stop" },
+  ];
+
+  test("streams the text deltas in order and resolves with the final usage", async () => {
+    const { fetch } = fakeFetch(() => serverSentEvents(events));
+    const { chunks, onText } = collect();
+
+    const used = await anthropic({ apiKey: "test", fetch }).stream(
+      completion,
+      onText,
+    );
+
+    expect(chunks).toEqual(["Support ", "handles refunds."]);
+    expect(used).toEqual({ inputTokens: 31, outputTokens: 7 });
+  });
+
+  test("sends the system prompt, the messages and the settings", async () => {
+    const { fetch, sent } = fakeFetch(() => serverSentEvents(events));
+
+    await anthropic({ apiKey: "test", fetch }).stream(
+      { ...completion, effort: "low", temperature: 0.2 },
+      () => {},
+    );
+
+    expect(sent[0].url).toBe("https://api.anthropic.com/v1/messages");
+    expect(sent[0].body).toEqual({
+      model: "test-model",
+      max_tokens: 256,
+      system: "You are WorkBot.",
+      messages: completion.messages,
+      output_config: { effort: "low" },
+      temperature: 0.2,
+      stream: true,
+    });
+  });
+
+  test("leaves out effort and temperature when they aren't set", async () => {
+    const { fetch, sent } = fakeFetch(() => serverSentEvents(events));
+
+    await anthropic({ apiKey: "test", fetch }).stream(completion, () => {});
+
+    expect(sent[0].body).not.toHaveProperty("output_config");
+    expect(sent[0].body).not.toHaveProperty("temperature");
+  });
+
+  test("retries an overloaded API 3 times, then gives up", async () => {
+    const recovers = fakeFetch(overloaded, overloaded, overloaded, () =>
+      serverSentEvents(events),
+    );
+    await expect(
+      anthropic({ apiKey: "test", fetch: recovers.fetch }).stream(
+        completion,
+        () => {},
+      ),
+    ).resolves.toEqual({ inputTokens: 31, outputTokens: 7 });
+    expect(recovers.sent).toHaveLength(4);
+
+    const stays = fakeFetch(overloaded);
+    await expect(
+      anthropic({ apiKey: "test", fetch: stays.fetch }).stream(
+        completion,
+        () => {},
+      ),
+    ).rejects.toThrow("Overloaded");
+    expect(stays.sent).toHaveLength(4);
+  });
+
+  test("refuses an effort level it doesn't take, before calling the API", async () => {
+    const { fetch, sent } = fakeFetch(() => serverSentEvents(events));
+
+    await expect(
+      anthropic({ apiKey: "test", fetch }).stream(
+        { ...completion, effort: "minimal" },
+        () => {},
+      ),
+    ).rejects.toThrow(
+      'Anthropic takes effort low, medium, high, xhigh, max, not "minimal".',
+    );
+    expect(sent).toHaveLength(0);
+  });
+
+  test("lists its models with prices, the default first", () => {
+    const { models } = anthropic();
+    expect(models.map((model) => model.id)).toEqual([
+      "claude-opus-5-5",
+      "claude-sonnet-5-5",
+      "claude-haiku-5-5",
+    ]);
+  });
+});
+
+describe("openai", () => {
+  function response(
+    status: OpenAI.Responses.Response["status"],
+    extra: Partial<
+      Pick<OpenAI.Responses.Response, "error" | "incomplete_details">
+    > = {},
+  ): OpenAI.Responses.Response {
+    return {
+      id: "resp_1",
+      access_programs: null,
+      object: "response",
+      created_at: 0,
+      model: "test-model",
+      status,
+      output: [],
+      output_text: "",
+      error: null,
+      incomplete_details: null,
+      instructions: "You are WorkBot.",
+      metadata: null,
+      parallel_tool_calls: true,
+      temperature: null,
+      tool_choice: "auto",
+      tools: [],
+      top_p: null,
+      usage: {
+        input_tokens: 40,
+        input_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 },
+        output_tokens: 9,
+        output_tokens_details: { reasoning_tokens: 0 },
+        total_tokens: 49,
+      },
+      ...extra,
+    };
+  }
+
+  function delta(
+    text: string,
+    sequence: number,
+  ): OpenAI.Responses.ResponseStreamEvent {
+    return {
+      type: "response.output_text.delta",
+      item_id: "msg_1",
+      output_index: 0,
+      content_index: 0,
+      delta: text,
+      logprobs: [],
+      sequence_number: sequence,
+    };
+  }
+
+  const completed: OpenAI.Responses.ResponseStreamEvent[] = [
+    {
+      type: "response.created",
+      response: response("in_progress"),
+      sequence_number: 0,
+    },
+    delta("Support ", 1),
+    delta("handles refunds.", 2),
+    {
+      type: "response.completed",
+      response: response("completed"),
+      sequence_number: 3,
+    },
+  ];
+
+  test("streams the text deltas in order and resolves with the final usage", async () => {
+    const { fetch } = fakeFetch(() => serverSentEvents(completed));
+    const { chunks, onText } = collect();
+
+    const used = await openai({ apiKey: "test", fetch }).stream(
+      completion,
+      onText,
+    );
+
+    expect(chunks).toEqual(["Support ", "handles refunds."]);
+    expect(used).toEqual({ inputTokens: 40, outputTokens: 9 });
+  });
+
+  test("sends the instructions, the input and the settings", async () => {
+    const { fetch, sent } = fakeFetch(() => serverSentEvents(completed));
+
+    await openai({ apiKey: "test", fetch }).stream(
+      { ...completion, effort: "low" },
+      () => {},
+    );
+
+    expect(sent[0].url).toBe("https://api.openai.com/v1/responses");
+    expect(sent[0].body).toEqual({
+      model: "test-model",
+      instructions: "You are WorkBot.",
+      input: completion.messages,
+      max_output_tokens: 256,
+      store: false,
+      stream: true,
+      reasoning: { effort: "low" },
+    });
+  });
+
+  test("returns the usage of a reply cut off at the token limit", async () => {
+    const { fetch } = fakeFetch(() =>
+      serverSentEvents([
+        delta("Support ", 0),
+        {
+          type: "response.incomplete",
+          response: response("incomplete", {
+            incomplete_details: { reason: "max_output_tokens" },
+          }),
+          sequence_number: 1,
+        },
+      ]),
+    );
+
+    await expect(
+      openai({ apiKey: "test", fetch }).stream(completion, () => {}),
+    ).resolves.toEqual({ inputTokens: 40, outputTokens: 9 });
+  });
+
+  test("throws the API's message when the response fails", async () => {
+    const { fetch } = fakeFetch(() =>
+      serverSentEvents([
+        {
+          type: "response.failed",
+          response: response("failed", {
+            error: { code: "server_error", message: "The model crashed." },
+          }),
+          sequence_number: 0,
+        },
+      ]),
+    );
+
+    await expect(
+      openai({ apiKey: "test", fetch }).stream(completion, () => {}),
+    ).rejects.toThrow("The model crashed.");
+  });
+
+  test("retries a rate limit 3 times, then gives up", async () => {
+    const limited = () =>
+      new Response(JSON.stringify({ error: { message: "Rate limited" } }), {
+        status: 429,
+        headers: { "content-type": "application/json", "retry-after-ms": "1" },
+      });
+    const { fetch, sent } = fakeFetch(limited);
+
+    await expect(
+      openai({ apiKey: "test", fetch }).stream(completion, () => {}),
+    ).rejects.toThrow("Rate limited");
+    expect(sent).toHaveLength(4);
+  });
+
+  test("fails at the call, not when chosen, without a key", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "");
+    const provider = openai();
+
+    await expect(provider.stream(completion, () => {})).rejects.toThrow(
+      "OPENAI_API_KEY",
+    );
+  });
+});
+
+describe("cost", () => {
+  test("prices tokens at the model's published rates", () => {
+    const price = priceOf(anthropic(), "claude-sonnet-5-5");
+    expect(price).toEqual({ input: 2, output: 10 });
+    // 1,000 input tokens at $2 and 500 output tokens at $10 per million.
+    expect(
+      costOf(price!, { inputTokens: 1_000, outputTokens: 500 }),
+    ).toBeCloseTo(0.007);
+  });
+
+  test("uses the long-prompt rates above the model's threshold", () => {
+    const price = priceOf(anthropic(), "claude-haiku-5-5")!;
+    expect(
+      costOf(price, { inputTokens: 100_000, outputTokens: 0 }),
+    ).toBeCloseTo(0.01);
+    expect(
+      costOf(price, { inputTokens: 100_001, outputTokens: 0 }),
+    ).toBeCloseTo(0.0500005);
+  });
+
+  test("has no price for a model off the list", () => {
+    expect(priceOf(openai(), "gpt-9-unknown")).toBeUndefined();
+  });
+});
