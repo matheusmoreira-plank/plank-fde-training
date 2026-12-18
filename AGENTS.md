@@ -10,7 +10,10 @@ Run from the repo root (pnpm workspace, pnpm only):
 
 - `pnpm check`: lint, format check, typecheck, tests and build, then the
   site's checks last; must pass before every PR (CI runs the same)
-- `pnpm test`: Vitest, once (`*.test.tsx` beside the file it tests)
+- `pnpm test`: Vitest, once (`*.test.tsx` beside the file it tests), offline
+- `pnpm test:live`: the live suite (`*.live.test.ts`), which calls the real
+  model APIs on the small models with the keys from `apps/web/.env.local`.
+  Run it after changing a provider or the system prompt; it costs under a cent
 - `pnpm dev`: start the web app at http://localhost:3000
 - `pnpm dev:site`: start the public site (`apps/site`) at http://localhost:3001
 - `pnpm chat`: talk to WorkBot in the terminal (`apps/web/cli/chat.ts`), with
