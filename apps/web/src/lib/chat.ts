@@ -1,0 +1,224 @@
+import { createAnthropic } from "@ai-sdk/anthropic";
+import { createOpenAI } from "@ai-sdk/openai";
+import {
+  convertToModelMessages,
+  createUIMessageStreamResponse,
+  isStepCount,
+  type LanguageModel,
+  safeValidateUIMessages,
+  streamText,
+  tool,
+  type ToolSet,
+  toUIMessageStream,
+  type UIMessage,
+} from "ai";
+import { z } from "zod";
+import { config } from "@/lib/config";
+import { MAX_ROUNDS, type ProviderName, providers } from "@/lib/providers";
+import { SYSTEM_PROMPT } from "@/lib/system-prompt";
+import { runTool, type Tool, workbotTools } from "@/lib/tools";
+
+// The web chat runs on the AI SDK, which carries a model's stream from the
+// route handler to the browser for either provider. The terminal keeps the
+// Provider loop from Days 6 and 7. Both take the default model from the same
+// list in src/lib/providers.ts and run the same tools from src/lib/tools.ts.
+
+// Why the chat can't run, such as a provider with no key. The route answers
+// 503 with the message.
+export class ChatSetupError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ChatSetupError";
+  }
+}
+
+function isProviderName(name: string): name is ProviderName {
+  return Object.hasOwn(providers, name);
+}
+
+export type ChatModelOptions = {
+  provider?: string;
+  model?: string;
+  apiKey?: string;
+};
+
+// The chat's model: CHAT_PROVIDER's default model, the first on its list, or
+// the id in CHAT_MODEL, through that provider's AI SDK adapter.
+export function chatModel(options: ChatModelOptions = {}): LanguageModel {
+  const name = options.provider ?? config.chat.provider;
+  if (!isProviderName(name)) {
+    throw new ChatSetupError(
+      `CHAT_PROVIDER is anthropic or openai, not "${name}".`,
+    );
+  }
+  const id =
+    options.model ?? config.chat.model ?? providers[name]().models[0].id;
+  if (name === "anthropic") {
+    const apiKey = options.apiKey ?? config.anthropicApiKey;
+    if (!apiKey) {
+      throw new ChatSetupError(
+        "The chat runs on Anthropic, and ANTHROPIC_API_KEY isn't set.",
+      );
+    }
+    return createAnthropic({ apiKey })(id);
+  }
+  const apiKey = options.apiKey ?? config.openaiApiKey;
+  if (!apiKey) {
+    throw new ChatSetupError(
+      "The chat runs on OpenAI, and OPENAI_API_KEY isn't set.",
+    );
+  }
+  return createOpenAI({ apiKey })(id);
+}
+
+// What a failed run throws. The SDK sends an error's toString() to the model
+// and the page, so this one's is runTool's message alone, with no "Error: ".
+class ToolFailure extends Error {
+  override toString(): string {
+    return this.message;
+  }
+}
+
+// The registry's tools in the AI SDK's shape, keyed by name. The SDK checks
+// the input against the same schema, and runTool runs the tool. A failed run
+// throws its message, so the SDK sends it to the model as an error result and
+// the page shows the call as failed.
+export function chatTools(tools: readonly Tool[] = workbotTools()): ToolSet {
+  return Object.fromEntries(
+    tools.map((entry) => [
+      entry.name,
+      tool({
+        description: entry.description,
+        inputSchema: entry.input,
+        async execute(input) {
+          const call = await runTool(tools, entry.name, input);
+          if (call.failed) throw new ToolFailure(call.result);
+          return call.result;
+        },
+      }),
+    ]),
+  );
+}
+
+// What the SDK found wrong with the messages, by path, such as
+// "messages[0].parts: Invalid input: expected array, received undefined".
+// Its own message quotes the whole body, so the page never sees that.
+function describeInvalid(error: Error): string {
+  if (!(error.cause instanceof z.ZodError)) {
+    return "they don't match the AI SDK's UI message format.";
+  }
+  return error.cause.issues
+    .map((issue) => {
+      const path = issue.path
+        .map((key) =>
+          typeof key === "number" ? `[${key}]` : `.${String(key)}`,
+        )
+        .join("");
+      return `messages${path}: ${issue.message}`;
+    })
+    .join("; ");
+}
+
+// The tools the messages' tool parts name that aren't in the set. The SDK's
+// validation checks the parts of known tools only.
+function unknownTools(messages: UIMessage[], tools: ToolSet): string[] {
+  const names = messages.flatMap((message) =>
+    message.parts.flatMap((part) => {
+      if (part.type === "dynamic-tool") return [part.toolName];
+      if (part.type.startsWith("tool-")) return [part.type.slice(5)];
+      return [];
+    }),
+  );
+  return [...new Set(names)].filter((name) => !Object.hasOwn(tools, name));
+}
+
+// The longest reply a step may write, as in the terminal.
+const MAX_OUTPUT_TOKENS = 16_000;
+
+export type ChatOptions = {
+  model?: LanguageModel;
+  tools?: ToolSet;
+  abortSignal?: AbortSignal;
+};
+
+export type ChatResult =
+  | { ok: true; response: Response }
+  | { ok: false; status: 400 | 503; error: string };
+
+// Answers a conversation from the browser with a UI message stream: the
+// reply's text, and each tool call with its input and its output or error.
+// The messages are checked first, against the tools too, so a bad one gets a
+// 400 that names it rather than a stream that fails halfway.
+export async function streamChat(
+  messages: unknown,
+  options: ChatOptions = {},
+): Promise<ChatResult> {
+  const tools = options.tools ?? chatTools();
+  const validated = await safeValidateUIMessages({ messages, tools });
+  if (!validated.success) {
+    return {
+      ok: false,
+      status: 400,
+      error: `The messages aren't valid: ${describeInvalid(validated.error)}`,
+    };
+  }
+  const unknown = unknownTools(validated.data, tools);
+  if (unknown.length > 0) {
+    return {
+      ok: false,
+      status: 400,
+      error: `The messages call tools WorkBot doesn't have: ${unknown.join(", ")}.`,
+    };
+  }
+
+  let model: LanguageModel;
+  try {
+    model = options.model ?? chatModel();
+  } catch (error) {
+    if (error instanceof ChatSetupError) {
+      return { ok: false, status: 503, error: error.message };
+    }
+    throw error;
+  }
+
+  const result = streamText({
+    model,
+    instructions: SYSTEM_PROMPT,
+    messages: await convertToModelMessages(validated.data, { tools }),
+    tools,
+    maxOutputTokens: MAX_OUTPUT_TOKENS,
+    // The 8 rounds of the Day 7 loop. The last one lets the model call no
+    // tool, so the reply ends with an answer.
+    stopWhen: isStepCount(MAX_ROUNDS),
+    prepareStep: ({ stepNumber }) =>
+      stepNumber === MAX_ROUNDS - 1 ? { toolChoice: "none" } : {},
+    // Stateless on OpenAI, as in the terminal: nothing is stored there, and
+    // the reasoning comes back encrypted for the next step.
+    providerOptions: {
+      openai: { store: false, include: ["reasoning.encrypted_content"] },
+    },
+    abortSignal: options.abortSignal,
+  });
+
+  return {
+    ok: true,
+    response: createUIMessageStreamResponse({
+      stream: toUIMessageStream({
+        stream: result.stream,
+        tools,
+        originalMessages: validated.data,
+        // The history holds text and tool calls only, so it can move between
+        // providers, as in the terminal.
+        sendReasoning: false,
+        // A provider error stays in the server log; the page gets a short
+        // message. Tool errors are WorkBot's own, written for the model, so
+        // they reach the page as they are.
+        onError(error) {
+          console.error("The chat stream failed:", error);
+          return "WorkBot couldn't finish this reply. Try again in a moment.";
+        },
+        redactToolErrors: false,
+      }),
+    }),
+  };
+}
