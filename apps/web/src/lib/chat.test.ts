@@ -1,0 +1,357 @@
+import { simulateReadableStream } from "ai";
+import { MockLanguageModelV4 } from "ai/test";
+import { describe, expect, test, vi } from "vitest";
+import { ChatSetupError, chatModel, chatTools, streamChat } from "@/lib/chat";
+import { SYSTEM_PROMPT } from "@/lib/system-prompt";
+import { workbotTools } from "@/lib/tools";
+
+type StreamResult = Awaited<ReturnType<MockLanguageModelV4["doStream"]>>;
+type StreamPart =
+  StreamResult["stream"] extends ReadableStream<infer Part> ? Part : never;
+
+const usage = {
+  inputTokens: {
+    total: 10,
+    noCache: 10,
+    cacheRead: undefined,
+    cacheWrite: undefined,
+  },
+  outputTokens: { total: 5, text: 5, reasoning: undefined },
+};
+
+function finish(reason: "stop" | "tool-calls"): StreamPart {
+  return {
+    type: "finish",
+    finishReason: { unified: reason, raw: undefined },
+    usage,
+  };
+}
+
+// One step of a scripted model: a tool call, after any parts given, or a
+// reply's text.
+function toolStep(
+  name: string,
+  input: object,
+  before: StreamPart[] = [],
+): StreamResult {
+  return stream([
+    ...before,
+    {
+      type: "tool-call",
+      toolCallId: "call-1",
+      toolName: name,
+      input: JSON.stringify(input),
+    },
+    finish("tool-calls"),
+  ]);
+}
+
+function textStep(text: string): StreamResult {
+  return stream([
+    { type: "text-start", id: "text-1" },
+    { type: "text-delta", id: "text-1", delta: text },
+    { type: "text-end", id: "text-1" },
+    finish("stop"),
+  ]);
+}
+
+function stream(chunks: StreamPart[]): StreamResult {
+  return { stream: simulateReadableStream({ chunks }) };
+}
+
+const question = [
+  {
+    id: "m1",
+    role: "user",
+    parts: [{ type: "text", text: "What is 1234 * 5678?" }],
+  },
+];
+
+// The UI message stream's chunks, as useChat reads them from the response.
+async function chunksOf(response: Response) {
+  const events = (await response.text()).split("\n\n").filter(Boolean);
+  expect(events.at(-1)).toBe("data: [DONE]");
+  return events
+    .slice(0, -1)
+    .map((event) => JSON.parse(event.replace(/^data: /, "")));
+}
+
+async function answer(model: MockLanguageModelV4) {
+  const result = await streamChat(question, { model });
+  if (!result.ok) throw new Error(result.error);
+  return result.response;
+}
+
+describe("streamChat", () => {
+  test("streams a tool call, its result and then the answer", async () => {
+    const model = new MockLanguageModelV4({
+      doStream: [
+        // Reasoning and a provider's own part, which stay on the server.
+        toolStep("calculator", { expression: "1234 * 5678" }, [
+          {
+            type: "custom",
+            kind: "anthropic.message_start",
+            providerMetadata: { anthropic: { id: "msg_1" } },
+          },
+          { type: "reasoning-start", id: "reasoning-1" },
+          { type: "reasoning-delta", id: "reasoning-1", delta: "Multiply." },
+          { type: "reasoning-end", id: "reasoning-1" },
+        ]),
+        textStep("It's **7,006,652**."),
+      ],
+    });
+
+    const response = await answer(model);
+
+    expect(response.headers.get("content-type")).toBe("text/event-stream");
+    expect(response.headers.get("x-vercel-ai-ui-message-stream")).toBe("v1");
+    const chunks = await chunksOf(response);
+    expect(chunks.map((chunk) => chunk.type)).toEqual([
+      "start",
+      "start-step",
+      "tool-input-available",
+      "tool-output-available",
+      "finish-step",
+      "start-step",
+      "text-start",
+      "text-delta",
+      "text-end",
+      "finish-step",
+      "finish",
+    ]);
+    expect(chunks[2]).toMatchObject({
+      toolCallId: "call-1",
+      toolName: "calculator",
+      input: { expression: "1234 * 5678" },
+    });
+    expect(chunks[3]).toMatchObject({
+      toolCallId: "call-1",
+      output: "7006652",
+    });
+    expect(chunks[7]).toMatchObject({ delta: "It's **7,006,652**." });
+
+    // The model gets WorkBot's system prompt, and the result comes back to it.
+    const [first, second] = model.doStreamCalls;
+    expect(first.prompt[0]).toEqual({ role: "system", content: SYSTEM_PROMPT });
+    expect(second.prompt.at(-1)).toMatchObject({
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          toolName: "calculator",
+          output: { type: "text", value: "7006652" },
+        },
+      ],
+    });
+  });
+
+  test("sends a failed call to the model and to the page as an error", async () => {
+    const model = new MockLanguageModelV4({
+      doStream: [
+        toolStep("calculator", { expression: "1 / 0" }),
+        textStep("That has no answer."),
+      ],
+    });
+
+    const chunks = await chunksOf(await answer(model));
+
+    const failed = chunks.find((chunk) => chunk.type === "tool-output-error");
+    expect(failed.errorText).toMatch(/^calculator failed: /);
+    expect(model.doStreamCalls[1].prompt.at(-1)).toMatchObject({
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          output: { type: "error-text", value: failed.errorText },
+        },
+      ],
+    });
+  });
+
+  test("runs up to 8 steps, and the last may call no tool", async () => {
+    const model = new MockLanguageModelV4({
+      doStream: async (options) =>
+        options.toolChoice?.type === "none"
+          ? textStep("Here is what I found.")
+          : toolStep("calculator", { expression: "1 + 1" }),
+    });
+
+    const chunks = await chunksOf(await answer(model));
+
+    expect(model.doStreamCalls).toHaveLength(8);
+    expect(model.doStreamCalls[6].toolChoice).toEqual({ type: "auto" });
+    expect(model.doStreamCalls[7].toolChoice).toEqual({ type: "none" });
+    expect(chunks.filter((chunk) => chunk.type === "start-step")).toHaveLength(
+      8,
+    );
+    expect(chunks.at(-1)).toMatchObject({ type: "finish" });
+  });
+
+  test("goes on after a reply stopped between a tool's input and its result", async () => {
+    const model = new MockLanguageModelV4({ doStream: [textStep("Hello.")] });
+
+    const result = await streamChat(
+      [
+        ...question,
+        {
+          id: "m2",
+          role: "assistant",
+          parts: [
+            { type: "text", text: "Let me work that out." },
+            {
+              type: "tool-calculator",
+              toolCallId: "call-1",
+              state: "input-available",
+              input: { expression: "1234 * 5678" },
+            },
+          ],
+        },
+        { id: "m3", role: "user", parts: [{ type: "text", text: "Hello?" }] },
+      ],
+      { model },
+    );
+    if (!result.ok) throw new Error(result.error);
+
+    expect((await chunksOf(result.response)).at(-1)).toEqual({
+      type: "finish",
+      finishReason: "stop",
+    });
+    // The call with no result is left out; the text around it stays.
+    const prompt = model.doStreamCalls[0].prompt;
+    expect(prompt.map((message) => message.role)).toEqual([
+      "system",
+      "user",
+      "assistant",
+      "user",
+    ]);
+    expect(JSON.stringify(prompt)).not.toContain("call-1");
+  });
+
+  test("refuses a part the model can't take, such as a malformed file URL", async () => {
+    const model = new MockLanguageModelV4({ doStream: [textStep("Hi.")] });
+
+    const result = await streamChat(
+      [
+        {
+          id: "m1",
+          role: "user",
+          parts: [
+            { type: "file", mediaType: "image/png", url: "not a url" },
+            { type: "text", text: "What is this?" },
+          ],
+        },
+      ],
+      { model },
+    );
+
+    expect(result).toMatchObject({ ok: false, status: 400 });
+    expect(!result.ok && result.error).toMatch(
+      /^The messages can't be sent to the model: /,
+    );
+    expect(model.doStreamCalls).toHaveLength(0);
+  });
+
+  test("refuses a message without parts before calling the model", async () => {
+    const model = new MockLanguageModelV4({ doStream: [textStep("Hi.")] });
+
+    const result = await streamChat([{ id: "m1", role: "user" }], { model });
+
+    expect(result).toMatchObject({ ok: false, status: 400 });
+    expect(!result.ok && result.error).toMatch(/parts/);
+    expect(model.doStreamCalls).toHaveLength(0);
+  });
+
+  test("refuses a call to a tool WorkBot doesn't have", async () => {
+    const model = new MockLanguageModelV4({ doStream: [textStep("Hi.")] });
+
+    const result = await streamChat(
+      [
+        ...question,
+        {
+          id: "m2",
+          role: "assistant",
+          parts: [
+            {
+              type: "tool-delete_everything",
+              toolCallId: "call-1",
+              state: "output-available",
+              input: {},
+              output: "Deleted.",
+            },
+          ],
+        },
+      ],
+      { model },
+    );
+
+    expect(result).toEqual({
+      ok: false,
+      status: 400,
+      error: "The messages call tools WorkBot doesn't have: delete_everything.",
+    });
+    expect(model.doStreamCalls).toHaveLength(0);
+  });
+
+  test("answers 503 when the provider has no key", async () => {
+    // config reads the environment when it is imported, so the modules are
+    // imported again after the key is cleared.
+    vi.stubEnv("ANTHROPIC_API_KEY", "");
+    vi.stubEnv("CHAT_PROVIDER", "");
+    vi.resetModules();
+    const fresh = await import("@/lib/chat");
+
+    const result = await fresh.streamChat(question);
+
+    expect(result).toEqual({
+      ok: false,
+      status: 503,
+      error: "The chat runs on Anthropic, and ANTHROPIC_API_KEY isn't set.",
+    });
+    vi.unstubAllEnvs();
+  });
+});
+
+describe("chatModel", () => {
+  test("takes the provider's default model from its list", () => {
+    expect(chatModel({ provider: "anthropic", apiKey: "key" })).toMatchObject({
+      provider: "anthropic.messages",
+      modelId: "claude-opus-5-5",
+    });
+    expect(chatModel({ provider: "openai", apiKey: "key" })).toMatchObject({
+      modelId: "gpt-6.3-astra",
+    });
+  });
+
+  test("takes the model in CHAT_MODEL", () => {
+    expect(
+      chatModel({
+        provider: "anthropic",
+        model: "claude-haiku-5-5",
+        apiKey: "key",
+      }),
+    ).toMatchObject({ modelId: "claude-haiku-5-5" });
+  });
+
+  test("refuses a provider it doesn't know, or one with no key", () => {
+    expect(() => chatModel({ provider: "gemini", apiKey: "key" })).toThrow(
+      new ChatSetupError('CHAT_PROVIDER is anthropic or openai, not "gemini".'),
+    );
+    expect(() => chatModel({ provider: "toString", apiKey: "key" })).toThrow(
+      ChatSetupError,
+    );
+    expect(() => chatModel({ provider: "openai", apiKey: "" })).toThrow(
+      "OPENAI_API_KEY isn't set",
+    );
+  });
+});
+
+describe("chatTools", () => {
+  test("holds the registry's tools, keyed by name", () => {
+    const tools = workbotTools("brave-key");
+
+    expect(Object.keys(chatTools(tools))).toEqual(
+      tools.map((tool) => tool.name),
+    );
+    expect(chatTools(tools).calculator.description).toBe(tools[0].description);
+  });
+});

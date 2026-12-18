@@ -1,8 +1,8 @@
 # WorkBot backlog
 
 The copy of the Linear backlog that Claude Code reads by path. The team key is
-`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-31 are the
-features of Days 3 to 7. Sizes: **S** is under an hour, **M** is 2 to 4
+`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-36 are the
+features of Days 3 to 8. Sizes: **S** is under an hour, **M** is 2 to 4
 hours. "Screen" marks a ticket whose Figma frame belongs on the Linear issue.
 
 Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
@@ -40,6 +40,11 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-29 | Four tools in one registry           | M    |        | 7   | Done   |
 | WB-30 | The tool loop on both providers      | M    |        | 7   | Done   |
 | WB-31 | A research chain with citations      | M    |        | 7   | Done   |
+| WB-32 | Stream chat from a route             | M    |        | 8   | Done   |
+| WB-33 | The chat window                      | M    | Yes    | 8   | Todo   |
+| WB-34 | Conversations in the browser         | S    | Yes    | 8   | Todo   |
+| WB-35 | The console assistant                | S    | Yes    | 8   | Todo   |
+| WB-36 | Deploy the chat                      | S    |        | 8   | Todo   |
 
 ## Acceptance criteria
 
@@ -299,3 +304,50 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
   and the tokens it used, and `/cost` counts the chain's calls.
 - `/research How much can a support agent refund without approval?` answers
   with the limit in the refunds policy and cites it.
+
+### WB-32 Stream chat from a route
+
+- `src/lib/chat.ts` has `chatModel()`, which returns the default model of the
+  provider in `CHAT_PROVIDER` (Anthropic when unset) from the Day 6 list, or
+  the id in `CHAT_MODEL`, through that provider's AI SDK adapter, and
+  `chatTools`, the Day 7 registry in the AI SDK's tool shape.
+- `POST /api/chat` validates the body's `id` and `messages` with Zod and the
+  messages with `safeValidateUIMessages`, then streams a UI message stream
+  with the system prompt, the tools and up to 8 steps.
+- A body without an id, or a message without parts, gets a 400 that names the
+  failure. A provider without its key gets a 503.
+- `pnpm test` checks the stream's shape on a mock model, and `pnpm test:live`
+  finds the calculator call in the stream of the real small model.
+
+### WB-33 The chat window
+
+- `/chat` streams each reply as the model writes it, renders its text as
+  Markdown, with highlighted code blocks that copy their code, and shows each
+  tool call as a collapsible panel that follows its state: the input while
+  it runs, then the output or the error.
+- A pulsing dot shows while the request is pending and a Stop button while
+  the reply streams. The list follows the stream while the reader is at the
+  bottom and stops when they scroll up.
+- The message box grows with its text. Enter sends and Shift+Enter adds a
+  line.
+
+### WB-34 Conversations in the browser
+
+- `src/lib/conversations.ts` keeps the conversations in `localStorage`, each
+  titled by its first question, the latest first.
+- `/chat` lists them in a sidebar, or a select on a phone, with New chat.
+  After a reload the conversation is still there.
+- The build prerenders `/chat` with no conversation id in its HTML.
+
+### WB-35 The console assistant
+
+- `/admin/assistant` holds the same chat in a fixed-height panel, with its
+  own conversation, linked from the console's navigation.
+- The header and the landing page link to `/chat`.
+
+### WB-36 Deploy the chat
+
+- The chat route sets `maxDuration = 60`, so a tool loop on the large model
+  isn't cut off.
+- `ANTHROPIC_API_KEY` and `DATABASE_URL` are set on Vercel for production and
+  preview, and `/chat` streams a reply with a tool call on both.

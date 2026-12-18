@@ -19,7 +19,12 @@ export default defineConfig({
   test: {
     alias: { "@/": new URL("./src/", import.meta.url).pathname },
     include: ["src/**/*.live.test.ts"],
-    env: readEnvFile(new URL("./.env.local", import.meta.url)),
+    // The web chat runs on the small model here, whatever the file says.
+    env: {
+      ...readEnvFile(new URL("./.env.local", import.meta.url)),
+      CHAT_PROVIDER: "anthropic",
+      CHAT_MODEL: "claude-haiku-5-5",
+    },
     // From Day 7, a turn that calls tools can take minutes.
     testTimeout: 180_000,
     // The default reporter prints each test's logs, such as the tool calls

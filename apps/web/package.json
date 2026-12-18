@@ -13,9 +13,13 @@
     "chat": "node --env-file-if-exists=.env.local --import tsx cli/chat.ts"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "^4.0.125",
+    "@ai-sdk/openai": "^4.0.140",
+    "@ai-sdk/react": "^4.0.210",
     "@anthropic-ai/sdk": "^1.22.0",
     "@electric-sql/pglite": "^0.6.3",
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "ai": "^7.1.14",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
     "gray-matter": "^4.0.3",

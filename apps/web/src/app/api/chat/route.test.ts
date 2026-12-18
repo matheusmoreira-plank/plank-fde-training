@@ -1,0 +1,109 @@
+import { describe, expect, test, vi } from "vitest";
+import { POST } from "./route";
+import { errorResponse } from "./types";
+
+// The route runs on a mock model: the Anthropic adapter returns one that
+// writes a fixed reply, and the config has a key, so no request leaves.
+vi.mock("@ai-sdk/anthropic", async () => {
+  const { simulateReadableStream } = await import("ai");
+  const { MockLanguageModelV4 } = await import("ai/test");
+  const model = new MockLanguageModelV4({
+    doStream: async () => ({
+      stream: simulateReadableStream({
+        chunks: [
+          { type: "text-start", id: "text-1" },
+          { type: "text-delta", id: "text-1", delta: "Hello." },
+          { type: "text-end", id: "text-1" },
+          {
+            type: "finish",
+            finishReason: { unified: "stop", raw: undefined },
+            usage: {
+              inputTokens: {
+                total: 3,
+                noCache: 3,
+                cacheRead: undefined,
+                cacheWrite: undefined,
+              },
+              outputTokens: { total: 2, text: 2, reasoning: undefined },
+            },
+          },
+        ],
+      }),
+    }),
+  });
+  return { createAnthropic: () => () => model };
+});
+
+vi.mock("@/lib/config", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/config")>();
+  return {
+    config: {
+      ...actual.config,
+      anthropicApiKey: "test-key",
+      chat: { provider: "anthropic", model: undefined },
+    },
+  };
+});
+
+function post(body: string) {
+  return POST(
+    new Request("http://localhost/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+    }),
+  );
+}
+
+const hello = {
+  id: "m1",
+  role: "user",
+  parts: [{ type: "text", text: "Hello" }],
+};
+
+describe("/api/chat", () => {
+  test("POST streams the reply as a UI message stream", async () => {
+    const response = await post(
+      JSON.stringify({ id: "conversation-1", messages: [hello] }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("text/event-stream");
+    const text = await response.text();
+    expect(text).toContain('"type":"text-delta"');
+    expect(text).toContain('"delta":"Hello."');
+    expect(text.trimEnd().endsWith("data: [DONE]")).toBe(true);
+  });
+
+  test("POST answers 400 to a body that isn't JSON", async () => {
+    const response = await post("{");
+
+    expect(response.status).toBe(400);
+    expect(errorResponse.parse(await response.json()).error).toBe(
+      "Body is not JSON",
+    );
+  });
+
+  test("POST answers 400 to a body without an id", async () => {
+    const response = await post(JSON.stringify({ messages: [hello] }));
+
+    expect(response.status).toBe(400);
+    const body = errorResponse.parse(await response.json());
+    expect(body.error).toBe("Invalid chat request");
+    expect(Object.keys(body.errors)).toEqual(["id"]);
+  });
+
+  test("POST answers 400 to a message without parts", async () => {
+    const response = await post(
+      JSON.stringify({
+        id: "conversation-1",
+        messages: [{ id: "m1", role: "user" }],
+      }),
+    );
+
+    expect(response.status).toBe(400);
+    expect(errorResponse.parse(await response.json()).error).toBe(
+      "The messages aren't valid: messages[0].parts: Invalid input: expected array, received undefined",
+    );
+  });
+});
