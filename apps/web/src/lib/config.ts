@@ -2,7 +2,8 @@
 // VERCEL_ENV and VERCEL_GIT_COMMIT_SHA at build time and at runtime; locally
 // neither is set, so both fall back to values that say "not deployed".
 // DATABASE_URL is a postgres:// URL, memory:// in the tests, or unset for the
-// embedded database (see src/lib/db.ts).
+// embedded database (see src/lib/db.ts). Without POSTHOG_KEY, a PostHog
+// project key, analytics sends nothing (see src/lib/analytics.tsx).
 
 const ENVIRONMENTS = ["production", "preview", "development"] as const;
 
@@ -18,4 +19,8 @@ export const config = {
   environment: readEnvironment(process.env.VERCEL_ENV),
   commit: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) || "local",
   databaseUrl: process.env.DATABASE_URL || undefined,
+  posthog: {
+    key: process.env.POSTHOG_KEY || undefined,
+    host: process.env.POSTHOG_HOST || "https://us.i.posthog.com",
+  },
 };

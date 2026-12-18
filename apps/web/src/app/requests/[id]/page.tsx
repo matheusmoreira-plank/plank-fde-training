@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { Button } from "@/components/atoms/button";
 import { RequestDetail } from "@/components/organisms/request-detail";
 import { StatusActions } from "@/components/organisms/status-actions";
+import { trackView } from "@/lib/analytics";
 import { getRequest } from "@/lib/requests";
 import { setStatus } from "@/app/requests/[id]/actions";
 
@@ -42,6 +43,11 @@ async function Request({
 }: Pick<PageProps<"/requests/[id]">, "params">) {
   const request = await getRequest((await params).id);
   if (!request) notFound();
+  await trackView("request_viewed", {
+    requestId: request.id,
+    team: request.team,
+    status: request.status,
+  });
   return (
     <>
       <RequestDetail request={request} />

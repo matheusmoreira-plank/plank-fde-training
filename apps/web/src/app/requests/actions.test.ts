@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { submitRequest } from "@/app/requests/actions";
 import type { RequestFormState } from "@/components/organisms/request-form";
+import { track } from "@/lib/analytics";
 import { query } from "@/lib/db";
 import { listRequests } from "@/lib/requests";
 
@@ -15,8 +16,12 @@ function form(fields: Record<string, string>) {
   return data;
 }
 
+// track() posts to PostHog after a real response, which a test doesn't have.
+vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
+
 beforeEach(async () => {
   await query("delete from requests");
+  vi.mocked(track).mockClear();
 });
 
 describe("submitRequest", () => {
@@ -35,9 +40,13 @@ describe("submitRequest", () => {
     await expect(submit).rejects.toMatchObject({
       digest: expect.stringContaining(";/requests;"),
     });
-    expect((await listRequests()).map((request) => request.title)).toEqual([
-      "Desk chair",
-    ]);
+    const [request] = await listRequests();
+    expect(request.title).toBe("Desk chair");
+    expect(track).toHaveBeenCalledExactlyOnceWith("request_submitted", {
+      requestId: request.id,
+      team: "operations",
+      priority: "low",
+    });
   });
 
   test("returns field errors and the typed values for invalid input", async () => {
@@ -60,5 +69,6 @@ describe("submitRequest", () => {
       priority: "normal",
     });
     expect(await listRequests()).toEqual([]);
+    expect(track).not.toHaveBeenCalled();
   });
 });

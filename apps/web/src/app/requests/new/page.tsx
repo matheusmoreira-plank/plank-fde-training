@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { RequestForm } from "@/components/organisms/request-form";
+import { Track } from "@/lib/analytics";
 import {
   PRIORITIES,
   PRIORITY_LABELS,
@@ -36,6 +37,7 @@ export default function NewRequestPage() {
         teams={teams}
         priorities={priorities}
       />
+      <Track event="request_form_viewed" />
     </main>
   );
 }
