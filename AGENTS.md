@@ -69,7 +69,8 @@ there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
 
 ```
 apps/web/src/
-├── app/                  # pages: routes, layout.tsx, not-found.tsx
+├── proxy.ts              # runs before each page request: the visitor cookie
+├── app/                  # pages: routes, layout.tsx, not-found.tsx, error.tsx
 │   └── api/<name>/route.ts   # route handlers
 ├── components/
 │   ├── atoms/            # smallest pieces: shadcn/ui primitives (Button, Card)
