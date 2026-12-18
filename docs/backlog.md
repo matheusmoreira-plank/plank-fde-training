@@ -34,7 +34,7 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-23 | PostHog MCP server                   | M    |        | 5   | Done   |
 | WB-24 | Close the funnel's analytics gaps    | S    |        | 5   | Done   |
 | WB-25 | Two model providers, one interface   | M    |        | 6   | Done   |
-| WB-26 | WorkBot's system prompt              | S    |        | 6   | Todo   |
+| WB-26 | WorkBot's system prompt              | S    |        | 6   | Done   |
 | WB-27 | Terminal chat                        | M    |        | 6   | Todo   |
 | WB-28 | Live tests on the real API           | S    |        | 6   | Todo   |
 
