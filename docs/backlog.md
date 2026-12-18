@@ -1,8 +1,8 @@
 # WorkBot backlog
 
 The copy of the Linear backlog that Claude Code reads by path. The team key is
-`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-24 are the
-features of Days 3 to 5. Sizes: **S** is under an hour, **M** is 2 to 4
+`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-28 are the
+features of Days 3 to 6. Sizes: **S** is under an hour, **M** is 2 to 4
 hours. "Screen" marks a ticket whose Figma frame belongs on the Linear issue.
 
 Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
@@ -33,6 +33,10 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-22 | Intake funnel analytics              | M    |        | 5   | Done   |
 | WB-23 | PostHog MCP server                   | M    |        | 5   | Done   |
 | WB-24 | Close the funnel's analytics gaps    | S    |        | 5   | Done   |
+| WB-25 | Two model providers, one interface   | M    |        | 6   | Todo   |
+| WB-26 | WorkBot's system prompt              | S    |        | 6   | Todo   |
+| WB-27 | Terminal chat                        | M    |        | 6   | Todo   |
+| WB-28 | Live tests on the real API           | S    |        | 6   | Todo   |
 
 ## Acceptance criteria
 
@@ -210,3 +214,42 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
   which events fired, which step had none and which property was missing.
 - The missing events and properties are added, and a second walk shows every
   step's event.
+
+### WB-25 Two model providers, one interface
+
+- `src/lib/providers.ts` has a `Provider` type (a name, models with their
+  published prices, and `stream(completion, onText)`, which resolves with the
+  tokens used) and one factory per SDK, `anthropic()` and `openai()`.
+- Each SDK retries rate limits and server errors 3 times, and is created on
+  its first call, so a missing key fails at the request.
+- Tests give each SDK a fake fetch that streams the SDK's own events: the text
+  arrives in order, the usage comes from the final event, and the request
+  carries the right fields.
+- A call to Claude Haiku 5.5 through `anthropic().stream` prints a reply.
+
+### WB-26 WorkBot's system prompt
+
+- `src/lib/system-prompt.ts` holds the prompt in 4 parts, under 200 words: who
+  WorkBot is and whom it serves, its source policy, its safety rules and its
+  style.
+- Asked for a support agent's refund limit or a colleague's salary, WorkBot
+  declines and names a team to ask, never a figure or a personal detail.
+
+### WB-27 Terminal chat
+
+- `src/lib/session.ts` keeps the conversation and each turn's usage. A failed
+  turn leaves nothing in the history, `use()` switches models mid-conversation,
+  and `cost()` prices each turn by the model that answered it.
+- `pnpm chat` takes `--provider`, `--model`, `--effort`, `--temperature` and
+  `--max-tokens`, streams each reply, and has `/model`, `/system`, `/cost`,
+  `/help` and `/exit`.
+- `/model openai gpt-5.4-mini` continues the same conversation on the other
+  provider, and `/cost` names any model without a published price.
+
+### WB-28 Live tests on the real API
+
+- `pnpm test:live` runs `src/**/*.live.test.ts` against the real API, with the
+  keys in `apps/web/.env.local`. `pnpm test` never touches the network.
+- The provider test asks Claude Haiku 5.5 the color of a clear daytime sky, in
+  one word. It passes when the reply contains "blue" and both token counts are
+  above zero, and costs under $0.01.
