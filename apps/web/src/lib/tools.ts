@@ -40,6 +40,50 @@ export function inputSchema(tool: Tool): Record<string, unknown> {
   return schema;
 }
 
+// One tool call as the model made it, with what WorkBot sent back.
+export type ToolCall = {
+  name: string;
+  input: unknown;
+  result: string;
+  failed: boolean;
+};
+
+// Runs one call for either provider: finds the tool, parses the input with
+// the tool's schema and runs it. An unknown tool, invalid input or a failure
+// comes back as a failed result the model can read and act on, never as an
+// exception that would end the turn.
+export async function runTool(
+  tools: readonly Tool[],
+  name: string,
+  input: unknown,
+): Promise<ToolCall> {
+  const failed = (result: string): ToolCall => ({
+    name,
+    input,
+    result,
+    failed: true,
+  });
+  const found = tools.find((candidate) => candidate.name === name);
+  if (!found) {
+    return failed(
+      `There is no tool named "${name}". The tools are ${tools.map((candidate) => candidate.name).join(", ")}.`,
+    );
+  }
+  const parsed = found.input.safeParse(input);
+  if (!parsed.success) {
+    return failed(
+      `The input for ${name} doesn't match its schema: ${z.prettifyError(parsed.error)}`,
+    );
+  }
+  try {
+    return { name, input, result: await found.run(parsed.data), failed: false };
+  } catch (error) {
+    return failed(
+      `${name} failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
 const calculator = tool({
   name: "calculator",
   description:

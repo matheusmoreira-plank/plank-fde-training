@@ -1,7 +1,14 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import { query } from "@/lib/db";
 import { listNotes } from "@/lib/notes";
-import { inputSchema, type Tool, workbotTools } from "@/lib/tools";
+import { z } from "zod";
+import {
+  inputSchema,
+  runTool,
+  type Tool,
+  tool,
+  workbotTools,
+} from "@/lib/tools";
 
 function find(tools: Tool[], name: string): Tool {
   const found = tools.find((tool) => tool.name === name);
@@ -63,5 +70,52 @@ describe("workbotTools", () => {
     const [saved] = await listNotes();
     expect(result).toBe(`Saved note ${saved.id} "Laptop".`);
     expect(saved.body).toBe("Ask IT about the cracked screen.");
+  });
+});
+
+describe("runTool", () => {
+  const tools = [
+    tool({
+      name: "divide",
+      description: "Divides a by b.",
+      input: z.object({ a: z.number(), b: z.number() }),
+      async run({ a, b }) {
+        if (b === 0) throw new Error("b is 0.");
+        return String(a / b);
+      },
+    }),
+  ];
+
+  test("runs the tool with the parsed input", async () => {
+    expect(await runTool(tools, "divide", { a: 6, b: 3 })).toEqual({
+      name: "divide",
+      input: { a: 6, b: 3 },
+      result: "2",
+      failed: false,
+    });
+  });
+
+  test("answers an unknown tool with the tools there are", async () => {
+    expect(await runTool(tools, "multiply", {})).toMatchObject({
+      result: 'There is no tool named "multiply". The tools are divide.',
+      failed: true,
+    });
+  });
+
+  test("answers invalid input with what is wrong, without running", async () => {
+    const call = await runTool(tools, "divide", { a: "6" });
+    expect(call.failed).toBe(true);
+    expect(call.result).toMatch(
+      /^The input for divide doesn't match its schema:/,
+    );
+    expect(call.result).toContain("a");
+    expect(call.result).toContain("b");
+  });
+
+  test("answers a failure with its message, instead of throwing", async () => {
+    expect(await runTool(tools, "divide", { a: 1, b: 0 })).toMatchObject({
+      result: "divide failed: b is 0.",
+      failed: true,
+    });
   });
 });
