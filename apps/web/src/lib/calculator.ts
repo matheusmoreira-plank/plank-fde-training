@@ -119,7 +119,16 @@ export function calculate(expression: string): number {
       `"${expression}" has no finite result, such as a division by 0.`,
     );
   }
-  // Rounds away binary noise in fractions, so 0.1 + 0.2 is 0.3. Integers are
-  // left as they are, so 1000000000000001 stays exact.
-  return Number.isInteger(value) ? value : Number(value.toPrecision(15));
+  return withoutNoise(value);
+}
+
+// Binary floating point turns 0.1 + 0.2 into 0.30000000000000004: noise a few
+// units in the last place away from the 15-digit value. Only a gap that small
+// is rounded away, so a result with real precision past 15 digits, such as
+// 100000000000000.5 or 1000000000000001, stays as it is.
+function withoutNoise(value: number): number {
+  const rounded = Number(value.toPrecision(15));
+  return Math.abs(rounded - value) <= 4 * Number.EPSILON * Math.abs(value)
+    ? rounded
+    : value;
 }
