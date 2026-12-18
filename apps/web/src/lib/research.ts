@@ -1,0 +1,304 @@
+import { z } from "zod";
+import { config } from "@/lib/config";
+import { type Policy, readPolicies } from "@/lib/policies";
+import {
+  type Message,
+  type Provider,
+  UnansweredError,
+  type Usage,
+} from "@/lib/providers";
+import { type Page, readPage, type SearchResult, searchWeb } from "@/lib/web";
+
+// The research chain answers a question from the company's sources, with a
+// citation after every fact. One large prompt would ask the model to plan,
+// read and write at once; the chain splits that into focused calls, each on
+// the model that suits it, and each step's output feeds the next:
+//
+//   1. plan     the small model picks up to 3 policies and 3 web searches
+//   2. read     WorkBot reads the policies, and the top result of each search
+//   3. extract  the large model lists the relevant facts of each source
+//   4. write    the large model writes the answer from those notes
+//
+// A run makes one planning call (two when the plan needs a retry), one
+// extraction call per source and one writing call.
+
+export type ResearchEvents = {
+  // Each stage, as it starts.
+  step(message: string): void;
+  // The answer, as it is written, then the source list.
+  text(delta: string): void;
+  // Each model call's usage, so the session's /cost counts the chain.
+  spend(model: string, usage: Usage[]): void;
+};
+
+export type Source = {
+  // The same number in the notes, the answer and the source list.
+  number: number;
+  title: string;
+  location: string;
+  text: string;
+};
+
+export type ResearchModels = { small: string; large: string };
+
+export const RESEARCH_MODELS: Record<Provider["name"], ResearchModels> = {
+  anthropic: { small: "claude-haiku-5-5", large: "claude-sonnet-5-5" },
+  openai: { small: "gpt-6-luna", large: "gpt-6.2-sol" },
+};
+
+export type ResearchOptions = {
+  models?: ResearchModels;
+  // Web sources need a Brave Search key. Without one, the chain reads the
+  // policies only and ignores the planner's web searches.
+  braveKey?: string;
+  // The tests pass their own search and page reader.
+  search?: (query: string) => Promise<SearchResult[]>;
+  read?: (url: string) => Promise<Page>;
+};
+
+const PLAN_PROMPT = `You plan the research for a question an employee asked WorkBot, the company's operations assistant. From the list you are given, pick the company policies that could answer it, by slug, and up to 3 web searches for public information the policies wouldn't cover. Pick at most 3 policies, and none of either when nothing fits.
+
+Reply with JSON only, in this shape: {"policies": ["slug"], "searches": ["query"]}`;
+
+const EXTRACT_PROMPT = `You read one source for a research answer. List, as short bullet points, the facts in the source that help answer the question. Keep figures, limits, names and deadlines exactly as the source states them, and use nothing but the source. If nothing in it helps, reply with the single line: Nothing relevant.`;
+
+const WRITE_PROMPT = `You write WorkBot's answer to an employee's question from research notes. Each note starts with its source's number, such as [1]. Use only facts from the notes. End every sentence that states a fact with the number of its source in brackets, such as [1], even when the sentence before cites the same source; cite two sources as [1][2]. Answer first, in a few plain sentences. If the notes don't answer the question, say so and name the team to ask. Don't write a source list: WorkBot adds it.`;
+
+export async function research(
+  question: string,
+  provider: Provider,
+  on: ResearchEvents,
+  options: ResearchOptions = {},
+): Promise<{ answer: string; sources: Source[] }> {
+  const models = options.models ?? RESEARCH_MODELS[provider.name];
+  const braveKey = options.braveKey ?? config.braveSearchKey;
+  const search =
+    options.search ??
+    (braveKey
+      ? (query: string) => searchWeb(query, { key: braveKey })
+      : undefined);
+  const read = options.read ?? ((url: string) => readPage(url));
+
+  const call = (
+    model: string,
+    system: string,
+    messages: Message[],
+    maxTokens: number,
+    onText?: (delta: string) => void,
+  ) => complete(provider, { model, system, messages, maxTokens }, on, onText);
+
+  // 1. Plan.
+  on.step(`Planning with ${models.small}`);
+  const policies = await readPolicies();
+  const plan = await makePlan(question, policies, (messages) =>
+    call(models.small, PLAN_PROMPT, messages, 4_096),
+  );
+
+  // 2. Read.
+  const chosen = policies.filter((policy) =>
+    plan.policies.includes(policy.slug),
+  );
+  const searches = search ? plan.searches : [];
+  on.step(
+    `Reading ${count(chosen.length, "policy", "policies")}` +
+      (searches.length > 0
+        ? ` and ${count(searches.length, "web search", "web searches")}`
+        : "") +
+      (plan.searches.length > 0 && !search
+        ? ` (no Brave Search key, so ${count(plan.searches.length, "web search", "web searches")} skipped)`
+        : ""),
+  );
+  const found = search ? await readWeb(searches, search, read) : [];
+  const sources: Source[] = [
+    ...chosen.map((policy) => ({
+      title: policy.title,
+      location: `content/policies/${policy.slug}.md`,
+      text: policy.body,
+    })),
+    ...found,
+  ].map((source, index) => ({ number: index + 1, ...source }));
+
+  // 3. Extract, from each source in parallel.
+  on.step(
+    `Extracting facts from ${count(sources.length, "source", "sources")} with ${models.large}`,
+  );
+  const notes = await Promise.all(
+    sources.map((source) =>
+      call(
+        models.large,
+        EXTRACT_PROMPT,
+        [
+          {
+            role: "user",
+            content: `Question: ${question}\n\nSource [${source.number}]: ${source.title} (${source.location})\n\n${source.text}`,
+          },
+        ],
+        4_096,
+      ),
+    ),
+  );
+
+  // 4. Write, streaming, so the person asking sees the answer as it comes.
+  on.step(`Writing the answer with ${models.large}`);
+  const sourceNotes = sources.length
+    ? sources
+        .map(
+          (source, index) =>
+            `[${source.number}] ${source.title} (${source.location})\n${notes[index].trim()}`,
+        )
+        .join("\n\n")
+    : "No source covers this question.";
+  const written = await call(
+    models.large,
+    WRITE_PROMPT,
+    [
+      {
+        role: "user",
+        content: `Question: ${question}\n\nNotes:\n\n${sourceNotes}`,
+      },
+    ],
+    8_192,
+    on.text,
+  );
+
+  // WorkBot writes the source list itself, so it always matches the numbers.
+  const cited = citedNumbers(written);
+  const listed = sources.filter((source) => cited.has(source.number));
+  const list = listed.length
+    ? `\n\nSources\n${listed.map((source) => `[${source.number}] ${source.title}, ${source.location}`).join("\n")}`
+    : "";
+  on.text(list);
+  return { answer: written + list, sources };
+}
+
+type PlanResult = { policies: string[]; searches: string[] };
+
+// Asks for a plan, checks it in code, and on failure sends the error back
+// once. A second invalid plan throws, with what the model wrote.
+async function makePlan(
+  question: string,
+  policies: Policy[],
+  ask: (messages: Message[]) => Promise<string>,
+): Promise<PlanResult> {
+  const slugs = policies.map((policy) => policy.slug);
+  const schema = z.object({
+    policies: z.array(z.enum(slugs)).max(3),
+    searches: z.array(z.string().trim().min(1)).max(3),
+  });
+  const catalog = policies
+    .map((policy) => `- ${policy.slug}: ${policy.title}. ${policy.summary}`)
+    .join("\n");
+  const messages: Message[] = [
+    {
+      role: "user",
+      content: `Question: ${question}\n\nCompany policies:\n${catalog}`,
+    },
+  ];
+  let reply = await ask(messages);
+  let parsed = parsePlan(reply, schema);
+  if (parsed.success) return parsed.data;
+  messages.push(
+    { role: "assistant", content: reply || "(no text)" },
+    {
+      role: "user",
+      content: `That plan isn't valid: ${parsed.error}. Reply with the JSON only.`,
+    },
+  );
+  reply = await ask(messages);
+  parsed = parsePlan(reply, schema);
+  if (parsed.success) return parsed.data;
+  throw new Error(
+    `The research plan wasn't valid twice (${parsed.error}). The model wrote: ${reply}`,
+  );
+}
+
+function parsePlan(
+  reply: string,
+  schema: z.ZodType<PlanResult>,
+): { success: true; data: PlanResult } | { success: false; error: string } {
+  // Models sometimes wrap JSON in a code fence or a sentence.
+  const start = reply.indexOf("{");
+  const end = reply.lastIndexOf("}");
+  let json: unknown;
+  try {
+    json = JSON.parse(reply.slice(start, end + 1));
+  } catch {
+    return { success: false, error: "it isn't JSON" };
+  }
+  const parsed = schema.safeParse(json);
+  return parsed.success
+    ? { success: true, data: parsed.data }
+    : {
+        success: false,
+        error: z.prettifyError(parsed.error).replace(/\n/g, " "),
+      };
+}
+
+// The top result of each search, read in parallel. When a page fails to
+// load, its snippet stands in; a search that fails is left out.
+async function readWeb(
+  queries: string[],
+  search: (query: string) => Promise<SearchResult[]>,
+  read: (url: string) => Promise<Page>,
+): Promise<Omit<Source, "number">[]> {
+  const found = await Promise.all(
+    queries.map(async (query) => {
+      const [top] = await search(query).catch(() => []);
+      if (!top) return undefined;
+      try {
+        const page = await read(top.url);
+        return {
+          title: page.title || top.title,
+          location: top.url,
+          text: page.text,
+        };
+      } catch {
+        return { title: top.title, location: top.url, text: top.snippet };
+      }
+    }),
+  );
+  return found.filter((source) => source !== undefined);
+}
+
+// One model call that collects the text and reports its usage, also when
+// it fails after being billed.
+async function complete(
+  provider: Provider,
+  completion: {
+    model: string;
+    system: string;
+    messages: Message[];
+    maxTokens: number;
+  },
+  on: ResearchEvents,
+  onText?: (delta: string) => void,
+): Promise<string> {
+  let text = "";
+  try {
+    const usage = await provider.stream(completion, {
+      text: (delta) => {
+        text += delta;
+        onText?.(delta);
+      },
+    });
+    on.spend(completion.model, usage);
+    return text;
+  } catch (error) {
+    if (error instanceof UnansweredError)
+      on.spend(completion.model, error.usage);
+    throw error;
+  }
+}
+
+// The source numbers an answer cites, as [2] or [1, 3].
+function citedNumbers(answer: string): Set<number> {
+  const numbers = new Set<number>();
+  for (const match of answer.matchAll(/\[(\d+(?:\s*,\s*\d+)*)\]/g)) {
+    for (const number of match[1].split(",")) numbers.add(Number(number));
+  }
+  return numbers;
+}
+
+function count(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
