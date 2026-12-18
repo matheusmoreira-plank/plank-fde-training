@@ -69,6 +69,9 @@ describe("submitRequest", () => {
       priority: "normal",
     });
     expect(await listRequests()).toEqual([]);
-    expect(track).not.toHaveBeenCalled();
+    // The field names only, never the typed values.
+    expect(track).toHaveBeenCalledExactlyOnceWith("request_submit_failed", {
+      fields: "team,title",
+    });
   });
 });

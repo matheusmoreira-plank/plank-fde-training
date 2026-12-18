@@ -21,6 +21,10 @@ export async function submitRequest(
 
   const result = await createRequest(values);
   if (!result.ok) {
+    // The names of the fields that failed, never what was typed in them.
+    await track("request_submit_failed", {
+      fields: Object.keys(result.errors).sort().join(","),
+    });
     return { errors: result.errors, values };
   }
 
