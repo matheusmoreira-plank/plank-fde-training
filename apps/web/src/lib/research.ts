@@ -122,7 +122,9 @@ export async function research(
   on.step(
     `Extracting facts from ${count(sources.length, "source", "sources")} with ${models.large}`,
   );
-  const notes = await Promise.all(
+  // Every extraction settles before a failure surfaces, so a call still
+  // running can't report its spend after the run has ended.
+  const extracted = await Promise.allSettled(
     sources.map((source) =>
       call(
         models.large,
@@ -136,6 +138,11 @@ export async function research(
         4_096,
       ),
     ),
+  );
+  const failed = extracted.find((result) => result.status === "rejected");
+  if (failed) throw failed.reason;
+  const notes = extracted.map((result) =>
+    result.status === "fulfilled" ? result.value : "",
   );
 
   // 4. Write, streaming, so the person asking sees the answer as it comes.
@@ -160,6 +167,14 @@ export async function research(
     8_192,
     on.text,
   );
+  // A thinking model can spend its whole budget before it writes. The call
+  // was billed and counted; an empty answer still fails the run, so nothing
+  // empty joins the conversation.
+  if (!written.trim()) {
+    throw new Error(
+      "The writer sent no answer, so the research run failed. Its calls still count in /cost.",
+    );
+  }
 
   // WorkBot writes the source list itself, so it always matches the numbers.
   const cited = citedNumbers(written);

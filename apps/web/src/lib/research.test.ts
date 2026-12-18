@@ -13,8 +13,11 @@ function stepOf(completion: Completion): Step {
   return "write";
 }
 
+// A scripted answer: its text, or a slower text, or a failure.
+type Answer = string | { text: string; delayMs: number } | Error;
+
 // A provider that answers each step from a script and records every call.
-function scripted(answers: Partial<Record<Step, string[]>>) {
+function scripted(answers: Partial<Record<Step, Answer[]>>) {
   const calls: { step: Step; model: string; completion: Completion }[] = [];
   const provider: Provider = {
     name: "anthropic",
@@ -23,8 +26,13 @@ function scripted(answers: Partial<Record<Step, string[]>>) {
     async stream(completion, events) {
       const step = stepOf(completion);
       calls.push({ step, model: completion.model, completion });
-      const reply = answers[step]?.shift();
-      if (reply === undefined) throw new Error(`No scripted ${step} answer.`);
+      const answer = answers[step]?.shift();
+      if (answer === undefined) throw new Error(`No scripted ${step} answer.`);
+      if (answer instanceof Error) throw answer;
+      const reply = typeof answer === "string" ? answer : answer.text;
+      if (typeof answer !== "string") {
+        await new Promise((resolve) => setTimeout(resolve, answer.delayMs));
+      }
       for (const word of reply.split(/(?<= )/)) events.text(word);
       return usage;
     },
@@ -209,5 +217,36 @@ describe("research", () => {
     expect(record.text()).toBe("");
     // The plan was billed, so it still counts.
     expect(record.spent).toEqual(["small-model"]);
+  });
+
+  test("waits for every extraction before a failure surfaces", async () => {
+    const { provider } = scripted({
+      plan: [
+        '{"policies": ["customer-refunds", "expense-reimbursement"], "searches": []}',
+      ],
+      extract: [new Error("Overloaded."), { text: "- A fact.", delayMs: 20 }],
+    });
+    const record = recorder();
+
+    await expect(
+      research("Refunds and expenses?", provider, record.on, { models }),
+    ).rejects.toThrow("Overloaded.");
+    // The slower extraction finished and counted before the run failed.
+    expect(record.spent).toEqual(["small-model", "large-model"]);
+  });
+
+  test("fails on an empty answer, after counting the writer's call", async () => {
+    const { provider } = scripted({
+      plan: [refundPlan],
+      extract: ["- Up to $500."],
+      write: [""],
+    });
+    const record = recorder();
+
+    await expect(
+      research("Refund limit?", provider, record.on, { models }),
+    ).rejects.toThrow("The writer sent no answer");
+    expect(record.spent).toEqual(["small-model", "large-model", "large-model"]);
+    expect(record.text()).toBe("");
   });
 });
