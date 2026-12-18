@@ -1,6 +1,9 @@
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
 import { config } from "@/lib/config";
+import { inputSchema, runTool, type Tool, type ToolCall } from "@/lib/tools";
+
+export type { ToolCall } from "@/lib/tools";
 
 // WorkBot calls a model through a Provider. Anthropic and OpenAI each have
 // their own SDK, with their own request and response shapes; a Provider hides
@@ -33,18 +36,31 @@ export type Completion = {
   // Randomness from 0 to 1. The current Claude models reject it, so it is
   // sent only when set.
   temperature?: number;
+  // Tools the model may call. The provider's loop runs them and sends the
+  // results back until the model answers.
+  tools?: readonly Tool[];
 };
 
+// The tokens of one API request. A turn with tools makes one request per
+// round, and each is priced on its own, because a long-prompt price applies
+// per request.
 export type Usage = { inputTokens: number; outputTokens: number };
 
-// A call the API billed that brought no answer to keep, such as a reply
-// Claude declined partway through. It carries the usage, so the session's
-// cost still counts the call.
-export class UnansweredError extends Error {
-  readonly usage: Usage;
+export type StreamEvents = {
+  // The reply's text, as it arrives.
+  text(delta: string): void;
+  // Each tool call, once it has run, with its input and result.
+  tool?(call: ToolCall): void;
+};
 
-  constructor(message: string, usage: Usage) {
-    super(message);
+// A turn the API billed that brought no answer to keep, such as a reply
+// Claude declined partway through. It carries the usage, so the session's
+// cost still counts the requests.
+export class UnansweredError extends Error {
+  readonly usage: Usage[];
+
+  constructor(message: string, usage: Usage[], options?: ErrorOptions) {
+    super(message, options);
     this.name = "UnansweredError";
     this.usage = usage;
   }
@@ -55,13 +71,32 @@ export type Provider = {
   // The first model is the default.
   models: readonly Model[];
   efforts: readonly string[];
-  // Streams the reply's text to onText as it arrives, and resolves with the
-  // tokens the call used.
-  stream(
-    completion: Completion,
-    onText: (text: string) => void,
-  ): Promise<Usage>;
+  // Streams the reply to events.text, runs the tools the model asks for,
+  // and resolves with the usage of each request it made.
+  stream(completion: Completion, events: StreamEvents): Promise<Usage[]>;
 };
+
+// A turn gets up to 8 rounds. The last one still describes the tools but
+// lets the model call none, so the turn ends with an answer.
+export const MAX_ROUNDS = 8;
+
+// The text of every round reaches events.text, so "Let me work that out."
+// and the answer after the tool call are joined with a blank line.
+function roundText(events: StreamEvents) {
+  let earlier = false;
+  let current = false;
+  return {
+    nextRound() {
+      earlier ||= current;
+      current = false;
+    },
+    write(delta: string) {
+      if (earlier && !current) events.text("\n\n");
+      current = true;
+      events.text(delta);
+    },
+  };
+}
 
 export type ProviderOptions = {
   apiKey?: string;
@@ -99,52 +134,102 @@ export function anthropic(options: ProviderOptions = {}): Provider {
     name: "anthropic",
     models: ANTHROPIC_MODELS,
     efforts: ANTHROPIC_EFFORTS,
-    async stream(completion, onText) {
+    async stream(completion, events) {
       client ??= new Anthropic({
         apiKey: options.apiKey ?? config.anthropicApiKey,
         fetch: options.fetch,
         maxRetries: MAX_RETRIES,
       });
+      const sdk = client;
       const effort = pick(ANTHROPIC_EFFORTS, completion.effort, "Anthropic");
-      const stream = client.messages.stream({
-        model: completion.model,
-        max_tokens: completion.maxTokens,
-        system: completion.system,
-        messages: completion.messages,
-        ...(effort && { output_config: { effort } }),
-        ...(completion.temperature !== undefined && {
-          temperature: completion.temperature,
-        }),
-      });
-      for await (const event of stream) {
-        if (
-          event.type === "content_block_delta" &&
-          event.delta.type === "text_delta"
-        ) {
-          onText(event.delta.text);
+      const tools = completion.tools ?? [];
+      const definitions: Anthropic.Tool[] = tools.map((tool) => ({
+        name: tool.name,
+        description: tool.description,
+        input_schema: inputSchema(tool) as Anthropic.Tool.InputSchema,
+        // Streams a tool's input as the model writes it. Nothing runs
+        // before the final message, so it costs nothing now and helps with
+        // large inputs later.
+        eager_input_streaming: true,
+      }));
+      const messages: Anthropic.MessageParam[] = [...completion.messages];
+      const usage: Usage[] = [];
+      const text = roundText(events);
+      return keepingUsage(usage, async () => {
+        for (let round = 1; ; round++) {
+          text.nextRound();
+          const stream = sdk.messages.stream({
+            model: completion.model,
+            max_tokens: completion.maxTokens,
+            system: completion.system,
+            messages,
+            ...(definitions.length > 0 && {
+              tools: definitions,
+              ...(round === MAX_ROUNDS && { tool_choice: { type: "none" } }),
+            }),
+            ...(effort && { output_config: { effort } }),
+            ...(completion.temperature !== undefined && {
+              temperature: completion.temperature,
+            }),
+          });
+          for await (const event of stream) {
+            if (
+              event.type === "content_block_delta" &&
+              event.delta.type === "text_delta"
+            ) {
+              text.write(event.delta.text);
+            }
+          }
+          const message = await stream.finalMessage();
+          usage.push({
+            // Cache writes and reads are prompt tokens too. WorkBot sets no
+            // cache breakpoints, so both are usually 0.
+            inputTokens:
+              message.usage.input_tokens +
+              (message.usage.cache_creation_input_tokens ?? 0) +
+              (message.usage.cache_read_input_tokens ?? 0),
+            outputTokens: message.usage.output_tokens,
+          });
+          // Claude's safety classifiers can stop a reply, even partway
+          // through. What streamed is then not an answer, so the turn fails,
+          // though the requests were billed.
+          if (message.stop_reason === "refusal") {
+            const category = message.stop_details?.category;
+            throw new UnansweredError(
+              `Claude declined to answer${category ? ` (${category})` : ""}.`,
+              usage,
+            );
+          }
+          // Any stop but a tool call ends the turn. That includes max_tokens
+          // inside a tool call: its input is cut off, and it must never run.
+          if (message.stop_reason !== "tool_use" || round === MAX_ROUNDS) {
+            return usage;
+          }
+          const calls = message.content.filter(
+            (block): block is Anthropic.ToolUseBlock =>
+              block.type === "tool_use",
+          );
+          // The message goes back unchanged, thinking blocks included, and
+          // every result goes back in one user message, in the calls' order.
+          messages.push({ role: "assistant", content: message.content });
+          const results = await Promise.all(
+            calls.map(async (call) => {
+              const result = await runTool(tools, call.name, call.input);
+              events.tool?.(result);
+              return result;
+            }),
+          );
+          messages.push({
+            role: "user",
+            content: calls.map((call, index) => ({
+              type: "tool_result",
+              tool_use_id: call.id,
+              content: results[index].result,
+              ...(results[index].failed && { is_error: true }),
+            })),
+          });
         }
-      }
-      const message = await stream.finalMessage();
-      const usage: Usage = {
-        // Cache writes and reads are prompt tokens too. WorkBot sets no cache
-        // breakpoints, so both are usually 0.
-        inputTokens:
-          message.usage.input_tokens +
-          (message.usage.cache_creation_input_tokens ?? 0) +
-          (message.usage.cache_read_input_tokens ?? 0),
-        outputTokens: message.usage.output_tokens,
-      };
-      // Claude's safety classifiers can stop a reply, even partway through.
-      // What streamed is then not an answer, so the turn fails, though the
-      // call was billed.
-      if (message.stop_reason === "refusal") {
-        const category = message.stop_details?.category;
-        throw new UnansweredError(
-          `Claude declined to answer${category ? ` (${category})` : ""}.`,
-          usage,
-        );
-      }
-      return usage;
+      });
     },
   };
 }
@@ -196,50 +281,120 @@ export function openai(options: ProviderOptions = {}): Provider {
     name: "openai",
     models: OPENAI_MODELS,
     efforts: OPENAI_EFFORTS,
-    async stream(completion, onText) {
+    async stream(completion, events) {
       client ??= new OpenAI({
         apiKey: options.apiKey ?? config.openaiApiKey,
         fetch: options.fetch,
         maxRetries: MAX_RETRIES,
       });
+      const sdk = client;
       const effort = pick(OPENAI_EFFORTS, completion.effort, "OpenAI");
-      const events = await client.responses.create({
-        model: completion.model,
-        instructions: completion.system,
-        input: completion.messages,
-        max_output_tokens: completion.maxTokens,
-        // The conversation lives in WorkBot, not on OpenAI's servers.
-        store: false,
-        stream: true,
-        ...(effort && { reasoning: { effort } }),
-        ...(completion.temperature !== undefined && {
-          temperature: completion.temperature,
+      const tools = completion.tools ?? [];
+      // Strict tools make the model's arguments match the schema. The run
+      // function parses them again anyway, as the one check for both
+      // providers.
+      const definitions: OpenAI.Responses.FunctionTool[] = tools.map(
+        (tool) => ({
+          type: "function",
+          name: tool.name,
+          description: tool.description,
+          parameters: inputSchema(tool),
+          strict: true,
         }),
-      });
-      for await (const event of events) {
-        switch (event.type) {
-          case "response.output_text.delta":
-            onText(event.delta);
-            break;
-          // A finished reply, or one cut off at max_output_tokens. Both
-          // report what they used.
-          case "response.completed":
-          case "response.incomplete": {
-            const usage = event.response.usage;
-            return {
-              inputTokens: usage?.input_tokens ?? 0,
-              outputTokens: usage?.output_tokens ?? 0,
-            };
+      );
+      let input: OpenAI.Responses.ResponseInput = [...completion.messages];
+      const usage: Usage[] = [];
+      const text = roundText(events);
+      return keepingUsage(usage, async () => {
+        for (let round = 1; ; round++) {
+          text.nextRound();
+          const stream = await sdk.responses.create({
+            model: completion.model,
+            instructions: completion.system,
+            input,
+            max_output_tokens: completion.maxTokens,
+            // The conversation lives in WorkBot, not on OpenAI's servers, so
+            // the reasoning items come back encrypted, to be sent with the
+            // next round: a reasoning model needs them to continue.
+            store: false,
+            stream: true,
+            ...(definitions.length > 0 && {
+              tools: definitions,
+              tool_choice: round === MAX_ROUNDS ? "none" : "auto",
+              include: ["reasoning.encrypted_content"],
+            }),
+            ...(effort && { reasoning: { effort } }),
+            ...(completion.temperature !== undefined && {
+              temperature: completion.temperature,
+            }),
+          });
+          let response: OpenAI.Responses.Response | undefined;
+          for await (const event of stream) {
+            switch (event.type) {
+              case "response.output_text.delta":
+                text.write(event.delta);
+                break;
+              // A finished reply, or one cut off at max_output_tokens. Both
+              // report what they used.
+              case "response.completed":
+              case "response.incomplete":
+                response = event.response;
+                break;
+              case "response.failed":
+                throw new Error(
+                  event.response.error?.message ?? "OpenAI's response failed.",
+                );
+              case "error":
+                throw new Error(event.message);
+            }
           }
-          case "response.failed":
-            throw new Error(
-              event.response.error?.message ?? "OpenAI's response failed.",
-            );
-          case "error":
-            throw new Error(event.message);
+          if (!response) {
+            throw new Error("OpenAI's stream ended without a final response.");
+          }
+          usage.push({
+            inputTokens: response.usage?.input_tokens ?? 0,
+            outputTokens: response.usage?.output_tokens ?? 0,
+          });
+          // A reply cut off at max_output_tokens ends the turn, even in the
+          // middle of a call, whose arguments are then incomplete.
+          const calls = response.output.filter(
+            (item): item is OpenAI.Responses.ResponseFunctionToolCall =>
+              item.type === "function_call",
+          );
+          if (
+            response.status !== "completed" ||
+            calls.length === 0 ||
+            round === MAX_ROUNDS
+          ) {
+            return usage;
+          }
+          const results = await Promise.all(
+            calls.map(async (call) => {
+              const result = await runTool(
+                tools,
+                call.name,
+                parseArguments(call.arguments),
+              );
+              events.tool?.(result);
+              return result;
+            }),
+          );
+          input = [
+            ...input,
+            ...response.output.filter(
+              (item) =>
+                item.type === "reasoning" ||
+                item.type === "function_call" ||
+                item.type === "message",
+            ),
+            ...calls.map((call, index) => ({
+              type: "function_call_output" as const,
+              call_id: call.call_id,
+              output: results[index].result,
+            })),
+          ];
         }
-      }
-      throw new Error("OpenAI's stream ended without a final response.");
+      });
     },
   };
 }
@@ -262,6 +417,35 @@ export function costOf(price: Price, usage: Usage): number {
     (usage.inputTokens * rates.input + usage.outputTokens * rates.output) /
     1_000_000
   );
+}
+
+// A request can fail after earlier rounds of the turn were billed, after
+// its retries or on a network error. The error then carries the usage so
+// far, with its own message, so the session's cost still counts it.
+async function keepingUsage<T>(
+  usage: Usage[],
+  loop: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await loop();
+  } catch (error) {
+    if (error instanceof UnansweredError || usage.length === 0) throw error;
+    throw new UnansweredError(
+      error instanceof Error ? error.message : String(error),
+      usage,
+      { cause: error },
+    );
+  }
+}
+
+// The arguments arrive as a JSON string. Text that isn't JSON goes on as it
+// is, so the schema check reports it to the model.
+function parseArguments(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return raw;
+  }
 }
 
 function pick<T extends string>(

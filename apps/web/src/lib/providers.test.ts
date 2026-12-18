@@ -1,13 +1,18 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import type OpenAI from "openai";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { z } from "zod";
+import { calculate } from "@/lib/calculator";
 import {
   anthropic,
   type Completion,
   costOf,
+  MAX_ROUNDS,
   openai,
   priceOf,
+  type ToolCall,
 } from "@/lib/providers";
+import { tool } from "@/lib/tools";
 
 // Each SDK gets a fake fetch that answers with a stream of events written
 // from the SDK's own types, so these tests need no network and no key.
@@ -68,9 +73,15 @@ const completion: Completion = {
   maxTokens: 256,
 };
 
+// For calls whose streamed text the test doesn't read.
+const quiet = { text: () => {} };
+
 function collect() {
   const chunks: string[] = [];
-  return { chunks, onText: (text: string) => chunks.push(text) };
+  return {
+    chunks,
+    handlers: { text: (text: string) => void chunks.push(text) },
+  };
 }
 
 afterEach(() => {
@@ -147,15 +158,15 @@ describe("anthropic", () => {
 
   test("streams the text deltas in order and resolves with the final usage", async () => {
     const { fetch } = fakeFetch(() => serverSentEvents(events));
-    const { chunks, onText } = collect();
+    const { chunks, handlers } = collect();
 
     const used = await anthropic({ apiKey: "test", fetch }).stream(
       completion,
-      onText,
+      handlers,
     );
 
     expect(chunks).toEqual(["Support ", "handles refunds."]);
-    expect(used).toEqual({ inputTokens: 31, outputTokens: 7 });
+    expect(used).toEqual([{ inputTokens: 31, outputTokens: 7 }]);
   });
 
   test("sends the system prompt, the messages and the settings", async () => {
@@ -163,7 +174,7 @@ describe("anthropic", () => {
 
     await anthropic({ apiKey: "test", fetch }).stream(
       { ...completion, effort: "low", temperature: 0.2 },
-      () => {},
+      quiet,
     );
 
     expect(sent[0].url).toBe("https://api.anthropic.com/v1/messages");
@@ -181,7 +192,7 @@ describe("anthropic", () => {
   test("leaves out effort and temperature when they aren't set", async () => {
     const { fetch, sent } = fakeFetch(() => serverSentEvents(events));
 
-    await anthropic({ apiKey: "test", fetch }).stream(completion, () => {});
+    await anthropic({ apiKey: "test", fetch }).stream(completion, quiet);
 
     expect(sent[0].body).not.toHaveProperty("output_config");
     expect(sent[0].body).not.toHaveProperty("temperature");
@@ -207,12 +218,12 @@ describe("anthropic", () => {
     const { fetch } = fakeFetch(() => serverSentEvents(refused));
 
     await expect(
-      anthropic({ apiKey: "test", fetch }).stream(completion, () => {}),
+      anthropic({ apiKey: "test", fetch }).stream(completion, quiet),
     ).rejects.toMatchObject({
       name: "UnansweredError",
       message: "Claude declined to answer (cyber).",
       // The call was billed, so its usage travels with the error.
-      usage: { inputTokens: 31, outputTokens: 7 },
+      usage: [{ inputTokens: 31, outputTokens: 7 }],
     });
   });
 
@@ -223,16 +234,16 @@ describe("anthropic", () => {
     await expect(
       anthropic({ apiKey: "test", fetch: recovers.fetch }).stream(
         completion,
-        () => {},
+        quiet,
       ),
-    ).resolves.toEqual({ inputTokens: 31, outputTokens: 7 });
+    ).resolves.toEqual([{ inputTokens: 31, outputTokens: 7 }]);
     expect(recovers.sent).toHaveLength(4);
 
     const stays = fakeFetch(overloaded);
     await expect(
       anthropic({ apiKey: "test", fetch: stays.fetch }).stream(
         completion,
-        () => {},
+        quiet,
       ),
     ).rejects.toThrow("Overloaded");
     expect(stays.sent).toHaveLength(4);
@@ -244,7 +255,7 @@ describe("anthropic", () => {
     await expect(
       anthropic({ apiKey: "test", fetch }).stream(
         { ...completion, effort: "minimal" },
-        () => {},
+        quiet,
       ),
     ).rejects.toThrow(
       'Anthropic takes effort low, medium, high, xhigh, max, not "minimal".',
@@ -330,15 +341,15 @@ describe("openai", () => {
 
   test("streams the text deltas in order and resolves with the final usage", async () => {
     const { fetch } = fakeFetch(() => serverSentEvents(completed));
-    const { chunks, onText } = collect();
+    const { chunks, handlers } = collect();
 
     const used = await openai({ apiKey: "test", fetch }).stream(
       completion,
-      onText,
+      handlers,
     );
 
     expect(chunks).toEqual(["Support ", "handles refunds."]);
-    expect(used).toEqual({ inputTokens: 40, outputTokens: 9 });
+    expect(used).toEqual([{ inputTokens: 40, outputTokens: 9 }]);
   });
 
   test("sends the instructions, the input and the settings", async () => {
@@ -346,7 +357,7 @@ describe("openai", () => {
 
     await openai({ apiKey: "test", fetch }).stream(
       { ...completion, effort: "low" },
-      () => {},
+      quiet,
     );
 
     expect(sent[0].url).toBe("https://api.openai.com/v1/responses");
@@ -376,8 +387,8 @@ describe("openai", () => {
     );
 
     await expect(
-      openai({ apiKey: "test", fetch }).stream(completion, () => {}),
-    ).resolves.toEqual({ inputTokens: 40, outputTokens: 9 });
+      openai({ apiKey: "test", fetch }).stream(completion, quiet),
+    ).resolves.toEqual([{ inputTokens: 40, outputTokens: 9 }]);
   });
 
   test("throws the API's message when the response fails", async () => {
@@ -394,7 +405,7 @@ describe("openai", () => {
     );
 
     await expect(
-      openai({ apiKey: "test", fetch }).stream(completion, () => {}),
+      openai({ apiKey: "test", fetch }).stream(completion, quiet),
     ).rejects.toThrow("The model crashed.");
   });
 
@@ -407,7 +418,7 @@ describe("openai", () => {
     const { fetch, sent } = fakeFetch(limited);
 
     await expect(
-      openai({ apiKey: "test", fetch }).stream(completion, () => {}),
+      openai({ apiKey: "test", fetch }).stream(completion, quiet),
     ).rejects.toThrow("Rate limited");
     expect(sent).toHaveLength(4);
   });
@@ -422,7 +433,7 @@ describe("openai", () => {
     const { fetch, sent } = fakeFetch(() => serverSentEvents(completed));
     const provider = fresh.openai({ fetch });
 
-    await expect(provider.stream(completion, () => {})).rejects.toThrow(
+    await expect(provider.stream(completion, quiet)).rejects.toThrow(
       "OPENAI_API_KEY",
     );
     expect(sent).toHaveLength(0);
@@ -451,5 +462,476 @@ describe("cost", () => {
 
   test("has no price for a model off the list", () => {
     expect(priceOf(openai(), "gpt-9-unknown")).toBeUndefined();
+  });
+});
+
+describe("the tool loop", () => {
+  // A tool that multiplies, with a spy to show whether it ran.
+  const run = vi.fn(async ({ expression }: { expression: string }) =>
+    String(calculate(expression)),
+  );
+  const tools = [
+    tool({
+      name: "calculator",
+      description: "Evaluates an arithmetic expression.",
+      input: z.object({ expression: z.string() }),
+      run,
+    }),
+  ];
+
+  afterEach(() => {
+    run.mockClear();
+  });
+
+  type Block =
+    { text: string } | { tool: { id: string; name: string; json: string[] } };
+
+  // One recorded Anthropic reply: the blocks, then the stop reason.
+  function claude(
+    blocks: Block[],
+    stopReason: "end_turn" | "tool_use" | "max_tokens",
+  ): Anthropic.RawMessageStreamEvent[] {
+    const usage = {
+      cache_creation: null,
+      cache_creation_input_tokens: 0,
+      cache_read_input_tokens: 0,
+      inference_geo: null,
+      input_tokens: 50,
+      output_tokens: 1,
+      output_tokens_details: null,
+      server_tool_use: null,
+      service_tier: "standard",
+      speed: null,
+    } as const;
+    return [
+      {
+        type: "message_start",
+        message: {
+          id: "msg_1",
+          type: "message",
+          role: "assistant",
+          model: "test-model",
+          content: [],
+          container: null,
+          diagnostics: null,
+          stop_details: null,
+          stop_reason: null,
+          stop_sequence: null,
+          usage,
+        },
+      },
+      ...blocks.flatMap((block, index): Anthropic.RawMessageStreamEvent[] =>
+        "text" in block
+          ? [
+              {
+                type: "content_block_start",
+                index,
+                content_block: { type: "text", text: "", citations: null },
+              },
+              {
+                type: "content_block_delta",
+                index,
+                delta: { type: "text_delta", text: block.text },
+              },
+              { type: "content_block_stop", index },
+            ]
+          : [
+              {
+                type: "content_block_start",
+                index,
+                content_block: {
+                  type: "tool_use",
+                  id: block.tool.id,
+                  name: block.tool.name,
+                  input: {},
+                  caller: { type: "direct" },
+                },
+              },
+              ...block.tool.json.map(
+                (partial): Anthropic.RawMessageStreamEvent => ({
+                  type: "content_block_delta",
+                  index,
+                  delta: { type: "input_json_delta", partial_json: partial },
+                }),
+              ),
+              { type: "content_block_stop", index },
+            ],
+      ),
+      {
+        type: "message_delta",
+        delta: {
+          container: null,
+          stop_reason: stopReason,
+          stop_sequence: null,
+          stop_details: null,
+        },
+        usage: {
+          cache_creation_input_tokens: 0,
+          cache_read_input_tokens: 0,
+          input_tokens: 50,
+          output_tokens: 20,
+          output_tokens_details: null,
+          server_tool_use: null,
+        },
+      },
+      { type: "message_stop" },
+    ];
+  }
+
+  const multiply = {
+    tool: {
+      id: "toolu_1",
+      name: "calculator",
+      json: ['{"expression":', ' "1234 * 5678"}'],
+    },
+  };
+
+  test("anthropic runs a tool call and sends the result back", async () => {
+    const { fetch, sent } = fakeFetch(
+      () =>
+        serverSentEvents(
+          claude([{ text: "Let me work it out." }, multiply], "tool_use"),
+        ),
+      () =>
+        serverSentEvents(claude([{ text: "It is 7,006,652." }], "end_turn")),
+    );
+    const { chunks, handlers } = collect();
+    const calls: ToolCall[] = [];
+
+    const used = await anthropic({ apiKey: "test", fetch }).stream(
+      { ...completion, tools },
+      { ...handlers, tool: (call) => calls.push(call) },
+    );
+
+    expect(chunks).toEqual(["Let me work it out.", "\n\n", "It is 7,006,652."]);
+    expect(calls).toEqual([
+      {
+        name: "calculator",
+        input: { expression: "1234 * 5678" },
+        result: "7006652",
+        failed: false,
+      },
+    ]);
+    expect(used).toHaveLength(2);
+    expect(sent[0].body.tools).toEqual([
+      {
+        name: "calculator",
+        description: "Evaluates an arithmetic expression.",
+        input_schema: {
+          type: "object",
+          properties: { expression: { type: "string" } },
+          required: ["expression"],
+          additionalProperties: false,
+        },
+        eager_input_streaming: true,
+      },
+    ]);
+    expect(sent[0].body).not.toHaveProperty("tool_choice");
+    const [assistant, results] = (sent[1].body.messages as unknown[]).slice(3);
+    // The model's message goes back unchanged.
+    expect(assistant).toMatchObject({
+      role: "assistant",
+      content: [
+        { type: "text", text: "Let me work it out." },
+        {
+          type: "tool_use",
+          id: "toolu_1",
+          name: "calculator",
+          input: { expression: "1234 * 5678" },
+        },
+      ],
+    });
+    expect(results).toEqual({
+      role: "user",
+      content: [
+        { type: "tool_result", tool_use_id: "toolu_1", content: "7006652" },
+      ],
+    });
+  });
+
+  test("anthropic sends an unknown tool and invalid input back as errors", async () => {
+    const { fetch, sent } = fakeFetch(
+      () =>
+        serverSentEvents(
+          claude(
+            [
+              { tool: { id: "toolu_1", name: "teleport", json: ["{}"] } },
+              {
+                tool: { id: "toolu_2", name: "calculator", json: ['{"x": 1}'] },
+              },
+            ],
+            "tool_use",
+          ),
+        ),
+      () => serverSentEvents(claude([{ text: "Sorry." }], "end_turn")),
+    );
+
+    await anthropic({ apiKey: "test", fetch }).stream(
+      { ...completion, tools },
+      quiet,
+    );
+
+    expect(run).not.toHaveBeenCalled();
+    const results = (sent[1].body.messages as { content: unknown }[]).at(-1);
+    expect(results?.content).toEqual([
+      {
+        type: "tool_result",
+        tool_use_id: "toolu_1",
+        content: 'There is no tool named "teleport". The tools are calculator.',
+        is_error: true,
+      },
+      {
+        type: "tool_result",
+        tool_use_id: "toolu_2",
+        content: expect.stringContaining(
+          "The input for calculator doesn't match its schema",
+        ),
+        is_error: true,
+      },
+    ]);
+  });
+
+  test("anthropic keeps the billed usage when a later request fails", async () => {
+    const { fetch } = fakeFetch(
+      () => serverSentEvents(claude([multiply], "tool_use")),
+      () =>
+        Response.json(
+          {
+            type: "error",
+            error: { type: "invalid_request_error", message: "Bad request." },
+          },
+          { status: 400 },
+        ),
+    );
+
+    await expect(
+      anthropic({ apiKey: "test", fetch }).stream(
+        { ...completion, tools },
+        quiet,
+      ),
+    ).rejects.toMatchObject({
+      name: "UnansweredError",
+      message: expect.stringContaining("Bad request."),
+      usage: [{ inputTokens: 50, outputTokens: 20 }],
+    });
+  });
+
+  test("anthropic runs nothing from a reply cut off inside a tool call", async () => {
+    const { fetch, sent } = fakeFetch(() =>
+      serverSentEvents(
+        claude(
+          [
+            {
+              tool: {
+                id: "toolu_1",
+                name: "calculator",
+                json: ['{"expression": "12'],
+              },
+            },
+          ],
+          "max_tokens",
+        ),
+      ),
+    );
+
+    const used = await anthropic({ apiKey: "test", fetch }).stream(
+      { ...completion, tools },
+      quiet,
+    );
+
+    expect(run).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(1);
+    expect(used).toHaveLength(1);
+  });
+
+  test("anthropic lets the model call no tool in the last round", async () => {
+    const { fetch, sent } = fakeFetch(() =>
+      serverSentEvents(claude([multiply], "tool_use")),
+    );
+
+    const used = await anthropic({ apiKey: "test", fetch }).stream(
+      { ...completion, tools },
+      quiet,
+    );
+
+    expect(sent).toHaveLength(MAX_ROUNDS);
+    expect(used).toHaveLength(MAX_ROUNDS);
+    expect(
+      sent.slice(0, -1).every((request) => !("tool_choice" in request.body)),
+    ).toBe(true);
+    expect(sent.at(-1)?.body.tool_choice).toEqual({ type: "none" });
+  });
+
+  // One recorded OpenAI reply, ending in a final response with this output.
+  function gpt(
+    status: "completed" | "incomplete",
+    output: OpenAI.Responses.ResponseOutputItem[],
+    text: string[] = [],
+  ): OpenAI.Responses.ResponseStreamEvent[] {
+    const response: OpenAI.Responses.Response = {
+      id: "resp_1",
+      access_programs: null,
+      object: "response",
+      created_at: 0,
+      model: "test-model",
+      status,
+      output,
+      output_text: text.join(""),
+      error: null,
+      incomplete_details:
+        status === "incomplete" ? { reason: "max_output_tokens" } : null,
+      instructions: "You are WorkBot.",
+      metadata: null,
+      parallel_tool_calls: true,
+      temperature: null,
+      tool_choice: "auto",
+      tools: [],
+      top_p: null,
+      usage: {
+        input_tokens: 60,
+        input_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 },
+        output_tokens: 15,
+        output_tokens_details: { reasoning_tokens: 5 },
+        total_tokens: 75,
+      },
+    };
+    return [
+      ...text.map((delta, index): OpenAI.Responses.ResponseStreamEvent => ({
+        type: "response.output_text.delta",
+        item_id: "msg_1",
+        output_index: 0,
+        content_index: 0,
+        delta,
+        logprobs: [],
+        sequence_number: index,
+      })),
+      status === "completed"
+        ? { type: "response.completed", response, sequence_number: 99 }
+        : { type: "response.incomplete", response, sequence_number: 99 },
+    ];
+  }
+
+  const reasoning: OpenAI.Responses.ResponseReasoningItem = {
+    type: "reasoning",
+    id: "rs_1",
+    summary: [],
+    encrypted_content: "opaque-reasoning",
+  };
+  const functionCall: OpenAI.Responses.ResponseFunctionToolCall = {
+    type: "function_call",
+    id: "fc_1",
+    call_id: "call_1",
+    name: "calculator",
+    arguments: '{"expression":"1234 * 5678"}',
+    status: "completed",
+  };
+
+  test("openai runs a function call and sends the output back", async () => {
+    const { fetch, sent } = fakeFetch(
+      () => serverSentEvents(gpt("completed", [reasoning, functionCall])),
+      () => serverSentEvents(gpt("completed", [], ["It is ", "7,006,652."])),
+    );
+    const { chunks, handlers } = collect();
+    const calls: ToolCall[] = [];
+
+    const used = await openai({ apiKey: "test", fetch }).stream(
+      { ...completion, tools },
+      { ...handlers, tool: (call) => calls.push(call) },
+    );
+
+    expect(chunks).toEqual(["It is ", "7,006,652."]);
+    expect(calls).toEqual([
+      {
+        name: "calculator",
+        input: { expression: "1234 * 5678" },
+        result: "7006652",
+        failed: false,
+      },
+    ]);
+    expect(used).toEqual([
+      { inputTokens: 60, outputTokens: 15 },
+      { inputTokens: 60, outputTokens: 15 },
+    ]);
+    expect(sent[0].body).toMatchObject({
+      tools: [
+        {
+          type: "function",
+          name: "calculator",
+          description: "Evaluates an arithmetic expression.",
+          parameters: {
+            type: "object",
+            properties: { expression: { type: "string" } },
+            required: ["expression"],
+            additionalProperties: false,
+          },
+          strict: true,
+        },
+      ],
+      tool_choice: "auto",
+      include: ["reasoning.encrypted_content"],
+    });
+    // The reasoning item and the call go back with the call's output.
+    expect(sent[1].body.input).toEqual([
+      ...completion.messages,
+      reasoning,
+      functionCall,
+      { type: "function_call_output", call_id: "call_1", output: "7006652" },
+    ]);
+  });
+
+  test("openai keeps the billed usage when a later request fails", async () => {
+    const { fetch } = fakeFetch(
+      () => serverSentEvents(gpt("completed", [reasoning, functionCall])),
+      () =>
+        Response.json({ error: { message: "Bad request." } }, { status: 400 }),
+    );
+
+    await expect(
+      openai({ apiKey: "test", fetch }).stream({ ...completion, tools }, quiet),
+    ).rejects.toMatchObject({
+      name: "UnansweredError",
+      message: expect.stringContaining("Bad request."),
+      usage: [{ inputTokens: 60, outputTokens: 15 }],
+    });
+  });
+
+  test("openai runs nothing from a reply cut off inside a function call", async () => {
+    const { fetch, sent } = fakeFetch(() =>
+      serverSentEvents(
+        gpt("incomplete", [
+          {
+            ...functionCall,
+            arguments: '{"expression":"12',
+            status: "incomplete",
+          },
+        ]),
+      ),
+    );
+
+    const used = await openai({ apiKey: "test", fetch }).stream(
+      { ...completion, tools },
+      quiet,
+    );
+
+    expect(run).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(1);
+    expect(used).toHaveLength(1);
+  });
+
+  test("openai lets the model call no function in the last round", async () => {
+    const { fetch, sent } = fakeFetch(() =>
+      serverSentEvents(gpt("completed", [functionCall])),
+    );
+
+    await openai({ apiKey: "test", fetch }).stream(
+      { ...completion, tools },
+      quiet,
+    );
+
+    expect(sent).toHaveLength(MAX_ROUNDS);
+    expect(
+      sent.slice(0, -1).map((request) => request.body.tool_choice),
+    ).toEqual(Array(MAX_ROUNDS - 1).fill("auto"));
+    expect(sent.at(-1)?.body.tool_choice).toBe("none");
   });
 });

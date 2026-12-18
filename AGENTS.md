@@ -76,6 +76,11 @@ there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
   `src/lib/providers.ts`, never through an SDK directly. Prices live on each
   provider's model list and nowhere else, and WorkBot's system prompt lives in
   `src/lib/system-prompt.ts`, as prose with no logic around it.
+- **Tools in one registry.** A tool the model can call lives in
+  `src/lib/tools.ts`, with a Zod input schema and a description that says when
+  to call it, since the model chooses from those words. Its implementation gets
+  its own module and test. A tool that changes anything outside WorkBot needs a
+  confirmation step before it runs.
 - **Theme tokens, not raw colors.** Style with Tailwind using the tokens in
   `globals.css` (`bg-background`, `text-muted-foreground`, ...).
 - TypeScript strict; no `any`. Import with the `@/` alias, not `../../`.

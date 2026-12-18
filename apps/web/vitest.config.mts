@@ -12,7 +12,7 @@ export default defineConfig({
     testTimeout: 30_000,
     hookTimeout: 30_000,
     // The live suite calls the real APIs; pnpm test:live runs it
-    // (vitest.live.config.ts).
+    // (vitest.live.config.mts).
     exclude: [...configDefaults.exclude, "src/**/*.live.test.ts"],
   },
 });

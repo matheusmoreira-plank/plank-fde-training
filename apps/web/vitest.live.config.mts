@@ -22,5 +22,9 @@ export default defineConfig({
     env: readEnvFile(new URL("./.env.local", import.meta.url)),
     // From Day 7, a turn that calls tools can take minutes.
     testTimeout: 180_000,
+    // The default reporter prints each test's logs, such as the tool calls
+    // the live tests make. Vitest picks a quieter one when an AI agent runs
+    // it, which would hide them.
+    reporters: ["default"],
   },
 });

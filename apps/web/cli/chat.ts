@@ -9,6 +9,7 @@ import {
 } from "../src/lib/providers";
 import { Session } from "../src/lib/session";
 import { SYSTEM_PROMPT } from "../src/lib/system-prompt";
+import { type ToolCall, workbotTools } from "../src/lib/tools";
 
 // WorkBot's conversation core in the terminal: `pnpm chat`, which loads the
 // model keys from apps/web/.env.local. A thin loop around a Session, which
@@ -70,7 +71,12 @@ const session = new Session({
   provider: available[flags.provider],
   model: flags.model,
   system: SYSTEM_PROMPT,
-  settings: { maxTokens, effort: flags.effort, temperature },
+  settings: {
+    maxTokens,
+    effort: flags.effort,
+    temperature,
+    tools: workbotTools(),
+  },
 });
 
 // The prompts are for a person at a terminal. Piped input gets the replies
@@ -165,13 +171,31 @@ function command(line: string): boolean {
   }
 }
 
+// Each tool call gets its own line, dimmed in a terminal, with its input,
+// and with the error when it failed.
+function describeCall(call: ToolCall): string {
+  const line = `${call.failed ? "✗" : "→"} ${call.name} ${JSON.stringify(call.input)}${call.failed ? `: ${call.result}` : ""}`;
+  return interactive ? `\x1b[2m${line}\x1b[22m` : line;
+}
+
 async function ask(text: string): Promise<void> {
   if (interactive) process.stdout.write("\nworkbot › ");
+  // Whether the last thing written ended a line, so a tool call's line
+  // never starts in the middle of the reply.
+  let atLineStart = !interactive;
+  const write = (chunk: string) => {
+    process.stdout.write(chunk);
+    if (chunk) atLineStart = chunk.endsWith("\n");
+  };
   try {
-    await session.send(text, (chunk) => process.stdout.write(chunk));
-    process.stdout.write("\n");
+    await session.send(text, {
+      text: write,
+      tool: (call) =>
+        write(`${atLineStart ? "" : "\n"}${describeCall(call)}\n`),
+    });
+    write("\n");
   } catch (error) {
-    process.stdout.write("\n");
+    write("\n");
     console.error(`Error: ${errorMessage(error)}`);
   }
 }
