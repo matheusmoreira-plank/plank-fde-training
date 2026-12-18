@@ -127,9 +127,10 @@ export function calculate(expression: string): number {
 // is rounded away, so a result with real precision past 15 digits, such as
 // 100000000000000.5 or 1000000000000001, stays as it is.
 function withoutNoise(value: number): number {
-  // An integer this size is exact, and near 2^53 the tolerance below is
-  // wider than 1, so it would round real digits away.
-  if (Number.isSafeInteger(value)) return value;
+  // Noise lives in fractions. An integer result is exactly the double the
+  // arithmetic produced, and near and past 2^53 the tolerance below is wider
+  // than 1, so it would round real digits away.
+  if (Number.isInteger(value)) return value;
   const rounded = Number(value.toPrecision(15));
   return Math.abs(rounded - value) <= 4 * Number.EPSILON * Math.abs(value)
     ? rounded
