@@ -11,6 +11,7 @@ import { z } from "zod";
 
 const MAX_BYTES = 512 * 1024;
 const MAX_CHARACTERS = 8_000;
+const MAX_TITLE = 200;
 const MAX_REDIRECTS = 5;
 // One deadline covers every redirect and the whole body, so a server that
 // trickles bytes can't hold a tool call open.
@@ -278,7 +279,9 @@ export function extractText(html: string): { title: string; text: string } {
     /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? "",
   )
     .replace(/\s+/g, " ")
-    .trim();
+    .trim()
+    // A page can put anything in its title, so it gets a cap too.
+    .slice(0, MAX_TITLE);
   const text = decodeEntities(
     html
       .replace(/<!--[\s\S]*?-->/g, " ")

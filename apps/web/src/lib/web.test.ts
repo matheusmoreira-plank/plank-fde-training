@@ -197,6 +197,11 @@ describe("extractText", () => {
     );
   });
 
+  test("caps the title at 200 characters", () => {
+    const { title } = extractText(`<title>${"T".repeat(300_000)}</title>`);
+    expect(title).toBe("T".repeat(200));
+  });
+
   test("caps the text at 8,000 characters", () => {
     const { text } = extractText(`<p>${"word ".repeat(5_000)}</p>`);
     expect(text.length).toBeLessThan(8_100);
