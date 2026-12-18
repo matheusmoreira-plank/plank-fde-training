@@ -103,13 +103,24 @@ export class Session {
     return usage;
   }
 
-  private record(usage: Usage[]): void {
+  // Counts billed requests in the cost. A turn records its own; the research
+  // chain records each of its calls, made on other models.
+  record(usage: Usage[], model: string = this.model): void {
     this.turns.push({
       provider: this.provider.name,
-      model: this.model,
-      price: priceOf(this.provider, this.model),
+      model,
+      price: priceOf(this.provider, model),
       usage,
     });
+  }
+
+  // Adds a question and its answer from outside send(), such as a research
+  // run, so the next turn can follow up on it.
+  remember(question: string, answer: string): void {
+    this.messages.push(
+      { role: "user", content: question },
+      { role: "assistant", content: answer },
+    );
   }
 
   // Switches the provider and model for the turns that follow. The history

@@ -274,4 +274,19 @@ describe("Session", () => {
       dollars: expect.closeTo(0.012, 10),
     });
   });
+
+  test("records a chain's calls on their own models, and remembers its answer", () => {
+    const chat = session();
+
+    chat.record([{ inputTokens: 1_000, outputTokens: 100 }], "small");
+    chat.remember("Refund limit?", "Up to $500 [1].");
+
+    // 1,000 input and 100 output tokens at $1/$5 per million.
+    expect(chat.cost().dollars).toBeCloseTo(0.0015, 10);
+    expect(chat.turns[0].model).toBe("small");
+    expect(chat.messages).toEqual([
+      { role: "user", content: "Refund limit?" },
+      { role: "assistant", content: "Up to $500 [1]." },
+    ]);
+  });
 });
