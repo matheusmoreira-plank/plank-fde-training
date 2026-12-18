@@ -119,6 +119,7 @@ export function calculate(expression: string): number {
       `"${expression}" has no finite result, such as a division by 0.`,
     );
   }
-  // Rounds away binary noise, so 0.1 + 0.2 is 0.3.
-  return Number(value.toPrecision(15));
+  // Rounds away binary noise in fractions, so 0.1 + 0.2 is 0.3. Integers are
+  // left as they are, so 1000000000000001 stays exact.
+  return Number.isInteger(value) ? value : Number(value.toPrecision(15));
 }
