@@ -38,7 +38,7 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-27 | Terminal chat                        | M    |        | 6   | Done   |
 | WB-28 | Live tests on the real API           | S    |        | 6   | Done   |
 | WB-29 | Four tools in one registry           | M    |        | 7   | Done   |
-| WB-30 | The tool loop on both providers      | M    |        | 7   | Todo   |
+| WB-30 | The tool loop on both providers      | M    |        | 7   | Done   |
 | WB-31 | A research chain with citations      | M    |        | 7   | Todo   |
 
 ## Acceptance criteria
