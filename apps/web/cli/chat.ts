@@ -2,11 +2,15 @@ import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import {
   anthropic,
+  costOf,
   openai,
   type Price,
+  priceOf,
   type Provider,
   type ProviderName,
+  type Usage,
 } from "../src/lib/providers";
+import { research } from "../src/lib/research";
 import { Session } from "../src/lib/session";
 import { SYSTEM_PROMPT } from "../src/lib/system-prompt";
 import { type ToolCall, workbotTools } from "../src/lib/tools";
@@ -22,6 +26,7 @@ const HELP = `Commands:
   /model                       list the models and their prices
   /model <provider> [model]    switch models, keeping the conversation
   /system [text]               show the system prompt, or replace it
+  /research <question>         answer from the company's policies, with citations
   /cost                        the tokens and dollars spent so far
   /help                        this list
   /exit                        leave (Ctrl-D works too)`;
@@ -127,10 +132,20 @@ function switchModel(name: string | undefined, model: string | undefined) {
   );
 }
 
+function describeUsage(usage: Usage[], dollars: number): string {
+  const input = usage.reduce((sum, request) => sum + request.inputTokens, 0);
+  const output = usage.reduce((sum, request) => sum + request.outputTokens, 0);
+  return `${usage.length} model ${usage.length === 1 ? "call" : "calls"}: ${input.toLocaleString("en-US")} input and ${output.toLocaleString("en-US")} output tokens, ${formatDollars(dollars)}`;
+}
+
+// One line per model call, whether a chat turn's round or a research step.
 function reportCost(): void {
   const cost = session.cost();
   console.log(
-    `${session.turns.length} ${session.turns.length === 1 ? "turn" : "turns"}: ${cost.inputTokens.toLocaleString("en-US")} input and ${cost.outputTokens.toLocaleString("en-US")} output tokens, ${formatDollars(cost.dollars)}.`,
+    `${describeUsage(
+      session.turns.flatMap((turn) => turn.usage),
+      cost.dollars,
+    )}.`,
   );
   if (cost.unpriced.length > 0) {
     console.log(
@@ -140,7 +155,7 @@ function reportCost(): void {
 }
 
 // Runs a command, and answers false when it is /exit.
-function command(line: string): boolean {
+async function command(line: string): Promise<boolean> {
   const [name, ...args] = line.split(/\s+/);
   switch (name) {
     case "/model":
@@ -157,6 +172,15 @@ function command(line: string): boolean {
       }
       return true;
     }
+    case "/research": {
+      const question = line.slice(name.length).trim();
+      if (question) await runResearch(question);
+      else
+        console.error(
+          "Ask /research a question, such as /research Who approves a refund?",
+        );
+      return true;
+    }
     case "/cost":
       reportCost();
       return true;
@@ -171,11 +195,57 @@ function command(line: string): boolean {
   }
 }
 
-// Each tool call gets its own line, dimmed in a terminal, with its input,
-// and with the error when it failed.
-function describeCall(call: ToolCall): string {
-  const line = `${call.failed ? "✗" : "→"} ${call.name} ${JSON.stringify(call.input)}${call.failed ? `: ${call.result}` : ""}`;
+// Dimmed in a terminal, so tool calls and research steps stand apart from
+// the answer.
+function dim(line: string): string {
   return interactive ? `\x1b[2m${line}\x1b[22m` : line;
+}
+
+// Each tool call gets its own line, with its input, and with the error when
+// it failed.
+function describeCall(call: ToolCall): string {
+  return dim(
+    `${call.failed ? "✗" : "→"} ${call.name} ${JSON.stringify(call.input)}${call.failed ? `: ${call.result}` : ""}`,
+  );
+}
+
+// Runs the research chain: each step on its own line, then the answer as it
+// is written, the source list and what the chain used. Its calls count in
+// /cost, and a finished answer joins the conversation, so the next turn can
+// follow up; a failed run leaves the conversation as it was.
+async function runResearch(question: string): Promise<void> {
+  const spent: Usage[] = [];
+  let dollars = 0;
+  let atLineStart = true;
+  const write = (chunk: string) => {
+    process.stdout.write(chunk);
+    if (chunk) atLineStart = chunk.endsWith("\n");
+  };
+  try {
+    const { answer } = await research(question, session.provider, {
+      step: (message) =>
+        write(`${atLineStart ? "" : "\n"}${dim(`… ${message}`)}\n`),
+      text: write,
+      spend: (model, usage) => {
+        session.record(usage, model);
+        spent.push(...usage);
+        const price = priceOf(session.provider, model);
+        if (price) {
+          dollars += usage.reduce(
+            (sum, request) => sum + costOf(price, request),
+            0,
+          );
+        }
+      },
+    });
+    session.remember(question, answer);
+    write(`\n${dim(`Research: ${describeUsage(spent, dollars)}.`)}\n`);
+  } catch (error) {
+    write(atLineStart ? "" : "\n");
+    console.error(`Error: ${errorMessage(error)}`);
+    if (spent.length > 0)
+      console.error(dim(`Research: ${describeUsage(spent, dollars)}.`));
+  }
 }
 
 async function ask(text: string): Promise<void> {
@@ -225,7 +295,7 @@ async function chat(): Promise<void> {
   for await (const line of lines) {
     const text = line.trim();
     if (text.startsWith("/")) {
-      if (!command(text)) break;
+      if (!(await command(text))) break;
     } else if (text) {
       await ask(text);
     }
