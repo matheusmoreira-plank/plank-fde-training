@@ -1,8 +1,8 @@
 # WorkBot backlog
 
 The copy of the Linear backlog that Claude Code reads by path. The team key is
-`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-28 are the
-features of Days 3 to 6. Sizes: **S** is under an hour, **M** is 2 to 4
+`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-31 are the
+features of Days 3 to 7. Sizes: **S** is under an hour, **M** is 2 to 4
 hours. "Screen" marks a ticket whose Figma frame belongs on the Linear issue.
 
 Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
@@ -37,6 +37,9 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-26 | WorkBot's system prompt              | S    |        | 6   | Done   |
 | WB-27 | Terminal chat                        | M    |        | 6   | Done   |
 | WB-28 | Live tests on the real API           | S    |        | 6   | Done   |
+| WB-29 | Four tools in one registry           | M    |        | 7   | Done   |
+| WB-30 | The tool loop on both providers      | M    |        | 7   | Todo   |
+| WB-31 | A research chain with citations      | M    |        | 7   | Todo   |
 
 ## Acceptance criteria
 
@@ -253,3 +256,46 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 - The provider test asks Claude Haiku 5.5 the color of a clear daytime sky, in
   one word. It passes when the reply contains "blue" and both token counts are
   above zero, and costs under $0.01.
+
+### WB-29 Four tools in one registry
+
+- `src/lib/tools.ts` has a `Tool` type (a name, a description that says when
+  to call it, an input schema and `run`) and registers `calculator`,
+  `read_url` and `save_note`, plus `web_search` when `BRAVE_SEARCH_KEY` is
+  set.
+- `calculator` is a recursive-descent parser for `+ - * / % ^` and
+  parentheses that refuses what it can't read and any non-finite result.
+- `read_url` refuses private, shared and link-local addresses, localhost,
+  `.internal` names and every scheme but http and https, checks every
+  redirect hop, and reads at most 512 KB of a body and 8,000 characters of
+  text.
+- `save_note` keeps notes in a `notes` table, added at the end of the schema
+  list.
+- `pnpm test` covers the calculator's precedence and errors, the page
+  reader's refusals and byte cap, and the shape of the search request.
+
+### WB-30 The tool loop on both providers
+
+- A completion carries tools, and each provider's stream runs a loop of up to
+  8 rounds: the model asks for tools, WorkBot runs them and sends the results
+  back, until the model replies with text.
+- One run function finds the tool, parses the input with its schema and runs
+  it. An unknown tool, invalid input or a failure goes back to the model as an
+  error result, never as an exception.
+- A reply cut off inside a tool call runs nothing.
+- The terminal shows each call as it happens, dimmed, with its input.
+- `pnpm test:live` shows the small model answering "What is 1234 * 5678?"
+  through the calculator, and WorkBot runs `save_note` when asked to remember
+  something.
+
+### WB-31 A research chain with citations
+
+- `src/lib/research.ts` chains 4 calls: the small model plans up to 3
+  policies and 3 web searches, WorkBot reads them, the large model extracts
+  the facts from each source, and the large model writes the answer with a
+  numbered citation after every fact and a source list.
+- The plan is validated with Zod and retried once with the error.
+- `/research <question>` in the terminal shows each step, streams the answer
+  and the tokens it used, and `/cost` counts the chain's calls.
+- `/research How much can a support agent refund without approval?` answers
+  with the limit in the refunds policy and cites it.

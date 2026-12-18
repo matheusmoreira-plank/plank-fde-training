@@ -23,4 +23,12 @@ export const schema: readonly string[] = [
   )`,
   `create index if not exists requests_newest_first
     on requests (created_at desc, seq desc)`,
+  // Notes WorkBot saves when someone asks it to remember something (the
+  // save_note tool, src/lib/notes.ts).
+  `create table if not exists notes (
+    id bigint generated always as identity primary key,
+    title text not null default '',
+    body text not null check (length(body) between 1 and 4000),
+    created_at timestamptz not null default now()
+  )`,
 ];

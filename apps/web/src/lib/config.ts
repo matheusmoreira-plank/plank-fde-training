@@ -27,4 +27,6 @@ export const config = {
   // at its first call, not at startup.
   anthropicApiKey: process.env.ANTHROPIC_API_KEY || undefined,
   openaiApiKey: process.env.OPENAI_API_KEY || undefined,
+  // Without it, WorkBot has no web_search tool (src/lib/tools.ts).
+  braveSearchKey: process.env.BRAVE_SEARCH_KEY || undefined,
 };
