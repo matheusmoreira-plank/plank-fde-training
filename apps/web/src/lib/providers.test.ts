@@ -384,12 +384,19 @@ describe("openai", () => {
   });
 
   test("fails at the call, not when chosen, without a key", async () => {
+    // config.ts reads the key when it is first imported, so the providers
+    // are imported again after the key is cleared. The fake fetch keeps a
+    // key that slips through from reaching the real API.
     vi.stubEnv("OPENAI_API_KEY", "");
-    const provider = openai();
+    vi.resetModules();
+    const fresh = await import("@/lib/providers");
+    const { fetch, sent } = fakeFetch(() => serverSentEvents(completed));
+    const provider = fresh.openai({ fetch });
 
     await expect(provider.stream(completion, () => {})).rejects.toThrow(
       "OPENAI_API_KEY",
     );
+    expect(sent).toHaveLength(0);
   });
 });
 
