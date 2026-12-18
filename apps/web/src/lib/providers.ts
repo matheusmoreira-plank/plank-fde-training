@@ -111,7 +111,15 @@ export function anthropic(options: ProviderOptions = {}): Provider {
           onText(event.delta.text);
         }
       }
-      const { usage } = await stream.finalMessage();
+      const { usage, stop_reason, stop_details } = await stream.finalMessage();
+      // Claude's safety classifiers can stop a reply, even partway through.
+      // What streamed is then not an answer, so the turn fails.
+      if (stop_reason === "refusal") {
+        const category = stop_details?.category;
+        throw new Error(
+          `Claude declined to answer${category ? ` (${category})` : ""}.`,
+        );
+      }
       return {
         // Cache writes and reads are prompt tokens too. WorkBot sets no cache
         // breakpoints, so both are usually 0.
