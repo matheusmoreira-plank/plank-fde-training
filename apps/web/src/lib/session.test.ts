@@ -1,36 +1,50 @@
 import { describe, expect, test } from "vitest";
+import { z } from "zod";
 import {
   type Completion,
   type Model,
   type Provider,
+  type ToolCall,
   UnansweredError,
   type Usage,
 } from "@/lib/providers";
 import { Session } from "@/lib/session";
+import { tool } from "@/lib/tools";
 
 // A provider that answers from a script and records every completion it
 // was asked for, so the session can be tested without a network.
 function fakeProvider(
   name: Provider["name"],
   models: Model[],
-  answer: (completion: Completion) => { text: string[]; usage: Usage },
+  answer: (completion: Completion) => {
+    text: string[];
+    usage: Usage[];
+    calls?: ToolCall[];
+  },
 ) {
   const asked: Completion[] = [];
   const provider: Provider = {
     name,
     models,
     efforts: ["low", "high"],
-    async stream(completion, onText) {
-      asked.push(structuredClone(completion));
-      const { text, usage } = answer(completion);
-      for (const chunk of text) onText(chunk);
+    async stream(completion, events) {
+      // The tools hold functions, which structuredClone can't copy.
+      const { tools, ...rest } = completion;
+      asked.push({ ...structuredClone(rest), ...(tools && { tools }) });
+      const { text, usage, calls = [] } = answer(completion);
+      for (const call of calls) events.tool?.(call);
+      for (const chunk of text) events.text(chunk);
       return usage;
     },
   };
   return { provider, asked };
 }
 
-const usage = { inputTokens: 1_000, outputTokens: 100 };
+// One request's usage; a turn without tools makes one request.
+const usage = [{ inputTokens: 1_000, outputTokens: 100 }];
+
+// For turns whose streamed text the test doesn't read.
+const quiet = { text: () => {} };
 
 const claude = fakeProvider(
   "anthropic",
@@ -63,8 +77,10 @@ describe("Session", () => {
     const chat = session(provider);
     const chunks: string[] = [];
 
-    await chat.send("Who approves refunds?", (text) => chunks.push(text));
-    await chat.send("And their limit?", () => {});
+    await chat.send("Who approves refunds?", {
+      text: (text) => void chunks.push(text),
+    });
+    await chat.send("And their limit?", quiet);
 
     expect(chunks).toEqual(["Ask ", "Finance."]);
     expect(asked[1]).toEqual({
@@ -92,10 +108,10 @@ describe("Session", () => {
       },
     );
     const chat = session(provider);
-    await chat.send("Who approves refunds?", () => {});
+    await chat.send("Who approves refunds?", quiet);
     fail = true;
 
-    await expect(chat.send("And their limit?", () => {})).rejects.toThrow(
+    await expect(chat.send("And their limit?", quiet)).rejects.toThrow(
       "Overloaded",
     );
     expect(chat.messages.map((message) => message.content)).toEqual([
@@ -113,7 +129,7 @@ describe("Session", () => {
     );
     const chat = session(provider);
 
-    await expect(chat.send("Hello?", () => {})).rejects.toThrow("sent no text");
+    await expect(chat.send("Hello?", quiet)).rejects.toThrow("sent no text");
     expect(chat.messages).toEqual([]);
     expect(chat.cost().outputTokens).toBe(100);
   });
@@ -128,7 +144,7 @@ describe("Session", () => {
     );
     const chat = session(provider);
 
-    await expect(chat.send("Hello?", () => {})).rejects.toThrow(
+    await expect(chat.send("Hello?", quiet)).rejects.toThrow(
       "Claude declined to answer.",
     );
     expect(chat.messages).toEqual([]);
@@ -145,10 +161,10 @@ describe("Session", () => {
       () => ({ text: ["Finance sets it."], usage }),
     );
     const chat = session();
-    await chat.send("Who approves refunds?", () => {});
+    await chat.send("Who approves refunds?", quiet);
 
     chat.use(gpt.provider);
-    await chat.send("And their limit?", () => {});
+    await chat.send("And their limit?", quiet);
 
     expect(chat.model).toBe("mini");
     expect(gpt.asked[0].messages).toEqual([
@@ -160,9 +176,9 @@ describe("Session", () => {
 
   test("prices each turn by the model that answered it", async () => {
     const chat = session();
-    await chat.send("One", () => {});
+    await chat.send("One", quiet);
     chat.use(claude.provider, "small");
-    await chat.send("Two", () => {});
+    await chat.send("Two", quiet);
 
     // 1,000 input and 100 output tokens at $4/$20, then at $1/$5, per million.
     expect(chat.cost()).toEqual({
@@ -175,13 +191,87 @@ describe("Session", () => {
 
   test("names a model without a published price instead of guessing", async () => {
     const chat = session();
-    await chat.send("One", () => {});
+    await chat.send("One", quiet);
     chat.use(claude.provider, "claude-preview-x");
-    await chat.send("Two", () => {});
+    await chat.send("Two", quiet);
 
     const cost = chat.cost();
     expect(cost.unpriced).toEqual(["claude-preview-x"]);
     expect(cost.dollars).toBeCloseTo(0.006, 10);
     expect(cost.inputTokens).toBe(2_000);
+  });
+
+  test("gives the provider its tools and passes each call on", async () => {
+    const tools = [
+      tool({
+        name: "calculator",
+        description: "Evaluates an arithmetic expression.",
+        input: z.object({ expression: z.string() }),
+        run: async () => "4",
+      }),
+    ];
+    const call: ToolCall = {
+      name: "calculator",
+      input: { expression: "2 + 2" },
+      result: "4",
+      failed: false,
+    };
+    const { provider, asked } = fakeProvider(
+      "anthropic",
+      [{ id: "big", price: { input: 4, output: 20 } }],
+      () => ({ text: ["It is 4."], usage, calls: [call] }),
+    );
+    const chat = new Session({
+      provider,
+      system: "You are WorkBot.",
+      settings: { maxTokens: 512, tools },
+    });
+    const calls: ToolCall[] = [];
+
+    await chat.send("What is 2 + 2?", {
+      ...quiet,
+      tool: (made) => calls.push(made),
+    });
+
+    expect(asked[0].tools).toBe(tools);
+    expect(calls).toEqual([call]);
+    // The calls stay out of the history; the answer they led to stays in.
+    expect(chat.messages.map((message) => message.content)).toEqual([
+      "What is 2 + 2?",
+      "It is 4.",
+    ]);
+  });
+
+  test("prices each request of a turn on its own", async () => {
+    // Two requests of 60,000 prompt tokens each: neither is over the
+    // 100,000-token long-prompt threshold, though together they are.
+    const { provider } = fakeProvider(
+      "anthropic",
+      [
+        {
+          id: "small",
+          price: {
+            input: 0.1,
+            output: 0.5,
+            longPrompt: { above: 100_000, input: 0.5, output: 2.5 },
+          },
+        },
+      ],
+      () => ({
+        text: ["Done."],
+        usage: [
+          { inputTokens: 60_000, outputTokens: 0 },
+          { inputTokens: 60_000, outputTokens: 0 },
+        ],
+      }),
+    );
+    const chat = session(provider);
+
+    await chat.send("Go", quiet);
+
+    expect(chat.cost()).toMatchObject({
+      inputTokens: 120_000,
+      dollars: expect.closeTo(0.012, 10),
+    });
   });
 });

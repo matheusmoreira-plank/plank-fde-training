@@ -4,9 +4,11 @@ import {
   type Price,
   priceOf,
   type Provider,
+  type StreamEvents,
   UnansweredError,
   type Usage,
 } from "@/lib/providers";
+import type { Tool } from "@/lib/tools";
 
 // One conversation with WorkBot: the provider and model answering now, the
 // system prompt, the messages so far, and what each turn used. The terminal
@@ -17,15 +19,18 @@ export type Settings = {
   maxTokens: number;
   effort?: string;
   temperature?: number;
+  // The tools the model may call on every turn.
+  tools?: readonly Tool[];
 };
 
 // A turn records the model that answered it and that model's price at the
-// time, so switching models later doesn't reprice it.
+// time, so switching models later doesn't reprice it, and the usage of each
+// request it made: one per round of tool calls.
 export type Turn = {
   provider: Provider["name"];
   model: string;
   price: Price | undefined;
-  usage: Usage;
+  usage: Usage[];
 };
 
 export type Cost = {
@@ -57,13 +62,14 @@ export class Session {
     this.settings = options.settings;
   }
 
-  // Sends one message and streams the reply to onText. Both messages join
-  // the history only when the reply arrives whole, so a failed turn leaves
-  // the conversation as it was.
-  async send(text: string, onText: (text: string) => void): Promise<Usage> {
+  // Sends one message and streams the reply to events, tool calls included.
+  // Both messages join the history only when the reply arrives whole, so a
+  // failed turn leaves the conversation as it was. The tool calls stay out
+  // of the history: the next turn reads the answer they led to.
+  async send(text: string, events: StreamEvents): Promise<Usage[]> {
     const question: Message = { role: "user", content: text };
     let reply = "";
-    let usage: Usage;
+    let usage: Usage[];
     try {
       usage = await this.provider.stream(
         {
@@ -72,9 +78,12 @@ export class Session {
           messages: [...this.messages, question],
           ...this.settings,
         },
-        (chunk) => {
-          reply += chunk;
-          onText(chunk);
+        {
+          ...events,
+          text: (chunk) => {
+            reply += chunk;
+            events.text(chunk);
+          },
         },
       );
     } catch (error) {
@@ -94,7 +103,7 @@ export class Session {
     return usage;
   }
 
-  private record(usage: Usage): void {
+  private record(usage: Usage[]): void {
     this.turns.push({
       provider: this.provider.name,
       model: this.model,
@@ -118,11 +127,12 @@ export class Session {
       unpriced: [],
     };
     for (const turn of this.turns) {
-      total.inputTokens += turn.usage.inputTokens;
-      total.outputTokens += turn.usage.outputTokens;
-      if (turn.price) {
-        total.dollars += costOf(turn.price, turn.usage);
-      } else if (!total.unpriced.includes(turn.model)) {
+      for (const request of turn.usage) {
+        total.inputTokens += request.inputTokens;
+        total.outputTokens += request.outputTokens;
+        if (turn.price) total.dollars += costOf(turn.price, request);
+      }
+      if (!turn.price && !total.unpriced.includes(turn.model)) {
         total.unpriced.push(turn.model);
       }
     }
