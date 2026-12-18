@@ -1,5 +1,5 @@
-import { describe, expect, test } from "vitest";
-import { query } from "@/lib/db";
+import { describe, expect, test, vi } from "vitest";
+import { isDatabaseReachable, query } from "@/lib/db";
 import { schema } from "@/lib/schema";
 
 // The tests run on an in-memory PGlite database (vitest.config.mts), which
@@ -54,5 +54,31 @@ describe("schema", () => {
         "insert into requests (title, team, priority) values ('Refund', 'legal', 'low')",
       ),
     ).rejects.toThrow("check constraint");
+  });
+});
+
+describe("isDatabaseReachable", () => {
+  test("is true when the database answers", async () => {
+    expect(await isDatabaseReachable()).toBe(true);
+  });
+
+  test("is false when the server refuses, and the next query tries again", async () => {
+    const store = globalThis as { __workbotDatabase?: unknown };
+    const inMemory = store.__workbotDatabase;
+    // Nothing listens on port 1, so the connection is refused at once.
+    vi.stubEnv("DATABASE_URL", "postgres://127.0.0.1:1/workbot");
+    vi.resetModules();
+    store.__workbotDatabase = undefined;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const fresh = await import("@/lib/db");
+
+      expect(await fresh.isDatabaseReachable()).toBe(false);
+      expect(store.__workbotDatabase).toBeUndefined();
+    } finally {
+      store.__workbotDatabase = inMemory;
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+    }
   });
 });

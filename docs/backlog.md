@@ -27,7 +27,7 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-16 | Public site as a second app          | M    | Yes    | 4   | Done   |
 | WB-17 | Folder-level agent instructions      | S    |        | 4   | Done   |
 | WB-18 | Store requests in Postgres           | M    |        | 5   | Done   |
-| WB-19 | Health check reports the database    | S    |        | 5   | Todo   |
+| WB-19 | Health check reports the database    | S    |        | 5   | Done   |
 | WB-20 | Database MCP server                  | M    |        | 5   | Todo   |
 | WB-21 | Visitor cookie                       | S    |        | 5   | Todo   |
 | WB-22 | Intake funnel analytics              | M    |        | 5   | Todo   |
