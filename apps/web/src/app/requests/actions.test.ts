@@ -72,6 +72,20 @@ describe("submitRequest", () => {
     // The field names only, never the typed values.
     expect(track).toHaveBeenCalledExactlyOnceWith("request_submit_failed", {
       fields: "team,title",
+      priority: "normal",
+    });
+  });
+
+  test("sends the team and priority with a failure when they passed", async () => {
+    await submitRequest(
+      initial,
+      form({ title: "   ", details: "", team: "it", priority: "high" }),
+    );
+
+    expect(track).toHaveBeenCalledExactlyOnceWith("request_submit_failed", {
+      fields: "title",
+      team: "it",
+      priority: "high",
     });
   });
 });

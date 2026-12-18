@@ -22,8 +22,12 @@ export async function submitRequest(
   const result = await createRequest(values);
   if (!result.ok) {
     // The names of the fields that failed, never what was typed in them.
+    // The team and priority go along when they passed, as on every later
+    // step, so failures can be broken down by team.
     await track("request_submit_failed", {
       fields: Object.keys(result.errors).sort().join(","),
+      ...(!result.errors.team && { team: values.team }),
+      ...(!result.errors.priority && { priority: values.priority }),
     });
     return { errors: result.errors, values };
   }
