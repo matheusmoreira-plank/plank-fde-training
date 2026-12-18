@@ -13,6 +13,7 @@ export async function setStatus(id: string, status: string): Promise<void> {
 
   await track("request_status_changed", {
     requestId: updated.id,
+    team: updated.team,
     status: updated.status,
   });
   // refresh() reruns the page on the server, so it shows the new status.
