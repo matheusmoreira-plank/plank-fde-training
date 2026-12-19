@@ -8,6 +8,7 @@ import { ConversationList } from "@/components/molecules/conversation-list";
 import { ConversationSelect } from "@/components/molecules/conversation-select";
 import { Chat } from "@/components/organisms/chat";
 import {
+  type Conversation,
   getConversations,
   getServerConversations,
   saveConversations,
@@ -23,12 +24,21 @@ export function Conversations({ className }: { className?: string }) {
   // the page: io() holds this component back while the page prerenders, and
   // the id is made for each visit. Render it inside <Suspense>.
   use(io());
-  const conversations = useSyncExternalStore(
+  const stored = useSyncExternalStore(
     subscribe,
     getConversations,
     getServerConversations,
   );
+  // Conversations the browser couldn't store, because its storage is full
+  // or off. They stay in memory for this visit, newer than any stored copy,
+  // and a note says they aren't saved.
+  const [unsaved, setUnsaved] = useState<Record<string, Conversation>>({});
   const [activeId, setActiveId] = useState(() => crypto.randomUUID());
+
+  const conversations = [
+    ...Object.values(unsaved),
+    ...stored.filter((conversation) => !(conversation.id in unsaved)),
+  ];
   const active = conversations.find(
     (conversation) => conversation.id === activeId,
   );
@@ -36,10 +46,26 @@ export function Conversations({ className }: { className?: string }) {
   const startNew = () => setActiveId(crypto.randomUUID());
   // Reads the stored list when it saves, so a save in another tab isn't lost.
   const save = useCallback(
-    (messages: UIMessage[]) =>
-      saveConversations(upsert(getConversations(), activeId, messages)),
+    (messages: UIMessage[]) => {
+      const list = upsert(getConversations(), activeId, messages);
+      const saved = saveConversations(list);
+      setUnsaved((previous) => {
+        if (saved && !(activeId in previous)) return previous;
+        const next = { ...previous };
+        delete next[activeId];
+        if (!saved) next[activeId] = list[0];
+        return next;
+      });
+    },
     [activeId],
   );
+  const unsavedCount = Object.keys(unsaved).length;
+  const unsavedNote =
+    unsavedCount === 0
+      ? undefined
+      : unsavedCount === 1
+        ? "1 conversation isn't saved, because this browser's storage is full or off. It stays here until you leave the page."
+        : `${unsavedCount} conversations aren't saved, because this browser's storage is full or off. They stay here until you leave the page.`;
 
   const choice = {
     conversations,
@@ -56,6 +82,11 @@ export function Conversations({ className }: { className?: string }) {
         <div className="pt-4 md:hidden">
           <ConversationSelect {...choice} />
         </div>
+        {unsavedNote && (
+          <p role="status" className="pt-4 text-sm text-destructive">
+            {unsavedNote}
+          </p>
+        )}
         {/* Keyed by the id, so switching remounts the chat, and one useChat
             never holds two conversations. */}
         <Chat
