@@ -96,20 +96,26 @@ export function subscribe(listener: () => void): () => void {
   };
 }
 
-// Stores the list, up to MAX_CONVERSATIONS. When storage is full, the
-// oldest conversations go until the rest fit.
-export function saveConversations(list: Conversation[]): void {
-  let kept = list.slice(0, MAX_CONVERSATIONS);
-  for (;;) {
+// Stores the list, up to MAX_CONVERSATIONS, and answers whether it did.
+// When storage is full, the oldest conversations go until the rest fit. The
+// first, the one being saved, never goes: when it can't fit alone, storage
+// keeps what it had, rather than losing every conversation for it.
+export function saveConversations(list: Conversation[]): boolean {
+  for (
+    let count = Math.min(list.length, MAX_CONVERSATIONS);
+    count >= Math.min(list.length, 1);
+    count--
+  ) {
     try {
-      localStorage.setItem(KEY, JSON.stringify(kept));
-      break;
+      localStorage.setItem(KEY, JSON.stringify(list.slice(0, count)));
     } catch {
-      if (kept.length === 0) return;
-      kept = kept.slice(0, -1);
+      continue;
     }
+    for (const listener of listeners) listener();
+    return true;
   }
-  for (const listener of listeners) listener();
+  console.warn("The conversation is too large for this browser's storage.");
+  return false;
 }
 
 // The first question, on one line and cut at 60 characters.

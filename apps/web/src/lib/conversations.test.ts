@@ -123,6 +123,28 @@ describe("saveConversations", () => {
     expect(kept.at(-1)?.id).toBe(String(MAX_CONVERSATIONS - 1));
   });
 
+  test("keeps what storage had when the newest can't fit alone", () => {
+    saveConversations([conversation("a"), conversation("b")]);
+    const before = storage.items.get(KEY);
+    const listener = vi.fn();
+    subscribe(listener);
+    vi.stubGlobal("localStorage", {
+      ...storage,
+      setItem: () => {
+        throw new DOMException("Full.", "QuotaExceededError");
+      },
+    });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    expect(
+      saveConversations([conversation("long"), ...getConversations()]),
+    ).toBe(false);
+
+    expect(storage.items.get(KEY)).toBe(before);
+    expect(getConversations().map(({ id }) => id)).toEqual(["a", "b"]);
+    expect(listener).not.toHaveBeenCalled();
+  });
+
   test("drops the oldest conversations when storage is full", () => {
     const list = ["a", "b", "c"].map((id) => conversation(id));
     storage = fakeStorage(JSON.stringify(list.slice(0, 2)).length);
