@@ -1,0 +1,127 @@
+"use client";
+
+import { useChat } from "@ai-sdk/react";
+import { DefaultChatTransport } from "ai";
+import { cn } from "cn";
+import { useEffect, useRef } from "react";
+import { Button } from "@/components/atoms/button";
+import { ChatInput } from "@/components/molecules/chat-input";
+import { ChatMessage } from "@/components/organisms/chat-message";
+
+const transport = new DefaultChatTransport({ api: "/api/chat" });
+
+// How near the bottom, in pixels, still counts as reading the latest text.
+const BOTTOM_SLACK = 48;
+
+export function isAtBottom(list: {
+  scrollHeight: number;
+  scrollTop: number;
+  clientHeight: number;
+}): boolean {
+  return list.scrollHeight - list.scrollTop - list.clientHeight <= BOTTOM_SLACK;
+}
+
+// What went wrong, for the person. The route answers an error as JSON with
+// an "error" field, which the transport passes on as the message's text.
+export function describeError(error: Error): string {
+  try {
+    const body: unknown = JSON.parse(error.message);
+    if (
+      typeof body === "object" &&
+      body !== null &&
+      "error" in body &&
+      typeof body.error === "string"
+    ) {
+      return body.error;
+    }
+  } catch {
+    // Not JSON, so the message is already text.
+  }
+  return error.message || "Something went wrong.";
+}
+
+// WorkBot's chat: the conversation, streamed from /api/chat as the model
+// writes it, and the message box. The list follows the stream while the
+// reader is at the bottom, and stops following when they scroll up.
+export function Chat({ id, className }: { id?: string; className?: string }) {
+  const { messages, sendMessage, status, stop, error, regenerate } = useChat({
+    id,
+    transport,
+    // Markdown is parsed again on every update, so updates come at most
+    // every 50 ms rather than once per token.
+    throttle: 50,
+  });
+  const list = useRef<HTMLDivElement>(null);
+  const following = useRef(true);
+
+  useEffect(() => {
+    const element = list.current;
+    if (element && following.current) element.scrollTop = element.scrollHeight;
+  }, [messages, status]);
+
+  const busy = status === "submitted" || status === "streaming";
+
+  return (
+    <div className={cn("flex min-h-0 flex-col", className)}>
+      <div
+        ref={list}
+        role="log"
+        aria-label="Conversation"
+        className="min-h-0 flex-1 overflow-y-auto"
+        onScroll={(event) => {
+          following.current = isAtBottom(event.currentTarget);
+        }}
+      >
+        <div className="grid gap-6 py-6">
+          {messages.length === 0 && (
+            <div className="grid gap-2 py-12 text-center">
+              <p className="text-lg font-medium">Ask WorkBot</p>
+              <p className="text-sm text-muted-foreground">
+                It can work out a calculation, read a web page and keep notes
+                for you, and shows each step as it runs.
+              </p>
+            </div>
+          )}
+          {messages.map((message) => (
+            <ChatMessage key={message.id} message={message} />
+          ))}
+          {status === "submitted" && (
+            <span
+              role="status"
+              aria-label="WorkBot is thinking"
+              className="size-2.5 animate-pulse rounded-full bg-muted-foreground"
+            />
+          )}
+          {error && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center gap-3 rounded-lg border border-destructive/40 px-3 py-2 text-sm"
+            >
+              <p className="flex-1 text-destructive">
+                WorkBot couldn&apos;t answer: {describeError(error)}
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => regenerate()}
+              >
+                Try again
+              </Button>
+            </div>
+          )}
+        </div>
+      </div>
+      <div className="border-t py-4">
+        <ChatInput
+          busy={busy}
+          onSend={(text) => {
+            following.current = true;
+            void sendMessage({ text });
+          }}
+          onStop={() => void stop()}
+        />
+      </div>
+    </div>
+  );
+}
