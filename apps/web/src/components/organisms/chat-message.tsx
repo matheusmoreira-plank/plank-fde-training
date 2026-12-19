@@ -4,8 +4,15 @@ import { ToolCall } from "@/components/molecules/tool-call";
 
 // One message of a chat. A person's message is a bubble of plain text. A
 // reply is its parts in order: text as Markdown, and each tool call as a
-// panel that follows the call's state.
-export function ChatMessage({ message }: { message: UIMessage }) {
+// panel that follows the call's state. A reply that isn't streaming any more
+// shows a call left without a result as interrupted, not running.
+export function ChatMessage({
+  message,
+  streaming = false,
+}: {
+  message: UIMessage;
+  streaming?: boolean;
+}) {
   if (message.role === "user") {
     const text = message.parts
       .map((part) => (part.type === "text" ? part.text : ""))
@@ -42,6 +49,7 @@ export function ChatMessage({ message }: { message: UIMessage }) {
               errorText={
                 part.state === "output-error" ? part.errorText : undefined
               }
+              interrupted={!streaming}
             />
           );
         }

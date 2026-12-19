@@ -60,6 +60,8 @@ export function Chat({ id, className }: { id?: string; className?: string }) {
   }, [messages, status]);
 
   const busy = status === "submitted" || status === "streaming";
+  // The reply being written, if any: the last message while a request runs.
+  const live = busy ? messages.at(-1)?.id : undefined;
 
   return (
     <div className={cn("flex min-h-0 flex-col", className)}>
@@ -83,7 +85,11 @@ export function Chat({ id, className }: { id?: string; className?: string }) {
             </div>
           )}
           {messages.map((message) => (
-            <ChatMessage key={message.id} message={message} />
+            <ChatMessage
+              key={message.id}
+              message={message}
+              streaming={message.id === live}
+            />
           ))}
           {status === "submitted" && (
             <span

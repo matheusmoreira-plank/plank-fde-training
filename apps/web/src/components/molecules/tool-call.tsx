@@ -1,4 +1,9 @@
-import { CircleAlert, CircleCheck, LoaderCircle } from "lucide-react";
+import {
+  CircleAlert,
+  CircleCheck,
+  CircleSlash,
+  LoaderCircle,
+} from "lucide-react";
 import type { ReactNode } from "react";
 
 // The states a tool part of a UI message moves through. WorkBot's tools need
@@ -18,6 +23,9 @@ export type ToolCallProps = {
   input: unknown;
   output?: unknown;
   errorText?: string;
+  // Whether the reply has ended, by Stop or a failure, while this call was
+  // still running. The call then never returns, so it stops spinning.
+  interrupted?: boolean;
 };
 
 // What each of WorkBot's tools is doing, and what it did.
@@ -36,12 +44,12 @@ const SUBJECTS: Record<string, string> = {
   web_search: "query",
 };
 
-type Phase = "running" | "done" | "failed";
+type Phase = "running" | "interrupted" | "done" | "failed";
 
-function phaseOf(state: ToolCallState): Phase {
+function phaseOf(state: ToolCallState, interrupted = false): Phase {
   if (state === "output-available") return "done";
   if (state === "output-error" || state === "output-denied") return "failed";
-  return "running";
+  return interrupted ? "interrupted" : "running";
 }
 
 function subjectOf(name: string, input: unknown): string | undefined {
@@ -56,15 +64,20 @@ function text(value: unknown): string {
 }
 
 // The call's one-line label, such as "Calculating 1234 * 5678…", then
-// "Calculated 1234 * 5678 = 7006652", or "calculator failed".
+// "Calculated 1234 * 5678 = 7006652", "calculator failed", or "calculator
+// didn't finish" when the reply ended first.
 export function toolCallLabel({
   name,
   state,
   input,
   output,
+  interrupted,
 }: ToolCallProps): string {
   const verbs = VERBS[name] ?? { running: `Running ${name}`, done: name };
   const subject = subjectOf(name, input);
+  if (phaseOf(state, interrupted) === "interrupted") {
+    return `${name} didn't finish`;
+  }
   switch (state) {
     case "input-streaming":
     case "input-available":
@@ -88,17 +101,18 @@ const ICONS: Record<Phase, ReactNode> = {
   running: <LoaderCircle className="size-4 animate-spin" aria-hidden />,
   done: <CircleCheck className="size-4" aria-hidden />,
   failed: <CircleAlert className="size-4 text-destructive" aria-hidden />,
+  interrupted: <CircleSlash className="size-4" aria-hidden />,
 };
 
 // One tool call in a reply, as a collapsible panel. Its label follows the
 // call's state, and opening it shows the raw input and the output or error.
 export function ToolCall(props: ToolCallProps) {
-  const { state, input, output, errorText } = props;
-  const phase = phaseOf(state);
+  const { state, input, output, errorText, interrupted } = props;
+  const phase = phaseOf(state, interrupted);
   return (
     <details
       className="group rounded-lg border bg-muted/40 text-sm"
-      data-state={state}
+      data-state={phase === "interrupted" ? "interrupted" : state}
     >
       <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-muted-foreground select-none hover:text-foreground">
         {ICONS[phase]}
@@ -118,6 +132,11 @@ export function ToolCall(props: ToolCallProps) {
               {text(output)}
             </pre>
           </>
+        )}
+        {phase === "interrupted" && (
+          <p className="text-xs text-muted-foreground">
+            The reply stopped before this call returned.
+          </p>
         )}
         {phase === "failed" && (
           <>

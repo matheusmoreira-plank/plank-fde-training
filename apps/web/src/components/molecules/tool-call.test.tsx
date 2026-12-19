@@ -16,6 +16,20 @@ describe("toolCallLabel", () => {
     [{ ...calculation, state: "input-streaming" }, "Calculating 1234 * 5678…"],
     [{ ...calculation, state: "input-available" }, "Calculating 1234 * 5678…"],
     [
+      { ...calculation, state: "input-available", interrupted: true },
+      "calculator didn't finish",
+    ],
+    // A finished call stays finished when the reply ends.
+    [
+      {
+        ...calculation,
+        state: "output-available",
+        output: "7006652",
+        interrupted: true,
+      },
+      "Calculated 1234 * 5678 = 7006652",
+    ],
+    [
       { ...calculation, state: "output-available", output: "7006652" },
       "Calculated 1234 * 5678 = 7006652",
     ],
@@ -75,6 +89,17 @@ describe("ToolCall", () => {
 
     expect(html).toContain("Calculated 1234 * 5678 = 7006652");
     expect(html).toContain("Result");
+    expect(html).not.toContain("animate-spin");
+  });
+
+  test("stops spinning when the reply ended before the call returned", () => {
+    const html = renderToStaticMarkup(
+      <ToolCall {...calculation} state="input-available" interrupted />,
+    );
+
+    expect(html).toContain('data-state="interrupted"');
+    expect(html).toContain("calculator didn&#x27;t finish");
+    expect(html).toContain("The reply stopped before this call returned.");
     expect(html).not.toContain("animate-spin");
   });
 

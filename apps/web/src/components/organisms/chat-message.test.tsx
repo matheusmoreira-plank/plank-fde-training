@@ -49,3 +49,25 @@ test("shows a reply's parts in order: tool calls as panels, text as Markdown", (
   expect(html).toContain('<code class="hljs language-ts">');
   expect(html).toContain('aria-label="Copy code"');
 });
+
+test("a call without a result runs while the reply streams, and is interrupted after", () => {
+  const message: UIMessage = {
+    id: "m3",
+    role: "assistant",
+    parts: [
+      {
+        type: "tool-calculator",
+        toolCallId: "call-1",
+        state: "input-available",
+        input: { expression: "2 + 2" },
+      },
+    ],
+  };
+
+  expect(
+    renderToStaticMarkup(<ChatMessage message={message} streaming />),
+  ).toContain("Calculating 2 + 2…");
+  expect(renderToStaticMarkup(<ChatMessage message={message} />)).toContain(
+    "calculator didn&#x27;t finish",
+  );
+});
