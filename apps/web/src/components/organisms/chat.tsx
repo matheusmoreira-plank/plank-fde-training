@@ -74,7 +74,7 @@ export function Chat({ id, className }: { id?: string; className?: string }) {
           following.current = isAtBottom(event.currentTarget);
         }}
       >
-        <div className="grid gap-6 py-6">
+        <div className="grid grid-cols-1 gap-6 py-6">
           {messages.length === 0 && (
             <div className="grid gap-2 py-12 text-center">
               <p className="text-lg font-medium">Ask WorkBot</p>

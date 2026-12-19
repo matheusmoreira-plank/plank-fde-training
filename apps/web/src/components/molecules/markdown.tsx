@@ -5,10 +5,16 @@ import remarkGfm from "remark-gfm";
 import { CodeBlock } from "@/components/molecules/code-block";
 
 // Defined once, so a streamed update keeps the code blocks already rendered,
-// with their scroll position and copy state, instead of creating new ones.
+// with their scroll position and copy state, instead of creating new ones. A
+// wide table scrolls on its own rather than widening the page.
 const components: Components = {
   pre: ({ children, className }) => (
     <CodeBlock className={className}>{children}</CodeBlock>
+  ),
+  table: ({ children }) => (
+    <div className="overflow-x-auto">
+      <table>{children}</table>
+    </div>
   ),
 };
 

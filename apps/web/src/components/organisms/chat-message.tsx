@@ -27,7 +27,7 @@ export function ChatMessage({
   }
 
   return (
-    <div className="grid gap-3">
+    <div className="grid grid-cols-1 gap-3">
       {message.parts.map((part, index) => {
         if (part.type === "text") {
           return (
