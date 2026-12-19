@@ -1,7 +1,7 @@
 "use client";
 
 import { useChat } from "@ai-sdk/react";
-import { DefaultChatTransport } from "ai";
+import { DefaultChatTransport, type UIMessage } from "ai";
 import { cn } from "cn";
 import { useEffect, useRef } from "react";
 import { Button } from "@/components/atoms/button";
@@ -40,12 +40,30 @@ export function describeError(error: Error): string {
   return error.message || "Something went wrong.";
 }
 
+export type ChatProps = {
+  // The conversation's id. A different id is a separate conversation.
+  id?: string;
+  // The conversation so far, such as one kept in the browser.
+  initialMessages?: UIMessage[];
+  // Called with the whole conversation once a reply settles (finished,
+  // stopped or failed), or when the chat closes or the page is left
+  // mid-reply, so a store saves once per reply, not once per token.
+  onMessages?(messages: UIMessage[]): void;
+  className?: string;
+};
+
 // WorkBot's chat: the conversation, streamed from /api/chat as the model
 // writes it, and the message box. The list follows the stream while the
 // reader is at the bottom, and stops following when they scroll up.
-export function Chat({ id, className }: { id?: string; className?: string }) {
+export function Chat({
+  id,
+  initialMessages,
+  onMessages,
+  className,
+}: ChatProps) {
   const { messages, sendMessage, status, stop, error, regenerate } = useChat({
     id,
+    messages: initialMessages,
     transport,
     // Markdown is parsed again on every update, so updates come at most
     // every 50 ms rather than once per token.
@@ -60,6 +78,36 @@ export function Chat({ id, className }: { id?: string; className?: string }) {
   }, [messages, status]);
 
   const busy = status === "submitted" || status === "streaming";
+
+  // The conversation since a request started and not saved yet, and the
+  // latest onMessages, for the save when the chat closes mid-reply.
+  const unsaved = useRef<{
+    messages: UIMessage[] | null;
+    onMessages?: ChatProps["onMessages"];
+  }>({ messages: null });
+  useEffect(() => {
+    const state = unsaved.current;
+    state.onMessages = onMessages;
+    if (busy) {
+      state.messages = messages;
+    } else if (state.messages) {
+      state.messages = null;
+      onMessages?.(messages);
+    }
+  }, [busy, messages, onMessages]);
+  useEffect(() => {
+    const state = unsaved.current;
+    const flush = () => {
+      if (state.messages) state.onMessages?.(state.messages);
+    };
+    // A reload or a closed tab doesn't unmount the page, so pagehide saves
+    // a reply that is still on its way too.
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, []);
   // The reply being written, if any: the last message while a request runs.
   const live = busy ? messages.at(-1)?.id : undefined;
 
