@@ -1,8 +1,16 @@
 import { cn } from "cn";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type Components } from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import remarkGfm from "remark-gfm";
 import { CodeBlock } from "@/components/molecules/code-block";
+
+// Defined once, so a streamed update keeps the code blocks already rendered,
+// with their scroll position and copy state, instead of creating new ones.
+const components: Components = {
+  pre: ({ children, className }) => (
+    <CodeBlock className={className}>{children}</CodeBlock>
+  ),
+};
 
 // Renders a Markdown string as styled prose, on the server for a policy or in
 // the browser for a chat reply as it streams. react-markdown skips raw HTML,
@@ -27,11 +35,7 @@ export function Markdown({
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[rehypeHighlight]}
-        components={{
-          pre: ({ children, className }) => (
-            <CodeBlock className={className}>{children}</CodeBlock>
-          ),
-        }}
+        components={components}
       >
         {children}
       </ReactMarkdown>
