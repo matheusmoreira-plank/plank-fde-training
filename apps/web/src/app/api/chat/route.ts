@@ -2,6 +2,11 @@ import { z } from "zod";
 import { streamChat } from "@/lib/chat";
 import { chatBody, errorResponse } from "./types";
 
+// Seconds the function may run on Vercel. A tool loop on the large model can
+// take longer than the default, and a streamed reply still counts against
+// it; the plan's ceiling caps it.
+export const maxDuration = 60;
+
 function error(status: number, message: string, errors = {}) {
   return Response.json(errorResponse.parse({ error: message, errors }), {
     status,
