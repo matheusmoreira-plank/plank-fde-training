@@ -2,6 +2,7 @@ import { NavLink } from "@/components/molecules/nav-link";
 
 const links = [
   { href: "/admin", label: "Overview" },
+  { href: "/admin/assistant", label: "Assistant" },
   { href: "/admin/settings", label: "Settings" },
 ];
 
