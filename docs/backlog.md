@@ -41,7 +41,7 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-30 | The tool loop on both providers      | M    |        | 7   | Done   |
 | WB-31 | A research chain with citations      | M    |        | 7   | Done   |
 | WB-32 | Stream chat from a route             | M    |        | 8   | Done   |
-| WB-33 | The chat window                      | M    | Yes    | 8   | Todo   |
+| WB-33 | The chat window                      | M    | Yes    | 8   | Done   |
 | WB-34 | Conversations in the browser         | S    | Yes    | 8   | Todo   |
 | WB-35 | The console assistant                | S    | Yes    | 8   | Todo   |
 | WB-36 | Deploy the chat                      | S    |        | 8   | Todo   |
