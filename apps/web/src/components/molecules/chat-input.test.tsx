@@ -4,8 +4,13 @@ import { ChatInput, isSendKey } from "@/components/molecules/chat-input";
 
 const noop = () => {};
 
-function key(key: string, shiftKey = false, isComposing = false) {
-  return { key, shiftKey, nativeEvent: { isComposing } };
+function key(
+  key: string,
+  shiftKey = false,
+  isComposing = false,
+  keyCode = key === "Enter" ? 13 : 65,
+) {
+  return { key, keyCode, shiftKey, nativeEvent: { isComposing } };
 }
 
 describe("isSendKey", () => {
@@ -17,6 +22,10 @@ describe("isSendKey", () => {
 
   test("an Enter that ends an IME composition doesn't send", () => {
     expect(isSendKey(key("Enter", false, true))).toBe(false);
+  });
+
+  test("neither does Safari's, which comes after the composition ends", () => {
+    expect(isSendKey(key("Enter", false, false, 229))).toBe(false);
   });
 });
 

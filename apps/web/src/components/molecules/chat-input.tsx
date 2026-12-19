@@ -6,15 +6,20 @@ import { Button } from "@/components/atoms/button";
 import { Textarea } from "@/components/atoms/textarea";
 
 // Whether a key press in the message box sends the message: Enter does,
-// Shift+Enter adds a line, and an Enter that ends an IME composition, such as
-// picking a Japanese word, does neither.
+// Shift+Enter adds a line, and an Enter that confirms an IME candidate, such
+// as a Japanese word, does neither. Safari can send that Enter after the
+// composition has ended, but always with keyCode 229.
 export function isSendKey(event: {
   key: string;
+  keyCode: number;
   shiftKey: boolean;
   nativeEvent: { isComposing: boolean };
 }): boolean {
   return (
-    event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing
+    event.key === "Enter" &&
+    !event.shiftKey &&
+    !event.nativeEvent.isComposing &&
+    event.keyCode !== 229
   );
 }
 
