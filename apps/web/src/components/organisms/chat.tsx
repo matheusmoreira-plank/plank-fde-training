@@ -46,8 +46,8 @@ export type ChatProps = {
   // The conversation so far, such as one kept in the browser.
   initialMessages?: UIMessage[];
   // Called with the whole conversation once a reply settles (finished,
-  // stopped or failed), or when the chat closes mid-reply, so a store saves
-  // once per reply, not once per token.
+  // stopped or failed), or when the chat closes or the page is left
+  // mid-reply, so a store saves once per reply, not once per token.
   onMessages?(messages: UIMessage[]): void;
   className?: string;
 };
@@ -97,8 +97,15 @@ export function Chat({
   }, [busy, messages, onMessages]);
   useEffect(() => {
     const state = unsaved.current;
-    return () => {
+    const flush = () => {
       if (state.messages) state.onMessages?.(state.messages);
+    };
+    // A reload or a closed tab doesn't unmount the page, so pagehide saves
+    // a reply that is still on its way too.
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
     };
   }, []);
   // The reply being written, if any: the last message while a request runs.
