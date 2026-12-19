@@ -11,11 +11,11 @@ function options(html: string) {
   ].map(([, value, title]) => [value, title]);
 }
 
-test("puts a new chat that isn't saved yet first", () => {
+test("puts a new chat first, without its id in the markup", () => {
   const html = renderToStaticMarkup(
     <ConversationSelect
       conversations={conversations}
-      activeId="new"
+      activeId="9b1f0c52-6d1e-4c3a-a8f7-2e5d4b6c7a81"
       onSelect={noop}
       onNew={noop}
     />,
@@ -26,6 +26,7 @@ test("puts a new chat that isn't saved yet first", () => {
     ["a", "What is 18% of 1,284.50?"],
   ]);
   expect(html).toContain('aria-label="Conversation"');
+  expect(html).not.toContain("9b1f0c52");
 });
 
 test("selects a saved conversation that is open", () => {
