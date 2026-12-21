@@ -4,8 +4,11 @@ import {
   type HookCallback,
   type HookCallbackMatcher,
   type HookEvent,
+  query,
+  type SDKResultMessage,
   tool as sdkTool,
 } from "@anthropic-ai/claude-agent-sdk";
+import { config } from "@/lib/config";
 import { knowledgeTools } from "@/lib/knowledge-tools";
 import { runTool } from "@/lib/tools";
 
@@ -207,7 +210,7 @@ export type TraceEntry = {
   at: number;
   // The agent that acted: the orchestrator or a subagent.
   agent: string;
-  event: "handoff" | "returned" | "tool" | "result";
+  event: "handoff" | "returned" | "tool" | "result" | "blocked";
   tool: string;
   detail: string;
 };
@@ -261,18 +264,133 @@ export function recorder(
 }
 
 // The hooks for one run: foreground and guardrail on the Agent tool, and
-// record on every tool call before and after it runs.
+// record on every tool call before and after it runs. A guardrail's block
+// goes into the trace too, with its reason.
 export function pipelineHooks(
-  record: HookCallback,
+  trace: TraceEntry[],
+  started: number,
+  onEntry?: (entry: TraceEntry) => void,
 ): Partial<Record<HookEvent, HookCallbackMatcher[]>> {
+  const record = recorder(trace, started, onEntry);
+  const guarded: HookCallback = async (input, toolUseId, options) => {
+    const output = await guardrail(input, toolUseId, options);
+    if ("decision" in output && output.decision === "block") {
+      const entry: TraceEntry = {
+        at: Date.now() - started,
+        agent: "guardrail",
+        event: "blocked",
+        tool:
+          input.hook_event_name === "PostToolUse"
+            ? (agentType(input.tool_input) ?? "agent")
+            : "agent",
+        detail: clip(output.reason ?? "", 240),
+      };
+      trace.push(entry);
+      onEntry?.(entry);
+    }
+    return output;
+  };
   return {
     PreToolUse: [
       { matcher: "Agent", hooks: [foreground] },
       { hooks: [record] },
     ],
-    PostToolUse: [
-      { matcher: "Agent", hooks: [guardrail] },
-      { hooks: [record] },
-    ],
+    PostToolUse: [{ matcher: "Agent", hooks: [guarded] }, { hooks: [record] }],
+  };
+}
+
+export type ExplainEvents = {
+  // Each traced tool call and handoff, as it happens.
+  trace?(entry: TraceEntry): void;
+  // The orchestrator's own words, as they arrive.
+  text?(text: string): void;
+};
+
+export type Explanation = {
+  // Whether the editor approved the reply.
+  approved: boolean;
+  // The approved reply, or the latest draft with the remaining edits.
+  reply: string;
+  trace: TraceEntry[];
+  // What the run cost in US dollars, as the SDK reports it.
+  cost: number;
+  // The orchestrator's turns.
+  turns: number;
+};
+
+// The SDK's query, which tests replace with a scripted run.
+export type QueryRun = typeof query;
+
+// The orchestrator's turns, as the Day 11 loop's step limit bounds a run.
+export const MAX_TURNS = 24;
+
+// Runs the pipeline on a customer's question. The model, when given,
+// overrides every agent's model, so a test can run the whole pipeline on
+// Haiku.
+export async function explain(
+  question: string,
+  on: ExplainEvents = {},
+  run: QueryRun = query,
+  model?: string,
+): Promise<Explanation> {
+  const trace: TraceEntry[] = [];
+  const started = Date.now();
+  const agents = model
+    ? (Object.fromEntries(
+        Object.entries(AGENTS).map(([name, agent]) => [
+          name,
+          { ...agent, model },
+        ]),
+      ) as Record<AgentName, AgentDefinition>)
+    : AGENTS;
+
+  const messages = run({
+    prompt: `The customer's question: ${question}`,
+    options: {
+      systemPrompt: ORCHESTRATOR_PROMPT,
+      agents,
+      mcpServers: { [KNOWLEDGE_SERVER]: knowledgeServer() },
+      // The orchestrator's one built-in tool; the researcher reaches the
+      // knowledge tools through the MCP server.
+      tools: ["Agent"],
+      allowedTools: ["Agent", ...KNOWLEDGE_TOOL_NAMES],
+      permissionMode: "dontAsk",
+      hooks: pipelineHooks(trace, started, on.trace),
+      maxTurns: MAX_TURNS,
+      model: model ?? "sonnet",
+      // No settings, CLAUDE.md or session files from the machine.
+      settingSources: [],
+      persistSession: false,
+      // Claude Code signs in as it does on this machine, not with the
+      // model key the web app uses.
+      env: config.agentSdkEnv,
+    },
+  });
+
+  let result: SDKResultMessage | undefined;
+  for await (const message of messages) {
+    if (message.type === "assistant" && message.parent_tool_use_id === null) {
+      for (const block of message.message.content) {
+        if (block.type === "text" && block.text.trim()) on.text?.(block.text);
+      }
+    }
+    if (message.type === "result") result = message;
+  }
+  if (!result) throw new Error("The pipeline ended without a result.");
+  if (result.subtype !== "success" || result.is_error) {
+    const why =
+      result.subtype === "success" ? result.result : result.errors.join("; ");
+    throw new Error(`The pipeline failed (${result.subtype}): ${why}`);
+  }
+
+  const text = result.result.trim();
+  const approved = /^APPROVED\b/.test(text);
+  const reply = approved ? text.replace(/^APPROVED\s*/, "") : text;
+  return {
+    approved,
+    reply,
+    trace,
+    cost: result.total_cost_usd,
+    turns: result.num_turns,
   };
 }

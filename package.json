@@ -13,7 +13,8 @@
     "test": "pnpm --filter web test",
     "test:live": "pnpm --filter web test:live",
     "chat": "pnpm --silent --filter web chat",
-    "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm build && pnpm --filter workbot-site check"
+    "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm build && pnpm --filter workbot-site check",
+    "explain": "pnpm --silent --filter web explain"
   },
   "packageManager": "pnpm@12.5.1",
   "devDependencies": {

@@ -2,11 +2,16 @@ import type { HookInput } from "@anthropic-ai/claude-agent-sdk";
 import { describe, expect, test } from "vitest";
 import {
   AGENTS,
+  explain,
   foreground,
   guardrail,
   hasNumberedEdits,
   KNOWLEDGE_TOOL_NAMES,
   knowledgeServer,
+  MAX_TURNS,
+  ORCHESTRATOR_PROMPT,
+  pipelineHooks,
+  type QueryRun,
   recorder,
   type TraceEntry,
   unsourcedFacts,
@@ -224,6 +229,30 @@ describe("record", () => {
   });
 });
 
+describe("pipelineHooks", () => {
+  test("traces a guardrail's block with its reason", async () => {
+    const trace: TraceEntry[] = [];
+    const hooks = pipelineHooks(trace, Date.now());
+    const [guarded] = hooks.PostToolUse?.[0].hooks ?? [];
+
+    const output = await guarded(
+      returned("researcher", "- An unsourced fact."),
+      "use-1",
+      options,
+    );
+
+    expect(output).toMatchObject({ decision: "block" });
+    expect(trace).toEqual([
+      expect.objectContaining({
+        agent: "guardrail",
+        event: "blocked",
+        tool: "researcher",
+        detail: expect.stringContaining("without a source in brackets"),
+      }),
+    ]);
+  });
+});
+
 describe("unsourcedFacts and hasNumberedEdits", () => {
   test("find fact lines without a bracketed source", () => {
     expect(
@@ -237,5 +266,162 @@ describe("unsourcedFacts and hasNumberedEdits", () => {
     expect(hasNumberedEdits("REVISE\n1. Fix it.")).toBe(true);
     expect(hasNumberedEdits("REVISE\n2) Fix it.")).toBe(true);
     expect(hasNumberedEdits("REVISE\nFix it.")).toBe(false);
+  });
+});
+
+describe("explain", () => {
+  type Params = Parameters<QueryRun>[0];
+
+  // A scripted run in place of the SDK's query: it fires the hooks for each
+  // handoff, as the SDK would around each Agent call, then yields the
+  // orchestrator's words and the result.
+  function scripted(
+    result: Record<string, unknown>,
+    handoffs: [string, string][] = [],
+  ) {
+    const seen: Params[] = [];
+    const run = ((params: Params) => {
+      seen.push(params);
+      const hooks = params.options?.hooks;
+      async function* messages() {
+        for (const [subagent, text] of handoffs) {
+          for (const matcher of hooks?.PreToolUse ?? []) {
+            for (const hook of matcher.hooks) {
+              await hook(
+                before("Agent", {
+                  description: "Run",
+                  prompt: "…",
+                  subagent_type: subagent,
+                }),
+                "use-1",
+                options,
+              );
+            }
+          }
+          for (const matcher of hooks?.PostToolUse ?? []) {
+            for (const hook of matcher.hooks) {
+              await hook(returned(subagent, text), "use-1", options);
+            }
+          }
+        }
+        yield {
+          type: "assistant",
+          parent_tool_use_id: null,
+          message: {
+            content: [
+              { type: "text", text: "I'll start with the researcher." },
+            ],
+          },
+        };
+        yield { type: "result", ...result };
+      }
+      return messages();
+    }) as unknown as QueryRun;
+    return { run, seen };
+  }
+
+  const success = {
+    subtype: "success",
+    is_error: false,
+    num_turns: 6,
+    total_cost_usd: 0.29,
+  };
+
+  test("returns an approved reply, with the trace, cost and turns", async () => {
+    const { run, seen } = scripted(
+      {
+        ...success,
+        result:
+          "APPROVED\n\nRefunds can take 5 to 10 business days to appear on your card.",
+      },
+      [
+        [
+          "researcher",
+          "- Refunds can take 5 to 10 business days to appear. [content/policies/customer-refunds.md]",
+        ],
+        [
+          "writer",
+          "Refunds can take 5 to 10 business days to appear on your card.",
+        ],
+        ["editor", "APPROVED"],
+      ],
+    );
+    const texts: string[] = [];
+
+    const result = await explain(
+      "My refund hasn't reached my card after 4 days.",
+      { text: (text) => texts.push(text) },
+      run,
+    );
+
+    expect(result).toMatchObject({
+      approved: true,
+      reply: "Refunds can take 5 to 10 business days to appear on your card.",
+      cost: 0.29,
+      turns: 6,
+    });
+    expect(
+      result.trace
+        .filter((entry) => entry.event === "handoff")
+        .map((entry) => entry.tool),
+    ).toEqual(["researcher", "writer", "editor"]);
+    expect(texts).toEqual(["I'll start with the researcher."]);
+
+    const [{ prompt, options: given }] = seen;
+    expect(prompt).toBe(
+      "The customer's question: My refund hasn't reached my card after 4 days.",
+    );
+    expect(given).toMatchObject({
+      systemPrompt: ORCHESTRATOR_PROMPT,
+      maxTurns: MAX_TURNS,
+      model: "sonnet",
+      tools: ["Agent"],
+      agents: AGENTS,
+    });
+    expect(Object.keys(given?.mcpServers ?? {})).toEqual(["knowledge"]);
+    // Claude Code signs in as it does on the machine, without the model key.
+    expect(given?.env).not.toHaveProperty("ANTHROPIC_API_KEY");
+    expect(given?.env).toHaveProperty("PATH");
+  });
+
+  test("returns a reply not approved, with the draft and the remaining edits", async () => {
+    const text =
+      'NOT APPROVED\n\nYour refund is on its way.\n\nRemaining edits:\n1. Say "5 to 10 business days".';
+    const { run } = scripted({ ...success, result: text });
+
+    const result = await explain("Where is my refund?", {}, run);
+
+    expect(result.approved).toBe(false);
+    expect(result.reply).toBe(text);
+  });
+
+  test("fails when the run ends in an error, or without a result", async () => {
+    const { run } = scripted({
+      subtype: "error_max_turns",
+      is_error: true,
+      num_turns: 24,
+      total_cost_usd: 0.5,
+      errors: ["Reached the maximum number of turns."],
+    });
+
+    await expect(explain("Where is my refund?", {}, run)).rejects.toThrow(
+      "The pipeline failed (error_max_turns): Reached the maximum number of turns.",
+    );
+    const empty = (() => (async function* () {})()) as unknown as QueryRun;
+    await expect(explain("Where is my refund?", {}, empty)).rejects.toThrow(
+      "The pipeline ended without a result.",
+    );
+  });
+
+  test("runs every agent on the model given", async () => {
+    const { run, seen } = scripted({ ...success, result: "APPROVED\n\nOK." });
+
+    await explain("Where is my refund?", {}, run, "haiku");
+
+    const given = seen[0].options;
+    expect(given?.model).toBe("haiku");
+    expect(
+      Object.values(given?.agents ?? {}).map((agent) => agent.model),
+    ).toEqual(["haiku", "haiku", "haiku"]);
   });
 });

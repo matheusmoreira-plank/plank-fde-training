@@ -38,4 +38,12 @@ export const config = {
     contextBudget:
       Number.parseInt(process.env.CHAT_CONTEXT_BUDGET ?? "", 10) || undefined,
   },
+  // The environment for the reply pipeline's Claude Code process
+  // (src/lib/explainer.ts): this one, without ANTHROPIC_API_KEY, so Claude
+  // Code signs in as it does on this machine rather than billing the key.
+  agentSdkEnv: Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([name]) => name !== "ANTHROPIC_API_KEY",
+    ),
+  ),
 };
