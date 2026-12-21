@@ -114,7 +114,10 @@ packages/                 # shared packages (none yet)
   config.
 - `pnpm dlx shadcn@latest add` writes to `atoms/` (`components.json`).
   Treat those files as vendored: wrap them in a molecule instead of
-  editing them.
+  editing them. The one exception is a bug a wrapper can't reach, such as a
+  prop the atom drops before Radix sees it. Fix it in place under a
+  "Not in the generated file" comment, with a test beside the atom that
+  fails if a later `shadcn add` overwrites the fix.
 - Create a layer's folder when its first component arrives. One component
   per file, kebab-case (`site-footer.tsx`).
 - `apps/web/AGENTS.md` is managed by `next dev`; don't edit it.
