@@ -101,7 +101,8 @@ function lineOf(message: UIMessage): string {
 
 // The dropped messages as a transcript for the summarizer, which is bounded
 // too: past the budget, the newest part stays and the rest is said to be
-// left out.
+// left out. When the newest message alone is over the budget, its start
+// stays, cut to fit, so the summary always has something to read.
 export function transcriptOf(
   messages: readonly UIMessage[],
   budget: number = CONTEXT_BUDGET,
@@ -114,8 +115,12 @@ export function transcriptOf(
     start -= 1;
     length += lines[start].length;
   }
-  const kept = lines.slice(start);
-  return start > 0
+  const kept =
+    start === lines.length && lines.length > 0
+      ? [clip(lines[start - 1], limit)]
+      : lines.slice(start);
+  const omitted = start === lines.length ? start - 1 : start;
+  return omitted > 0
     ? ["(Earlier messages are left out.)", ...kept].join("\n\n")
     : kept.join("\n\n");
 }

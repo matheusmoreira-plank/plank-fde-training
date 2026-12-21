@@ -127,6 +127,38 @@ describe("transcriptOf", () => {
   });
 });
 
+describe("transcriptOf, oversized", () => {
+  test("keeps the start of a newest message that alone is over its budget", () => {
+    const huge = said(
+      "u9",
+      "user",
+      `Remember the badge reader. ${"z".repeat(5_000)}`,
+    );
+
+    const transcript = transcriptOf([...turn(1), huge], 250);
+
+    expect(transcript.startsWith("(Earlier messages are left out.)")).toBe(
+      true,
+    );
+    expect(transcript).toContain("The person: Remember the badge reader.");
+    expect(transcript.length).toBeLessThan(1_100);
+  });
+
+  test("says nothing is left out when the only message is cut to fit", () => {
+    const huge = said(
+      "u9",
+      "user",
+      `Remember the badge reader. ${"z".repeat(5_000)}`,
+    );
+
+    const transcript = transcriptOf([huge], 250);
+
+    expect(
+      transcript.startsWith("The person: Remember the badge reader."),
+    ).toBe(true);
+  });
+});
+
 describe("compact", () => {
   function summarizer(text: string) {
     return new MockLanguageModelV4({
