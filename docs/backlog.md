@@ -49,7 +49,7 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-38 | Stream a page from a route           | M    |        | 9   | Done   |
 | WB-39 | Render the page as it streams        | M    | Yes    | 9   | Done   |
 | WB-40 | Edit pages and file requests         | S    | Yes    | 9   | Done   |
-| WB-41 | Know who is asking                   | S    |        | 10  | Todo   |
+| WB-41 | Know who is asking                   | S    |        | 10  | Done   |
 | WB-42 | Extract and store memories           | M    |        | 10  | Todo   |
 | WB-43 | View and forget memories             | S    | Yes    | 10  | Todo   |
 | WB-44 | Fit long conversations to a budget   | M    |        | 10  | Todo   |
