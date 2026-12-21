@@ -12,7 +12,8 @@ import {
   expect,
   test,
 } from "vitest";
-import { chromeBrowser } from "@/lib/browser-agent";
+import { browse, chromeBrowser } from "@/lib/browser-agent";
+import { chatModel } from "@/lib/chat";
 
 // The real browser (pnpm test:live), on the Chrome installed on this machine.
 // A server on 127.0.0.1 stands for something on the machine a page must not
@@ -128,6 +129,37 @@ describe("chromeBrowser, live", () => {
 
       expect(browser.url()).toBe(`${home}/`);
       expect((await browser.screenshot()).length).toBeGreaterThan(0);
+    } finally {
+      await browser.close();
+    }
+  });
+});
+
+describe("browse, live", () => {
+  test("looks up an invoice's status in the legacy portal, on the small model", async () => {
+    const start = new URL("./fixtures/legacy-portal.html", import.meta.url)
+      .href;
+    const browser = await chromeBrowser(start);
+    try {
+      const result = await browse(
+        "Find the payment status of invoice INV-4411 and report it word for word.",
+        start,
+        chatModel({ size: "small" }),
+        browser,
+        {
+          maxSteps: 10,
+          on: (step, action, outcome) =>
+            console.info(
+              `${step}. ${action.action} (${action.why}) ${outcome}`,
+            ),
+        },
+      );
+      console.info(result.outcome, result.text, result.usage);
+
+      expect(result.outcome).toBe("done");
+      expect(result.text).toContain(
+        "Paid on 2026-09-10 by ACH, reference FS-88213",
+      );
     } finally {
       await browser.close();
     }
