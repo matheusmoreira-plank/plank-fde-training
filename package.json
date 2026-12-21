@@ -15,7 +15,8 @@
     "chat": "pnpm --silent --filter web chat",
     "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm build && pnpm --filter workbot-site check",
     "explain": "pnpm --silent --filter web explain",
-    "knowledge:index": "pnpm --silent --filter web knowledge:index"
+    "knowledge:index": "pnpm --silent --filter web knowledge:index",
+    "compare:retrieval": "pnpm --silent --filter web compare:retrieval"
   },
   "packageManager": "pnpm@12.5.1",
   "devDependencies": {

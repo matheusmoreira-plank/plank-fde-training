@@ -64,7 +64,7 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-53 | Write the knowledge base               | M    |        | 13  | Done   |
 | WB-54 | Index and search the corpus            | M    |        | 13  | Done   |
 | WB-55 | Knowledge tools scoped by section      | M    |        | 13  | Done   |
-| WB-56 | Compare top-5 retrieval with the agent | S    |        | 13  | Todo   |
+| WB-56 | Compare top-5 retrieval with the agent | S    |        | 13  | Done   |
 
 ## Acceptance criteria
 
