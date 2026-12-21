@@ -2,6 +2,13 @@ import { z } from "zod";
 import { streamChat } from "@/lib/chat";
 import { chatBody, errorResponse } from "./types";
 
+// Seconds the function may run on Vercel, where a streamed reply counts
+// against the limit and a tool loop on the large model can run long. With
+// Fluid compute, 300 is both the default and the Hobby plan's ceiling, and a
+// value set here wins over the project's default. A lower one, such as 60,
+// would cut the limit rather than raise it.
+export const maxDuration = 300;
+
 function error(status: number, message: string, errors = {}) {
   return Response.json(errorResponse.parse({ error: message, errors }), {
     status,

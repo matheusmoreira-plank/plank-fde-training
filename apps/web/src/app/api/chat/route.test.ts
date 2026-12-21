@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { POST } from "./route";
+import { maxDuration, POST } from "./route";
 import { errorResponse } from "./types";
 
 // The route runs on a mock model: the Anthropic adapter returns one that
@@ -105,5 +105,9 @@ describe("/api/chat", () => {
     expect(errorResponse.parse(await response.json()).error).toBe(
       "The messages aren't valid: messages[0].parts: Invalid input: expected array, received undefined",
     );
+  });
+
+  test("gives a tool loop five minutes before Vercel stops it", () => {
+    expect(maxDuration).toBe(300);
   });
 });
