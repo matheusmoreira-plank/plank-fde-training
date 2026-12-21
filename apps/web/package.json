@@ -34,6 +34,7 @@
     "lucide-react": "^1.91.0",
     "next": "16.5.1",
     "openai": "^7.77.0",
+    "playwright-core": "^1.66.1",
     "postgres": "^4.3.0",
     "radix-ui": "^1.8.4",
     "react": "19.3.1",
