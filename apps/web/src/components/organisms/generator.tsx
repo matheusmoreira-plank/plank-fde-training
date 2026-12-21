@@ -1,5 +1,6 @@
 "use client";
 
+import { validateSpec, type Spec } from "@json-render/core";
 import { useUIStream } from "@json-render/react";
 import { LoaderCircle, Sparkles } from "lucide-react";
 import { useState } from "react";
@@ -30,6 +31,16 @@ export const EXAMPLES = [
   },
 ] as const;
 
+// The parts a finished page refers to that never arrived, such as a card's
+// chart when the stream ended early. The rest of the page still draws.
+export function missingParts(spec: Spec | null): number {
+  if (!spec?.root) return 0;
+  return validateSpec(spec).issues.filter(
+    (issue) =>
+      issue.code === "missing_child" || issue.code === "root_not_found",
+  ).length;
+}
+
 // Describe a page, and WorkBot builds it from the catalog's components while
 // the description box stays above it. The page draws as its patches arrive.
 export function Generator() {
@@ -52,6 +63,7 @@ export function Generator() {
   // A text stream carries no error events, so a reply that ended with no root
   // is the only sign the model failed or wrote no page.
   const empty = run > 0 && !isStreaming && !error && !started;
+  const missing = isStreaming ? 0 : missingParts(spec);
 
   return (
     <div className="grid grid-cols-1 gap-8">
@@ -135,6 +147,17 @@ export function Generator() {
           <AlertDescription>
             The model finished without a page. Try again, or describe it another
             way.
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      {missing > 0 ? (
+        <Alert>
+          <AlertTitle>Part of the page didn&apos;t arrive</AlertTitle>
+          <AlertDescription>
+            {missing === 1
+              ? "1 part the page refers to never came."
+              : `${missing} parts the page refers to never came.`}{" "}
+            Build it again to fill them in.
           </AlertDescription>
         </Alert>
       ) : null}
