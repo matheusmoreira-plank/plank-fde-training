@@ -52,7 +52,7 @@ both from `apps/web/.env.local`. `docs/backlog.md` holds the tickets
 with their acceptance criteria. Folder-level `CLAUDE.md` files hold the
 rules for one folder, and Claude Code loads each one only when it works
 there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
-`apps/web/content/policies/CLAUDE.md` for policy files.
+`apps/web/content/knowledge/CLAUDE.md` for the knowledge base.
 
 ## Code conventions
 

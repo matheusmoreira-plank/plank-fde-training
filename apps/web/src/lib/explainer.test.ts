@@ -120,7 +120,7 @@ describe("guardrail", () => {
     const output = await guardrail(
       returned(
         "researcher",
-        "- Any support agent can approve a refund of up to $500. [content/policies/customer-refunds.md]\n- Refunds take 5 to 10 business days to appear.",
+        "- Any support agent can approve a refund of up to $500. [content/knowledge/policies/customer-refunds.md]\n- Refunds take 5 to 10 business days to appear.",
       ),
       "use-1",
       options,
@@ -140,7 +140,7 @@ describe("guardrail", () => {
       await guardrail(
         returned(
           "researcher",
-          "- Refunds can take 5 to 10 business days to appear. [content/policies/customer-refunds.md]",
+          "- Refunds can take 5 to 10 business days to appear. [content/knowledge/policies/customer-refunds.md]",
         ),
         "use-1",
         options,
@@ -337,7 +337,7 @@ describe("explain", () => {
       [
         [
           "researcher",
-          "- Refunds can take 5 to 10 business days to appear. [content/policies/customer-refunds.md]",
+          "- Refunds can take 5 to 10 business days to appear. [content/knowledge/policies/customer-refunds.md]",
         ],
         [
           "writer",

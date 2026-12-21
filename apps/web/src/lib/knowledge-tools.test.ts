@@ -8,7 +8,7 @@ describe("knowledge tools", () => {
     });
 
     expect(result.startsWith("customer-refunds: Customer refunds")).toBe(true);
-    expect(result).toContain("  - Up to $500: any support agent.");
+    expect(result).toContain("  ## Which customers qualify for a refund");
   });
 
   test("search_knowledge_base says when nothing matches", async () => {
@@ -19,7 +19,7 @@ describe("knowledge tools", () => {
 
   test("read_policy returns a policy with its path, and throws for an unknown slug", async () => {
     expect(await readPolicy.run({ slug: "customer-refunds" })).toContain(
-      "Customer refunds (content/policies/customer-refunds.md, owned by support",
+      "Customer refunds (content/knowledge/policies/customer-refunds.md, owned by support",
     );
     await expect(readPolicy.run({ slug: "refunds" })).rejects.toThrow(
       'There is no policy "refunds".',

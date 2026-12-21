@@ -5,11 +5,17 @@ import { cacheLife } from "next/cache";
 import { z } from "zod";
 import { TEAMS } from "@/lib/request-model";
 
-// Company policies are Markdown files with front matter in content/policies,
-// one per file, and the file name is the slug. This is the one module that
+// Company policies are Markdown files with front matter in the knowledge
+// base's policies section, content/knowledge/policies, one per file, and the
+// file name is the slug. This is the one module that
 // reads them; an invalid file throws, so it fails the tests and the build.
 
-const POLICIES_DIR = path.join(process.cwd(), "content", "policies");
+const POLICIES_DIR = path.join(
+  process.cwd(),
+  "content",
+  "knowledge",
+  "policies",
+);
 const SLUG = /^[a-z0-9-]+$/;
 
 export const policyFrontMatter = z.object({
@@ -30,8 +36,8 @@ export function isPolicySlug(slug: string): boolean {
   return SLUG.test(slug);
 }
 
-// The folder also holds CLAUDE.md, the instructions for writing a policy,
-// which is not a policy itself.
+// Only Markdown files are policies; a CLAUDE.md of writing instructions,
+// as the knowledge base has at its root, is not one.
 export function isPolicyFile(file: string): boolean {
   return file.endsWith(".md") && file !== "CLAUDE.md";
 }
@@ -48,7 +54,7 @@ export function parsePolicy(slug: string, source: string): Policy {
   const parsed = policyFrontMatter.safeParse(data);
   if (!parsed.success) {
     throw new Error(
-      `content/policies/${slug}.md: ${z.prettifyError(parsed.error)}`,
+      `content/knowledge/policies/${slug}.md: ${z.prettifyError(parsed.error)}`,
     );
   }
   return { slug, ...parsed.data, body: content.trim() };
@@ -76,7 +82,9 @@ export async function readPolicies(): Promise<Policy[]> {
     .map((file) => file.slice(0, -".md".length));
   const invalid = slugs.find((slug) => !isPolicySlug(slug));
   if (invalid !== undefined) {
-    throw new Error(`content/policies/${invalid}.md: the name isn't a slug.`);
+    throw new Error(
+      `content/knowledge/policies/${invalid}.md: the name isn't a slug.`,
+    );
   }
 
   const policies = await Promise.all(slugs.map(readPolicy));
