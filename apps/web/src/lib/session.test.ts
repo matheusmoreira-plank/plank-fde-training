@@ -26,6 +26,7 @@ function fakeProvider(
   const provider: Provider = {
     name,
     models,
+    small: models.at(-1)?.id ?? "",
     efforts: ["low", "high"],
     async stream(completion, events) {
       // The tools hold functions, which structuredClone can't copy.

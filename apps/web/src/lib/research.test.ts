@@ -22,6 +22,7 @@ function scripted(answers: Partial<Record<Step, Answer[]>>) {
   const provider: Provider = {
     name: "anthropic",
     models: [],
+    small: "claude-haiku-5-5",
     efforts: [],
     async stream(completion, events) {
       const step = stepOf(completion);

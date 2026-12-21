@@ -77,7 +77,9 @@ there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
   to the browser through the AI SDK, on `chatModel()`, whose default comes
   from the same lists: the web chat in `src/lib/chat.ts` (`/api/chat`), with
   the same tools, and generated pages in `src/lib/generate.ts`
-  (`/api/generate`). Prices live on each provider's model list and nowhere
+  (`/api/generate`). The web chat's side tasks, such as extracting memories in
+  `src/lib/memory.ts`, run on `chatModel({ size: "small" })`, the provider's
+  `small` model. Prices live on each provider's model list and nowhere
   else, and WorkBot's system prompt lives in `src/lib/system-prompt.ts`, as
   prose with no logic around it. The page builder's instructions are the
   catalog's own prompt (`src/lib/catalog.ts`) followed by the rules in

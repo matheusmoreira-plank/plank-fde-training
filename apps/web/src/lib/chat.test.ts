@@ -1,9 +1,28 @@
 import { simulateReadableStream } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
-import { describe, expect, test, vi } from "vitest";
-import { ChatSetupError, chatModel, chatTools, streamChat } from "@/lib/chat";
+import { after } from "next/server";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  ChatSetupError,
+  chatModel,
+  chatTools,
+  learn,
+  streamChat,
+} from "@/lib/chat";
+import { query } from "@/lib/db";
+import { listMemories, remember } from "@/lib/memory";
 import { SYSTEM_PROMPT } from "@/lib/system-prompt";
 import { workbotTools } from "@/lib/tools";
+
+// after() needs a Next.js request scope, which a unit test doesn't have: it
+// keeps the callback for the test to run, as Next.js would once the response
+// is done.
+const pending: (() => unknown)[] = [];
+vi.mock("next/server", () => ({
+  after: vi.fn((callback: () => unknown) => {
+    pending.push(callback);
+  }),
+}));
 
 type StreamResult = Awaited<ReturnType<MockLanguageModelV4["doStream"]>>;
 type StreamPart =
@@ -322,6 +341,15 @@ describe("chatModel", () => {
     });
   });
 
+  test("takes the provider's small model for side tasks, whatever CHAT_MODEL says", () => {
+    expect(
+      chatModel({ size: "small", provider: "anthropic", apiKey: "key" }),
+    ).toMatchObject({ modelId: "claude-haiku-5-5" });
+    expect(
+      chatModel({ size: "small", provider: "openai", apiKey: "key" }),
+    ).toMatchObject({ modelId: "gpt-6-luna" });
+  });
+
   test("takes the model in CHAT_MODEL", () => {
     expect(
       chatModel({
@@ -353,5 +381,135 @@ describe("chatTools", () => {
       tools.map((tool) => tool.name),
     );
     expect(chatTools(tools).calculator.description).toBe(tools[0].description);
+  });
+});
+
+describe("memory", () => {
+  const visitor = "6c1f2e4a-1b2c-4d3e-8f90-123456789abc";
+  const told = [
+    {
+      id: "m1",
+      role: "user",
+      parts: [
+        {
+          type: "text",
+          text: "I'm on the finance team. Keep answers short. What's 2 + 2?",
+        },
+      ],
+    },
+  ];
+
+  // The small model, answering extraction with the facts given.
+  function extractor(memories: unknown[]) {
+    return new MockLanguageModelV4({
+      doGenerate: async () => ({
+        content: [{ type: "text", text: JSON.stringify({ memories }) }],
+        finishReason: { unified: "stop", raw: undefined },
+        usage,
+        warnings: [],
+      }),
+    });
+  }
+
+  beforeEach(async () => {
+    pending.length = 0;
+    vi.mocked(after).mockClear();
+    await query("delete from memories");
+  });
+
+  async function reply(
+    options: Parameters<typeof streamChat>[1],
+    messages: unknown = told,
+  ) {
+    const result = await streamChat(messages, options);
+    if (!result.ok) throw new Error(result.error);
+    await result.response.text();
+  }
+
+  test("puts what WorkBot remembers about the visitor in the instructions", async () => {
+    await remember(visitor, [
+      { kind: "preference", text: "The person wants short answers." },
+    ]);
+    const model = new MockLanguageModelV4({ doStream: [textStep("4.")] });
+
+    await reply({ model, smallModel: extractor([]), visitor });
+
+    const system = model.doStreamCalls[0].prompt.find(
+      (message) => message.role === "system",
+    );
+    expect(system?.content).toContain(SYSTEM_PROMPT);
+    expect(system?.content).toContain(
+      "What you remember about the person from earlier conversations:\n- The person wants short answers.",
+    );
+  });
+
+  test("after the reply, extracts the exchange's facts and stores them", async () => {
+    await remember(visitor, [
+      { kind: "case", text: "The person owns the VPN rollout." },
+    ]);
+    const model = new MockLanguageModelV4({ doStream: [textStep("4.")] });
+    const smallModel = extractor([
+      { kind: "entity", text: "The person works on the finance team." },
+      { kind: "preference", text: "The person wants short answers." },
+    ]);
+
+    await reply({ model, smallModel, visitor });
+
+    // Nothing is extracted until the response is done.
+    expect(smallModel.doGenerateCalls).toHaveLength(0);
+    expect(pending).toHaveLength(1);
+    await pending[0]();
+
+    const [call] = smallModel.doGenerateCalls;
+    expect(JSON.stringify(call.prompt)).toContain(
+      "The person: I'm on the finance team. Keep answers short. What's 2 + 2?",
+    );
+    expect(JSON.stringify(call.prompt)).toContain("WorkBot: 4.");
+    expect(JSON.stringify(call.prompt)).toContain(
+      "- The person owns the VPN rollout.",
+    );
+    expect((await listMemories(visitor)).map((entry) => entry.text)).toEqual([
+      "The person owns the VPN rollout.",
+      "The person works on the finance team.",
+      "The person wants short answers.",
+    ]);
+  });
+
+  test("reads and keeps nothing without a visitor", async () => {
+    await remember(visitor, [
+      { kind: "preference", text: "The person wants short answers." },
+    ]);
+    const model = new MockLanguageModelV4({ doStream: [textStep("4.")] });
+
+    await reply({ model });
+
+    const system = model.doStreamCalls[0].prompt.find(
+      (message) => message.role === "system",
+    );
+    expect(system?.content).toBe(SYSTEM_PROMPT);
+    expect(after).not.toHaveBeenCalled();
+  });
+
+  test("a failed extraction costs the memory, not the reply", async () => {
+    const smallModel = new MockLanguageModelV4({
+      doGenerate: async () => {
+        throw new Error("overloaded");
+      },
+    });
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await learn(
+      smallModel,
+      visitor,
+      { user: "I'm on the finance team.", assistant: "Noted." },
+      [],
+    );
+
+    expect(await listMemories(visitor)).toEqual([]);
+    expect(errors).toHaveBeenCalledWith(
+      "WorkBot couldn't extract memories:",
+      expect.any(Error),
+    );
+    errors.mockRestore();
   });
 });

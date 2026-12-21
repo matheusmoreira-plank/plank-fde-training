@@ -273,6 +273,18 @@ describe("anthropic", () => {
   });
 });
 
+describe("small models", () => {
+  test("each provider's small model is on its list", () => {
+    for (const provider of [anthropic(), openai()]) {
+      expect(provider.models.map((model) => model.id)).toContain(
+        provider.small,
+      );
+    }
+    expect(anthropic().small).toBe("claude-haiku-5-5");
+    expect(openai().small).toBe("gpt-6-luna");
+  });
+});
+
 describe("openai", () => {
   function response(
     status: OpenAI.Responses.Response["status"],

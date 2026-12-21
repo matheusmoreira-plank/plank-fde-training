@@ -113,10 +113,11 @@ test("schema returns the columns and constraints of each table", async () => {
   const { tables } = await callJson("schema");
 
   expect(tables.map((table: { name: string }) => table.name)).toEqual([
+    "memories",
     "notes",
     "requests",
   ]);
-  const requests = tables[1];
+  const requests = tables[2];
   expect(requests.columns[0]).toMatchObject({
     name: "id",
     type: "uuid",
@@ -172,7 +173,7 @@ describe("describe-table", () => {
     });
 
     expect(result.isError).toBe(true);
-    expect(result.text).toContain("Tables: notes, requests.");
+    expect(result.text).toContain("Tables: memories, notes, requests.");
     expect(await query("select count(*)::int as count from requests")).toEqual([
       { count: 3 },
     ]);
@@ -188,6 +189,17 @@ test("the tables resource lists each table with its columns", async () => {
   expect(content.mimeType).toBe("application/json");
   const { tables } = JSON.parse("text" in content ? content.text : "");
   expect(tables).toEqual([
+    {
+      name: "memories",
+      columns: [
+        "id uuid",
+        "seq bigint",
+        "visitor text",
+        "kind text",
+        "text text",
+        "created_at timestamp with time zone",
+      ],
+    },
     {
       name: "notes",
       columns: [

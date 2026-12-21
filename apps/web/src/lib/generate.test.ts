@@ -126,8 +126,12 @@ describe("streamPage", () => {
       '"total":1,"byStatus":{"open":1,"in_progress":0,"done":0}',
     );
     expect(instructions).toContain('"title":"Replace the third-floor printer"');
-    // The data stays out of the user's message.
+    // The data stays out of the user's message, and nothing is stored at
+    // OpenAI.
     expect(prompt).not.toContain("third-floor");
+    expect(model.doStreamCalls[0].providerOptions).toEqual({
+      openai: { store: false },
+    });
     expect(prompt).toContain("A dashboard of the requests");
   });
 

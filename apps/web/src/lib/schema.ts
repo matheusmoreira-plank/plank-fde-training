@@ -31,4 +31,16 @@ export const schema: readonly string[] = [
     body text not null check (length(body) between 1 and 4000),
     created_at timestamptz not null default now()
   )`,
+  // What WorkBot remembers about each visitor (src/lib/memory.ts): lasting
+  // facts a small model extracted from their conversations. The same sentence
+  // twice is one memory, whatever its kind.
+  `create table if not exists memories (
+    id uuid primary key default gen_random_uuid(),
+    seq bigint generated always as identity,
+    visitor text not null,
+    kind text not null check (kind in ('preference', 'entity', 'case')),
+    text text not null check (length(text) between 1 and 300),
+    created_at timestamptz not null default now(),
+    unique (visitor, text)
+  )`,
 ];
