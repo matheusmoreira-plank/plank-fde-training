@@ -1,8 +1,8 @@
 # WorkBot backlog
 
 The copy of the Linear backlog that Claude Code reads by path. The team key is
-`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-56 are the
-features of Days 3 to 13. Sizes: **S** is under an hour, **M** is 2 to 4
+`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-60 are the
+features of Days 3 to 14. Sizes: **S** is under an hour, **M** is 2 to 4
 hours. "Screen" marks a ticket whose Figma frame belongs on the Linear issue.
 
 Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
@@ -45,7 +45,7 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-34 | Conversations in the browser           | S    | Yes    | 8   | Done   |
 | WB-35 | The console assistant                  | S    | Yes    | 8   | Done   |
 | WB-36 | Deploy the chat                        | S    |        | 8   | Done   |
-| WB-37 | A catalog of generated components      | M    |        | 9   | Todo   |
+| WB-37 | A catalog of generated components      | M    |        | 9   | Done   |
 | WB-38 | Stream a page from a route             | M    |        | 9   | Done   |
 | WB-39 | Render the page as it streams          | M    | Yes    | 9   | Done   |
 | WB-40 | Edit pages and file requests           | S    | Yes    | 9   | Done   |
@@ -65,6 +65,10 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-54 | Index and search the corpus            | M    |        | 13  | Done   |
 | WB-55 | Knowledge tools scoped by section      | M    |        | 13  | Done   |
 | WB-56 | Compare top-5 retrieval with the agent | S    |        | 13  | Done   |
+| WB-57 | Extract records with a schema          | M    |        | 14  | Todo   |
+| WB-58 | Scrape real pages                      | S    |        | 14  | Todo   |
+| WB-59 | A browser kept in bounds               | M    |        | 14  | Todo   |
+| WB-60 | The screenshot loop                    | M    |        | 14  | Todo   |
 
 ## Acceptance criteria
 
@@ -584,3 +588,57 @@ knowledge:index` rebuilds it.
   the small model, and prints both answers with their tokens.
 - The PR lists which answers are correct, by the figure or rule they state and
   the section they cite.
+
+### WB-57 Extract records with a schema
+
+- `fetchPage(url)` in `src/lib/web.ts` keeps `readPage`'s guards (private
+  addresses refused, each redirect checked, the bytes capped) and returns the
+  HTML and the address the page was read from. `readPage` reads through it.
+- `nextLink(html, base)` in `src/lib/scrape.ts` finds a link with
+  `rel="next"`, or one whose text is next, more, older, › or », resolved
+  against the page's address.
+- `scrape(url, Item, model, { pages, limit })` sends each page's text, cut to
+  12,000 characters by default, to the model with a list of `Item`, validates
+  the records, and follows the next link up to `pages` pages.
+- `pnpm scrape <url> [--pages n]` prints supplier records (name, hours,
+  services, prices and contact), each value as the page writes it and null
+  where the page doesn't say.
+- Tests cover `nextLink` on each link shape, and `scrape` against a stubbed
+  fetch and a scripted model that answers by page, an empty page and a 404.
+
+### WB-58 Scrape real pages
+
+- A live test scrapes the first 2 pages of Hacker News on the small model and
+  finds more than 30 stories, so it followed the next link.
+- The PR shows `pnpm scrape` on a single supplier, a listing of suppliers and
+  a page drawn by JavaScript, where the fields its HTML never states come
+  back null.
+
+### WB-59 A browser kept in bounds
+
+- `src/lib/browser-agent.ts` has a `Browser` interface of 9 methods (goto,
+  screenshot, click, type, press, scroll, wait, url and close).
+  `chromeBrowser(start)` implements it with Playwright on the machine's
+  Chrome: headless, 1024 by 768, with service workers blocked and dialogs
+  dismissed.
+- Every request from the browser's context passes `bounds(start)`, which
+  allows the start site and public addresses, or is blocked.
+- Tests cover `bounds` from a portal address, a private address and a local
+  file. A live test sends the real browser to 127.0.0.1 and sees the request
+  blocked.
+
+### WB-60 The screenshot loop
+
+- An `Action` schema is a discriminated union: click (x, y), type, press
+  (Enter, Escape or Tab), scroll, wait, goto, done (the result) and give_up
+  (the reason), each with a why.
+- `browse(goal, start, model, browser, { maxSteps, on })` sends the task, the
+  address, the actions so far and a screenshot at each step, and runs the
+  action it gets back. It ends on done or give_up, or with "Stopped after N
+  steps".
+- `pnpm browse --start <url> "<task>"` prints each action with its reason. On
+  the legacy portal in `src/lib/fixtures/legacy-portal.html`, it reports
+  INV-4411 as "Paid on 2026-09-10 by ACH, reference FS-88213".
+- Tests with a fake browser and a scripted model cover a 4-step run to done,
+  a give_up and the step limit. A live test drives the portal on the small
+  model.
