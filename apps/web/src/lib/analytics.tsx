@@ -1,8 +1,8 @@
-import { cookies, headers } from "next/headers";
+import { headers } from "next/headers";
 import { after, connection } from "next/server";
 import { Suspense } from "react";
 import { config } from "@/lib/config";
-import { isVisitorId, VISITOR_COOKIE } from "@/lib/visitor";
+import { visitorId } from "@/lib/visitor";
 
 // Product analytics for the intake funnel, sent to PostHog from the server.
 // Event names are snake_case, and properties name records, such as requestId
@@ -41,8 +41,7 @@ export async function track(
 
   // A Server Component can't read cookies inside after(), so the id is read
   // here. A request that skipped the proxy has no id, so it gets a new one.
-  const cookie = (await cookies()).get(VISITOR_COOKIE)?.value;
-  const distinctId = isVisitorId(cookie) ? cookie : crypto.randomUUID();
+  const distinctId = (await visitorId()) ?? crypto.randomUUID();
   const timestamp = new Date().toISOString();
 
   after(async () => {

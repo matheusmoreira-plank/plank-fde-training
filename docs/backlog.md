@@ -1,8 +1,8 @@
 # WorkBot backlog
 
 The copy of the Linear backlog that Claude Code reads by path. The team key is
-`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-40 are the
-features of Days 3 to 9. Sizes: **S** is under an hour, **M** is 2 to 4
+`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-44 are the
+features of Days 3 to 10. Sizes: **S** is under an hour, **M** is 2 to 4
 hours. "Screen" marks a ticket whose Figma frame belongs on the Linear issue.
 
 Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
@@ -49,6 +49,10 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-38 | Stream a page from a route           | M    |        | 9   | Done   |
 | WB-39 | Render the page as it streams        | M    | Yes    | 9   | Done   |
 | WB-40 | Edit pages and file requests         | S    | Yes    | 9   | Done   |
+| WB-41 | Know who is asking                   | S    |        | 10  | Done   |
+| WB-42 | Extract and store memories           | M    |        | 10  | Todo   |
+| WB-43 | View and forget memories             | S    | Yes    | 10  | Todo   |
+| WB-44 | Fit long conversations to a budget   | M    |        | 10  | Todo   |
 
 ## Acceptance criteria
 
@@ -407,3 +411,42 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
   them to `/api/requests`, and writes the outcome to state for the page to
   show.
 - The request it files appears on `/requests`.
+
+### WB-41 Know who is asking
+
+- `visitorId()` in `src/lib/visitor.ts` returns the visitor cookie's id, or
+  undefined for a request without a valid one, such as a curl to the API.
+- `src/lib/analytics.tsx` reads the id through `visitorId()`.
+- A request to `/api/chat` without the cookie still gets an answer.
+
+### WB-42 Extract and store memories
+
+- A `memories` table holds each visitor's facts (`visitor`, `kind`, `text`,
+  `created_at`), unique by visitor and text. `src/lib/memory.ts` lists,
+  remembers, forgets and writes the note for the system prompt.
+- After each reply, `after()` has the small model extract up to 3 lasting
+  facts about the person, with `Output.object`, given the ones already known,
+  and stores them. A caller with no visitor id gets no memory.
+- The next conversation's instructions carry what was learned: someone who
+  asked for short answers gets short answers there.
+- Unit tests cover the table, the note, extraction on a mock model and the
+  route's round trip; live tests extract a fact and store one after a real
+  reply.
+
+### WB-43 View and forget memories
+
+- `/settings` lists the visitor's memories grouped by kind, with Forget on each
+  and Forget all.
+- The buttons call Server Functions that read the visitor, parse the id as a
+  UUID and scope every write by visitor, so no request can forget someone
+  else's memory.
+
+### WB-44 Fit long conversations to a budget
+
+- `src/lib/context.ts` sizes every message, tool inputs and results included,
+  and fits a history to a budget (24,000 tokens by default): the first message
+  and as many recent ones as fit, cut between turns.
+- The small model summarizes what was cut, in under 150 words, and the route
+  adds "Earlier in this conversation" to the instructions.
+- A conversation pushed past the budget still gets an answer that refers to
+  something said at its start.
