@@ -50,7 +50,7 @@ export function knowledgeServer() {
 const RESEARCHER_PROMPT = `You research a customer's question for the company's support team. Search the knowledge base with search_knowledge_base, read in full with read_policy each policy that could answer it, and list the facts that answer the question.
 
 Answer with the facts only, one per line. Start each line with "- " and end it with its source in brackets, such as:
-- Any support agent can approve a refund of up to $500. [content/policies/customer-refunds.md]
+- Any support agent can approve a refund of up to $500. [content/knowledge/policies/customer-refunds.md]
 
 Give figures, limits and deadlines exactly as the policy states them, and use nothing but the policies. When they don't answer the question, say so in one line that doesn't start with "- ".`;
 
@@ -187,7 +187,7 @@ export const guardrail: HookCallback = async (input) => {
     if (unsourced.length > 0) {
       return {
         decision: "block",
-        reason: `The researcher listed ${unsourced.length === 1 ? "a fact" : `${unsourced.length} facts`} without a source in brackets: ${unsourced.join(" ")} Run the researcher again, and tell it to end every fact with its source, such as [content/policies/customer-refunds.md].`,
+        reason: `The researcher listed ${unsourced.length === 1 ? "a fact" : `${unsourced.length} facts`} without a source in brackets: ${unsourced.join(" ")} Run the researcher again, and tell it to end every fact with its source, such as [content/knowledge/policies/customer-refunds.md].`,
       };
     }
   }

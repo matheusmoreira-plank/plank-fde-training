@@ -28,10 +28,10 @@ beforeEach(() => {
   vi.mocked(readFile).mockClear();
 });
 
-const dir = path.join(process.cwd(), "content", "policies");
+const dir = path.join(process.cwd(), "content", "knowledge", "policies");
 const files = readdirSync(dir).filter(isPolicyFile);
 
-describe("content/policies", () => {
+describe("content/knowledge/policies", () => {
   test.each(files)("%s is named by a slug and validates", (file) => {
     const slug = file.slice(0, -".md".length);
     const policy = parsePolicy(
@@ -90,7 +90,7 @@ describe("parsePolicy", () => {
     ["a missing summary", valid.replace(/\nsummary: .*/, "")],
   ])("refuses %s and names the file", (_, frontMatter) => {
     expect(() => parsePolicy("remote-work", source(frontMatter))).toThrow(
-      "content/policies/remote-work.md",
+      "content/knowledge/policies/remote-work.md",
     );
   });
 
@@ -176,4 +176,51 @@ describe("searchPolicies", () => {
   test("finds nothing for a question of common words only", async () => {
     expect(await searchPolicies("What is it?")).toEqual([]);
   });
+});
+
+// The whole knowledge base, of which the policies are one section. Each `##`
+// section is a search result, so each heading has to stand on its own.
+describe("content/knowledge", () => {
+  const root = path.join(process.cwd(), "content", "knowledge");
+  const sections = ["faq", "it", "manuals", "people", "policies"];
+  const documents = sections.flatMap((section) =>
+    readdirSync(path.join(root, section))
+      .filter(isPolicyFile)
+      .map((file) => `${section}/${file}`),
+  );
+
+  test("holds 52 documents in 5 sections", () => {
+    expect(
+      readdirSync(root, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => entry.name)
+        .toSorted(),
+    ).toEqual(sections);
+    expect(documents).toHaveLength(52);
+  });
+
+  test.each(documents)(
+    "%s has valid front matter and 3 to 6 headings that stand on their own",
+    (document) => {
+      const [section, file] = document.split("/");
+      const slug = file.slice(0, -".md".length);
+      const parsed = parsePolicy(
+        slug,
+        readFileSync(path.join(root, section, file), "utf8"),
+      );
+      const headings = [...parsed.body.matchAll(/^## (.+)$/gm)].map(
+        (match) => match[1],
+      );
+
+      expect(isPolicySlug(slug)).toBe(true);
+      expect(parsed.body.startsWith("## ")).toBe(true);
+      expect(parsed.body).not.toMatch(/^# /m);
+      expect(headings.length).toBeGreaterThanOrEqual(3);
+      expect(headings.length).toBeLessThanOrEqual(6);
+      for (const heading of headings) {
+        expect(heading.split(/\s+/).length, heading).toBeGreaterThanOrEqual(2);
+        expect(heading).not.toMatch(/^(Steps|Overview|Details|Notes)$/i);
+      }
+    },
+  );
 });

@@ -35,7 +35,7 @@ function step(text: string, toolName: string, input: object): GenerateResult {
   };
 }
 
-const source = "content/policies/customer-refunds.md";
+const source = "content/knowledge/policies/customer-refunds.md";
 
 const fullPath = [
   step(
@@ -58,7 +58,7 @@ const fullPath = [
   }),
   step("I have what I need; I'll write the report.", "write_report", {
     report:
-      "Yes: a support agent can approve a $250 refund alone.\n1. Up to $500: any support agent (content/policies/customer-refunds.md)",
+      "Yes: a support agent can approve a $250 refund alone.\n1. Up to $500: any support agent (content/knowledge/policies/customer-refunds.md)",
   }),
 ];
 
@@ -82,7 +82,7 @@ describe("investigate", () => {
 
     expect(result.stopped).toBe("answered");
     expect(result.report).toBe(
-      "Yes: a support agent can approve a $250 refund alone.\n1. Up to $500: any support agent (content/policies/customer-refunds.md)",
+      "Yes: a support agent can approve a $250 refund alone.\n1. Up to $500: any support agent (content/knowledge/policies/customer-refunds.md)",
     );
     expect(result.findings).toEqual([
       { text: "Any support agent can approve a refund of up to $500.", source },
@@ -130,7 +130,7 @@ describe("investigate", () => {
 
     expect(result.stopped).toBe("steps");
     expect(result.report).toBe(
-      "The investigation stopped (steps) before a report was written.\n\nFindings so far:\n1. Any support agent can approve a refund of up to $500. (content/policies/customer-refunds.md)",
+      "The investigation stopped (steps) before a report was written.\n\nFindings so far:\n1. Any support agent can approve a refund of up to $500. (content/knowledge/policies/customer-refunds.md)",
     );
     expect(result.findings).toHaveLength(1);
   });

@@ -112,7 +112,7 @@ export async function research(
   const sources: Source[] = [
     ...chosen.map((policy) => ({
       title: policy.title,
-      location: `content/policies/${policy.slug}.md`,
+      location: `content/knowledge/policies/${policy.slug}.md`,
       text: policy.body,
     })),
     ...found,

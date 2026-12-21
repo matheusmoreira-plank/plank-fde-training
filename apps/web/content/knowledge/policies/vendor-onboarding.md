@@ -5,13 +5,13 @@ updated: "2026-12-02"
 summary: The checks a new supplier goes through before we sign a contract or pay an invoice.
 ---
 
-## When it applies
+## When a new vendor needs onboarding
 
 Every new supplier we expect to pay more than $1,000 a year goes through
 onboarding before we sign anything or pay an invoice. Renewals skip the
 checks unless the scope, or the data the supplier handles, changes.
 
-## Steps
+## Steps to onboard a new vendor
 
 1. The requester files a Finance request in WorkBot with the supplier's name,
    the business need and the expected annual spend.
@@ -23,13 +23,13 @@ checks unless the scope, or the data the supplier handles, changes.
 5. Finance adds the supplier to the payment system. Only then can we pay its
    invoices.
 
-## Approval
+## Who approves a new vendor
 
 - Up to $10,000 a year: the requester's manager.
 - Up to $50,000 a year: the department head.
 - Over $50,000 a year: the CFO.
 
-## Timing
+## How long vendor onboarding takes
 
 Onboarding takes about 10 business days, or 15 when IT runs a security
 review. Start early: Finance can't pay a supplier that isn't onboarded, even

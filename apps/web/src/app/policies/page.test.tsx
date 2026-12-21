@@ -7,7 +7,7 @@ import { isPolicyFile } from "@/lib/policies";
 
 // One row per policy file, so adding a policy needs no test change.
 const policyFiles = readdirSync(
-  path.join(process.cwd(), "content", "policies"),
+  path.join(process.cwd(), "content", "knowledge", "policies"),
 ).filter(isPolicyFile);
 
 // cacheLife only works inside a Next.js cache scope, so it does nothing here.

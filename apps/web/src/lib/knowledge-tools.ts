@@ -45,7 +45,7 @@ export const readPolicy = tool({
         `There is no policy "${slug}". Search the knowledge base for its slug.`,
       );
     }
-    return `${policy.title} (content/policies/${policy.slug}.md, owned by ${policy.owner}, updated ${policy.updated})\n\n${policy.body}`;
+    return `${policy.title} (content/knowledge/policies/${policy.slug}.md, owned by ${policy.owner}, updated ${policy.updated})\n\n${policy.body}`;
   },
 });
 

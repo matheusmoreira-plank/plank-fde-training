@@ -1,66 +1,70 @@
 # WorkBot backlog
 
 The copy of the Linear backlog that Claude Code reads by path. The team key is
-`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-52 are the
-features of Days 3 to 12. Sizes: **S** is under an hour, **M** is 2 to 4
+`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-56 are the
+features of Days 3 to 13. Sizes: **S** is under an hour, **M** is 2 to 4
 hours. "Screen" marks a ticket whose Figma frame belongs on the Linear issue.
 
 Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 
-| Id    | Title                                | Size | Screen | Day | Status |
-| ----- | ------------------------------------ | ---- | ------ | --- | ------ |
-| WB-1  | Scaffold the app, checks and CI      | M    |        | 1   | Done   |
-| WB-2  | Config module and health endpoint    | S    |        | 1   | Done   |
-| WB-3  | Settings page                        | S    | Yes    | 1   | Done   |
-| WB-4  | Landing page, header and footer      | S    | Yes    | 1   | Done   |
-| WB-5  | Request data model                   | S    |        | 3   | Done   |
-| WB-6  | Intake form                          | M    | Yes    | 3   | Done   |
-| WB-7  | Requests list                        | S    | Yes    | 3   | Done   |
-| WB-8  | Requests API                         | S    |        | 3   | Done   |
-| WB-9  | Admin layout with side navigation    | S    | Yes    | 3   | Done   |
-| WB-10 | Admin overview                       | S    | Yes    | 3   | Done   |
-| WB-11 | Move settings into the admin console | S    |        | 3   | Done   |
-| WB-12 | Request detail page                  | S    | Yes    | 4   | Done   |
-| WB-13 | Change a request's status            | S    | Yes    | 4   | Done   |
-| WB-14 | Filter the list by team and status   | S    | Yes    | 4   | Done   |
-| WB-15 | Company policies                     | M    | Yes    | 4   | Done   |
-| WB-16 | Public site as a second app          | M    | Yes    | 4   | Done   |
-| WB-17 | Folder-level agent instructions      | S    |        | 4   | Done   |
-| WB-18 | Store requests in Postgres           | M    |        | 5   | Done   |
-| WB-19 | Health check reports the database    | S    |        | 5   | Done   |
-| WB-20 | Database MCP server                  | M    |        | 5   | Done   |
-| WB-21 | Visitor cookie                       | S    |        | 5   | Done   |
-| WB-22 | Intake funnel analytics              | M    |        | 5   | Done   |
-| WB-23 | PostHog MCP server                   | M    |        | 5   | Done   |
-| WB-24 | Close the funnel's analytics gaps    | S    |        | 5   | Done   |
-| WB-25 | Two model providers, one interface   | M    |        | 6   | Done   |
-| WB-26 | WorkBot's system prompt              | S    |        | 6   | Done   |
-| WB-27 | Terminal chat                        | M    |        | 6   | Done   |
-| WB-28 | Live tests on the real API           | S    |        | 6   | Done   |
-| WB-29 | Four tools in one registry           | M    |        | 7   | Done   |
-| WB-30 | The tool loop on both providers      | M    |        | 7   | Done   |
-| WB-31 | A research chain with citations      | M    |        | 7   | Done   |
-| WB-32 | Stream chat from a route             | M    |        | 8   | Done   |
-| WB-33 | The chat window                      | M    | Yes    | 8   | Done   |
-| WB-34 | Conversations in the browser         | S    | Yes    | 8   | Done   |
-| WB-35 | The console assistant                | S    | Yes    | 8   | Done   |
-| WB-36 | Deploy the chat                      | S    |        | 8   | Done   |
-| WB-37 | A catalog of generated components    | M    |        | 9   | Todo   |
-| WB-38 | Stream a page from a route           | M    |        | 9   | Done   |
-| WB-39 | Render the page as it streams        | M    | Yes    | 9   | Done   |
-| WB-40 | Edit pages and file requests         | S    | Yes    | 9   | Done   |
-| WB-41 | Know who is asking                   | S    |        | 10  | Done   |
-| WB-42 | Extract and store memories           | M    |        | 10  | Done   |
-| WB-43 | View and forget memories             | S    | Yes    | 10  | Done   |
-| WB-44 | Fit long conversations to a budget   | M    |        | 10  | Done   |
-| WB-45 | The agent loop                       | M    |        | 11  | Done   |
-| WB-46 | Limits on steps, cost and time       | S    |        | 11  | Done   |
-| WB-47 | The investigation agent              | M    |        | 11  | Done   |
-| WB-48 | Investigate from the terminal        | S    |        | 11  | Done   |
-| WB-49 | Share the knowledge tools            | S    |        | 12  | Done   |
-| WB-50 | The intake workflow                  | M    |        | 12  | Done   |
-| WB-51 | Reply agents, hooks and guardrails   | M    |        | 12  | Done   |
-| WB-52 | Run and test the reply pipeline      | M    |        | 12  | Done   |
+| Id    | Title                                  | Size | Screen | Day | Status |
+| ----- | -------------------------------------- | ---- | ------ | --- | ------ |
+| WB-1  | Scaffold the app, checks and CI        | M    |        | 1   | Done   |
+| WB-2  | Config module and health endpoint      | S    |        | 1   | Done   |
+| WB-3  | Settings page                          | S    | Yes    | 1   | Done   |
+| WB-4  | Landing page, header and footer        | S    | Yes    | 1   | Done   |
+| WB-5  | Request data model                     | S    |        | 3   | Done   |
+| WB-6  | Intake form                            | M    | Yes    | 3   | Done   |
+| WB-7  | Requests list                          | S    | Yes    | 3   | Done   |
+| WB-8  | Requests API                           | S    |        | 3   | Done   |
+| WB-9  | Admin layout with side navigation      | S    | Yes    | 3   | Done   |
+| WB-10 | Admin overview                         | S    | Yes    | 3   | Done   |
+| WB-11 | Move settings into the admin console   | S    |        | 3   | Done   |
+| WB-12 | Request detail page                    | S    | Yes    | 4   | Done   |
+| WB-13 | Change a request's status              | S    | Yes    | 4   | Done   |
+| WB-14 | Filter the list by team and status     | S    | Yes    | 4   | Done   |
+| WB-15 | Company policies                       | M    | Yes    | 4   | Done   |
+| WB-16 | Public site as a second app            | M    | Yes    | 4   | Done   |
+| WB-17 | Folder-level agent instructions        | S    |        | 4   | Done   |
+| WB-18 | Store requests in Postgres             | M    |        | 5   | Done   |
+| WB-19 | Health check reports the database      | S    |        | 5   | Done   |
+| WB-20 | Database MCP server                    | M    |        | 5   | Done   |
+| WB-21 | Visitor cookie                         | S    |        | 5   | Done   |
+| WB-22 | Intake funnel analytics                | M    |        | 5   | Done   |
+| WB-23 | PostHog MCP server                     | M    |        | 5   | Done   |
+| WB-24 | Close the funnel's analytics gaps      | S    |        | 5   | Done   |
+| WB-25 | Two model providers, one interface     | M    |        | 6   | Done   |
+| WB-26 | WorkBot's system prompt                | S    |        | 6   | Done   |
+| WB-27 | Terminal chat                          | M    |        | 6   | Done   |
+| WB-28 | Live tests on the real API             | S    |        | 6   | Done   |
+| WB-29 | Four tools in one registry             | M    |        | 7   | Done   |
+| WB-30 | The tool loop on both providers        | M    |        | 7   | Done   |
+| WB-31 | A research chain with citations        | M    |        | 7   | Done   |
+| WB-32 | Stream chat from a route               | M    |        | 8   | Done   |
+| WB-33 | The chat window                        | M    | Yes    | 8   | Done   |
+| WB-34 | Conversations in the browser           | S    | Yes    | 8   | Done   |
+| WB-35 | The console assistant                  | S    | Yes    | 8   | Done   |
+| WB-36 | Deploy the chat                        | S    |        | 8   | Done   |
+| WB-37 | A catalog of generated components      | M    |        | 9   | Todo   |
+| WB-38 | Stream a page from a route             | M    |        | 9   | Done   |
+| WB-39 | Render the page as it streams          | M    | Yes    | 9   | Done   |
+| WB-40 | Edit pages and file requests           | S    | Yes    | 9   | Done   |
+| WB-41 | Know who is asking                     | S    |        | 10  | Done   |
+| WB-42 | Extract and store memories             | M    |        | 10  | Done   |
+| WB-43 | View and forget memories               | S    | Yes    | 10  | Done   |
+| WB-44 | Fit long conversations to a budget     | M    |        | 10  | Done   |
+| WB-45 | The agent loop                         | M    |        | 11  | Done   |
+| WB-46 | Limits on steps, cost and time         | S    |        | 11  | Done   |
+| WB-47 | The investigation agent                | M    |        | 11  | Done   |
+| WB-48 | Investigate from the terminal          | S    |        | 11  | Done   |
+| WB-49 | Share the knowledge tools              | S    |        | 12  | Done   |
+| WB-50 | The intake workflow                    | M    |        | 12  | Done   |
+| WB-51 | Reply agents, hooks and guardrails     | M    |        | 12  | Done   |
+| WB-52 | Run and test the reply pipeline        | M    |        | 12  | Done   |
+| WB-53 | Write the knowledge base               | M    |        | 13  | Todo   |
+| WB-54 | Index and search the corpus            | M    |        | 13  | Todo   |
+| WB-55 | Knowledge tools scoped by section      | M    |        | 13  | Todo   |
+| WB-56 | Compare top-5 retrieval with the agent | S    |        | 13  | Todo   |
 
 ## Acceptance criteria
 
@@ -538,3 +542,45 @@ cost, turns }`, and `pnpm explain "<question>"` prints the trace as it
 - Tests with a scripted run cover an approved reply, one not approved and an
   error; a live test runs the pipeline on Haiku and checks the handoff order
   and the policy's figure in the reply.
+
+### WB-53 Write the knowledge base
+
+- `content/knowledge/<section>/<slug>.md` holds 52 documents in 5 sections:
+  policies (the 8 from Day 4, moved), manuals, it, faq and people, each with
+  front matter (title, owner, updated, summary) and `##` headings.
+- `content/knowledge/CLAUDE.md` names the sections and the front matter, and
+  says each heading must stand on its own.
+- `src/lib/policies.ts` reads the policies section, and the policy pages
+  still list and render the 8 policies.
+
+### WB-54 Index and search the corpus
+
+- `src/lib/knowledge.ts` lists and reads documents, chunks them by `##`
+  section, and indexes the chunks in a `chunks` table with a tsvector, and a
+  `vector(1024)` embedding when an embedder is given (Voyage AI's voyage-3.5,
+  only with `VOYAGE_API_KEY`).
+- `find(query, embedder, sections?)` ranks by cosine distance with embeddings,
+  or by words matched without them, and says which; `grep(pattern, path?)`
+  searches the raw text. The index builds on first use, and `pnpm
+knowledge:index` rebuilds it.
+- Tests cover chunking, both search modes, the section filter, and a find
+  with an embedder over an index built without embeddings.
+
+### WB-55 Knowledge tools scoped by section
+
+- `knowledgeTools(sections?)` returns `find`, `ls`, `cat` and `grep`, which see
+  nothing outside their sections; a path outside them is "not found".
+- `employeeTools` (terminal and agents) holds them over every section, with
+  the calculator, page reading, notes and web search; `customerTools` (web
+  chat) holds them over faq and policies, with the calculator and page
+  reading only.
+- The investigation agent and the explainer's researcher use them, find
+  then cat.
+
+### WB-56 Compare top-5 retrieval with the agent
+
+- `pnpm compare:retrieval` answers 10 questions over the corpus twice, from
+  the 5 best chunks in one call and with the investigation agent, both on
+  the small model, and prints both answers with their tokens.
+- The PR lists which answers are correct, by the figure or rule they state and
+  the section they cite.

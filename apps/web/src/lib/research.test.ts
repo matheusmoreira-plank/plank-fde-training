@@ -87,20 +87,20 @@ describe("research", () => {
     ]);
     expect(record.spent).toEqual(["small-model", "large-model", "large-model"]);
     expect(sources.map((source) => source.location)).toEqual([
-      "content/policies/customer-refunds.md",
+      "content/knowledge/policies/customer-refunds.md",
     ]);
     // The extraction reads the policy itself, under its number.
     const extraction = calls[1].completion.messages[0].content;
     expect(extraction).toContain(
-      "Source [1]: Customer refunds (content/policies/customer-refunds.md)",
+      "Source [1]: Customer refunds (content/knowledge/policies/customer-refunds.md)",
     );
     expect(extraction).toContain("Up to $500: any support agent.");
     // The writer gets the notes under the same number.
     expect(calls[2].completion.messages[0].content).toContain(
-      "[1] Customer refunds (content/policies/customer-refunds.md)\n- Up to $500: any support agent.",
+      "[1] Customer refunds (content/knowledge/policies/customer-refunds.md)\n- Up to $500: any support agent.",
     );
     const expected =
-      "A support agent can refund up to $500 [1].\n\nSources\n[1] Customer refunds, content/policies/customer-refunds.md";
+      "A support agent can refund up to $500 [1].\n\nSources\n[1] Customer refunds, content/knowledge/policies/customer-refunds.md";
     expect(answer).toBe(expected);
     expect(record.text()).toBe(expected);
   });
@@ -184,8 +184,8 @@ describe("research", () => {
       {
         number: 1,
         title: "Customer refunds",
-        location: "content/policies/customer-refunds.md",
-        text: expect.stringContaining("Approval limits"),
+        location: "content/knowledge/policies/customer-refunds.md",
+        text: expect.stringContaining("Refund approval limits"),
       },
       {
         number: 2,

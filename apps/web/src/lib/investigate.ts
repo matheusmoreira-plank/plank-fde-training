@@ -22,7 +22,7 @@ How to work:
 1. Search the knowledge base first, with the question's key words. It holds the company's policies.
 2. Read in full, with read_policy, each policy that could answer the question.
 3. Use web_search and read_url only for what the policies don't cover, and only when you have them.
-4. Save each fact the report will use with save_finding, with its source: the policy's path, such as content/policies/customer-refunds.md, or the page's URL.
+4. Save each fact the report will use with save_finding, with its source: the policy's path, such as content/knowledge/policies/customer-refunds.md, or the page's URL.
 5. End with write_report, once.
 
 Before each tool call, write one sentence on what you're about to do and why, such as "I'll search the knowledge base for who approves refunds."
@@ -68,7 +68,7 @@ function investigationTools(
     tool({
       name: "save_finding",
       description:
-        "Saves one fact the report will use, in a sentence, with its source: a policy's path, such as content/policies/customer-refunds.md, or a page's URL. Save each fact before you write the report.",
+        "Saves one fact the report will use, in a sentence, with its source: a policy's path, such as content/knowledge/policies/customer-refunds.md, or a page's URL. Save each fact before you write the report.",
       input: z.object({
         text: z.string().min(1).max(500),
         source: z.string().min(1).max(300),

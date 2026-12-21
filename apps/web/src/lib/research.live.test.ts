@@ -23,6 +23,6 @@ describe("research, live", () => {
     console.info(`${steps.join("\n")}\n\n${answer}`);
     expect(answer).toContain("$500");
     expect(answer).toMatch(/\[1\]/);
-    expect(answer).toContain("content/policies/customer-refunds.md");
+    expect(answer).toContain("content/knowledge/policies/customer-refunds.md");
   });
 });
