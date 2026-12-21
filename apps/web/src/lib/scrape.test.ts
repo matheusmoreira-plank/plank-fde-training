@@ -179,6 +179,21 @@ describe("scrape", () => {
     );
   });
 
+  test("gives the model the page's description, which a page drawn by JavaScript may state alone", async () => {
+    const fetch = site({
+      [BASE]: `<html><head><title>Urpilot</title>
+        <meta name="description" content="Fast &amp; reliable deliveries"></head>
+        <body><div id="root"></div></body></html>`,
+    });
+    const { model, prompts } = scripted({});
+
+    await scrape(BASE, Supplier, model, { fetch });
+
+    expect(prompts[0]).toBe(
+      "Address: https://suppliers.example/list\nTitle: Urpilot\nDescription: Fast & reliable deliveries\n\n",
+    );
+  });
+
   test("stops at the page limit", async () => {
     const fetch = site(LISTING);
     const { model } = scripted(RECORDS);
