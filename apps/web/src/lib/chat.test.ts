@@ -12,7 +12,7 @@ import {
 import { query } from "@/lib/db";
 import { listMemories, remember } from "@/lib/memory";
 import { SYSTEM_PROMPT } from "@/lib/system-prompt";
-import { workbotTools } from "@/lib/tools";
+import { employeeTools } from "@/lib/tools";
 
 // after() needs a Next.js request scope, which a unit test doesn't have: it
 // keeps the callback for the test to run, as Next.js would once the response
@@ -375,12 +375,14 @@ describe("chatModel", () => {
 
 describe("chatTools", () => {
   test("holds the registry's tools, keyed by name", () => {
-    const tools = workbotTools("brave-key");
+    const tools = employeeTools("brave-key");
 
     expect(Object.keys(chatTools(tools))).toEqual(
       tools.map((tool) => tool.name),
     );
-    expect(chatTools(tools).calculator.description).toBe(tools[0].description);
+    expect(chatTools(tools).calculator.description).toBe(
+      tools.find((entry) => entry.name === "calculator")?.description,
+    );
   });
 });
 

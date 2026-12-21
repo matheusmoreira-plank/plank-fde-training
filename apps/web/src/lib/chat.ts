@@ -32,7 +32,8 @@ import {
 import type { Memory } from "@/lib/memory-model";
 import { MAX_ROUNDS, type ProviderName, providers } from "@/lib/providers";
 import { SYSTEM_PROMPT } from "@/lib/system-prompt";
-import { runTool, type Tool, workbotTools } from "@/lib/tools";
+import { runTool, type Tool } from "@/lib/tool";
+import { customerTools } from "@/lib/tools";
 
 // The web chat runs on the AI SDK, which carries a model's stream from the
 // route handler to the browser for either provider. The terminal keeps the
@@ -107,7 +108,7 @@ class ToolFailure extends Error {
 // the input against the same schema, and runTool runs the tool. A failed run
 // throws its message, so the SDK sends it to the model as an error result and
 // the page shows the call as failed.
-export function chatTools(tools: readonly Tool[] = workbotTools()): ToolSet {
+export function chatTools(tools: readonly Tool[] = customerTools()): ToolSet {
   return Object.fromEntries(
     tools.map((entry) => [
       entry.name,

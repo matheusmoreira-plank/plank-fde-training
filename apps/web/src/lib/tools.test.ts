@@ -2,13 +2,8 @@ import { beforeEach, describe, expect, test } from "vitest";
 import { query } from "@/lib/db";
 import { listNotes } from "@/lib/notes";
 import { z } from "zod";
-import {
-  inputSchema,
-  runTool,
-  type Tool,
-  tool,
-  workbotTools,
-} from "@/lib/tools";
+import { inputSchema, runTool, type Tool, tool } from "@/lib/tool";
+import { customerTools, employeeTools } from "@/lib/tools";
 
 function find(tools: Tool[], name: string): Tool {
   const found = tools.find((tool) => tool.name === name);
@@ -20,14 +15,22 @@ beforeEach(async () => {
   await query("delete from notes");
 });
 
-describe("workbotTools", () => {
-  test("holds web_search only with a Brave Search key", () => {
-    expect(workbotTools(undefined).map((tool) => tool.name)).toEqual([
+describe("employeeTools and customerTools", () => {
+  test("give employees the knowledge base, notes and, with a Brave Search key, web search", () => {
+    expect(employeeTools(undefined).map((tool) => tool.name)).toEqual([
+      "find",
+      "ls",
+      "cat",
+      "grep",
       "calculator",
       "read_url",
       "save_note",
     ]);
-    expect(workbotTools("brave-key").map((tool) => tool.name)).toEqual([
+    expect(employeeTools("brave-key").map((tool) => tool.name)).toEqual([
+      "find",
+      "ls",
+      "cat",
+      "grep",
       "calculator",
       "read_url",
       "save_note",
@@ -35,14 +38,25 @@ describe("workbotTools", () => {
     ]);
   });
 
+  test("give customers the knowledge base, the calculator and page reading only", () => {
+    expect(customerTools().map((tool) => tool.name)).toEqual([
+      "find",
+      "ls",
+      "cat",
+      "grep",
+      "calculator",
+      "read_url",
+    ]);
+  });
+
   test("each description says when to call the tool", () => {
-    for (const tool of workbotTools("brave-key")) {
+    for (const tool of employeeTools("brave-key")) {
       expect(tool.description).toMatch(/Call it (for|to|when)/);
     }
   });
 
   test("each input schema is a strict JSON Schema object", () => {
-    for (const tool of workbotTools("brave-key")) {
+    for (const tool of employeeTools("brave-key")) {
       const schema = inputSchema(tool);
       const properties = Object.keys(schema.properties as object);
       expect(schema).toMatchObject({
@@ -55,12 +69,12 @@ describe("workbotTools", () => {
   });
 
   test("calculator answers exactly", async () => {
-    const calculator = find(workbotTools(undefined), "calculator");
+    const calculator = find(employeeTools(undefined), "calculator");
     expect(await calculator.run({ expression: "1234 * 5678" })).toBe("7006652");
   });
 
   test("save_note keeps the note in the database", async () => {
-    const saveNote = find(workbotTools(undefined), "save_note");
+    const saveNote = find(employeeTools(undefined), "save_note");
 
     const result = await saveNote.run({
       title: "Laptop",

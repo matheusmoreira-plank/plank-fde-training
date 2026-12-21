@@ -13,7 +13,7 @@ import {
   priceOfModel,
   type ToolCall,
 } from "@/lib/providers";
-import { tool } from "@/lib/tools";
+import { tool } from "@/lib/tool";
 
 // Each SDK gets a fake fetch that answers with a stream of events written
 // from the SDK's own types, so these tests need no network and no key.

@@ -309,7 +309,9 @@ function wordsOf(text: string): string[] {
   ];
 }
 
-const EXCERPT_LENGTH = 240;
+// A preview only, so the model reads the section with cat before it relies
+// on it.
+const EXCERPT_LENGTH = 120;
 
 const hitRow = z.object({
   path: z.string(),

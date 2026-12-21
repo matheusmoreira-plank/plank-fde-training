@@ -1,9 +1,9 @@
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
 import { config } from "@/lib/config";
-import { inputSchema, runTool, type Tool, type ToolCall } from "@/lib/tools";
+import { inputSchema, runTool, type Tool, type ToolCall } from "@/lib/tool";
 
-export type { ToolCall } from "@/lib/tools";
+export type { ToolCall } from "@/lib/tool";
 
 // WorkBot calls a model through a Provider. Anthropic and OpenAI each have
 // their own SDK, with their own request and response shapes; a Provider hides

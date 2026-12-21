@@ -1,90 +1,14 @@
 import { z } from "zod";
 import { calculate } from "@/lib/calculator";
 import { config } from "@/lib/config";
+import { customerSections, knowledgeTools } from "@/lib/knowledge-tools";
 import { saveNote } from "@/lib/notes";
+import { tool, type Tool } from "@/lib/tool";
 import { readPage, searchWeb } from "@/lib/web";
 
-// A tool is a function in WorkBot that the model can ask to run. The model
-// picks a tool from its name and description, so each description says when
-// to call it, not only what it does. The registry holds the description and
-// the input schema next to the code that runs the tool, and each provider
-// maps the schema into its own API format.
-//
-// No tool today changes anything outside WorkBot. One that does needs a
-// confirmation step between the model's call and the run.
-
-export type Tool<Input = unknown> = {
-  name: string;
-  description: string;
-  // An object schema: the Claude Agent SDK takes a tool's input as its
-  // .shape, the map of its fields.
-  input: z.ZodObject;
-  // A method, so a Tool<{ expression: string }> is also a Tool. The tool
-  // loop parses the model's input with `input` before run sees it.
-  run(input: Input): Promise<string>;
-};
-
-// Types run's input from the schema.
-export function tool<Schema extends z.ZodObject>(definition: {
-  name: string;
-  description: string;
-  input: Schema;
-  run(input: z.infer<Schema>): Promise<string>;
-}): Tool {
-  return definition;
-}
-
-// The JSON Schema both APIs accept. Every property is required and no other
-// is allowed, as OpenAI's strict function tools need.
-export function inputSchema(tool: Tool): Record<string, unknown> {
-  const schema: Record<string, unknown> = { ...z.toJSONSchema(tool.input) };
-  delete schema.$schema;
-  return schema;
-}
-
-// One tool call as the model made it, with what WorkBot sent back.
-export type ToolCall = {
-  name: string;
-  input: unknown;
-  result: string;
-  failed: boolean;
-};
-
-// Runs one call for either provider: finds the tool, parses the input with
-// the tool's schema and runs it. An unknown tool, invalid input or a failure
-// comes back as a failed result the model can read and act on, never as an
-// exception that would end the turn.
-export async function runTool(
-  tools: readonly Tool[],
-  name: string,
-  input: unknown,
-): Promise<ToolCall> {
-  const failed = (result: string): ToolCall => ({
-    name,
-    input,
-    result,
-    failed: true,
-  });
-  const found = tools.find((candidate) => candidate.name === name);
-  if (!found) {
-    return failed(
-      `There is no tool named "${name}". The tools are ${tools.map((candidate) => candidate.name).join(", ")}.`,
-    );
-  }
-  const parsed = found.input.safeParse(input);
-  if (!parsed.success) {
-    return failed(
-      `The input for ${name} doesn't match its schema: ${z.prettifyError(parsed.error)}`,
-    );
-  }
-  try {
-    return { name, input, result: await found.run(parsed.data), failed: false };
-  } catch (error) {
-    return failed(
-      `${name} failed: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
-}
+// WorkBot's tools: the calculator, page reading, notes and web search, and the
+// knowledge base's tools (src/lib/knowledge-tools.ts), in 2 sets by who is
+// asking.
 
 const calculator = tool({
   name: "calculator",
@@ -150,13 +74,29 @@ function webSearch(key: string): Tool {
   });
 }
 
-// WorkBot's tools. web_search needs a Brave Search key, so it is registered
-// only when one is configured.
-export function workbotTools(braveKey = config.braveSearchKey): Tool[] {
+// The tools for the company's own people, in the terminal and the agents:
+// the knowledge base over every section, the calculator, page reading, notes,
+// and web search when a Brave Search key is configured.
+export function employeeTools(braveKey = config.braveSearchKey): Tool[] {
   return [
+    ...knowledgeTools(),
     calculator,
     readUrl,
     saveNoteTool,
     ...(braveKey ? [webSearch(braveKey)] : []),
   ];
+}
+
+// The tools for the public web chat, which anyone can reach until sign-in
+// arrives: the knowledge base over the customer sections, the calculator and
+// page reading, and no notes or web search. An agent's tools are kept to what
+// its task needs.
+export function customerTools(): Tool[] {
+  return [...knowledgeTools(customerSections), calculator, readUrl];
+}
+
+// Web search alone, for an agent that adds it to tools of its own, when a
+// Brave Search key is configured.
+export function webTools(braveKey = config.braveSearchKey): Tool[] {
+  return braveKey ? [readUrl, webSearch(braveKey)] : [];
 }
