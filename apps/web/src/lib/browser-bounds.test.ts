@@ -143,6 +143,8 @@ let other: Server;
 let start: string;
 let secret: string;
 let hits: string[];
+// Event streams the start site has open, and how many have closed.
+let streams = { open: 0, closed: 0 };
 
 function listen(server: Server): Promise<string> {
   return new Promise((done) =>
@@ -155,6 +157,13 @@ function listen(server: Server): Promise<string> {
 beforeAll(async () => {
   hits = [];
   site = createServer((incoming, outgoing) => {
+    if (incoming.url === "/stream") {
+      streams.open++;
+      incoming.on("close", () => streams.closed++);
+      outgoing.writeHead(200, { "content-type": "text/event-stream" });
+      outgoing.write("data: 1\n\n");
+      return;
+    }
     if (incoming.url === "/redirect") {
       outgoing.writeHead(302, { location: `http://${secret}/secret` }).end();
       return;
@@ -283,6 +292,39 @@ describe("boundary", () => {
       );
     } finally {
       await proxy.close();
+    }
+  });
+
+  test("ends an open response upstream when the browser leaves it, or the proxy closes", async () => {
+    streams = { open: 0, closed: 0 };
+    const proxy = await boundary(`http://${start}/portal`, { resolve });
+    const { hostname, port } = new URL(proxy.server);
+    const open = () =>
+      new Promise<() => void>((done) => {
+        const outgoing = request(
+          { host: hostname, port, path: `http://${start}/stream` },
+          (answer) => answer.once("data", () => done(() => outgoing.destroy())),
+        );
+        outgoing.on("error", () => {});
+        outgoing.end();
+      });
+    const closed = async (count: number) => {
+      for (let tries = 0; streams.closed < count && tries < 50; tries++) {
+        await new Promise((done) => setTimeout(done, 20));
+      }
+      return streams.closed;
+    };
+    try {
+      const leave = await open();
+      leave();
+      expect(await closed(1)).toBe(1);
+
+      await open();
+      await proxy.close();
+      expect(await closed(2)).toBe(2);
+      expect(streams.open).toBe(2);
+    } finally {
+      await proxy.close().catch(() => {});
     }
   });
 });

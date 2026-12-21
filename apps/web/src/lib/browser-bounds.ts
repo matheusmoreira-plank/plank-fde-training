@@ -1,5 +1,6 @@
 import { lookup } from "node:dns/promises";
 import {
+  type ClientRequest,
   createServer,
   type IncomingHttpHeaders,
   request as forward,
@@ -127,6 +128,11 @@ export async function boundary(
   const lookupFor = (target: string) =>
     target === homeHost ? undefined : guarded;
 
+  // What the proxy holds open, which close() ends: the requests it forwards,
+  // and the tunnels, which leave the HTTP server's hands.
+  const upstreams = new Set<ClientRequest>();
+  const tunnels = new Set<Socket>();
+
   const server = createServer(async (request, response) => {
     let target: URL;
     try {
@@ -153,6 +159,11 @@ export async function boundary(
         answer.pipe(response);
       },
     );
+    upstreams.add(upstream);
+    upstream.on("close", () => upstreams.delete(upstream));
+    // A response the browser stops reading, such as an event stream it
+    // leaves, ends the request upstream too.
+    response.on("close", () => upstream.destroy());
     upstream.on("error", () => {
       if (response.headersSent) response.destroy();
       else response.writeHead(502, { "content-type": "text/plain" }).end();
@@ -160,8 +171,6 @@ export async function boundary(
     request.pipe(upstream);
   });
 
-  // A tunnel leaves the HTTP server's hands, so close() ends them itself.
-  const tunnels = new Set<Socket>();
   server.on("connect", async (request, client: Socket, head) => {
     tunnels.add(client);
     client.on("close", () => tunnels.delete(client));
@@ -194,6 +203,7 @@ export async function boundary(
     server: `http://127.0.0.1:${port}`,
     close: () =>
       new Promise<void>((done) => {
+        for (const upstream of upstreams) upstream.destroy();
         for (const tunnel of tunnels) tunnel.destroy();
         server.closeAllConnections();
         server.close(() => done());
