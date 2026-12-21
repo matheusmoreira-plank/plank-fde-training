@@ -18,6 +18,8 @@
     "@ai-sdk/react": "^4.0.210",
     "@anthropic-ai/sdk": "^1.22.0",
     "@electric-sql/pglite": "^0.6.3",
+    "@json-render/core": "^0.24.0",
+    "@json-render/react": "^0.24.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "ai": "^7.1.14",
     "class-variance-authority": "^0.7.1",
