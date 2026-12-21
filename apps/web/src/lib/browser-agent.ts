@@ -64,40 +64,39 @@ async function settle(page: Page): Promise<void> {
 export type ConfirmWrite = (method: string, url: string) => Promise<boolean>;
 
 const READS = new Set(["GET", "HEAD", "OPTIONS"]);
-// Redirects that send the same method and body again, to their new address.
-const RESENDS = new Set([307, 308]);
-const MAX_RESENDS = 5;
+// Whether a redirect sends the same method and body again, to its new
+// address: a 307 or 308 always does, and a 301 or 302 does for every method
+// but POST, which becomes a GET. A 303 always becomes a GET.
+function resends(status: number, method: string): boolean {
+  return (
+    status === 307 ||
+    status === 308 ||
+    ((status === 301 || status === 302) && method !== "POST")
+  );
+}
 
-// Sends a write that was allowed. Chrome would follow a 307 or 308 by
-// itself, sending the write again to an address nobody allowed, and a route
-// never sees that hop. So the route fetches the write itself, through the
-// same proxy, without following redirects, and asks again for each address
-// a redirect would send it to. A 301, 302 or 303 turns the write into a GET,
-// a read, which Chrome follows through the proxy.
-async function sendWrite(
-  route: Route,
-  allowed: (url: string) => Promise<boolean>,
-  confirm: ConfirmWrite,
-): Promise<void> {
+// Sends a write that was allowed. Chrome would follow a redirect that sends
+// the write again by itself, to an address nobody allowed, and a route never
+// sees that hop. So the route fetches the write itself, through the same
+// proxy, without following redirects. It stops at a redirect that would send
+// the write again, and says so on the page: asking about the next address
+// would mean fetching it here too, and the page would then show at the wrong
+// address. Any other answer goes to Chrome as it came, so a redirect that
+// turns the write into a GET, a read, is followed as usual.
+async function sendWrite(route: Route): Promise<void> {
   const method = route.request().method();
-  let response = await route.fetch({ maxRedirects: 0 });
-  for (let hop = 0; RESENDS.has(response.status()); hop++) {
+  const response = await route.fetch({ maxRedirects: 0 });
+  if (resends(response.status(), method)) {
     const location = response.headers().location;
-    const next = location ? new URL(location, response.url()).href : undefined;
-    if (
-      !next ||
-      hop === MAX_RESENDS ||
-      !(await allowed(next)) ||
-      !(await confirm(method, next))
-    ) {
-      await route.fulfill({
-        status: 200,
-        contentType: "text/plain",
-        body: `WorkBot stopped here: the server redirected this ${method} to ${next ?? "another address"}, which would send it again, and that wasn't allowed.`,
-      });
-      return;
-    }
-    response = await route.fetch({ url: next, maxRedirects: 0 });
+    const next = location
+      ? new URL(location, response.url()).href
+      : "another address";
+    await route.fulfill({
+      status: 200,
+      contentType: "text/plain",
+      body: `WorkBot stopped here: the server sent this ${method} on to ${next}, and WorkBot doesn't send a write again without asking. Nothing was sent there.`,
+    });
+    return;
   }
   await route.fulfill({ response });
 }
@@ -154,7 +153,7 @@ export async function chromeBrowser(
       } else if (!(await confirm(request.method(), request.url()))) {
         await route.abort("blockedbyclient");
       } else {
-        await sendWrite(route, allowed, confirm).catch(() =>
+        await sendWrite(route).catch(() =>
           route.abort("failed").catch(() => {}),
         );
       }

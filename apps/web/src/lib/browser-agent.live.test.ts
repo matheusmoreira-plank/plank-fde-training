@@ -42,12 +42,23 @@ beforeAll(async () => {
   portal = createServer((request, response) => {
     if (request.method !== "GET") {
       writes.push(`${request.method} ${request.url}`);
-      // A payment address that moved, and sends the form on with a 307.
+      // A payment address that moved, and sends the write on: a 307 for a
+      // POST, and a 301, which keeps a PUT a PUT.
       if (request.url === "/pay-moved") {
         response.writeHead(307, { location: "/pay" }).end();
         return;
       }
+      if (request.url === "/put-moved") {
+        response.writeHead(301, { location: "/pay" }).end();
+        return;
+      }
       response.end("Paid.");
+      return;
+    }
+    if (request.url === "/put") {
+      response.setHeader("content-type", "text/html");
+      response.end(`<!doctype html><body style="margin:0">
+        <button style="width:300px;height:100px" onclick="fetch('/put-moved', { method: 'PUT', body: 'INV-4411' })">Update invoice</button></body>`);
       return;
     }
     if (request.url === "/form" || request.url === "/form-moved") {
@@ -190,31 +201,36 @@ describe("chromeBrowser's writes, live", () => {
     expect(asked).toEqual([`POST ${home}/pay`, `POST ${home}/pay`]);
   });
 
-  test("asks again before a 307 sends the write on to another address", async () => {
-    const run = async (allow: (url: string) => boolean) => {
+  test("stops a write that a redirect would send on: a 307, or a 301 for a PUT", async () => {
+    const run = async (page: string) => {
       const asked: string[] = [];
       writes = [];
       const browser = await chromeBrowser(`${home}/`, {
         confirmWrite: async (method, url) => {
           asked.push(`${method} ${url}`);
-          return allow(url);
+          return true;
         },
       });
       try {
-        await browser.goto(`${home}/form-moved`);
+        await browser.goto(`${home}${page}`);
         await browser.click(150, 50);
-        return { asked, writes: [...writes] };
+        await browser.wait(1);
+        return { asked, writes: [...writes], url: browser.url() };
       } finally {
         await browser.close();
       }
     };
 
-    const once = await run((url) => url.endsWith("/pay-moved"));
-    const both = await run(() => true);
+    const posted = await run("/form-moved");
+    const put = await run("/put");
 
-    expect(once.asked).toEqual([`POST ${home}/pay-moved`, `POST ${home}/pay`]);
-    expect(once.writes).toEqual(["POST /pay-moved"]);
-    expect(both.writes).toEqual(["POST /pay-moved", "POST /pay"]);
+    expect(posted).toEqual({
+      asked: [`POST ${home}/pay-moved`],
+      writes: ["POST /pay-moved"],
+      url: `${home}/pay-moved`,
+    });
+    expect(put.asked).toEqual([`PUT ${home}/put-moved`]);
+    expect(put.writes).toEqual(["PUT /put-moved"]);
   });
 
   test("a click waits for the answer about its write before it returns", async () => {
