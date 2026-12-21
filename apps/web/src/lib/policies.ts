@@ -105,3 +105,63 @@ async function readCachedPolicy(slug: string): Promise<Policy | undefined> {
 function isMissingFile(error: unknown): boolean {
   return error instanceof Error && "code" in error && error.code === "ENOENT";
 }
+
+export type PolicyMatch = {
+  slug: string;
+  title: string;
+  score: number;
+  // The policy's lines that mention a word of the question, in order.
+  lines: string[];
+};
+
+// Words too common to tell the policies apart.
+const STOP_WORDS = new Set(
+  "a about after all alone also an and any are as at be by can could do does for from get has have how if in into is it its may me more my no not of on or our should so than that the their them then there they this to up was we what when where which who why will with without would you your".split(
+    " ",
+  ),
+);
+
+// The question's words, lower case, without the common ones.
+function wordsOf(text: string): string[] {
+  const words = text.toLowerCase().match(/[a-z0-9$]+/g) ?? [];
+  return [
+    ...new Set(
+      words.filter((word) => word.length > 1 && !STOP_WORDS.has(word)),
+    ),
+  ];
+}
+
+// A word matches the start of a word in the text, so "refund" finds
+// "refunds" and "approve" finds "approves".
+function mentions(text: string, word: string): boolean {
+  const escaped = word.replace(/[$]/g, "\\$");
+  return new RegExp(`(^|[^a-z0-9])${escaped}`, "i").test(text);
+}
+
+// The policies that mention the question's words, best first. Each line that
+// matches counts once, and each of the question's words in the title counts 3
+// times. Plain word matching is enough for a corpus of a few documents.
+export async function searchPolicies(
+  question: string,
+  policies?: readonly Policy[],
+): Promise<PolicyMatch[]> {
+  const words = wordsOf(question);
+  if (words.length === 0) return [];
+  const corpus = policies ?? (await readPolicies());
+  return corpus
+    .map((policy) => {
+      const lines = policy.body
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => line && words.some((word) => mentions(line, word)));
+      const inTitle = words.filter((word) => mentions(policy.title, word));
+      return {
+        slug: policy.slug,
+        title: policy.title,
+        score: lines.length + 3 * inTitle.length,
+        lines,
+      };
+    })
+    .filter((match) => match.score > 0)
+    .sort((a, b) => b.score - a.score || a.title.localeCompare(b.title));
+}
