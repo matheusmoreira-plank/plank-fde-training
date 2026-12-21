@@ -2,6 +2,7 @@ import { describe, expect, test, vi } from "vitest";
 import {
   extractText,
   type Fetch,
+  fetchPage,
   guardedLookup,
   readPage,
   searchWeb,
@@ -29,6 +30,32 @@ function fakeFetch(...responses: Response[]) {
   });
   return { fetch, urls };
 }
+
+describe("fetchPage", () => {
+  test("returns the HTML and the address it was read from, after redirects", async () => {
+    const { fetch } = fakeFetch(
+      redirect("/suppliers?page=2"),
+      html("<title>Suppliers</title><a rel='next' href='?page=3'>Next</a>"),
+    );
+
+    const page = await fetchPage("https://example.com/suppliers", { fetch });
+
+    expect(page).toEqual({
+      url: "https://example.com/suppliers?page=2",
+      type: "text/html; charset=utf-8",
+      html: "<title>Suppliers</title><a rel='next' href='?page=3'>Next</a>",
+    });
+  });
+
+  test("keeps the guards: a private address is refused before any request", async () => {
+    const { fetch } = fakeFetch();
+
+    await expect(
+      fetchPage("http://192.168.1.10/invoices", { fetch }),
+    ).rejects.toThrow("private network");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
 
 describe("readPage", () => {
   test.each([
@@ -184,6 +211,14 @@ describe("readPage", () => {
 });
 
 describe("extractText", () => {
+  test("cuts the text to a limit, and says so", () => {
+    const page = extractText(`<p>${"a".repeat(50)}</p>`, 20);
+
+    expect(page.text).toBe(
+      `${"a".repeat(20)}\n[The page goes on; WorkBot reads the first 20 characters.]`,
+    );
+  });
+
   test("drops scripts, styles and tags, and keeps blocks on their own lines", () => {
     const page = extractText(`<html><head><title>Refunds &amp; credits</title>
       <style>p { color: red }</style></head>

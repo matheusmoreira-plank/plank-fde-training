@@ -129,13 +129,19 @@ const guardedFetch: Fetch = (url, init) =>
 
 export type Page = { url: string; title: string; text: string };
 
-// Fetches a page and returns its text. Redirects are followed by hand, so
-// every hop is checked, at most 512 KB of the body is read, and the whole
-// read stops at a deadline.
-export async function readPage(
+// A page as it was read: the address it was finally read from, after any
+// redirects, its content type, and its body, which is HTML except on a
+// text/plain page.
+export type FetchedPage = { url: string; type: string; html: string };
+
+type FetchOptions = { fetch?: Fetch; deadlineMs?: number };
+
+// Fetches a page. Redirects are followed by hand, so every hop is checked, at
+// most 512 KB of the body is read, and the whole read stops at a deadline.
+export async function fetchPage(
   raw: string,
-  options: { fetch?: Fetch; deadlineMs?: number } = {},
-): Promise<Page> {
+  options: FetchOptions = {},
+): Promise<FetchedPage> {
   const send = options.fetch ?? guardedFetch;
   const deadlineMs = options.deadlineMs ?? DEADLINE_MS;
   const signal = AbortSignal.timeout(deadlineMs);
@@ -178,15 +184,33 @@ export async function readPage(
         `${url.href} isn't a text page (${type || "no content type"}).`,
       );
     }
-    const body = await readCapped(response, MAX_BYTES, signal, late);
-    return type.startsWith("text/plain")
-      ? {
-          url: url.href,
-          title: "",
-          text: cap(body.replace(/\s+\n/g, "\n").trim()),
-        }
-      : { url: url.href, ...extractText(body) };
+    const html = await readCapped(response, MAX_BYTES, signal, late);
+    return { url: url.href, type, html };
   }
+}
+
+export function isPlainText(page: FetchedPage): boolean {
+  return /^text\/plain/i.test(page.type);
+}
+
+// A fetched page's title and text, cut to `limit` characters. A text/plain
+// page is already text, so nothing in it is read as a tag.
+export function pageText(
+  page: FetchedPage,
+  limit = MAX_CHARACTERS,
+): { title: string; text: string } {
+  return isPlainText(page)
+    ? { title: "", text: cap(page.html.replace(/\s+\n/g, "\n").trim(), limit) }
+    : extractText(page.html, limit);
+}
+
+// Fetches a page and returns its text.
+export async function readPage(
+  raw: string,
+  options: FetchOptions = {},
+): Promise<Page> {
+  const page = await fetchPage(raw, options);
+  return { url: page.url, ...pageText(page) };
 }
 
 async function readCapped(
@@ -236,9 +260,9 @@ function beforeDeadline<T>(
   });
 }
 
-function cap(text: string): string {
-  return text.length > MAX_CHARACTERS
-    ? `${text.slice(0, MAX_CHARACTERS)}\n[The page goes on; WorkBot reads the first ${MAX_CHARACTERS.toLocaleString("en-US")} characters.]`
+function cap(text: string, limit = MAX_CHARACTERS): string {
+  return text.length > limit
+    ? `${text.slice(0, limit)}\n[The page goes on; WorkBot reads the first ${limit.toLocaleString("en-US")} characters.]`
     : text;
 }
 
@@ -249,9 +273,19 @@ const ENTITIES: Record<string, string> = {
   quot: '"',
   apos: "'",
   nbsp: " ",
+  // Dashes and arrows, as in "Mon&ndash;Fri" and a "Next &raquo;" link.
+  ndash: "–",
+  mdash: "—",
+  hellip: "…",
+  laquo: "«",
+  raquo: "»",
+  lsaquo: "‹",
+  rsaquo: "›",
+  larr: "←",
+  rarr: "→",
 };
 
-function decodeEntities(text: string): string {
+export function decodeEntities(text: string): string {
   return text.replace(
     /&(#x[\da-f]+|#\d+|[a-z]+);/gi,
     (entity, name: string) => {
@@ -273,8 +307,11 @@ const BLOCKS =
   "address|article|aside|blockquote|br|dd|div|dl|dt|figcaption|figure|footer|form|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|table|td|th|tr|ul";
 
 // Drops scripts, styles and tags, but keeps block boundaries as line breaks,
-// so a list reads as a list.
-export function extractText(html: string): { title: string; text: string } {
+// so a list reads as a list. The text is cut to `limit` characters.
+export function extractText(
+  html: string,
+  limit = MAX_CHARACTERS,
+): { title: string; text: string } {
   const title = decodeEntities(
     /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? "",
   )
@@ -296,7 +333,7 @@ export function extractText(html: string): { title: string; text: string } {
     .replace(/ *\n */g, "\n")
     .replace(/\n+/g, "\n")
     .trim();
-  return { title, text: cap(text) };
+  return { title, text: cap(text, limit) };
 }
 
 const braveAnswer = z.object({
