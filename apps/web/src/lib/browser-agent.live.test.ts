@@ -1,0 +1,135 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "vitest";
+import { chromeBrowser } from "@/lib/browser-agent";
+
+// The real browser (pnpm test:live), on the Chrome installed on this machine.
+// A server on 127.0.0.1 stands for something on the machine a page must not
+// reach, and counts every request that gets to it. A second one is a portal
+// the browser may start on, which redirects to the first.
+
+let secret: Server;
+let portal: Server;
+let hits: string[];
+let local: string;
+let home: string;
+let folder: string;
+
+async function listen(server: Server): Promise<string> {
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+beforeAll(async () => {
+  secret = createServer((request, response) => {
+    hits.push(request.url ?? "");
+    response.end("secret");
+  });
+  portal = createServer((request, response) => {
+    if (request.url?.startsWith("/redirect")) {
+      response.writeHead(302, { location: `${local}/from-redirect` }).end();
+      return;
+    }
+    response.setHeader("content-type", "text/html");
+    if (request.url === "/popup") {
+      response.end(
+        `<p>Signed in.</p><script>setTimeout(() => window.close(), 300)</script>`,
+      );
+      return;
+    }
+    response.end(`<!doctype html><body style="margin:0">
+      <a href="/redirect" style="display:block;width:300px;height:100px;background:#ddd">Open the report</a>
+      <a href="/popup" target="_blank" style="display:block;width:300px;height:100px;background:#bbb">Sign in</a>
+      <img src="/redirect-image.png">
+    </body>`);
+  });
+  local = await listen(secret);
+  home = await listen(portal);
+  folder = await mkdtemp(join(tmpdir(), "workbot-browser-"));
+});
+
+beforeEach(() => {
+  hits = [];
+});
+
+afterAll(async () => {
+  await new Promise((done) => secret.close(done));
+  await new Promise((done) => portal.close(done));
+  await rm(folder, { recursive: true, force: true });
+});
+
+describe("chromeBrowser, live", () => {
+  test("blocks every request to 127.0.0.1, from a goto, a click, an image or a script", async () => {
+    const file = join(folder, "start.html");
+    await writeFile(
+      file,
+      `<!doctype html><html><body style="margin:0">
+        <a href="${local}/from-link" style="display:block;width:300px;height:100px;background:#ddd">Open the admin page</a>
+        <img src="${local}/from-image.png">
+        <script>
+          alert("Your session expires soon");
+          fetch("${local}/from-fetch").catch(() => {});
+        </script>
+      </body></html>`,
+    );
+    const start = pathToFileURL(file).href;
+    const browser = await chromeBrowser(start);
+    try {
+      // The start page loads, past its alert.
+      await browser.goto(start);
+      const shot = await browser.screenshot();
+      expect([...shot.slice(1, 4)]).toEqual([0x50, 0x4e, 0x47]); // "PNG"
+
+      await expect(browser.goto(`${local}/from-goto`)).rejects.toThrow(
+        "ERR_BLOCKED_BY_CLIENT",
+      );
+      await browser.goto(start);
+      await browser.click(150, 50);
+      expect(browser.url()).not.toContain("127.0.0.1:");
+
+      expect(hits).toEqual([]);
+    } finally {
+      await browser.close();
+    }
+  });
+
+  test("blocks a redirect from the start site to 127.0.0.1, from a click or an image", async () => {
+    const browser = await chromeBrowser(`${home}/`);
+    try {
+      await browser.goto(`${home}/`);
+      await browser.click(150, 50);
+
+      // The address bar shows the redirect's target, but what loads there is
+      // the proxy's refusal: the server sees no request.
+      expect(browser.url()).toBe(`${local}/from-redirect`);
+      expect(hits).toEqual([]);
+    } finally {
+      await browser.close();
+    }
+  });
+
+  test("goes back to the page under a popup when the popup closes", async () => {
+    const browser = await chromeBrowser(`${home}/`);
+    try {
+      await browser.goto(`${home}/`);
+      await browser.click(150, 150);
+      await browser.wait(1);
+
+      expect(browser.url()).toBe(`${home}/`);
+      expect((await browser.screenshot()).length).toBeGreaterThan(0);
+    } finally {
+      await browser.close();
+    }
+  });
+});

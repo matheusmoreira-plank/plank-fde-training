@@ -17,7 +17,8 @@ Run from the repo root (pnpm workspace, pnpm only):
   The reply pipeline's test also needs Claude Code signed in on the machine,
   since the Agent SDK runs as Claude Code and never gets the model keys. The
   scraper's test reads 2 pages of Hacker News, 30 seconds apart, as its
-  robots.txt asks
+  robots.txt asks, and the browser's tests drive the Chrome installed on the
+  machine (`playwright-core` brings no browser of its own)
 - `pnpm dev`: start the web app at http://localhost:3000
 - `pnpm dev:site`: start the public site (`apps/site`) at http://localhost:3001
 - `pnpm chat`: talk to WorkBot in the terminal (`apps/web/cli/chat.ts`), with
