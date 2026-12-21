@@ -80,7 +80,9 @@ there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
   (`/api/generate`). The web chat's side tasks, extracting memories in
   `src/lib/memory.ts` and summarizing a history cut to its budget in
   `src/lib/context.ts`, run on `chatModel({ size: "small" })`, the
-  provider's `small` model. Prices live on each provider's model list and nowhere
+  provider's `small` model. Agents run on the loop in `src/lib/agent.ts`, which
+  declares the tools to the AI SDK without `execute` and runs each call
+  through `runTool` itself, within limits. Prices live on each provider's model list and nowhere
   else, and WorkBot's system prompt lives in `src/lib/system-prompt.ts`, as
   prose with no logic around it. The page builder's instructions are the
   catalog's own prompt (`src/lib/catalog.ts`) followed by the rules in
