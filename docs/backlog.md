@@ -1,8 +1,8 @@
 # WorkBot backlog
 
 The copy of the Linear backlog that Claude Code reads by path. The team key is
-`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-44 are the
-features of Days 3 to 10. Sizes: **S** is under an hour, **M** is 2 to 4
+`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-48 are the
+features of Days 3 to 11. Sizes: **S** is under an hour, **M** is 2 to 4
 hours. "Screen" marks a ticket whose Figma frame belongs on the Linear issue.
 
 Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
@@ -53,6 +53,10 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-42 | Extract and store memories           | M    |        | 10  | Done   |
 | WB-43 | View and forget memories             | S    | Yes    | 10  | Done   |
 | WB-44 | Fit long conversations to a budget   | M    |        | 10  | Done   |
+| WB-45 | The agent loop                       | M    |        | 11  | Todo   |
+| WB-46 | Limits on steps, cost and time       | S    |        | 11  | Todo   |
+| WB-47 | The investigation agent              | M    |        | 11  | Todo   |
+| WB-48 | Investigate from the terminal        | S    |        | 11  | Todo   |
 
 ## Acceptance criteria
 
@@ -450,3 +454,45 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
   adds "Earlier in this conversation" to the instructions.
 - A conversation pushed past the budget still gets an answer that refers to
   something said at its start.
+
+### WB-45 The agent loop
+
+- `runAgent({ model, system, task, tools, done, limits, on })` in
+  `src/lib/agent.ts` asks the model, runs the tools it calls and hands back
+  one tool message with the results, until the model answers in text or the
+  `done` tool runs, in at most 15 model calls by default.
+- It emits `thought` with the model's words between tool calls and `tool`
+  with each call, its input and result, and reports why the run ended.
+- A tool that throws, a tool the loop wasn't given and input the schema
+  rejects all reach the model as error results, and the loop goes on. Tests
+  on a scripted model show the tool message holds the call's result.
+
+### WB-46 Limits on steps, cost and time
+
+- `priceOfModel(id)` looks up a model's price in the provider lists, and the
+  loop stops once the run's cost reaches the dollar limit ($0.50 by default).
+- A deadline set at the start (120 seconds by default) is checked before each
+  call, aborts a model call through its signal and is raced against each tool.
+- Tests cover the 4 endings: answered, steps, dollars and time, with time
+  reached once in a model call and once in a tool.
+
+### WB-47 The investigation agent
+
+- `searchPolicies(question)` in `src/lib/policies.ts` ranks the policies by the
+  question's words: each matching line once, each word in the title 3 times.
+- `investigate()` in `src/lib/investigate.ts` runs the loop with
+  `search_knowledge_base`, `read_policy`, `save_finding` and `write_report`,
+  plus `web_search` and `read_url` when a Brave key is set. Its prompt puts the
+  knowledge base first, asks for a sentence before each call and forbids
+  guesses.
+- A run cut off before the report returns "The investigation stopped (reason)
+  before a report was written" with the findings saved so far. Tests cover
+  the full path and a cut-off run.
+
+### WB-48 Investigate from the terminal
+
+- `/investigate <question>` in `pnpm chat` shows each thought and tool call as
+  it happens, inputs cut to 160 characters, and counts the run in `/cost`.
+- A live test on the small model asks whether a support agent can approve a
+  $250 refund alone, within 10 steps, $0.10 and 150 seconds, and expects a
+  report that cites the refunds policy's limit.
