@@ -10,6 +10,8 @@ import {
   type ProviderName,
   type Usage,
 } from "../src/lib/providers";
+import { chatModel } from "../src/lib/chat";
+import { investigate } from "../src/lib/investigate";
 import { research } from "../src/lib/research";
 import { Session } from "../src/lib/session";
 import { SYSTEM_PROMPT } from "../src/lib/system-prompt";
@@ -27,6 +29,7 @@ const HELP = `Commands:
   /model <provider> [model]    switch models, keeping the conversation
   /system [text]               show the system prompt, or replace it
   /research <question>         answer from the company's policies, with citations
+  /investigate <question>      an agent works on a ticket's question alone, with sources
   /cost                        the tokens and dollars spent so far
   /help                        this list
   /exit                        leave (Ctrl-D works too)`;
@@ -172,6 +175,15 @@ async function command(line: string): Promise<boolean> {
       }
       return true;
     }
+    case "/investigate": {
+      const question = line.slice(name.length).trim();
+      if (question) await runInvestigation(question);
+      else
+        console.error(
+          "Give /investigate a question, such as /investigate Can a support agent approve a $250 refund alone?",
+        );
+      return true;
+    }
     case "/research": {
       const question = line.slice(name.length).trim();
       if (question) await runResearch(question);
@@ -201,11 +213,16 @@ function dim(line: string): string {
   return interactive ? `\x1b[2m${line}\x1b[22m` : line;
 }
 
+// The longest a tool call's input is shown, so a report passed to
+// write_report doesn't appear twice.
+const MAX_INPUT_SHOWN = 160;
+
 // Each tool call gets its own line, with its input, and with the error when
 // it failed.
 function describeCall(call: ToolCall): string {
+  const input = JSON.stringify(call.input);
   return dim(
-    `${call.failed ? "✗" : "→"} ${call.name} ${JSON.stringify(call.input)}${call.failed ? `: ${call.result}` : ""}`,
+    `${call.failed ? "✗" : "→"} ${call.name} ${input.length > MAX_INPUT_SHOWN ? `${input.slice(0, MAX_INPUT_SHOWN)}…` : input}${call.failed ? `: ${call.result}` : ""}`,
   );
 }
 
@@ -245,6 +262,44 @@ async function runResearch(question: string): Promise<void> {
     console.error(`Error: ${errorMessage(error)}`);
     if (spent.length > 0)
       console.error(dim(`Research: ${describeUsage(spent, dollars)}.`));
+  }
+}
+
+// Runs the investigation agent on the session's model: each thought and
+// tool call on its own line as it happens, then the report and what the run
+// used. Its model calls count in /cost, and the report joins the
+// conversation, so the next turn can follow up.
+async function runInvestigation(question: string): Promise<void> {
+  const spent: Usage[] = [];
+  let dollars = 0;
+  try {
+    const { report, stopped, run } = await investigate(question, {
+      model: chatModel({
+        provider: session.provider.name,
+        model: session.model,
+      }),
+      on: {
+        thought: (text) => console.log(dim(`… ${text}`)),
+        tool: (call) => console.log(describeCall(call)),
+        spend: (usage, model) => {
+          session.record([usage], model);
+          spent.push(usage);
+          const price = priceOf(session.provider, model);
+          if (price) dollars += costOf(price, usage);
+        },
+      },
+    });
+    console.log(`\n${report}`);
+    session.remember(question, report);
+    console.log(
+      dim(
+        `\nInvestigation: ${run.steps} ${run.steps === 1 ? "step" : "steps"}, ${run.calls.length} tool ${run.calls.length === 1 ? "call" : "calls"}, ended ${stopped === "answered" ? "with the report" : `by the ${stopped} limit`}; ${describeUsage(spent, dollars)}.`,
+      ),
+    );
+  } catch (error) {
+    console.error(`Error: ${errorMessage(error)}`);
+    if (spent.length > 0)
+      console.error(dim(`Investigation: ${describeUsage(spent, dollars)}.`));
   }
 }
 
