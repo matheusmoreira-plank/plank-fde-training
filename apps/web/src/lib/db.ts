@@ -1,6 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
+import { vector } from "@electric-sql/pglite-pgvector";
 import postgres from "postgres";
 import { config } from "@/lib/config";
 import { schema } from "@/lib/schema";
@@ -31,6 +32,14 @@ export async function query<T extends Row = Row>(
 ): Promise<T[]> {
   const database = await open();
   return (await database.query(text, params)) as T[];
+}
+
+// Closes the connection, so a terminal command can exit when it's done. The
+// next query opens it again.
+export async function closeDatabase(): Promise<void> {
+  const opening = store.__workbotDatabase;
+  store.__workbotDatabase = undefined;
+  if (opening) await (await opening).close();
 }
 
 // For the health check: true when the database answers select 1.
@@ -102,7 +111,8 @@ async function client(url: string | undefined): Promise<Database> {
   if (dataDir !== "memory://") {
     await mkdir(path.dirname(dataDir), { recursive: true });
   }
-  const pg = new PGlite(dataDir);
+  // pgvector, for the knowledge base's embeddings, as on a real Postgres.
+  const pg = new PGlite(dataDir, { extensions: { vector } });
   return {
     query: async (text, params) => (await pg.query<Row>(text, params)).rows,
     close: () => pg.close(),

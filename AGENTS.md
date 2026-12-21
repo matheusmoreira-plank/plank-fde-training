@@ -33,11 +33,13 @@ Run from the repo root (pnpm workspace, pnpm only):
 - `pnpm dlx shadcn@latest add <component>`: add a shadcn/ui component (run
   inside `apps/web`)
 
-Requests live in Postgres. Locally, run `brew install postgresql@18`,
+Requests live in Postgres. Locally, run `brew install postgresql@18 pgvector`,
 `brew services start postgresql@18` and `createdb workbot`, then set
 `DATABASE_URL=postgres://localhost/workbot` in `apps/web/.env.local`. Without
 it the app uses an embedded database in `apps/web/.data/pg`, and the tests use
-an in-memory one.
+an in-memory one. The schema needs pgvector, for the knowledge base's
+embeddings: Homebrew's `pgvector` adds it to a Homebrew Postgres, Neon has it,
+and the embedded database loads it from `@electric-sql/pglite-pgvector`.
 
 Claude Code tools in `.claude/`: the skills `/component <Name> [layer]`,
 `/api-route <name> [methods]`, `/pre-deploy` and `/pr-review [n]`, which
