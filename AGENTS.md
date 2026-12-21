@@ -24,6 +24,9 @@ Run from the repo root (pnpm workspace, pnpm only):
   question (`apps/web/cli/explain.ts`), tracing each agent's steps. It runs on
   the Claude Agent SDK, which signs in as Claude Code does on this machine,
   so its cost comes out of that sign-in's usage, not the model keys
+- `pnpm scrape <url> [--pages n]`: read a supplier's page, or a listing of
+  them, and print a record for each supplier as JSON
+  (`apps/web/cli/scrape.ts`), following the next link with `--pages`
 - `pnpm lint`: ESLint, zero warnings; also enforces the atomic layers and
   the config module
 - `pnpm format`: format everything with Prettier
@@ -88,12 +91,13 @@ there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
   (`/api/generate`). The web chat's side tasks, extracting memories in
   `src/lib/memory.ts` and summarizing a history cut to its budget in
   `src/lib/context.ts`, run on `chatModel({ size: "small" })`, the
-  provider's `small` model. Agents run on the loop in `src/lib/agent.ts`, which
-  declares the tools to the AI SDK without `execute` and runs each call
-  through `runTool` itself, within limits. The reply pipeline in
-  `src/lib/explainer.ts` runs on the Claude Agent SDK instead, with its
-  subagents, guardrails as hooks, and the knowledge tools served over an
-  in-process MCP server. Prices live on each provider's model list and nowhere
+  provider's `small` model. The scraper in `src/lib/scrape.ts` takes a model
+  the same way and asks it for records that fit a Zod schema. Agents run on
+  the loop in `src/lib/agent.ts`, which declares the tools to the AI SDK
+  without `execute` and runs each call through `runTool` itself, within
+  limits. The reply pipeline in `src/lib/explainer.ts` runs on the Claude
+  Agent SDK instead, with its subagents, guardrails as hooks, and the
+  knowledge tools served over an in-process MCP server. Prices live on each provider's model list and nowhere
   else, and WorkBot's system prompt lives in `src/lib/system-prompt.ts`, as
   prose with no logic around it. The page builder's instructions are the
   catalog's own prompt (`src/lib/catalog.ts`) followed by the rules in
