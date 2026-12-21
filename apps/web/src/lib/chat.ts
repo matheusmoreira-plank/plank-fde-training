@@ -20,10 +20,10 @@ import {
   type Exchange,
   extractMemories,
   listMemories,
-  type Memory,
   memoryNote,
   remember,
 } from "@/lib/memory";
+import type { Memory } from "@/lib/memory-model";
 import { MAX_ROUNDS, type ProviderName, providers } from "@/lib/providers";
 import { SYSTEM_PROMPT } from "@/lib/system-prompt";
 import { runTool, type Tool, workbotTools } from "@/lib/tools";

@@ -9,8 +9,8 @@ import {
   MAX_NOTE_MEMORIES,
   memoryNote,
   remember,
-  type Memory,
 } from "@/lib/memory";
+import type { Memory } from "@/lib/memory-model";
 
 const ana = "6c1f2e4a-1b2c-4d3e-8f90-123456789abc";
 const ben = "0b7e9d3c-2a4f-4e1b-9c8d-abcdef012345";

@@ -1,33 +1,18 @@
 import { generateText, Output, type LanguageModel } from "ai";
 import { z } from "zod";
 import { query, type Row } from "@/lib/db";
+import {
+  MAX_MEMORY_LENGTH,
+  MEMORY_KINDS,
+  memory,
+  type Memory,
+  type NewMemory,
+} from "@/lib/memory-model";
 
 // What WorkBot remembers about a visitor between conversations: lasting facts
 // that a small model extracts after each reply, and that the next
 // conversation's instructions carry. Every query is scoped by the visitor,
 // the id from src/lib/visitor.ts.
-
-export const MEMORY_KINDS = ["preference", "entity", "case"] as const;
-export type MemoryKind = (typeof MEMORY_KINDS)[number];
-
-export const MEMORY_KIND_LABELS: Record<MemoryKind, string> = {
-  preference: "Preferences",
-  entity: "Teams, people and systems",
-  case: "Cases",
-};
-
-// The longest a memory may be, in characters, as the table also checks.
-export const MAX_MEMORY_LENGTH = 300;
-
-export const memory = z.object({
-  id: z.uuid(),
-  kind: z.enum(MEMORY_KINDS),
-  text: z.string(),
-  createdAt: z.iso.datetime(),
-});
-export type Memory = z.infer<typeof memory>;
-
-export type NewMemory = { kind: MemoryKind; text: string };
 
 const COLUMNS = `id, kind, text,
   to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
