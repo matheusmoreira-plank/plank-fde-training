@@ -126,6 +126,44 @@ describe("indexKnowledge", () => {
   });
 });
 
+describe("indexKnowledge, one statement per document", () => {
+  test("leaves a document as it was when writing it fails", async () => {
+    const documents = await listDocuments(["policies"]);
+    await indexKnowledge({ documents });
+    const before = await query(
+      "select heading from chunks where path = 'policies/customer-refunds' order by position",
+    );
+    const broken: KnowledgeDocument[] = documents.map((document) =>
+      document.path === "policies/customer-refunds"
+        ? { ...document, title: "Customer refunds, edited" }
+        : document,
+    );
+    // An embedder whose second vector has the wrong size makes the insert
+    // fail partway through the document.
+    const embedder = {
+      model: "broken",
+      dimensions: 1024,
+      async embed(texts: string[]) {
+        return texts.map((_, index) =>
+          new Array<number>(index === 1 ? 3 : 1024).fill(0.5),
+        );
+      },
+    };
+
+    await expect(
+      indexKnowledge({ documents: broken, embedder }),
+    ).rejects.toThrow();
+
+    const after = await query(
+      "select heading, title from chunks where path = 'policies/customer-refunds' order by position",
+    );
+    expect(after.map((row) => row.heading)).toEqual(
+      before.map((row) => row.heading),
+    );
+    expect(after.every((row) => row.title === "Customer refunds")).toBe(true);
+  });
+});
+
 describe("find", () => {
   test("by words, ranks the chunk that holds most of the question's words first", async () => {
     const { mode, hits } = await find(

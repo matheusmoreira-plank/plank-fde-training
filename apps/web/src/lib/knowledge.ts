@@ -208,24 +208,38 @@ export async function indexKnowledge(
           "document",
         )
       : undefined;
-    await query(`delete from chunks where path = $1`, [document.path]);
-    for (const [index, part] of parts.entries()) {
-      await query(
-        `insert into chunks
-           (path, section, title, heading, position, body, hash, embedding)
-         values ($1, $2, $3, $4, $5, $6, $7, $8::vector)`,
-        [
-          part.path,
-          part.section,
-          part.title,
-          part.heading,
-          part.position,
-          part.body,
-          hash,
-          vectors ? vectorText(vectors[index]) : null,
-        ],
-      );
-    }
+    // One statement, so a document is replaced whole or not at all: its
+    // chunks are written over the rows at the same positions, and the rows
+    // past its last chunk are removed.
+    await query(
+      `with removed as (
+         delete from chunks where path = $1 and position >= $2
+       )
+       insert into chunks
+         (path, section, title, heading, position, body, hash, embedding)
+       select $1, $3, $4, part.heading, part.position, part.body, $5,
+         part.embedding::vector
+       from unnest($6::text[], $7::int[], $8::text[], $9::text[])
+         as part(heading, position, body, embedding)
+       on conflict (path, position) do update set
+         section = excluded.section,
+         title = excluded.title,
+         heading = excluded.heading,
+         body = excluded.body,
+         hash = excluded.hash,
+         embedding = excluded.embedding`,
+      [
+        document.path,
+        parts.length,
+        document.section,
+        document.title,
+        hash,
+        parts.map((part) => part.heading),
+        parts.map((part) => part.position),
+        parts.map((part) => part.body),
+        parts.map((_, index) => (vectors ? vectorText(vectors[index]) : null)),
+      ],
+    );
     changed += 1;
   }
   return {
