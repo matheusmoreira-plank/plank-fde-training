@@ -13,7 +13,9 @@ Run from the repo root (pnpm workspace, pnpm only):
 - `pnpm test`: Vitest, once (`*.test.tsx` beside the file it tests), offline
 - `pnpm test:live`: the live suite (`*.live.test.ts`), which calls the real
   model APIs on the small models with the keys from `apps/web/.env.local`.
-  Run it after changing a provider or the system prompt; it costs under a cent
+  Run it after changing a provider or the system prompt; it costs a few cents.
+  The reply pipeline's test also needs Claude Code signed in on the machine,
+  since the Agent SDK runs as Claude Code and never gets the model keys
 - `pnpm dev`: start the web app at http://localhost:3000
 - `pnpm dev:site`: start the public site (`apps/site`) at http://localhost:3001
 - `pnpm chat`: talk to WorkBot in the terminal (`apps/web/cli/chat.ts`), with

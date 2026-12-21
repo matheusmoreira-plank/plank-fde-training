@@ -2,9 +2,9 @@ import { describe, expect, test } from "vitest";
 import { explain } from "@/lib/explainer";
 
 // Runs the real pipeline (pnpm test:live) on the Claude Agent SDK, with every
-// agent on Haiku. The SDK runs Claude Code, which signs in as it does on this
-// machine: with ANTHROPIC_API_KEY, which the live config loads, it bills that
-// key, a few cents a run.
+// agent on Haiku, for about 2 cents. The SDK runs Claude Code, which explain()
+// starts without the model key the live config loads, so it needs Claude Code
+// signed in on this machine and its usage comes out of that sign-in.
 
 describe("reply pipeline, live", () => {
   test("researches first, edits last, and replies with the policy's figure", async () => {
