@@ -10,6 +10,7 @@ import {
   MAX_ROUNDS,
   openai,
   priceOf,
+  priceOfModel,
   type ToolCall,
 } from "@/lib/providers";
 import { tool } from "@/lib/tools";
@@ -270,6 +271,14 @@ describe("anthropic", () => {
       "claude-sonnet-5-5",
       "claude-haiku-5-5",
     ]);
+  });
+});
+
+describe("priceOfModel", () => {
+  test("finds a model's price on either provider's list", () => {
+    expect(priceOfModel("claude-opus-5-5")).toEqual({ input: 4, output: 20 });
+    expect(priceOfModel("gpt-5.4-mini")).toEqual({ input: 0.75, output: 4.5 });
+    expect(priceOfModel("mock-model-id")).toBeUndefined();
   });
 });
 

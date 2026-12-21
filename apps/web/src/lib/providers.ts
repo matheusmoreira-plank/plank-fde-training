@@ -407,6 +407,16 @@ export function openai(options: ProviderOptions = {}): Provider {
 export const providers = { anthropic, openai } as const;
 export type ProviderName = keyof typeof providers;
 
+// A model's price from whichever provider lists it, or undefined for a model
+// on neither list. Ids are unique across providers.
+export function priceOfModel(id: string): Price | undefined {
+  for (const provider of Object.values(providers)) {
+    const price = priceOf(provider(), id);
+    if (price) return price;
+  }
+  return undefined;
+}
+
 // The model's price, or undefined when it has no published price on the list.
 export function priceOf(provider: Provider, model: string): Price | undefined {
   return provider.models.find((entry) => entry.id === model)?.price;
