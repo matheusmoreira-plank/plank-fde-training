@@ -82,6 +82,9 @@ export async function streamPage(
     instructions: pageInstructions(await requestSummary()),
     prompt: pagePrompt(request.prompt, request.currentSpec),
     maxOutputTokens: MAX_OUTPUT_TOKENS,
+    // Nothing is stored at OpenAI, as with the chat: the instructions hold
+    // the company's requests.
+    providerOptions: { openai: { store: false } },
     abortSignal: options.abortSignal,
     onError: ({ error }) => {
       console.error("Page generation failed:", error);

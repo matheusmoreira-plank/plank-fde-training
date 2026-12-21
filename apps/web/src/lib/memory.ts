@@ -154,6 +154,8 @@ export async function extractMemories(
     prompt: `The person: ${exchange.user}\n\nWorkBot: ${exchange.assistant}`,
     output: Output.object({ schema: extraction }),
     maxOutputTokens: 1_000,
+    // Nothing is stored at OpenAI, as with the chat itself.
+    providerOptions: { openai: { store: false } },
   });
   const seen = new Set(known);
   return output.memories

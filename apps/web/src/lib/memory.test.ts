@@ -202,6 +202,8 @@ describe("extractMemories", () => {
     expect(JSON.stringify(user?.content)).toContain(
       "WorkBot: Support agents can approve refunds up to $500.",
     );
+    // Nothing is stored at OpenAI.
+    expect(call.providerOptions).toEqual({ openai: { store: false } });
   });
 
   test("drops a known fact, an empty one and any past the third", async () => {
