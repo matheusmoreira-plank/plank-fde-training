@@ -66,7 +66,7 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-55 | Knowledge tools scoped by section      | M    |        | 13  | Done   |
 | WB-56 | Compare top-5 retrieval with the agent | S    |        | 13  | Done   |
 | WB-57 | Extract records with a schema          | M    |        | 14  | Done   |
-| WB-58 | Scrape real pages                      | S    |        | 14  | Todo   |
+| WB-58 | Scrape real pages                      | S    |        | 14  | Done   |
 | WB-59 | A browser kept in bounds               | M    |        | 14  | Todo   |
 | WB-60 | The screenshot loop                    | M    |        | 14  | Todo   |
 
