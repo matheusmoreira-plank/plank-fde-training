@@ -210,6 +210,25 @@ describe("find", () => {
     expect(embedder.calls.at(-1)).toEqual(["refund approval limits"]);
   });
 
+  test("re-embeds every document for a new model, and compares only vectors of one model", async () => {
+    const first = wordEmbedder();
+    await indexKnowledge({ embedder: first });
+    const second = { ...wordEmbedder(), model: "test-words-2" };
+
+    const report = await indexKnowledge({ embedder: second });
+    const models = await query("select distinct model from chunks");
+
+    expect(report.changed).toBe(52);
+    expect(models).toEqual([{ model: "test-words-2" }]);
+    // The first model's vectors are gone, so its questions fall back to
+    // words.
+    resetIndexing();
+    await indexKnowledge({ embedder: second });
+    expect((await find("refund approval", second, ["policies"])).mode).toBe(
+      "meaning",
+    );
+  });
+
   test("by words, and says so, when given an embedder over an index built without one", async () => {
     await find("refund approval", undefined);
     const embedder = wordEmbedder();

@@ -175,12 +175,16 @@ export async function indexKnowledge(
       z.object({
         path: z.string(),
         hash: z.string(),
-        embedded: z.boolean(),
+        // The one model every chunk of the document was embedded with, or
+        // null when they have none or differ.
+        model: z.string().nullable(),
       }),
     )
     .parse(
       await query(
-        `select path, min(hash) as hash, bool_and(embedding is not null) as embedded
+        `select path, min(hash) as hash,
+           case when bool_and(embedding is not null)
+             and count(distinct model) = 1 then min(model) end as model
          from chunks group by path`,
       ),
     );
@@ -195,10 +199,12 @@ export async function indexKnowledge(
     const parts = chunksOf(document);
     chunks += parts.length;
     const known = current.get(document.path);
+    // A document is reused only when its text is the same and its chunks
+    // were embedded by the same model, or by none when no embedder is given.
     if (
       !options.force &&
       known?.hash === hash &&
-      (known.embedded || !options.embedder)
+      (!options.embedder || known.model === options.embedder.model)
     ) {
       continue;
     }
@@ -216,9 +222,10 @@ export async function indexKnowledge(
          delete from chunks where path = $1 and position >= $2
        )
        insert into chunks
-         (path, section, title, heading, position, body, hash, embedding)
+         (path, section, title, heading, position, body, hash, embedding,
+          model)
        select $1, $3, $4, part.heading, part.position, part.body, $5,
-         part.embedding::vector
+         part.embedding::vector, $10
        from unnest($6::text[], $7::int[], $8::text[], $9::text[])
          as part(heading, position, body, embedding)
        on conflict (path, position) do update set
@@ -227,7 +234,8 @@ export async function indexKnowledge(
          heading = excluded.heading,
          body = excluded.body,
          hash = excluded.hash,
-         embedding = excluded.embedding`,
+         embedding = excluded.embedding,
+         model = excluded.model`,
       [
         document.path,
         parts.length,
@@ -238,6 +246,7 @@ export async function indexKnowledge(
         parts.map((part) => part.position),
         parts.map((part) => part.body),
         parts.map((_, index) => (vectors ? vectorText(vectors[index]) : null)),
+        options.embedder?.model ?? null,
       ],
     );
     changed += 1;
@@ -337,8 +346,8 @@ export async function find(
   if (embedder) {
     const [counted] = await query(
       `select count(*)::int as count from chunks
-       where section = any($1::text[]) and embedding is not null`,
-      [sections],
+       where section = any($1::text[]) and model = $2`,
+      [sections, embedder.model],
     );
     if (Number(counted?.count) > 0) {
       const [vector] = await embedder.embed([question], "query");
@@ -346,10 +355,10 @@ export async function find(
         `select path, title, heading, body,
            1 - (embedding <=> $1::vector) as score
          from chunks
-         where section = any($2::text[]) and embedding is not null
+         where section = any($2::text[]) and model = $4
          order by embedding <=> $1::vector
          limit $3`,
-        [vectorText(vector), sections, limit],
+        [vectorText(vector), sections, limit, embedder.model],
       );
       return {
         mode: "meaning",

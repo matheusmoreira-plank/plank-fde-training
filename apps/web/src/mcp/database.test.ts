@@ -203,6 +203,7 @@ test("the tables resource lists each table with its columns", async () => {
         "hash text",
         "search tsvector",
         "embedding USER-DEFINED",
+        "model text",
       ],
     },
     {
