@@ -87,6 +87,12 @@ there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
   to call it, since the model chooses from those words. Its implementation gets
   its own module and test. A tool that changes anything outside WorkBot needs a
   confirmation step before it runs.
+- **Generated pages from one catalog.** A page the model builds
+  (`/dashboards`) uses only the components in `src/lib/catalog.ts`, drawn by
+  the registry in `src/components/organisms/generated-ui.tsx`. Add a component
+  to both, with a test; `defineRegistry`'s types fail the build when they
+  drift apart. Its props come from the model, so a component checks each one
+  and draws an empty list rather than throwing.
 - **Theme tokens, not raw colors.** Style with Tailwind using the tokens in
   `globals.css` (`bg-background`, `text-muted-foreground`, ...).
 - TypeScript strict; no `any`. Import with the `@/` alias, not `../../`.
