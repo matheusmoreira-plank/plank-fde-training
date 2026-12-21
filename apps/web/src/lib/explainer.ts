@@ -9,8 +9,8 @@ import {
   tool as sdkTool,
 } from "@anthropic-ai/claude-agent-sdk";
 import { config } from "@/lib/config";
-import { knowledgeTools } from "@/lib/knowledge-tools";
-import { runTool } from "@/lib/tools";
+import { customerSections, knowledgeTools } from "@/lib/knowledge-tools";
+import { runTool } from "@/lib/tool";
 
 // The reply pipeline: 4 agents on the Claude Agent SDK turn a customer's
 // question into a reply the support team can send. A researcher gathers the
@@ -20,9 +20,11 @@ import { runTool } from "@/lib/tools";
 // prompt text.
 
 // The knowledge base's tools, served to the SDK over an in-process MCP
-// server: the SDK reaches them as mcp__knowledge__<name>.
+// server: the SDK reaches them as mcp__knowledge__<name>. A reply goes to a
+// customer, so the researcher reads only what a customer may read.
 export const KNOWLEDGE_SERVER = "knowledge";
-export const KNOWLEDGE_TOOL_NAMES = knowledgeTools.map(
+const researchTools = knowledgeTools(customerSections);
+export const KNOWLEDGE_TOOL_NAMES = researchTools.map(
   (entry) => `mcp__${KNOWLEDGE_SERVER}__${entry.name}`,
 );
 
@@ -30,13 +32,13 @@ export function knowledgeServer() {
   return createSdkMcpServer({
     name: KNOWLEDGE_SERVER,
     version: "1.0.0",
-    tools: knowledgeTools.map((entry) =>
+    tools: researchTools.map((entry) =>
       sdkTool(
         entry.name,
         entry.description,
         entry.input.shape,
         async (args) => {
-          const call = await runTool(knowledgeTools, entry.name, args);
+          const call = await runTool(researchTools, entry.name, args);
           return {
             content: [{ type: "text", text: call.result }],
             isError: call.failed,
@@ -47,12 +49,12 @@ export function knowledgeServer() {
   });
 }
 
-const RESEARCHER_PROMPT = `You research a customer's question for the company's support team. Search the knowledge base with search_knowledge_base, read in full with read_policy each policy that could answer it, and list the facts that answer the question.
+const RESEARCHER_PROMPT = `You research a customer's question for the company's support team. Find the sections that could answer it with find, read each one that looks right with cat, and list the facts that answer the question. Use grep for an exact figure, and read a section another one points to.
 
-Answer with the facts only, one per line. Start each line with "- " and end it with its source in brackets, such as:
-- Any support agent can approve a refund of up to $500. [content/knowledge/policies/customer-refunds.md]
+Answer with the facts only, one per line. Start each line with "- " and end it with its source in brackets, the section's path, such as:
+- Refunds can take 5 to 10 business days to appear. [policies/customer-refunds#Issue an approved refund and tell the customer]
 
-Give figures, limits and deadlines exactly as the policy states them, and use nothing but the policies. When they don't answer the question, say so in one line that doesn't start with "- ".`;
+Give figures, limits and deadlines exactly as the knowledge base states them, and use nothing else. When it doesn't answer the question, say so in one line that doesn't start with "- ".`;
 
 const WRITER_PROMPT = `You write the support team's reply to a customer. You get the customer's question and the facts the researcher found, and sometimes your last draft with the editor's numbered edits to apply.
 

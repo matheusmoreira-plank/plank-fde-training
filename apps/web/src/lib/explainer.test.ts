@@ -57,8 +57,10 @@ describe("the agents", () => {
     expect(AGENTS.researcher).toMatchObject({
       model: "haiku",
       tools: [
-        "mcp__knowledge__search_knowledge_base",
-        "mcp__knowledge__read_policy",
+        "mcp__knowledge__find",
+        "mcp__knowledge__ls",
+        "mcp__knowledge__cat",
+        "mcp__knowledge__grep",
       ],
     });
     expect(AGENTS.writer).toMatchObject({ model: "sonnet", tools: [] });
@@ -73,7 +75,7 @@ describe("the agents", () => {
     const server = knowledgeServer();
 
     expect(server).toMatchObject({ type: "sdk", name: "knowledge" });
-    expect(KNOWLEDGE_TOOL_NAMES).toHaveLength(2);
+    expect(KNOWLEDGE_TOOL_NAMES).toHaveLength(4);
   });
 });
 
