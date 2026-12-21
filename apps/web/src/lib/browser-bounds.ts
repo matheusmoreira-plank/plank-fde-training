@@ -12,6 +12,7 @@ import {
   type LookupFunction,
   type Socket,
 } from "node:net";
+import { pipeline } from "node:stream";
 import { checkUrl, guardedLookup, isBlockedAddress } from "@/lib/web";
 
 // Where a browser agent may go. Pages are untrusted: text on a page can tell
@@ -156,7 +157,9 @@ export async function boundary(
       },
       (answer) => {
         response.writeHead(answer.statusCode ?? 502, answer.headers);
-        answer.pipe(response);
+        // A server that drops the connection mid-body ends the browser's
+        // response too, so the browser sees the load fail instead of waiting.
+        pipeline(answer, response, () => {});
       },
     );
     upstreams.add(upstream);

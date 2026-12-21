@@ -164,6 +164,12 @@ beforeAll(async () => {
       outgoing.write("data: 1\n\n");
       return;
     }
+    if (incoming.url === "/broken") {
+      outgoing.writeHead(200, { "content-length": "100" });
+      outgoing.write("only 10 b.");
+      setTimeout(() => outgoing.socket?.destroy(), 50);
+      return;
+    }
     if (incoming.url === "/redirect") {
       outgoing.writeHead(302, { location: `http://${secret}/secret` }).end();
       return;
@@ -325,6 +331,35 @@ describe("boundary", () => {
       expect(streams.open).toBe(2);
     } finally {
       await proxy.close().catch(() => {});
+    }
+  });
+
+  test("ends the browser's response when the server drops its connection mid-body", async () => {
+    const proxy = await boundary(`http://${start}/portal`, { resolve });
+    const { hostname, port } = new URL(proxy.server);
+    try {
+      const outcome = await new Promise<string>((done) => {
+        const timer = setTimeout(() => done("still waiting"), 2_000);
+        const finish = (how: string) => {
+          clearTimeout(timer);
+          done(how);
+        };
+        request(
+          { host: hostname, port, path: `http://${start}/broken` },
+          (answer) => {
+            answer.on("data", () => {});
+            answer.on("end", () => finish("ended"));
+            answer.on("aborted", () => finish("cut short"));
+            answer.on("error", () => finish("cut short"));
+          },
+        )
+          .on("error", () => finish("cut short"))
+          .end();
+      });
+
+      expect(outcome).toBe("cut short");
+    } finally {
+      await proxy.close();
     }
   });
 });
