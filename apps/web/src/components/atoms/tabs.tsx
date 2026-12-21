@@ -14,6 +14,9 @@ function Tabs({
     <TabsPrimitive.Root
       data-slot="tabs"
       data-orientation={orientation}
+      // Not in the generated file: Radix needs the orientation too, for the
+      // list's aria-orientation and its arrow keys.
+      orientation={orientation}
       className={cn(
         "group/tabs flex gap-2 data-horizontal:flex-col",
         className,
