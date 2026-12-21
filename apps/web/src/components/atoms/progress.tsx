@@ -16,6 +16,9 @@ function Progress({
         "relative flex h-1 w-full items-center overflow-x-hidden rounded-full bg-muted",
         className,
       )}
+      // Not in the generated file: without the value, Radix reports the bar
+      // as indeterminate and leaves out aria-valuenow.
+      value={value}
       {...props}
     >
       <ProgressPrimitive.Indicator
