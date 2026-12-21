@@ -362,6 +362,57 @@ describe("limits", () => {
     expect(model.doGenerateCalls).toHaveLength(1);
   });
 
+  test("starts no tool after the deadline", async () => {
+    const start = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    const ran: string[] = [];
+    const late = tool({
+      name: "lookup",
+      description: "Looks up a word.",
+      input: z.object({ word: z.string() }),
+      async run({ word }) {
+        ran.push(word);
+        clock.mockReturnValue(start + 60_000);
+        return "found";
+      },
+    });
+
+    const run = await runAgent({
+      model: scripted(
+        step(
+          "Two at once.",
+          ["lookup", { word: "a" }],
+          ["lookup", { word: "b" }],
+        ),
+      ),
+      system: "You define words.",
+      task: "Define two words.",
+      tools: [late, finish],
+      done: "finish",
+      limits: { seconds: 30 },
+    });
+    clock.mockRestore();
+
+    expect(run.stopped).toBe("time");
+    expect(ran).toEqual(["a"]);
+  });
+
+  test("prices a gateway model id as the bare id", async () => {
+    const run = await runAgent({
+      model: new MockLanguageModelV4({
+        modelId: "openai/gpt-5.4-mini",
+        doGenerate: [step("Done.")],
+      }),
+      system: "You define words.",
+      task: "What is a tram?",
+      tools,
+      done: "finish",
+    });
+
+    // 100 in and 20 out at $0.75 and $4.50 per million tokens.
+    expect(run.dollars).toBeCloseTo(0.000165, 9);
+  });
+
   test("has defaults of 15 steps, $0.50 and 120 seconds", () => {
     expect(DEFAULT_LIMITS).toEqual({ steps: 15, dollars: 0.5, seconds: 120 });
   });

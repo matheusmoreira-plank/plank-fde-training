@@ -110,7 +110,10 @@ export async function runAgent(options: AgentOptions): Promise<AgentRun> {
   const tools = sdkTools(options.tools);
   const modelId =
     typeof options.model === "string" ? options.model : options.model.modelId;
-  const price = priceOfModel(modelId);
+  // A gateway id such as openai/gpt-5.4-mini is priced as gpt-5.4-mini.
+  const price =
+    priceOfModel(modelId) ??
+    priceOfModel(modelId.slice(modelId.lastIndexOf("/") + 1));
   const deadline = Date.now() + limits.seconds * 1000;
   const messages: ModelMessage[] = [{ role: "user", content: options.task }];
   const calls: ToolCall[] = [];
@@ -174,6 +177,8 @@ export async function runAgent(options: AgentOptions): Promise<AgentRun> {
     // results, which the model can read and recover from.
     const results: ToolResultPart[] = [];
     for (const call of result.toolCalls) {
+      // No tool starts after the deadline.
+      if (Date.now() >= deadline) return finish("time", text);
       const ran = await beforeDeadline(
         runTool(options.tools, call.toolName, call.input),
         deadline,
