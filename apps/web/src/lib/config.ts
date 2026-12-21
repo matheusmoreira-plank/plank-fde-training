@@ -34,5 +34,8 @@ export const config = {
   chat: {
     provider: process.env.CHAT_PROVIDER || "anthropic",
     model: process.env.CHAT_MODEL || undefined,
+    // The history's token budget (src/lib/context.ts), when not the default.
+    contextBudget:
+      Number.parseInt(process.env.CHAT_CONTEXT_BUDGET ?? "", 10) || undefined,
   },
 };
