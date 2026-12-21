@@ -20,6 +20,7 @@ import {
   useEffect,
   useId,
   useMemo,
+  useRef,
   useState,
   type ComponentProps,
 } from "react";
@@ -509,9 +510,45 @@ export const { registry, handlers } = defineRegistry(catalog, {
   },
 });
 
-// A JSON Pointer to a top-level key of the state.
-function pointer(key: string): string {
-  return `/${key.replaceAll("~", "~0").replaceAll("/", "~1")}`;
+// A JSON Pointer to a key under a path of the state.
+function pointer(key: string, under = ""): string {
+  return `${under}/${key.replaceAll("~", "~0").replaceAll("/", "~1")}`;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function same(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+// The state paths to copy into the store, each with a copy of its new value:
+// those the spec changed since the last copy, unless the person changed them
+// in the store since then, so a typed field or a chosen tab is never
+// overwritten. Plain objects are compared key by key; an array or a value is
+// copied whole.
+export function changedState(
+  before: unknown,
+  after: unknown,
+  current: unknown,
+  path = "",
+): Record<string, unknown> {
+  if (
+    isPlainObject(after) &&
+    (isPlainObject(before) || isPlainObject(current))
+  ) {
+    const was = isPlainObject(before) ? before : {};
+    const now = isPlainObject(current) ? current : {};
+    return Object.assign(
+      {},
+      ...Object.keys(after).map((key) =>
+        changedState(was[key], after[key], now[key], pointer(key, path)),
+      ),
+    );
+  }
+  if (same(before, after) || !same(current, before)) return {};
+  return { [path]: structuredClone(after) };
 }
 
 export type GeneratedUIProps = {
@@ -521,21 +558,24 @@ export type GeneratedUIProps = {
   loading?: boolean;
 };
 
-// Draws a generated page with the registry. The page owns its state store:
-// whenever the spec changes, a copy of its state goes into the store, so
-// state that streams in after the element that reads it still shows, and
-// an array changed in place still counts as a change.
+// Draws a generated page with the registry. The page owns its state store.
+// Whenever the spec changes, the state it changed goes into the store, so
+// state that streams in after the element that reads it still shows, and an
+// array changed in place still counts as a change. What the person entered,
+// such as a field or the open tab, stays.
 export function GeneratedUI({ spec, loading }: GeneratedUIProps) {
   const [store] = useState(() => createStateStore({}));
+  const copied = useRef<unknown>({});
 
   useEffect(() => {
     if (!spec?.state) return;
-    const state = structuredClone(spec.state);
-    store.update(
-      Object.fromEntries(
-        Object.entries(state).map(([key, value]) => [pointer(key), value]),
-      ),
+    const changes = changedState(
+      copied.current,
+      spec.state,
+      store.getSnapshot(),
     );
+    copied.current = structuredClone(spec.state);
+    store.update(changes);
   }, [spec, store]);
 
   const actions = useMemo(() => {
