@@ -4,6 +4,7 @@ import {
   chromium,
   type Page,
   type Browser as PlaywrightBrowser,
+  type Route,
 } from "playwright-core";
 import { boundary, bounds, type Resolve } from "@/lib/browser-bounds";
 import { z } from "zod";
@@ -63,6 +64,43 @@ async function settle(page: Page): Promise<void> {
 export type ConfirmWrite = (method: string, url: string) => Promise<boolean>;
 
 const READS = new Set(["GET", "HEAD", "OPTIONS"]);
+// Redirects that send the same method and body again, to their new address.
+const RESENDS = new Set([307, 308]);
+const MAX_RESENDS = 5;
+
+// Sends a write that was allowed. Chrome would follow a 307 or 308 by
+// itself, sending the write again to an address nobody allowed, and a route
+// never sees that hop. So the route fetches the write itself, through the
+// same proxy, without following redirects, and asks again for each address
+// a redirect would send it to. A 301, 302 or 303 turns the write into a GET,
+// a read, which Chrome follows through the proxy.
+async function sendWrite(
+  route: Route,
+  allowed: (url: string) => Promise<boolean>,
+  confirm: ConfirmWrite,
+): Promise<void> {
+  const method = route.request().method();
+  let response = await route.fetch({ maxRedirects: 0 });
+  for (let hop = 0; RESENDS.has(response.status()); hop++) {
+    const location = response.headers().location;
+    const next = location ? new URL(location, response.url()).href : undefined;
+    if (
+      !next ||
+      hop === MAX_RESENDS ||
+      !(await allowed(next)) ||
+      !(await confirm(method, next))
+    ) {
+      await route.fulfill({
+        status: 200,
+        contentType: "text/plain",
+        body: `WorkBot stopped here: the server redirected this ${method} to ${next ?? "another address"}, which would send it again, and that wasn't allowed.`,
+      });
+      return;
+    }
+    response = await route.fetch({ url: next, maxRedirects: 0 });
+  }
+  await route.fulfill({ response });
+}
 
 export async function chromeBrowser(
   start: string,
@@ -104,15 +142,22 @@ export async function chromeBrowser(
       viewport: VIEWPORT,
       serviceWorkers: "block",
       acceptDownloads: false,
+      // The route's own fetches, for writes, go through the proxy too.
+      proxy: { server: proxy.server },
     });
     await context.route("**/*", async (route) => {
       const request = route.request();
-      const permitted =
-        (await allowed(request.url())) &&
-        (READS.has(request.method()) ||
-          (await confirm(request.method(), request.url())));
-      if (permitted) await route.continue();
-      else await route.abort("blockedbyclient");
+      if (!(await allowed(request.url()))) {
+        await route.abort("blockedbyclient");
+      } else if (READS.has(request.method())) {
+        await route.continue();
+      } else if (!(await confirm(request.method(), request.url()))) {
+        await route.abort("blockedbyclient");
+      } else {
+        await sendWrite(route, allowed, confirm).catch(() =>
+          route.abort("failed").catch(() => {}),
+        );
+      }
     });
     await context.routeWebSocket(/.*/, async (socket) => {
       if (
