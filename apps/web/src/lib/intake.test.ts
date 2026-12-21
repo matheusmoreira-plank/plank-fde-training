@@ -78,6 +78,18 @@ describe("intake", () => {
     });
   });
 
+  test("cuts a body over 2,000 characters to fit, and still files the request", async () => {
+    const result = await intake(
+      email,
+      triager({ ...printer, body: `${"word ".repeat(600)}end` }),
+    );
+
+    expect(result.ok).toBe(true);
+    const [filed] = await listRequests();
+    expect(filed.details).toHaveLength(2_000);
+    expect(filed.details.endsWith("…")).toBe(true);
+  });
+
   test("refuses a title over 120 characters before it reaches the database", async () => {
     const result = await intake(
       email,

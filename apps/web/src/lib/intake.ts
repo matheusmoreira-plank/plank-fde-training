@@ -23,7 +23,7 @@ export const triageSchema = z.object({
   body: z
     .string()
     .describe(
-      "The message in the sender's own words, without the greeting and the sign-off. Keep every detail they gave, such as dates, places, amounts and error messages.",
+      "The message in the sender's own words, without the greeting and the sign-off, in at most 2,000 characters. Keep every detail they gave, such as dates, places, amounts and error messages; for a longer message, keep the part about the issue word for word and shorten the rest.",
     ),
   team: z
     .enum(TEAMS)
@@ -59,6 +59,17 @@ export async function triage(
 // Triages the message and files the request. The request schema checks what
 // the model returned, so a title over 120 characters fails here, before it
 // reaches the database.
+// A request's details hold at most this many characters, and a long message
+// is accepted, so a body the model kept too long is cut to fit.
+const MAX_DETAILS = 2_000;
+
+function fit(text: string, length: number): string {
+  const trimmed = text.trim();
+  return trimmed.length > length
+    ? `${trimmed.slice(0, length - 1).trimEnd()}…`
+    : trimmed;
+}
+
 export async function intake(
   message: string,
   model: LanguageModel,
@@ -66,7 +77,7 @@ export async function intake(
   const triaged = await triage(message, model);
   return createRequest({
     title: triaged.title,
-    details: triaged.body,
+    details: fit(triaged.body, MAX_DETAILS),
     team: triaged.team,
     priority: triaged.priority,
   });

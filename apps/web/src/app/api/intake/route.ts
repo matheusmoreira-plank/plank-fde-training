@@ -1,3 +1,4 @@
+import { NoObjectGeneratedError } from "ai";
 import { z } from "zod";
 import { track } from "@/lib/analytics";
 import { ChatSetupError, chatModel } from "@/lib/chat";
@@ -34,6 +35,11 @@ export async function POST(request: Request) {
     result = await intake(parsed.data.message, chatModel({ size: "small" }));
   } catch (cause) {
     if (cause instanceof ChatSetupError) return error(503, cause.message);
+    // The model's reply wasn't a whole triage, such as malformed or cut-off
+    // JSON: the model's fault too.
+    if (NoObjectGeneratedError.isInstance(cause)) {
+      return error(502, "The triage came back unreadable");
+    }
     throw cause;
   }
   // The model's triage didn't pass the request schema, such as a title over

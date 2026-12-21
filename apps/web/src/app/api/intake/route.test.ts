@@ -8,12 +8,17 @@ import { errorResponse, intakeResponse } from "./types";
 // The route runs on a mock small model: the Anthropic adapter returns one
 // that triages every message as a printer problem, and the config has a key,
 // so no request leaves.
-let triaged: Record<string, unknown> = {};
+let triaged: Record<string, unknown> | string = {};
 vi.mock("@ai-sdk/anthropic", async () => {
   const { MockLanguageModelV4 } = await import("ai/test");
   const model = new MockLanguageModelV4({
     doGenerate: async () => ({
-      content: [{ type: "text", text: JSON.stringify(triaged) }],
+      content: [
+        {
+          type: "text",
+          text: typeof triaged === "string" ? triaged : JSON.stringify(triaged),
+        },
+      ],
       finishReason: { unified: "stop", raw: undefined },
       usage: {
         inputTokens: {
@@ -127,5 +132,19 @@ describe("/api/intake", () => {
       title: ["Keep the title to 120 characters or fewer."],
     });
     expect(track).not.toHaveBeenCalled();
+  });
+
+  test("POST answers 502 when the model's triage can't be read", async () => {
+    triaged = '{"title": "Label printer';
+
+    const response = await post(
+      JSON.stringify({ message: "The label printer jams on every job." }),
+    );
+
+    expect(response.status).toBe(502);
+    expect(errorResponse.parse(await response.json()).error).toBe(
+      "The triage came back unreadable",
+    );
+    expect(await listRequests()).toEqual([]);
   });
 });
