@@ -1,0 +1,131 @@
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { track } from "@/lib/analytics";
+import { query } from "@/lib/db";
+import { listRequests } from "@/lib/requests";
+import { POST } from "./route";
+import { errorResponse, intakeResponse } from "./types";
+
+// The route runs on a mock small model: the Anthropic adapter returns one
+// that triages every message as a printer problem, and the config has a key,
+// so no request leaves.
+let triaged: Record<string, unknown> = {};
+vi.mock("@ai-sdk/anthropic", async () => {
+  const { MockLanguageModelV4 } = await import("ai/test");
+  const model = new MockLanguageModelV4({
+    doGenerate: async () => ({
+      content: [{ type: "text", text: JSON.stringify(triaged) }],
+      finishReason: { unified: "stop", raw: undefined },
+      usage: {
+        inputTokens: {
+          total: 10,
+          noCache: 10,
+          cacheRead: undefined,
+          cacheWrite: undefined,
+        },
+        outputTokens: { total: 5, text: 5, reasoning: undefined },
+      },
+      warnings: [],
+    }),
+  });
+  return { createAnthropic: () => () => model };
+});
+
+vi.mock("@/lib/config", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/config")>();
+  return {
+    config: {
+      ...actual.config,
+      anthropicApiKey: "test-key",
+      chat: { provider: "anthropic", model: undefined },
+    },
+  };
+});
+
+// track() posts to PostHog after a real response, which a test doesn't have.
+vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
+
+const printer = {
+  title: "Label printer in the Porto warehouse jams on every job",
+  body: "The label printer jams on every job.",
+  team: "operations",
+  priority: "high",
+};
+
+function post(body: string) {
+  return POST(
+    new Request("http://localhost/api/intake", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+    }),
+  );
+}
+
+beforeEach(async () => {
+  await query("delete from requests");
+  triaged = printer;
+  vi.mocked(track).mockClear();
+});
+
+describe("/api/intake", () => {
+  test("POST triages the message and answers 201 with the request", async () => {
+    const response = await post(
+      JSON.stringify({
+        message: "Hi team, the label printer jams on every job. Thanks, Rita",
+      }),
+    );
+
+    expect(response.status).toBe(201);
+    const { request } = intakeResponse.parse(await response.json());
+    expect(request).toMatchObject({
+      title: printer.title,
+      details: printer.body,
+      team: "operations",
+      priority: "high",
+    });
+    expect((await listRequests()).map((filed) => filed.id)).toEqual([
+      request.id,
+    ]);
+    expect(track).toHaveBeenCalledExactlyOnceWith("request_submitted", {
+      requestId: request.id,
+      team: "operations",
+      priority: "high",
+      channel: "api",
+    });
+  });
+
+  test("POST answers 400 to a body that isn't JSON", async () => {
+    const response = await post("{");
+
+    expect(response.status).toBe(400);
+    expect(errorResponse.parse(await response.json()).error).toBe(
+      "Body is not JSON",
+    );
+  });
+
+  test("POST answers 400 to a message under 10 or over 10,000 characters", async () => {
+    for (const message of ["Printer?", "x".repeat(10_001)]) {
+      const response = await post(JSON.stringify({ message }));
+
+      expect(response.status).toBe(400);
+      const body = errorResponse.parse(await response.json());
+      expect(Object.keys(body.errors)).toEqual(["message"]);
+    }
+    expect(await listRequests()).toEqual([]);
+  });
+
+  test("POST answers 502 when the triage doesn't make a valid request", async () => {
+    triaged = { ...printer, title: "x".repeat(121) };
+
+    const response = await post(
+      JSON.stringify({ message: "The label printer jams on every job." }),
+    );
+
+    expect(response.status).toBe(502);
+    const body = errorResponse.parse(await response.json());
+    expect(body.errors).toEqual({
+      title: ["Keep the title to 120 characters or fewer."],
+    });
+    expect(track).not.toHaveBeenCalled();
+  });
+});
