@@ -189,19 +189,28 @@ export async function fetchPage(
   }
 }
 
+export function isPlainText(page: FetchedPage): boolean {
+  return /^text\/plain/i.test(page.type);
+}
+
+// A fetched page's title and text, cut to `limit` characters. A text/plain
+// page is already text, so nothing in it is read as a tag.
+export function pageText(
+  page: FetchedPage,
+  limit = MAX_CHARACTERS,
+): { title: string; text: string } {
+  return isPlainText(page)
+    ? { title: "", text: cap(page.html.replace(/\s+\n/g, "\n").trim(), limit) }
+    : extractText(page.html, limit);
+}
+
 // Fetches a page and returns its text.
 export async function readPage(
   raw: string,
   options: FetchOptions = {},
 ): Promise<Page> {
   const page = await fetchPage(raw, options);
-  return page.type.startsWith("text/plain")
-    ? {
-        url: page.url,
-        title: "",
-        text: cap(page.html.replace(/\s+\n/g, "\n").trim()),
-      }
-    : { url: page.url, ...extractText(page.html) };
+  return { url: page.url, ...pageText(page) };
 }
 
 async function readCapped(

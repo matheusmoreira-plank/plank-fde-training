@@ -1,6 +1,12 @@
 import { generateText, type LanguageModel, Output } from "ai";
 import { z } from "zod";
-import { decodeEntities, extractText, type Fetch, fetchPage } from "@/lib/web";
+import {
+  decodeEntities,
+  type Fetch,
+  fetchPage,
+  isPlainText,
+  pageText,
+} from "@/lib/web";
 
 // A scraper that asks for what, not where. A selector encodes where a value
 // sits in the HTML, so it breaks when the site's layout changes. Here each
@@ -120,8 +126,10 @@ export async function scrape<Item extends z.ZodType>(
       await new Promise((done) => setTimeout(done, pause));
     }
     const page = await fetchPage(next, { fetch: options.fetch });
+    // A next link can redirect to a page already read.
+    if (seen.has(page.url)) break;
     seen.add(next).add(page.url);
-    const { title, text } = extractText(page.html, limit);
+    const { title, text } = pageText(page, limit);
     const { output, usage } = await generateText({
       model,
       instructions: INSTRUCTIONS,
@@ -136,7 +144,7 @@ export async function scrape<Item extends z.ZodType>(
     result.pages.push({ url: page.url, items: output.items.length });
     result.usage.inputTokens += usage.inputTokens ?? 0;
     result.usage.outputTokens += usage.outputTokens ?? 0;
-    const link = nextLink(page.html, page.url);
+    const link = isPlainText(page) ? null : nextLink(page.html, page.url);
     next = link && !seen.has(link) ? link : null;
   }
   return result;

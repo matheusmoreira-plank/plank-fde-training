@@ -67,15 +67,16 @@ const Supplier = z.object({
 });
 type Supplier = z.infer<typeof Supplier>;
 
-// Serves each address its page, and a 404 for any other.
-function site(pages: Record<string, string>) {
-  return vi.fn<Fetch>(async (url) =>
-    url.href in pages
-      ? new Response(pages[url.href], {
-          headers: { "content-type": "text/html" },
-        })
-      : new Response("Not found", { status: 404 }),
-  );
+// Serves each address its page, and a 404 for any other. A page can be a
+// Response of its own, such as a redirect or a text/plain page.
+function site(pages: Record<string, string | (() => Response)>) {
+  return vi.fn<Fetch>(async (url) => {
+    const page = pages[url.href];
+    if (page === undefined) return new Response("Not found", { status: 404 });
+    return typeof page === "string"
+      ? new Response(page, { headers: { "content-type": "text/html" } })
+      : page();
+  });
 }
 
 // A model that reads the address on the prompt's first line and answers with
@@ -214,6 +215,52 @@ describe("scrape", () => {
       "https://suppliers.example/a",
       "https://suppliers.example/b",
     ]);
+  });
+
+  test("stops when a next link redirects to a page already read", async () => {
+    const fetch = site({
+      "https://suppliers.example/a": page('<a href="/b" rel="next">Next</a>'),
+      "https://suppliers.example/b": () =>
+        new Response(null, { status: 302, headers: { location: "/a" } }),
+    });
+    const { model, prompts } = scripted({
+      "https://suppliers.example/a": [{ name: "Acme Freight", hours: null }],
+    });
+
+    const result = await scrape(
+      "https://suppliers.example/a",
+      Supplier,
+      model,
+      {
+        pages: 5,
+        pause: 0,
+        fetch,
+      },
+    );
+
+    expect(result.items).toEqual([{ name: "Acme Freight", hours: null }]);
+    expect(prompts).toHaveLength(1);
+  });
+
+  test("reads a text/plain page as text, without looking for links", async () => {
+    const fetch = site({
+      [BASE]: () =>
+        new Response(
+          'Acme Freight\nSales <sales@acme.example>\n<a href="/p2" rel="next">Next</a>',
+          { headers: { "content-type": "text/plain" } },
+        ),
+    });
+    const { model, prompts } = scripted({});
+
+    const result = await scrape(BASE, Supplier, model, {
+      pages: 3,
+      pause: 0,
+      fetch,
+    });
+
+    expect(prompts[0]).toContain("Sales <sales@acme.example>");
+    expect(result.pages).toHaveLength(1);
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   test("gives an empty list for a page with no records", async () => {
