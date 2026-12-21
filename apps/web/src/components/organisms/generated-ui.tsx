@@ -63,6 +63,7 @@ import {
   type Tone,
 } from "@/components/molecules/timeline";
 import { catalog } from "@/lib/catalog";
+import { fileRequest, type Submission } from "@/lib/file-request";
 
 // Props come straight from the model, and state can arrive after the element
 // that reads it, so every value is checked here before it's drawn. A
@@ -498,14 +499,23 @@ export const { registry, handlers } = defineRegistry(catalog, {
     ),
   },
   actions: {
-    submit_request: async (_params, setState) => {
-      setState((state) => ({
-        ...state,
-        submission: {
-          status: "failed",
-          message: "This page can't file requests yet.",
-        },
-      }));
+    // Files the form's values as a request and writes the outcome to
+    // /submission, where the page's Alert reads it. The model passes each
+    // field as a $state param; a field it left out is read from /form, where
+    // WorkBot's rules put the form.
+    submit_request: async (params, setState, state) => {
+      if (record(state.submission).status === "filing") return;
+      const form = record(state.form);
+      const values = {
+        title: params?.title ?? form.title,
+        details: params?.details ?? form.details,
+        team: params?.team ?? form.team,
+        priority: params?.priority ?? form.priority,
+      };
+      const write = (submission: Submission) =>
+        setState((before) => ({ ...before, submission }));
+      write({ status: "filing", message: "Filing the request…" });
+      write(await fileRequest(values));
     },
   },
 });

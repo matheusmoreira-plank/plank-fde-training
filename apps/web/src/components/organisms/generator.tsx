@@ -2,7 +2,7 @@
 
 import { validateSpec, type Spec } from "@json-render/core";
 import { useUIStream } from "@json-render/react";
-import { LoaderCircle, Sparkles } from "lucide-react";
+import { LoaderCircle, Pencil, Plus, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/atoms/alert";
 import { Button } from "@/components/atoms/button";
@@ -43,26 +43,40 @@ export function missingParts(spec: Spec | null): number {
 
 // Describe a page, and WorkBot builds it from the catalog's components while
 // the description box stays above it. The page draws as its patches arrive.
+// Once a page is on screen, a description changes it: the page goes back to
+// the model, which edits it instead of starting over.
 export function Generator() {
-  const { spec, isStreaming, error, send, rawLines } = useUIStream({
+  const { spec, isStreaming, error, send, clear, rawLines } = useUIStream({
     api: "/api/generate",
   });
   const [prompt, setPrompt] = useState("");
   // Each fresh page gets a new GeneratedUI, so no state carries over from the
-  // page before, such as a form's outcome.
+  // page before, such as a form's outcome. An edit keeps it, so what the
+  // person entered stays.
   const [run, setRun] = useState(0);
-
-  function generate(description: string) {
-    const text = description.trim();
-    if (!text || isStreaming) return;
-    setRun((n) => n + 1);
-    void send(text);
-  }
+  const [asked, setAsked] = useState(false);
+  const [editing, setEditing] = useState(false);
 
   const started = Boolean(spec?.root);
+
+  function generate(description: string, fresh: boolean) {
+    const text = description.trim();
+    if (!text || isStreaming) return;
+    setAsked(true);
+    if (fresh || !started) {
+      setEditing(false);
+      setRun((n) => n + 1);
+      void send(text);
+    } else {
+      setEditing(true);
+      setPrompt("");
+      void send(text, { previousSpec: spec });
+    }
+  }
+
   // A text stream carries no error events, so a reply that ended with no root
   // is the only sign the model failed or wrote no page.
-  const empty = run > 0 && !isStreaming && !error && !started;
+  const empty = asked && !isStreaming && !error && !started;
   const missing = isStreaming ? 0 : missingParts(spec);
 
   return (
@@ -71,19 +85,23 @@ export function Generator() {
         className="grid gap-3"
         onSubmit={(event) => {
           event.preventDefault();
-          generate(prompt);
+          generate(prompt, false);
         }}
       >
         <Textarea
-          aria-label="Describe a page"
-          placeholder="Describe a page, such as a dashboard of the urgent requests. Shift+Enter adds a line."
+          aria-label={started ? "Describe a change" : "Describe a page"}
+          placeholder={
+            started
+              ? "Describe a change to this page, such as: make the team chart a pie. Shift+Enter adds a line."
+              : "Describe a page, such as a dashboard of the urgent requests. Shift+Enter adds a line."
+          }
           rows={2}
           value={prompt}
           onChange={(event) => setPrompt(event.target.value)}
           onKeyDown={(event) => {
             if (!isSendKey(event)) return;
             event.preventDefault();
-            generate(prompt);
+            generate(prompt, false);
           }}
           className="max-h-48 min-h-16 resize-none"
         />
@@ -91,12 +109,37 @@ export function Generator() {
           <Button type="submit" disabled={isStreaming || !prompt.trim()}>
             {isStreaming ? (
               <LoaderCircle className="animate-spin" />
+            ) : started ? (
+              <Pencil />
             ) : (
               <Sparkles />
             )}
-            {isStreaming ? "Building…" : "Build the page"}
+            {isStreaming
+              ? editing
+                ? "Changing…"
+                : "Building…"
+              : started
+                ? "Change the page"
+                : "Build the page"}
           </Button>
-          <span className="text-sm text-muted-foreground">or try</span>
+          {started && !isStreaming ? (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => {
+                clear();
+                setPrompt("");
+                setAsked(false);
+                setEditing(false);
+              }}
+            >
+              <Plus />
+              New page
+            </Button>
+          ) : null}
+          <span className="text-sm text-muted-foreground">
+            {started ? "or start over with" : "or try"}
+          </span>
           {EXAMPLES.map((example) => (
             <Button
               key={example.label}
@@ -106,7 +149,7 @@ export function Generator() {
               disabled={isStreaming}
               onClick={() => {
                 setPrompt(example.prompt);
-                generate(example.prompt);
+                generate(example.prompt, true);
               }}
             >
               {example.label}
@@ -121,7 +164,11 @@ export function Generator() {
           className="flex items-center gap-2 text-sm text-muted-foreground"
         >
           <span className="size-2.5 animate-pulse rounded-full bg-muted-foreground" />
-          {started ? "Adding to the page…" : "Building the page…"}
+          {editing
+            ? "Changing the page…"
+            : started
+              ? "Adding to the page…"
+              : "Building the page…"}
         </p>
       ) : null}
       {isStreaming && !started ? (
