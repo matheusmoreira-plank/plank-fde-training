@@ -70,6 +70,9 @@ export type Provider = {
   name: "anthropic" | "openai";
   // The first model is the default.
   models: readonly Model[];
+  // The model on the list for quick side tasks, such as extracting memories
+  // and summarizing history, while the default answers.
+  small: Model["id"];
   efforts: readonly string[];
   // Streams the reply to events.text, runs the tools the model asks for,
   // and resolves with the usage of each request it made.
@@ -133,6 +136,7 @@ export function anthropic(options: ProviderOptions = {}): Provider {
   return {
     name: "anthropic",
     models: ANTHROPIC_MODELS,
+    small: "claude-haiku-5-5",
     efforts: ANTHROPIC_EFFORTS,
     async stream(completion, events) {
       client ??= new Anthropic({
@@ -280,6 +284,7 @@ export function openai(options: ProviderOptions = {}): Provider {
   return {
     name: "openai",
     models: OPENAI_MODELS,
+    small: "gpt-6-luna",
     efforts: OPENAI_EFFORTS,
     async stream(completion, events) {
       client ??= new OpenAI({
