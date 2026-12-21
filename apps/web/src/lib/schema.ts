@@ -43,4 +43,27 @@ export const schema: readonly string[] = [
     created_at timestamptz not null default now(),
     unique (visitor, text)
   )`,
+  // pgvector, for the knowledge base's embeddings (src/lib/knowledge.ts).
+  `create extension if not exists vector`,
+  // The knowledge base's chunks: one per ## section of a document, with its
+  // document's title, so a search hit is a place a person could open. search
+  // is the indexed form of its words; embedding, its meaning, when an
+  // embedder indexed it (voyage-3.5 makes 1024 dimensions). hash is the
+  // document's, so a rebuild replaces only the documents that changed.
+  `create table if not exists chunks (
+    id bigint generated always as identity primary key,
+    path text not null,
+    section text not null,
+    title text not null,
+    heading text not null,
+    position integer not null,
+    body text not null,
+    hash text not null,
+    search tsvector generated always as (
+      to_tsvector('english', title || ' ' || heading || ' ' || body)
+    ) stored,
+    embedding vector(1024),
+    unique (path, position)
+  )`,
+  `create index if not exists chunks_search on chunks using gin (search)`,
 ];
