@@ -14,7 +14,16 @@ import {
   type UIMessage,
 } from "ai";
 import { z } from "zod";
+import { after } from "next/server";
 import { config } from "@/lib/config";
+import {
+  type Exchange,
+  extractMemories,
+  listMemories,
+  type Memory,
+  memoryNote,
+  remember,
+} from "@/lib/memory";
 import { MAX_ROUNDS, type ProviderName, providers } from "@/lib/providers";
 import { SYSTEM_PROMPT } from "@/lib/system-prompt";
 import { runTool, type Tool, workbotTools } from "@/lib/tools";
@@ -38,13 +47,17 @@ function isProviderName(name: string): name is ProviderName {
 }
 
 export type ChatModelOptions = {
+  // "large" answers; "small" does the side tasks, such as extracting
+  // memories, on the provider's small model.
+  size?: "large" | "small";
   provider?: string;
   model?: string;
   apiKey?: string;
 };
 
 // The chat's model: CHAT_PROVIDER's default model, the first on its list, or
-// the id in CHAT_MODEL, through that provider's AI SDK adapter.
+// the id in CHAT_MODEL, through that provider's AI SDK adapter. The small
+// size is the provider's small model, whatever CHAT_MODEL says.
 export function chatModel(options: ChatModelOptions = {}): LanguageModel {
   const name = options.provider ?? config.chat.provider;
   if (!isProviderName(name)) {
@@ -52,8 +65,12 @@ export function chatModel(options: ChatModelOptions = {}): LanguageModel {
       `CHAT_PROVIDER is anthropic or openai, not "${name}".`,
     );
   }
+  const provider = providers[name]();
   const id =
-    options.model ?? config.chat.model ?? providers[name]().models[0].id;
+    options.model ??
+    (options.size === "small"
+      ? provider.small
+      : (config.chat.model ?? provider.models[0].id));
   if (name === "anthropic") {
     const apiKey = options.apiKey ?? config.anthropicApiKey;
     if (!apiKey) {
@@ -138,8 +155,13 @@ const MAX_OUTPUT_TOKENS = 16_000;
 
 export type ChatOptions = {
   model?: LanguageModel;
+  // The model that extracts memories after the reply.
+  smallModel?: LanguageModel;
   tools?: ToolSet;
   abortSignal?: AbortSignal;
+  // Who is asking (src/lib/visitor.ts). Without one, WorkBot reads no
+  // memories and keeps none.
+  visitor?: string;
 };
 
 export type ChatResult =
@@ -191,9 +213,14 @@ export async function streamChat(
     };
   }
 
+  const { visitor } = options;
   let model: LanguageModel;
+  // Only a visitor's reply is read for memories.
+  let smallModel: LanguageModel | undefined;
   try {
     model = options.model ?? chatModel();
+    if (visitor)
+      smallModel = options.smallModel ?? chatModel({ size: "small" });
   } catch (error) {
     if (error instanceof ChatSetupError) {
       return { ok: false, status: 503, error: error.message };
@@ -201,9 +228,12 @@ export async function streamChat(
     throw error;
   }
 
+  const memories = visitor ? await recall(visitor) : [];
+  const note = memoryNote(memories);
+
   const result = streamText({
     model,
-    instructions: SYSTEM_PROMPT,
+    instructions: note ? `${SYSTEM_PROMPT}\n\n${note}` : SYSTEM_PROMPT,
     messages: history,
     tools,
     maxOutputTokens: MAX_OUTPUT_TOKENS,
@@ -246,7 +276,63 @@ export async function streamChat(
           return "WorkBot couldn't finish this reply. Try again in a moment.";
         },
         redactToolErrors: false,
+        // Once the reply is out, the small model reads the exchange for
+        // lasting facts about the person. after() runs it when the response
+        // is done, so it adds nothing to the reply's latency, and the next
+        // conversation sees what it learned.
+        onEnd({ responseMessage, isAborted }) {
+          if (!visitor || !smallModel || isAborted) return;
+          const exchange = {
+            user: textOf(validated.data.at(-1)),
+            assistant: textOf(responseMessage),
+          };
+          if (!exchange.user || !exchange.assistant) return;
+          const learner = smallModel;
+          after(() =>
+            learn(
+              learner,
+              visitor,
+              exchange,
+              memories.map((entry) => entry.text),
+            ),
+          );
+        },
       }),
     }),
   };
+}
+
+// A message's text parts, joined.
+function textOf(message: UIMessage | undefined): string {
+  if (!message) return "";
+  return message.parts
+    .flatMap((part) => (part.type === "text" ? [part.text] : []))
+    .join("\n")
+    .trim();
+}
+
+// The visitor's memories, or none when the database can't be read: the
+// reply goes on without them.
+async function recall(visitor: string): Promise<Memory[]> {
+  try {
+    return await listMemories(visitor);
+  } catch (error) {
+    console.error("WorkBot couldn't read the visitor's memories:", error);
+    return [];
+  }
+}
+
+// Extracts and stores the exchange's lasting facts. A failure is logged and
+// costs only the memory, never the reply.
+export async function learn(
+  model: LanguageModel,
+  visitor: string,
+  exchange: Exchange,
+  known: readonly string[],
+): Promise<void> {
+  try {
+    await remember(visitor, await extractMemories(model, exchange, known));
+  } catch (error) {
+    console.error("WorkBot couldn't extract memories:", error);
+  }
 }

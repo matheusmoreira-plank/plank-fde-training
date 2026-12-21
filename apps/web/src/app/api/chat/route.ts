@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { streamChat } from "@/lib/chat";
+import { visitorId } from "@/lib/visitor";
 import { chatBody, errorResponse } from "./types";
 
 // Seconds the function may run on Vercel, where a streamed reply counts
@@ -33,8 +34,10 @@ export async function POST(request: Request) {
   }
 
   // Closing the page aborts the request, which stops the model too.
+  // A request without the visitor cookie, such as a curl, gets no memory.
   const result = await streamChat(parsed.data.messages, {
     abortSignal: request.signal,
+    visitor: await visitorId(),
   });
   if (!result.ok) return error(result.status, result.error);
   return result.response;

@@ -34,6 +34,12 @@ vi.mock("@ai-sdk/anthropic", async () => {
   return { createAnthropic: () => () => model };
 });
 
+// cookies() needs a request scope, which a unit test doesn't have. These
+// requests carry no visitor cookie, as a curl wouldn't, so no memory is read.
+vi.mock("next/headers", () => ({
+  cookies: vi.fn(async () => ({ get: () => undefined })),
+}));
+
 vi.mock("@/lib/config", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/config")>();
   return {
