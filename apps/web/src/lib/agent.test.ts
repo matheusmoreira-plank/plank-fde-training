@@ -2,7 +2,7 @@ import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 import { DEFAULT_LIMITS, runAgent } from "@/lib/agent";
-import { tool, type ToolCall } from "@/lib/tools";
+import { tool, type ToolCall } from "@/lib/tool";
 
 type GenerateResult = Awaited<ReturnType<MockLanguageModelV4["doGenerate"]>>;
 type Content = GenerateResult["content"][number];

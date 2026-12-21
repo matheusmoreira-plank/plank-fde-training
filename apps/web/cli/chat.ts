@@ -15,7 +15,8 @@ import { investigate } from "../src/lib/investigate";
 import { research } from "../src/lib/research";
 import { Session } from "../src/lib/session";
 import { SYSTEM_PROMPT } from "../src/lib/system-prompt";
-import { type ToolCall, workbotTools } from "../src/lib/tools";
+import { type ToolCall } from "../src/lib/tool";
+import { employeeTools } from "../src/lib/tools";
 
 // WorkBot's conversation core in the terminal: `pnpm chat`, which loads the
 // model keys from apps/web/.env.local. A thin loop around a Session, which
@@ -83,7 +84,7 @@ const session = new Session({
     maxTokens,
     effort: flags.effort,
     temperature,
-    tools: workbotTools(),
+    tools: employeeTools(),
   },
 });
 

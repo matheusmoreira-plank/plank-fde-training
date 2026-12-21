@@ -1,7 +1,7 @@
 import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, test } from "vitest";
 import { investigate } from "@/lib/investigate";
-import type { ToolCall } from "@/lib/tools";
+import type { ToolCall } from "@/lib/tool";
 
 type GenerateResult = Awaited<ReturnType<MockLanguageModelV4["doGenerate"]>>;
 type Content = GenerateResult["content"][number];
@@ -35,18 +35,14 @@ function step(text: string, toolName: string, input: object): GenerateResult {
   };
 }
 
-const source = "content/knowledge/policies/customer-refunds.md";
+const source = "policies/customer-refunds#Refund approval limits";
 
 const fullPath = [
-  step(
-    "I'll search the knowledge base for refund approval.",
-    "search_knowledge_base",
-    {
-      query: "refund approve support agent",
-    },
-  ),
-  step("The refunds policy matches; I'll read it.", "read_policy", {
-    slug: "customer-refunds",
+  step("I'll find the sections on refund approval.", "find", {
+    query: "Who approves a refund?",
+  }),
+  step("The refunds policy's limits look right; I'll read them.", "cat", {
+    path: "policies/customer-refunds#Refund approval limits",
   }),
   step("I'll save the limit.", "save_finding", {
     text: "Any support agent can approve a refund of up to $500.",
@@ -58,7 +54,7 @@ const fullPath = [
   }),
   step("I have what I need; I'll write the report.", "write_report", {
     report:
-      "Yes: a support agent can approve a $250 refund alone.\n1. Up to $500: any support agent (content/knowledge/policies/customer-refunds.md)",
+      "Yes: a support agent can approve a $250 refund alone.\n1. Up to $500: any support agent (policies/customer-refunds#Refund approval limits)",
   }),
 ];
 
@@ -82,7 +78,7 @@ describe("investigate", () => {
 
     expect(result.stopped).toBe("answered");
     expect(result.report).toBe(
-      "Yes: a support agent can approve a $250 refund alone.\n1. Up to $500: any support agent (content/knowledge/policies/customer-refunds.md)",
+      "Yes: a support agent can approve a $250 refund alone.\n1. Up to $500: any support agent (policies/customer-refunds#Refund approval limits)",
     );
     expect(result.findings).toEqual([
       { text: "Any support agent can approve a refund of up to $500.", source },
@@ -91,25 +87,23 @@ describe("investigate", () => {
         source,
       },
     ]);
-    expect(thoughts[0]).toBe(
-      "I'll search the knowledge base for refund approval.",
-    );
+    expect(thoughts[0]).toBe("I'll find the sections on refund approval.");
     expect(calls.map((call) => call.name)).toEqual([
-      "search_knowledge_base",
-      "read_policy",
+      "find",
+      "cat",
       "save_finding",
       "save_finding",
       "write_report",
     ]);
-    // The search found the refunds policy first, and read_policy returned it.
-    expect(
-      calls[0].result.startsWith("customer-refunds: Customer refunds"),
-    ).toBe(true);
+    // find found the refunds policy's limits, and cat read them.
+    expect(calls[0].result).toContain(
+      "policies/customer-refunds#Refund approval limits",
+    );
     expect(calls[1].result).toContain("- Up to $500: any support agent.");
     // The prompt and the question reached the model.
     const [first] = model.doGenerateCalls;
     expect(JSON.stringify(first.prompt)).toContain(
-      "Search the knowledge base first",
+      "Find the sections that could answer it with find",
     );
     expect(JSON.stringify(first.prompt)).toContain(
       "The question from the ticket: Can a support agent approve a $250 refund alone?",
@@ -130,18 +124,18 @@ describe("investigate", () => {
 
     expect(result.stopped).toBe("steps");
     expect(result.report).toBe(
-      "The investigation stopped (steps) before a report was written.\n\nFindings so far:\n1. Any support agent can approve a refund of up to $500. (content/knowledge/policies/customer-refunds.md)",
+      "The investigation stopped (steps) before a report was written.\n\nFindings so far:\n1. Any support agent can approve a refund of up to $500. (policies/customer-refunds#Refund approval limits)",
     );
     expect(result.findings).toHaveLength(1);
   });
 
-  test("goes on after reading a policy that doesn't exist", async () => {
+  test("goes on after reading a document that doesn't exist", async () => {
     const model = new MockLanguageModelV4({
       doGenerate: [
-        step("I'll read the refunds policy.", "read_policy", {
-          slug: "refunds",
+        step("I'll read the refunds policy.", "cat", {
+          path: "policies/refunds",
         }),
-        step("That slug was wrong; I'll search.", "search_knowledge_base", {
+        step("That path was wrong; I'll find it.", "find", {
           query: "refund",
         }),
         step("Done.", "write_report", { report: "See the refunds policy." }),
@@ -156,10 +150,10 @@ describe("investigate", () => {
     });
 
     expect(calls[0]).toMatchObject({
-      name: "read_policy",
+      name: "cat",
       failed: true,
       result:
-        'read_policy failed: There is no policy "refunds". Search the knowledge base for its slug.',
+        "cat failed: There is no document at policies/refunds. Use ls or find to see the paths.",
     });
     expect(result.stopped).toBe("answered");
     expect(result.report).toBe("See the refunds policy.");
@@ -175,14 +169,18 @@ describe("investigate", () => {
     };
 
     expect(await tools("")).toEqual([
-      "search_knowledge_base",
-      "read_policy",
+      "find",
+      "ls",
+      "cat",
+      "grep",
       "save_finding",
       "write_report",
     ]);
     expect(await tools("brave-key")).toEqual([
-      "search_knowledge_base",
-      "read_policy",
+      "find",
+      "ls",
+      "cat",
+      "grep",
       "read_url",
       "web_search",
       "save_finding",

@@ -7,7 +7,7 @@ import {
   type ToolSet,
 } from "ai";
 import { costOf, priceOfModel, type Usage } from "@/lib/providers";
-import { runTool, type Tool, type ToolCall } from "@/lib/tools";
+import { runTool, type Tool, type ToolCall } from "@/lib/tool";
 
 // An agent is a loop: ask the model, run the tools it calls, hand back the
 // results and ask again, until it answers in text or calls the tool that ends

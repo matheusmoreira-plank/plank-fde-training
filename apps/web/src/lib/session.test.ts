@@ -9,7 +9,7 @@ import {
   type Usage,
 } from "@/lib/providers";
 import { Session } from "@/lib/session";
-import { tool } from "@/lib/tools";
+import { tool } from "@/lib/tool";
 
 // A provider that answers from a script and records every completion it
 // was asked for, so the session can be tested without a network.

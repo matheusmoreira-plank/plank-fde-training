@@ -6,7 +6,7 @@ import {
   type ToolCall,
   type Usage,
 } from "@/lib/providers";
-import { workbotTools } from "@/lib/tools";
+import { employeeTools } from "@/lib/tools";
 
 // Calls the real API (pnpm test:live). It uses the small model on purpose:
 // it proves the integration works, not that the answers are good.
@@ -57,7 +57,7 @@ describe("anthropic, live", () => {
         messages: [{ role: "user", content: "What is 1234 * 5678?" }],
         maxTokens: 2_048,
         effort: "low",
-        tools: workbotTools(undefined),
+        tools: employeeTools(undefined),
       },
       {
         text: (delta) => {

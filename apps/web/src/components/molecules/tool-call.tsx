@@ -34,6 +34,13 @@ const VERBS: Record<string, { running: string; done: string }> = {
   read_url: { running: "Reading the page", done: "Read the page" },
   save_note: { running: "Saving a note", done: "Saved a note" },
   web_search: { running: "Searching the web", done: "Searched the web" },
+  find: {
+    running: "Searching the knowledge base for",
+    done: "Searched the knowledge base for",
+  },
+  ls: { running: "Listing", done: "Listed" },
+  cat: { running: "Reading", done: "Read" },
+  grep: { running: "Looking for", done: "Looked for" },
 };
 
 // The input field that says what a call is about, such as the expression.
@@ -42,6 +49,10 @@ const SUBJECTS: Record<string, string> = {
   read_url: "url",
   save_note: "title",
   web_search: "query",
+  find: "query",
+  ls: "path",
+  cat: "path",
+  grep: "pattern",
 };
 
 type Phase = "running" | "interrupted" | "done" | "failed";

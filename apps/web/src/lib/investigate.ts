@@ -9,7 +9,8 @@ import {
 } from "@/lib/agent";
 import { config } from "@/lib/config";
 import { knowledgeTools } from "@/lib/knowledge-tools";
-import { tool, type Tool, workbotTools } from "@/lib/tools";
+import { tool, type Tool } from "@/lib/tool";
+import { webTools } from "@/lib/tools";
 
 // WorkBot's first agent: it takes a question from a ticket and works on it
 // alone, on the loop in src/lib/agent.ts. It searches the knowledge base (the
@@ -19,13 +20,13 @@ import { tool, type Tool, workbotTools } from "@/lib/tools";
 export const INVESTIGATE_PROMPT = `You investigate questions from tickets for the company's operations and support teams. You work alone, one step at a time, until you can answer with a source for every fact.
 
 How to work:
-1. Search the knowledge base first, with the question's key words. It holds the company's policies.
-2. Read in full, with read_policy, each policy that could answer the question.
-3. Use web_search and read_url only for what the policies don't cover, and only when you have them.
-4. Save each fact the report will use with save_finding, with its source: the policy's path, such as content/knowledge/policies/customer-refunds.md, or the page's URL.
+1. Find the sections that could answer it with find, in the question's words. The knowledge base holds the company's policies, manuals, IT guides, customer FAQs and people guides.
+2. Read each section that looks right with cat, by the path find gave. Use ls to see a document's other sections, and grep for an exact figure or phrase. An answer can span more than one document, and a section can point to another, such as "see policies/customer-refunds": read that one too.
+3. Use web_search and read_url only for what the knowledge base doesn't cover, and only when you have them.
+4. Save each fact the report will use with save_finding, with its source: the section's path, such as policies/customer-refunds#Refund approval limits, or the page's URL.
 5. End with write_report, once.
 
-Before each tool call, write one sentence on what you're about to do and why, such as "I'll search the knowledge base for who approves refunds."
+Before each tool call, write one sentence on what you're about to do and why, such as "I'll find the sections on who approves refunds."
 
 Never guess. Every figure, limit, name and deadline in the report comes from a saved finding. When the sources don't answer the question, the report says so and names the team that owns the topic.
 
@@ -57,18 +58,13 @@ function investigationTools(
   findings: Finding[],
   braveKey: string | undefined,
 ): Tool[] {
-  const web = braveKey
-    ? workbotTools(braveKey).filter(
-        (entry) => entry.name === "web_search" || entry.name === "read_url",
-      )
-    : [];
   return [
-    ...knowledgeTools,
-    ...web,
+    ...knowledgeTools(),
+    ...webTools(braveKey),
     tool({
       name: "save_finding",
       description:
-        "Saves one fact the report will use, in a sentence, with its source: a policy's path, such as content/knowledge/policies/customer-refunds.md, or a page's URL. Save each fact before you write the report.",
+        "Saves one fact the report will use, in a sentence, with its source: the section's path, such as policies/customer-refunds#Refund approval limits, or a page's URL. Save each fact before you write the report.",
       input: z.object({
         text: z.string().min(1).max(500),
         source: z.string().min(1).max(300),

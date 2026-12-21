@@ -8,7 +8,7 @@ import {
   UnansweredError,
   type Usage,
 } from "@/lib/providers";
-import type { Tool } from "@/lib/tools";
+import type { Tool } from "@/lib/tool";
 
 // One conversation with WorkBot: the provider and model answering now, the
 // system prompt, the messages so far, and what each turn used. The terminal

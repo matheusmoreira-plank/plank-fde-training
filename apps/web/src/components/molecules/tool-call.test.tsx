@@ -11,6 +11,37 @@ const calculation = {
   input: { expression: "1234 * 5678" },
 };
 
+describe("toolCallLabel for the knowledge tools", () => {
+  test.each<[ToolCallProps, string]>([
+    [
+      {
+        name: "find",
+        state: "output-available",
+        input: { query: "refund limits" },
+      },
+      "Searched the knowledge base for refund limits",
+    ],
+    [
+      {
+        name: "cat",
+        state: "input-available",
+        input: { path: "policies/customer-refunds#Refund approval limits" },
+      },
+      "Reading policies/customer-refunds#Refund approval limits…",
+    ],
+    [
+      { name: "ls", state: "output-available", input: { path: "faq" } },
+      "Listed faq",
+    ],
+    [
+      { name: "grep", state: "output-available", input: { pattern: "\\$500" } },
+      "Looked for \\$500",
+    ],
+  ])("%o is labelled %s", (props, label) => {
+    expect(toolCallLabel(props)).toBe(label);
+  });
+});
+
 describe("toolCallLabel", () => {
   test.each<[ToolCallProps, string]>([
     [{ ...calculation, state: "input-streaming" }, "Calculating 1234 * 5678…"],

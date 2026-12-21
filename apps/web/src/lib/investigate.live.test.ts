@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { chatModel } from "@/lib/chat";
 import { investigate } from "@/lib/investigate";
-import type { ToolCall } from "@/lib/tools";
+import type { ToolCall } from "@/lib/tool";
 
 // Calls the real API (pnpm test:live) on the model the live config puts in
 // CHAT_MODEL: Claude Haiku 5.5, so the run costs about a tenth of a cent.
@@ -33,8 +33,8 @@ describe("investigation, live", () => {
 
     expect(result.stopped).toBe("answered");
     const names = calls.map((call) => call.name);
-    expect(names[0]).toBe("search_knowledge_base");
-    expect(names).toContain("read_policy");
+    expect(names[0]).toBe("find");
+    expect(names).toContain("cat");
     expect(names).toContain("save_finding");
     expect(names.at(-1)).toBe("write_report");
     expect(thoughts.length).toBeGreaterThanOrEqual(1);
