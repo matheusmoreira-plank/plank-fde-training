@@ -107,7 +107,7 @@ describe("/api/chat", () => {
     );
   });
 
-  test("gives a tool loop a minute before Vercel stops it", () => {
-    expect(maxDuration).toBe(60);
+  test("gives a tool loop five minutes before Vercel stops it", () => {
+    expect(maxDuration).toBe(300);
   });
 });

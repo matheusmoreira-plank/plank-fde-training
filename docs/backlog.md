@@ -347,7 +347,8 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 
 ### WB-36 Deploy the chat
 
-- The chat route sets `maxDuration = 60`, so a tool loop on the large model
-  isn't cut off.
+- The chat route sets `maxDuration = 300`, so a tool loop on the large model
+  isn't cut off. With Fluid compute, 300 seconds is the default and the Hobby
+  plan's ceiling, so the brief's 60 would lower the limit.
 - `ANTHROPIC_API_KEY` and `DATABASE_URL` are set on Vercel for production and
   preview, and `/chat` streams a reply with a tool call on both.
