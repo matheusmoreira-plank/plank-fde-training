@@ -1,8 +1,8 @@
 # WorkBot backlog
 
 The copy of the Linear backlog that Claude Code reads by path. The team key is
-`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-36 are the
-features of Days 3 to 8. Sizes: **S** is under an hour, **M** is 2 to 4
+`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-40 are the
+features of Days 3 to 9. Sizes: **S** is under an hour, **M** is 2 to 4
 hours. "Screen" marks a ticket whose Figma frame belongs on the Linear issue.
 
 Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
@@ -45,6 +45,10 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-34 | Conversations in the browser         | S    | Yes    | 8   | Done   |
 | WB-35 | The console assistant                | S    | Yes    | 8   | Done   |
 | WB-36 | Deploy the chat                      | S    |        | 8   | Todo   |
+| WB-37 | A catalog of generated components    | M    |        | 9   | Todo   |
+| WB-38 | Stream a page from a route           | M    |        | 9   | Todo   |
+| WB-39 | Render the page as it streams        | M    | Yes    | 9   | Todo   |
+| WB-40 | Edit pages and file requests         | S    | Yes    | 9   | Todo   |
 
 ## Acceptance criteria
 
@@ -352,3 +356,54 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
   plan's ceiling, so the brief's 60 would lower the limit.
 - `ANTHROPIC_API_KEY` and `DATABASE_URL` are set on Vercel for production and
   preview, and `/chat` streams a reply with a tool call on both.
+
+### WB-37 A catalog of generated components
+
+- `src/lib/catalog.ts` defines 22 components with json-render's
+  `defineCatalog`. The layout components are Page, Stack, Grid and Card; Heading
+  and Text hold text; Metric and Progress show numbers; and Badge and Alert
+  show labels. The data components are Table, BarChart, LineChart, PieChart,
+  Timeline and Tabs, and a form is made of Form, Input, Textarea, Select,
+  Checkbox and Button, with one action, `submit_request`.
+- Each description says when to use the component. Props are narrow and
+  nullable rather than optional: tones are enums, and a grid takes 2 to 4
+  columns.
+- A test checks that the catalog has at least 15 components, and that
+  `catalog.prompt()` names the main ones and the `submit_request` action.
+
+### WB-38 Stream a page from a route
+
+- `requestSummary()` in `src/lib/requests.ts` runs one grouped query and
+  returns `{ total, byStatus, byTeam, byPriority, latest }`, where `latest`
+  holds the 10 latest requests.
+- `POST /api/generate` validates `{ prompt, currentSpec? }` and streams the
+  model's JSON patches back as text. Its instructions hold the catalog's
+  prompt, the summary, which the model must use as it is, and the page on
+  screen when the request is an edit.
+- A unit test on a mock model checks the stream and the instructions. A live
+  test on the small model creates a request, asks for a dashboard, and finds
+  the root, a chart or table, and that request's title in the stream.
+- `curl -N` against `/api/generate` prints JSON patches, and the first one sets
+  `/root`.
+
+### WB-39 Render the page as it streams
+
+- A registry draws each catalog component from the shadcn primitives, with
+  charts in SVG and CSS, and `defineRegistry` ties it to the catalog's types.
+- `GeneratedUI` owns its state store and copies the spec's state into it
+  whenever the spec changes, so state that arrives after an element still
+  shows.
+- `/dashboards` holds the generator: a description box, 3 example prompts (an
+  operations dashboard, an intake form and a timeline) and the page they
+  build, drawn while it streams. A reply with no root says "No page came
+  back".
+
+### WB-40 Edit pages and file requests
+
+- A follow-up description is sent with the page on screen, and the model edits
+  that page instead of starting over.
+- The form example's fields are bound to state, and its button runs
+  `submit_request`, which parses the values with the request schema, posts
+  them to `/api/requests`, and writes the outcome to state for the page to
+  show.
+- The request it files appears on `/requests`.
