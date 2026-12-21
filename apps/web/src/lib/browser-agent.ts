@@ -72,7 +72,23 @@ export async function chromeBrowser(
     confirmWrite?: ConfirmWrite;
   } = {},
 ): Promise<Browser> {
-  const confirm = options.confirmWrite ?? (async () => false);
+  const ask = options.confirmWrite ?? (async () => false);
+  // A question about a write can outlast the action that caused it, such as
+  // a click whose form posts while the person reads the question. Each
+  // action and screenshot waits for the answers, so the model never looks
+  // at a page that is still waiting on one.
+  const pending = new Set<Promise<boolean>>();
+  const confirm: ConfirmWrite = (method, url) => {
+    const answer = ask(method, url).catch(() => false);
+    pending.add(answer);
+    void answer.finally(() => pending.delete(answer));
+    return answer;
+  };
+  const answered = async (): Promise<boolean> => {
+    const waited = pending.size > 0;
+    while (pending.size > 0) await Promise.allSettled([...pending]);
+    return waited;
+  };
   const allowed = bounds(start, options.resolve);
   const proxy = await boundary(start, { resolve: options.resolve });
   let browser: PlaywrightBrowser | undefined;
@@ -142,6 +158,7 @@ export async function chromeBrowser(
       }
     },
     async screenshot() {
+      if (await answered()) await settle(await current());
       return new Uint8Array(
         await (await current()).screenshot({ type: "png" }),
       );
@@ -150,6 +167,7 @@ export async function chromeBrowser(
       const target = await current();
       await target.mouse.click(x, y);
       await settle(target);
+      if (await answered()) await settle(target);
     },
     async type(text) {
       await (await current()).keyboard.type(text);
@@ -158,6 +176,7 @@ export async function chromeBrowser(
       const target = await current();
       await target.keyboard.press(key);
       await settle(target);
+      if (await answered()) await settle(target);
     },
     async scroll(direction) {
       const target = await current();

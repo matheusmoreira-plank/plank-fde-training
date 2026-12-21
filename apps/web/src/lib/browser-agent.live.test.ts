@@ -160,6 +160,8 @@ describe("chromeBrowser's writes, live", () => {
       try {
         await browser.goto(`${home}/form`);
         await browser.click(150, 50);
+        // What reached the portal by the time the click returned.
+        return [...writes];
       } finally {
         await browser.close();
       }
@@ -180,6 +182,24 @@ describe("chromeBrowser's writes, live", () => {
     });
     expect(writes).toEqual(["POST /pay"]);
     expect(asked).toEqual([`POST ${home}/pay`, `POST ${home}/pay`]);
+  });
+
+  test("a click waits for the answer about its write before it returns", async () => {
+    const browser = await chromeBrowser(`${home}/`, {
+      // A person who takes a moment to answer yes.
+      confirmWrite: () =>
+        new Promise((done) => setTimeout(() => done(true), 1_500)),
+    });
+    try {
+      await browser.goto(`${home}/form`);
+      const started = Date.now();
+      await browser.click(150, 50);
+
+      expect(Date.now() - started).toBeGreaterThanOrEqual(1_400);
+      expect(writes).toEqual(["POST /pay"]);
+    } finally {
+      await browser.close();
+    }
   });
 });
 
