@@ -57,7 +57,7 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-46 | Limits on steps, cost and time       | S    |        | 11  | Done   |
 | WB-47 | The investigation agent              | M    |        | 11  | Done   |
 | WB-48 | Investigate from the terminal        | S    |        | 11  | Done   |
-| WB-49 | Share the knowledge tools            | S    |        | 12  | Todo   |
+| WB-49 | Share the knowledge tools            | S    |        | 12  | Done   |
 | WB-50 | The intake workflow                  | M    |        | 12  | Todo   |
 | WB-51 | Reply agents, hooks and guardrails   | M    |        | 12  | Todo   |
 | WB-52 | Run and test the reply pipeline      | M    |        | 12  | Todo   |
