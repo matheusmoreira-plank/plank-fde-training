@@ -2,9 +2,15 @@ import { io } from "next/cache";
 import { z } from "zod";
 import { query, type Row } from "@/lib/db";
 import {
+  PRIORITIES,
   requestInput,
+  STATUSES,
+  TEAMS,
   workRequest,
   type CreateRequestResult,
+  type Priority,
+  type Status,
+  type Team,
   type WorkRequest,
 } from "@/lib/request-model";
 
@@ -84,4 +90,63 @@ export async function updateRequestStatus(
     [parsed.data.id, parsed.data.status],
   );
   return row && parseRow(row);
+}
+
+export type RequestSummary = {
+  total: number;
+  byStatus: Record<Status, number>;
+  byTeam: Record<Team, number>;
+  byPriority: Record<Priority, number>;
+  // The 10 latest requests, newest first.
+  latest: WorkRequest[];
+};
+
+// One row per status, per team, per priority, and one for all requests.
+// grouping() has a bit for each column the row is not grouped by, in the
+// order status, team, priority, so it tells the rows apart.
+const summaryRow = z.object({
+  level: z.union([z.literal(3), z.literal(5), z.literal(6), z.literal(7)]),
+  status: z.enum(STATUSES).nullable(),
+  team: z.enum(TEAMS).nullable(),
+  priority: z.enum(PRIORITIES).nullable(),
+  count: z.number().int(),
+});
+
+function zeros<K extends string>(keys: readonly K[]): Record<K, number> {
+  return Object.fromEntries(keys.map((key) => [key, 0])) as Record<K, number>;
+}
+
+// The numbers a generated page shows: the counts, from one grouped query, and
+// the latest requests. Every status, team and priority appears, at 0 when no
+// request has it.
+export async function requestSummary(): Promise<RequestSummary> {
+  const [groups, latest] = await Promise.all([
+    query(
+      `select grouping(status, team, priority)::int as level,
+         status, team, priority, count(*)::int as count
+       from requests
+       group by grouping sets ((status), (team), (priority), ())`,
+    ),
+    query(
+      `select ${COLUMNS} from requests
+       order by created_at desc, seq desc limit 10`,
+    ),
+  ]);
+
+  const summary: RequestSummary = {
+    total: 0,
+    byStatus: zeros(STATUSES),
+    byTeam: zeros(TEAMS),
+    byPriority: zeros(PRIORITIES),
+    latest: latest.map(parseRow),
+  };
+  for (const row of groups.map((group) => summaryRow.parse(group))) {
+    if (row.level === 3 && row.status) summary.byStatus[row.status] = row.count;
+    if (row.level === 5 && row.team) summary.byTeam[row.team] = row.count;
+    if (row.level === 6 && row.priority) {
+      summary.byPriority[row.priority] = row.count;
+    }
+    if (row.level === 7) summary.total = row.count;
+  }
+  return summary;
 }
