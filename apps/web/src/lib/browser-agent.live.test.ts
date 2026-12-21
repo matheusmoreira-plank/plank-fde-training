@@ -48,11 +48,22 @@ beforeAll(async () => {
         response.writeHead(307, { location: "/pay" }).end();
         return;
       }
+      // A slow back end, which answers a write after 1.5 seconds.
+      if (request.url === "/pay-slow") {
+        setTimeout(() => response.end("Paid."), 1_500);
+        return;
+      }
       if (request.url === "/put-moved") {
         response.writeHead(301, { location: "/pay" }).end();
         return;
       }
       response.end("Paid.");
+      return;
+    }
+    if (request.url === "/slow") {
+      response.setHeader("content-type", "text/html");
+      response.end(`<!doctype html><body style="margin:0">
+        <button style="width:300px;height:100px" onclick="fetch('/pay-slow', { method: 'POST' }).then(() => (document.body.dataset.paid = 'yes'))">Pay invoice</button></body>`);
       return;
     }
     if (request.url === "/put") {
@@ -231,6 +242,22 @@ describe("chromeBrowser's writes, live", () => {
     });
     expect(put.asked).toEqual([`PUT ${home}/put-moved`]);
     expect(put.writes).toEqual(["PUT /put-moved"]);
+  });
+
+  test("a click waits for an allowed write's request to finish", async () => {
+    const browser = await chromeBrowser(`${home}/`, {
+      confirmWrite: async () => true,
+    });
+    try {
+      await browser.goto(`${home}/slow`);
+      const started = Date.now();
+      await browser.click(150, 50);
+
+      expect(Date.now() - started).toBeGreaterThanOrEqual(1_400);
+      expect(writes).toEqual(["POST /pay-slow"]);
+    } finally {
+      await browser.close();
+    }
   });
 
   test("a click waits for the answer about its write before it returns", async () => {

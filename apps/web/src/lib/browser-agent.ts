@@ -110,17 +110,21 @@ export async function chromeBrowser(
   } = {},
 ): Promise<Browser> {
   const ask = options.confirmWrite ?? (async () => false);
-  // A question about a write can outlast the action that caused it, such as
-  // a click whose form posts while the person reads the question. Each
-  // action and screenshot waits for the answers, so the model never looks
+  // A write can outlast the action that caused it: the person reads the
+  // question, then the request takes its time. Each action and screenshot
+  // waits for every write still asking or sending, so the model never looks
   // at a page that is still waiting on one.
-  const pending = new Set<Promise<boolean>>();
-  const confirm: ConfirmWrite = (method, url) => {
-    const answer = ask(method, url).catch(() => false);
-    pending.add(answer);
-    void answer.finally(() => pending.delete(answer));
-    return answer;
+  const pending = new Set<Promise<unknown>>();
+  const track = <T>(work: Promise<T>): Promise<T> => {
+    pending.add(work);
+    void work.then(
+      () => pending.delete(work),
+      () => pending.delete(work),
+    );
+    return work;
   };
+  const confirm: ConfirmWrite = (method, url) =>
+    ask(method, url).catch(() => false);
   const answered = async (): Promise<boolean> => {
     const waited = pending.size > 0;
     while (pending.size > 0) await Promise.allSettled([...pending]);
@@ -150,18 +154,24 @@ export async function chromeBrowser(
         await route.abort("blockedbyclient");
       } else if (READS.has(request.method())) {
         await route.continue();
-      } else if (!(await confirm(request.method(), request.url()))) {
-        await route.abort("blockedbyclient");
       } else {
-        await sendWrite(route).catch(() =>
-          route.abort("failed").catch(() => {}),
+        await track(
+          (async () => {
+            if (!(await confirm(request.method(), request.url()))) {
+              await route.abort("blockedbyclient");
+              return;
+            }
+            await sendWrite(route).catch(() =>
+              route.abort("failed").catch(() => {}),
+            );
+          })(),
         );
       }
     });
     await context.routeWebSocket(/.*/, async (socket) => {
       if (
         (await allowed(socket.url())) &&
-        (await confirm("WEBSOCKET", socket.url()))
+        (await track(confirm("WEBSOCKET", socket.url())))
       ) {
         socket.connectToServer();
       } else {
