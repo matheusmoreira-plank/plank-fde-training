@@ -8,6 +8,8 @@ import {
   isPolicySlug,
   listPolicies,
   parsePolicy,
+  type Policy,
+  searchPolicies,
 } from "@/lib/policies";
 
 // cacheLife only works inside a Next.js cache scope, so it does nothing here.
@@ -121,4 +123,57 @@ describe("getPolicy", () => {
       expect(readFile).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("searchPolicies", () => {
+  function policy(slug: string, title: string, body: string): Policy {
+    return {
+      slug,
+      title,
+      owner: "support",
+      updated: "2026-12-01",
+      summary: "A policy.",
+      body,
+    };
+  }
+
+  test("counts each matching line once and each word in the title 3 times", async () => {
+    const corpus = [
+      policy(
+        "travel",
+        "Travel booking",
+        "Book a refund flight.\nNothing else.",
+      ),
+      policy(
+        "refunds",
+        "Customer refunds",
+        "Refunds up to $500: any support agent.\nA refund over $500 needs a lead.\nUnrelated line.",
+      ),
+    ];
+
+    const matches = await searchPolicies("Who approves a refund?", corpus);
+
+    expect(matches.map(({ slug, score }) => ({ slug, score }))).toEqual([
+      // 2 lines, and "refund" in the title.
+      { slug: "refunds", score: 5 },
+      { slug: "travel", score: 1 },
+    ]);
+    expect(matches[0].lines).toEqual([
+      "Refunds up to $500: any support agent.",
+      "A refund over $500 needs a lead.",
+    ]);
+  });
+
+  test("finds the refunds policy first for a refund question, among the real policies", async () => {
+    const [first] = await searchPolicies(
+      "Can a support agent approve a $250 refund alone?",
+    );
+
+    expect(first.slug).toBe("customer-refunds");
+    expect(first.lines).toContain("- Up to $500: any support agent.");
+  });
+
+  test("finds nothing for a question of common words only", async () => {
+    expect(await searchPolicies("What is it?")).toEqual([]);
+  });
 });
