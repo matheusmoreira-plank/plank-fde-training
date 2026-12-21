@@ -73,12 +73,15 @@ there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
   response. Name events in snake_case, add them to `FUNNEL_EVENTS`, and give
   them properties that name records (`requestId`, `team`), never a person.
 - **One model interface.** Call a model through a `Provider` from
-  `src/lib/providers.ts`, never through an SDK directly. The one exception is
-  the web chat, which streams to the browser through the AI SDK in
-  `src/lib/chat.ts` (`/api/chat`), with its default model from the same lists
-  and the same tools. Prices live on each provider's model list and nowhere
+  `src/lib/providers.ts`, never through an SDK directly. The exceptions stream
+  to the browser through the AI SDK, on `chatModel()`, whose default comes
+  from the same lists: the web chat in `src/lib/chat.ts` (`/api/chat`), with
+  the same tools, and generated pages in `src/lib/generate.ts`
+  (`/api/generate`). Prices live on each provider's model list and nowhere
   else, and WorkBot's system prompt lives in `src/lib/system-prompt.ts`, as
-  prose with no logic around it.
+  prose with no logic around it. The page builder's instructions are the
+  catalog's own prompt (`src/lib/catalog.ts`) followed by the rules in
+  `src/lib/generate.ts`.
 - **Tools in one registry.** A tool the model can call lives in
   `src/lib/tools.ts`, with a Zod input schema and a description that says when
   to call it, since the model chooses from those words. Its implementation gets

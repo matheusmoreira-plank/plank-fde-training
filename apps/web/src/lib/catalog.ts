@@ -104,19 +104,13 @@ export const catalog = defineCatalog(schema, {
     Table: {
       props: z.object({
         caption: z.string().nullable(),
-        columns: z.array(
-          z.object({
-            key: z.string(),
-            label: z.string(),
-            align: z.enum(["left", "right"]).nullable(),
-          }),
-        ),
+        columns: z.array(z.object({ key: z.string(), label: z.string() })),
         rows: z.array(
           z.record(z.string(), z.union([z.string(), z.number(), z.null()])),
         ),
       }),
       description:
-        "Rows of records under named columns. Each row maps a column's key to its value. Use it for lists of requests or any data read row by row; align numbers right.",
+        "Rows of records under named columns. Each row maps a column's key to its value. Use it for lists of requests or any data read row by row. A column of numbers is aligned right.",
     },
     BarChart: {
       props: z.object({
@@ -150,8 +144,10 @@ export const catalog = defineCatalog(schema, {
           z.object({
             date: z.string(),
             title: z.string(),
-            detail: z.string().nullable(),
-            tone: tone.nullable(),
+            // Fields inside a list may be left out as well as null: the
+            // model drops them even when told not to.
+            detail: z.string().nullish(),
+            tone: tone.nullish(),
           }),
         ),
       }),

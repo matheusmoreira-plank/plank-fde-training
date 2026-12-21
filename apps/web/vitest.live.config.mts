@@ -19,11 +19,14 @@ export default defineConfig({
   test: {
     alias: { "@/": new URL("./src/", import.meta.url).pathname },
     include: ["src/**/*.live.test.ts"],
-    // The web chat runs on the small model here, whatever the file says.
+    // The web chat runs on the small model here, whatever the file says,
+    // and on an in-memory database, so the requests a live test files never
+    // reach the local one.
     env: {
       ...readEnvFile(new URL("./.env.local", import.meta.url)),
       CHAT_PROVIDER: "anthropic",
       CHAT_MODEL: "claude-haiku-5-5",
+      DATABASE_URL: "memory://",
     },
     // From Day 7, a turn that calls tools can take minutes.
     testTimeout: 180_000,

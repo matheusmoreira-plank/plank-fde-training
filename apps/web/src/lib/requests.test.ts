@@ -10,6 +10,7 @@ import {
   createRequest,
   getRequest,
   listRequests,
+  requestSummary,
   updateRequestStatus,
 } from "@/lib/requests";
 
@@ -239,5 +240,57 @@ describe("filterRequests", () => {
   test("keeps the requests that match both filters", () => {
     expect(titles({ team: "it", status: "open" })).toEqual(["A"]);
     expect(titles({ team: "finance", status: "done" })).toEqual([]);
+  });
+});
+
+describe("requestSummary", () => {
+  test("counts every status, team and priority, with 0 for none", async () => {
+    await createRequest({ title: "Laptop", team: "it", priority: "high" });
+    await createRequest({ title: "VPN", team: "it", priority: "urgent" });
+    const refund = await createRequest({ title: "Refund", team: "finance" });
+    if (!refund.ok) throw new Error("refund not filed");
+    await updateRequestStatus(refund.request.id, "done");
+
+    const summary = await requestSummary();
+
+    expect(summary.total).toBe(3);
+    expect(summary.byStatus).toEqual({ open: 2, in_progress: 0, done: 1 });
+    expect(summary.byTeam).toEqual({
+      operations: 0,
+      finance: 1,
+      support: 0,
+      people: 0,
+      it: 2,
+    });
+    expect(summary.byPriority).toEqual({
+      low: 0,
+      normal: 1,
+      high: 1,
+      urgent: 1,
+    });
+  });
+
+  test("holds the 10 latest requests, newest first", async () => {
+    for (let n = 1; n <= 12; n += 1) {
+      await createRequest({ title: `Request ${n}`, team: "support" });
+    }
+
+    const { total, latest } = await requestSummary();
+
+    expect(total).toBe(12);
+    expect(latest.map((request) => request.title)).toEqual(
+      Array.from({ length: 10 }, (_, i) => `Request ${12 - i}`),
+    );
+    expect(() =>
+      latest.map((request) => workRequest.parse(request)),
+    ).not.toThrow();
+  });
+
+  test("is all zeros with no requests", async () => {
+    const summary = await requestSummary();
+
+    expect(summary.total).toBe(0);
+    expect(summary.latest).toEqual([]);
+    expect(Object.values(summary.byTeam).every((n) => n === 0)).toBe(true);
   });
 });
