@@ -1,0 +1,168 @@
+<!doctype html>
+<!--
+  A legacy vendor invoice portal, for the browser agent's tests and pnpm
+  browse. It has no API: the only way to an invoice's status is to type its
+  number into the form and press Look up, as a person would. The invoices
+  are made up, and the page loads nothing from outside this file.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fernsby Supply Co. - Vendor Invoice Portal</title>
+    <style>
+      body {
+        margin: 0;
+        font-family: Verdana, Arial, sans-serif;
+        font-size: 13px;
+        background: #e8e8e0;
+        color: #222;
+      }
+      .banner {
+        background: #1f3a6b;
+        color: #fff;
+        padding: 14px 20px;
+        border-bottom: 4px solid #c8a24a;
+      }
+      .banner h1 {
+        margin: 0;
+        font-size: 20px;
+        font-family: Georgia, serif;
+      }
+      .banner p {
+        margin: 4px 0 0;
+        font-size: 11px;
+      }
+      table.layout {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      td.nav {
+        width: 180px;
+        vertical-align: top;
+        background: #d4d4c8;
+        border-right: 1px solid #999;
+        padding: 12px;
+      }
+      td.nav a {
+        display: block;
+        color: #1f3a6b;
+        margin-bottom: 8px;
+      }
+      td.main {
+        vertical-align: top;
+        padding: 20px 28px;
+      }
+      fieldset {
+        width: 520px;
+        border: 1px solid #888;
+        background: #f6f6f0;
+        padding: 14px 18px;
+      }
+      legend {
+        font-weight: bold;
+      }
+      label {
+        display: block;
+        margin-bottom: 6px;
+      }
+      input[type="text"] {
+        width: 220px;
+        padding: 4px;
+        font-size: 14px;
+        border: 2px inset #ccc;
+      }
+      button {
+        margin-left: 8px;
+        padding: 4px 14px;
+        font-size: 13px;
+      }
+      .hint {
+        color: #555;
+        font-size: 11px;
+        margin-top: 8px;
+      }
+      #result {
+        margin-top: 18px;
+        width: 556px;
+        min-height: 40px;
+        border: 1px dashed #999;
+        background: #fff;
+        padding: 10px;
+      }
+      .footer {
+        margin-top: 30px;
+        color: #666;
+        font-size: 10px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="banner">
+      <h1>Fernsby Supply Co.</h1>
+      <p>
+        Vendor Invoice Portal &middot; v2.3 &middot; Best viewed at 1024x768
+      </p>
+    </div>
+    <table class="layout">
+      <tr>
+        <td class="nav">
+          <a href="#">Home</a>
+          <a href="#">Invoice status</a>
+          <a href="#">Remittance advice</a>
+          <a href="#">Statements</a>
+          <a href="#">Contact accounts payable</a>
+          <a href="#">Log out</a>
+        </td>
+        <td class="main">
+          <h2>Invoice status</h2>
+          <p>Enter an invoice number to see whether it has been paid.</p>
+          <form id="lookup">
+            <fieldset>
+              <legend>Look up an invoice</legend>
+              <label for="number">Invoice number</label>
+              <input
+                id="number"
+                name="number"
+                type="text"
+                autocomplete="off"
+              /><button type="submit">Look up</button>
+              <div class="hint">Invoice numbers look like INV-0000.</div>
+            </fieldset>
+          </form>
+          <div id="result">No invoice selected.</div>
+          <div class="footer">
+            &copy; 2009-2026 Fernsby Supply Co. Accounts payable: Mon-Fri
+            9:00-17:00.
+          </div>
+        </td>
+      </tr>
+    </table>
+    <script>
+      var invoices = {
+        "INV-4409": "Paid on 2026-08-28 by ACH, reference FS-88105",
+        "INV-4410": "Open, due 2026-10-01",
+        "INV-4411": "Paid on 2026-09-10 by ACH, reference FS-88213",
+        "INV-4412": "Paid on 2026-09-14 by check, reference FS-88290",
+        "INV-4413": "On hold: missing purchase order",
+      };
+      document.getElementById("lookup").onsubmit = function (event) {
+        event.preventDefault();
+        var number = document
+          .getElementById("number")
+          .value.trim()
+          .toUpperCase();
+        var result = document.getElementById("result");
+        result.textContent = "Searching...";
+        // The old back end takes a moment to answer.
+        setTimeout(function () {
+          var status = invoices[number];
+          result.innerHTML = status
+            ? "<b>Invoice " + number + "</b><br />Status: " + status
+            : "No invoice found with the number " +
+              number.replace(/[<>&]/g, "") +
+              ".";
+        }, 400);
+      };
+    </script>
+  </body>
+</html>
