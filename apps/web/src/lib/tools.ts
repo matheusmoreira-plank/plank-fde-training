@@ -16,7 +16,9 @@ import { readPage, searchWeb } from "@/lib/web";
 export type Tool<Input = unknown> = {
   name: string;
   description: string;
-  input: z.ZodType<Input>;
+  // An object schema: the Claude Agent SDK takes a tool's input as its
+  // .shape, the map of its fields.
+  input: z.ZodObject;
   // A method, so a Tool<{ expression: string }> is also a Tool. The tool
   // loop parses the model's input with `input` before run sees it.
   run(input: Input): Promise<string>;
