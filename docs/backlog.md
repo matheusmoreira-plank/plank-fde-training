@@ -55,7 +55,7 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-44 | Fit long conversations to a budget   | M    |        | 10  | Done   |
 | WB-45 | The agent loop                       | M    |        | 11  | Done   |
 | WB-46 | Limits on steps, cost and time       | S    |        | 11  | Done   |
-| WB-47 | The investigation agent              | M    |        | 11  | Todo   |
+| WB-47 | The investigation agent              | M    |        | 11  | Done   |
 | WB-48 | Investigate from the terminal        | S    |        | 11  | Todo   |
 
 ## Acceptance criteria
