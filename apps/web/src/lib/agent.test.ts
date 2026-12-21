@@ -180,6 +180,30 @@ describe("runAgent", () => {
     expect(JSON.stringify(results[1])).toContain("doesn't match its schema");
   });
 
+  test("runs nothing after the done tool succeeds", async () => {
+    const model = scripted(
+      step(
+        "Finishing.",
+        ["finish", { answer: "A tram." }],
+        ["lookup", { word: "late" }],
+      ),
+    );
+    const seen: string[] = [];
+
+    const run = await runAgent({
+      model,
+      system: "You define words.",
+      task: "What is a tram?",
+      tools,
+      done: "finish",
+      on: { tool: (call) => seen.push(call.name) },
+    });
+
+    expect(run.done?.result).toBe("A tram.");
+    expect(seen).toEqual(["finish"]);
+    expect(run.calls.map((call) => call.name)).toEqual(["finish"]);
+  });
+
   test("ends when the model answers in text, without the done tool", async () => {
     const run = await runAgent({
       model: scripted(step("A tram is a thing.")),

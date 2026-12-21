@@ -113,7 +113,6 @@ export async function runAgent(options: AgentOptions): Promise<AgentRun> {
     // input the schema rejects and a tool that throws all come back as error
     // results, which the model can read and recover from.
     const results: ToolResultPart[] = [];
-    let done: ToolCall | undefined;
     for (const call of result.toolCalls) {
       const ran = await runTool(options.tools, call.toolName, call.input);
       calls.push(ran);
@@ -126,9 +125,12 @@ export async function runAgent(options: AgentOptions): Promise<AgentRun> {
           ? { type: "error-text", value: ran.result }
           : { type: "text", value: ran.result },
       });
-      if (call.toolName === options.done && !ran.failed) done = ran;
+      // The task is over once the done tool succeeds, so no call after it
+      // in the same response runs.
+      if (call.toolName === options.done && !ran.failed) {
+        return finish("answered", text, ran);
+      }
     }
     messages.push({ role: "tool", content: results });
-    if (done) return finish("answered", text, done);
   }
 }
