@@ -18,6 +18,10 @@ Run from the repo root (pnpm workspace, pnpm only):
 - `pnpm dev:site`: start the public site (`apps/site`) at http://localhost:3001
 - `pnpm chat`: talk to WorkBot in the terminal (`apps/web/cli/chat.ts`), with
   the model keys from `apps/web/.env.local`; `/help` lists its commands
+- `pnpm explain "<question>"`: run the reply pipeline on a customer's
+  question (`apps/web/cli/explain.ts`), tracing each agent's steps. It runs on
+  the Claude Agent SDK, which signs in as Claude Code does on this machine,
+  so its cost comes out of that sign-in's usage, not the model keys
 - `pnpm lint`: ESLint, zero warnings; also enforces the atomic layers and
   the config module
 - `pnpm format`: format everything with Prettier
