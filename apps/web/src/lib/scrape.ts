@@ -64,7 +64,12 @@ function readsAsNext(text: string): boolean {
 // link or anchor with rel="next" first, then an anchor whose text reads as
 // next. Returns null when there's none.
 export function nextLink(html: string, base: string): string | null {
-  for (const [tag] of html.matchAll(/<(?:a|link)\b[^>]*>/gi)) {
+  // Links in comments, scripts, styles and templates aren't on the page. The
+  // head stays, since <link rel="next"> lives there.
+  const markup = html
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<(script|style|template)\b[\s\S]*?<\/\1\s*>/gi, " ");
+  for (const [tag] of markup.matchAll(/<(?:a|link)\b[^>]*>/gi)) {
     const rel = attribute(tag, "rel")?.toLowerCase().split(/\s+/) ?? [];
     if (!rel.includes("next")) continue;
     const href = resolve(attribute(tag, "href"), base);
@@ -74,7 +79,7 @@ export function nextLink(html: string, base: string): string | null {
     `(<a\\b[^>]*>)([\\s\\S]{0,${MAX_LINK_TEXT}}?)<\\/a\\s*>`,
     "gi",
   );
-  for (const [, tag, inner] of html.matchAll(anchors)) {
+  for (const [, tag, inner] of markup.matchAll(anchors)) {
     if (!readsAsNext(decodeEntities(inner.replace(/<[^>]*>/g, " ")))) {
       continue;
     }

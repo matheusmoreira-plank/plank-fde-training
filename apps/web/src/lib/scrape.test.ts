@@ -43,6 +43,15 @@ describe("nextLink", () => {
     expect(nextLink(html, BASE)).toBe(expected);
   });
 
+  test("ignores links in comments, scripts and templates", () => {
+    const html = `<!-- <a href="/old-page" rel="next">Next</a> -->
+      <script>document.write('<a href="/js-page" rel="next">Next</a>')</script>
+      <template><a href="/later">Next</a></template>
+      <a href="/page/2">Next</a>`;
+
+    expect(nextLink(html, BASE)).toBe("https://suppliers.example/page/2");
+  });
+
   test("prefers rel=next to a link that only says next", () => {
     const html =
       '<a href="/ads">Next</a><a href="/list?page=2" rel="next">2</a>';
