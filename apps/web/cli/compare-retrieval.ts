@@ -12,6 +12,11 @@ import { find, getDocument, chunksOf } from "../src/lib/knowledge";
 
 const MODEL = "claude-haiku-5-5";
 
+// Anthropic's small model, whatever CHAT_PROVIDER says, so both runs use it.
+function small() {
+  return chatModel({ provider: "anthropic", model: MODEL });
+}
+
 const QUESTIONS = [
   "Can a support agent approve a $400 refund on their own?",
   "How long does a refund take to show up on a customer's card?",
@@ -42,7 +47,7 @@ async function topFive(question: string): Promise<Answer> {
     }),
   );
   const { text, usage } = await generateText({
-    model: chatModel({ model: MODEL }),
+    model: small(),
     instructions: TOP5_INSTRUCTIONS,
     prompt: `Question: ${question}\n\n${sections.join("\n\n")}`,
     maxOutputTokens: 600,
@@ -56,7 +61,7 @@ async function topFive(question: string): Promise<Answer> {
 
 async function agent(question: string): Promise<Answer> {
   const { report, run } = await investigate(question, {
-    model: chatModel({ model: MODEL }),
+    model: small(),
     // The knowledge base alone, as top-5 has.
     braveKey: "",
     limits: { steps: 12, dollars: 0.1, seconds: 150 },

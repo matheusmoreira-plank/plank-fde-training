@@ -13,8 +13,7 @@ The knowledge base has no embeddings yet (no `VOYAGE_API_KEY`), so `find`
 searched by words in both runs.
 
 An answer is correct when it states the figure or rule and cites the section
-it comes from. The grades below come from 2 runs on 2026-12-21, which gave
-the same grades.
+it comes from. The grades below held in each of 3 runs on 2026-12-21.
 
 | #   | Question                                                     | Answer in the corpus                                                                                             | Top-5     | Agent   |
 | --- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- | --------- | ------- |
@@ -46,21 +45,21 @@ Both need a second document that the question's own words don't rank.
   The agent ran a second `find` for the uptime and read
   faq/service-status-and-outages#What uptime do you commit to on each plan?.
 
-Both times top-5 said what its sections were missing instead of guessing a
+Each time, top-5 said what its sections were missing instead of guessing a
 figure.
 
 ## Cost
 
-| Run   | Tokens, run 1 | Tokens, run 2 |
-| ----- | ------------- | ------------- |
-| Top-5 | 12,613        | 12,855        |
-| Agent | 178,599       | 184,506       |
+| Run   | Tokens, run 1 | Tokens, run 2 | Tokens, run 3 |
+| ----- | ------------- | ------------- | ------------- |
+| Top-5 | 12,613        | 12,855        | 12,700        |
+| Agent | 178,599       | 184,506       | 175,898       |
 
 The agent used about 14 times the tokens: about 16,000 a question, against
 about 1,300, since every step resends the conversation. At Haiku's prices
 each run cost about 2 cents, nearly all of it the agent's. The agent spent 4
-to 7 steps a question, with up to 38,000 tokens on question 6, where it
-grepped and read a third section it didn't need.
+to 7 steps a question, with up to 38,000 tokens on question 6 in run 2, where
+it grepped and read a third section it didn't need.
 
 Top-5 is enough when one section answers the question, which was the case for
 8 of the 10. The agent earns its tokens when the answer spans documents or one
