@@ -29,6 +29,9 @@ export const config = {
   openaiApiKey: process.env.OPENAI_API_KEY || undefined,
   // Without it, WorkBot has no web_search tool (src/lib/tools.ts).
   braveSearchKey: process.env.BRAVE_SEARCH_KEY || undefined,
+  // Without it, the knowledge base is searched by its words only
+  // (src/lib/embeddings.ts).
+  voyageApiKey: process.env.VOYAGE_API_KEY || undefined,
   // The web chat's model (src/lib/chat.ts): anthropic or openai, and a model
   // id when it isn't the provider's default.
   chat: {
