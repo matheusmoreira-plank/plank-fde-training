@@ -6,7 +6,7 @@ import {
   type ToolResultPart,
   type ToolSet,
 } from "ai";
-import type { Usage } from "@/lib/providers";
+import { costOf, priceOfModel, type Usage } from "@/lib/providers";
 import { runTool, type Tool, type ToolCall } from "@/lib/tools";
 
 // An agent is a loop: ask the model, run the tools it calls, hand back the
@@ -16,22 +16,35 @@ import { runTool, type Tool, type ToolCall } from "@/lib/tools";
 // declared without execute, so each call returns the model's tool calls for
 // this loop to run.
 
+// A loop that picks its own next step can also keep going long after it
+// should stop, or spend more than the task is worth, so every run has 3
+// limits, and each one ends it with what it has so far.
 export type AgentLimits = {
   // Model calls.
   steps: number;
+  // US dollars, at the model's price on the provider lists.
+  dollars: number;
+  // Wall-clock seconds from the start of the run.
+  seconds: number;
 };
 
-export const DEFAULT_LIMITS: AgentLimits = { steps: 15 };
+export const DEFAULT_LIMITS: AgentLimits = {
+  steps: 15,
+  dollars: 0.5,
+  seconds: 120,
+};
 
 // Why a run ended: the model answered in text or called the done tool, or a
 // limit stopped it first.
-export type StopReason = "answered" | "steps";
+export type StopReason = "answered" | "steps" | "dollars" | "time";
 
 export type AgentEvents = {
   // The model's words before its tool calls: its reasoning, ReAct style.
   thought?(text: string): void;
   // Each tool call once it has run, with its input and its result or error.
   tool?(call: ToolCall): void;
+  // What each model call used, for a running cost.
+  spend?(usage: Usage, model: string): void;
 };
 
 export type AgentOptions = {
@@ -55,6 +68,8 @@ export type AgentRun = {
   calls: ToolCall[];
   steps: number;
   usage: Usage;
+  // What the run cost, or 0 for a model with no listed price.
+  dollars: number;
 };
 
 // The longest a step's own text may be; a report goes to the done tool.
@@ -69,35 +84,80 @@ function sdkTools(tools: readonly Tool[]): ToolSet {
   );
 }
 
+// Waits for work until the deadline, then resolves with "time" instead: a
+// tool can't be cancelled, so the run stops waiting for it. The timer is
+// cleared either way, so a finished run leaves nothing running.
+async function beforeDeadline<T>(
+  work: Promise<T>,
+  deadline: number,
+): Promise<T | "time"> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<"time">((resolve) => {
+    timer = setTimeout(
+      () => resolve("time"),
+      Math.max(0, deadline - Date.now()),
+    );
+  });
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function runAgent(options: AgentOptions): Promise<AgentRun> {
   const limits = { ...DEFAULT_LIMITS, ...options.limits };
   const tools = sdkTools(options.tools);
+  const modelId =
+    typeof options.model === "string" ? options.model : options.model.modelId;
+  const price = priceOfModel(modelId);
+  const deadline = Date.now() + limits.seconds * 1000;
   const messages: ModelMessage[] = [{ role: "user", content: options.task }];
   const calls: ToolCall[] = [];
   const usage: Usage = { inputTokens: 0, outputTokens: 0 };
   let steps = 0;
+  let dollars = 0;
 
   const finish = (
     stopped: StopReason,
     text = "",
     done?: ToolCall,
-  ): AgentRun => ({ stopped, text, done, calls, steps, usage });
+  ): AgentRun => ({ stopped, text, done, calls, steps, usage, dollars });
 
   for (;;) {
+    // The limits are checked before each model call, so a run never starts
+    // a step it can't afford.
     if (steps >= limits.steps) return finish("steps");
+    if (dollars >= limits.dollars) return finish("dollars");
+    if (Date.now() >= deadline) return finish("time");
     steps += 1;
 
-    const result = await generateText({
-      model: options.model,
-      instructions: options.system,
-      messages,
-      tools,
-      maxOutputTokens: MAX_OUTPUT_TOKENS,
-      // Nothing is stored at OpenAI, as with the chat.
-      providerOptions: { openai: { store: false } },
-    });
-    usage.inputTokens += result.usage.inputTokens ?? 0;
-    usage.outputTokens += result.usage.outputTokens ?? 0;
+    let result: Awaited<ReturnType<typeof generateText<ToolSet>>>;
+    try {
+      result = await generateText({
+        model: options.model,
+        instructions: options.system,
+        messages,
+        tools,
+        maxOutputTokens: MAX_OUTPUT_TOKENS,
+        // Nothing is stored at OpenAI, as with the chat.
+        providerOptions: { openai: { store: false } },
+        // The deadline cancels a model call that runs past it, retries
+        // included.
+        abortSignal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
+      });
+    } catch (error) {
+      if (Date.now() >= deadline) return finish("time");
+      throw error;
+    }
+    const spent = {
+      inputTokens: result.usage.inputTokens ?? 0,
+      outputTokens: result.usage.outputTokens ?? 0,
+    };
+    usage.inputTokens += spent.inputTokens;
+    usage.outputTokens += spent.outputTokens;
+    if (price) dollars += costOf(price, spent);
+    options.on?.spend?.(spent, modelId);
     // The assistant's message, with its tool calls. For an invalid call the
     // SDK adds a tool message of its own; this loop answers every call
     // itself, once, below.
@@ -114,7 +174,11 @@ export async function runAgent(options: AgentOptions): Promise<AgentRun> {
     // results, which the model can read and recover from.
     const results: ToolResultPart[] = [];
     for (const call of result.toolCalls) {
-      const ran = await runTool(options.tools, call.toolName, call.input);
+      const ran = await beforeDeadline(
+        runTool(options.tools, call.toolName, call.input),
+        deadline,
+      );
+      if (ran === "time") return finish("time", text);
       calls.push(ran);
       options.on?.tool?.(ran);
       results.push({

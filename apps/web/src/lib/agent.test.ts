@@ -1,7 +1,7 @@
 import { MockLanguageModelV4 } from "ai/test";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { z } from "zod";
-import { runAgent } from "@/lib/agent";
+import { DEFAULT_LIMITS, runAgent } from "@/lib/agent";
 import { tool, type ToolCall } from "@/lib/tools";
 
 type GenerateResult = Awaited<ReturnType<MockLanguageModelV4["doGenerate"]>>;
@@ -244,5 +244,125 @@ describe("runAgent", () => {
       "b: a thing",
     ]);
     expect(model.doGenerateCalls).toHaveLength(2);
+  });
+});
+
+describe("limits", () => {
+  test("stops once the run's cost reaches the dollar limit", async () => {
+    // Claude Opus 5.5 at $4 in and $20 out per million tokens: each scripted
+    // step, 100 in and 20 out, costs $0.0008.
+    const model = new MockLanguageModelV4({
+      modelId: "claude-opus-5-5",
+      doGenerate: [
+        step("One.", ["lookup", { word: "a" }]),
+        step("Two.", ["lookup", { word: "b" }]),
+        step("Three.", ["lookup", { word: "c" }]),
+      ],
+    });
+    const spent: string[] = [];
+
+    const run = await runAgent({
+      model,
+      system: "You define words.",
+      task: "Define everything.",
+      tools,
+      done: "finish",
+      limits: { dollars: 0.001 },
+      on: { spend: (_usage, id) => spent.push(id) },
+    });
+
+    expect(run.stopped).toBe("dollars");
+    expect(run.steps).toBe(2);
+    expect(run.dollars).toBeCloseTo(0.0016, 6);
+    expect(run.calls.map((call) => call.result)).toEqual([
+      "a: a thing",
+      "b: a thing",
+    ]);
+    expect(spent).toEqual(["claude-opus-5-5", "claude-opus-5-5"]);
+  });
+
+  test("stops a model call that runs past the deadline", async () => {
+    const model = new MockLanguageModelV4({
+      doGenerate: ({ abortSignal }) =>
+        new Promise((_, reject) => {
+          abortSignal?.addEventListener("abort", () =>
+            reject(abortSignal.reason),
+          );
+        }),
+    });
+
+    const started = Date.now();
+    const run = await runAgent({
+      model,
+      system: "You define words.",
+      task: "What is a tram?",
+      tools,
+      done: "finish",
+      limits: { seconds: 0.05 },
+    });
+
+    expect(run.stopped).toBe("time");
+    expect(run.steps).toBe(1);
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+
+  test("stops waiting for a tool that runs past the deadline", async () => {
+    const stuck = tool({
+      name: "lookup",
+      description: "Looks up a word, slowly.",
+      input: z.object({ word: z.string() }),
+      run: () => new Promise<string>(() => {}),
+    });
+
+    const run = await runAgent({
+      model: scripted(step("Looking it up.", ["lookup", { word: "tram" }])),
+      system: "You define words.",
+      task: "What is a tram?",
+      tools: [stuck, finish],
+      done: "finish",
+      limits: { seconds: 0.05 },
+    });
+
+    expect(run.stopped).toBe("time");
+    expect(run.text).toBe("Looking it up.");
+    expect(run.calls).toEqual([]);
+  });
+
+  test("checks the clock before each model call", async () => {
+    // The tool finishes at once but moves the clock past the deadline, so
+    // only the check before the next call can stop the run.
+    const start = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    const late = tool({
+      name: "lookup",
+      description: "Looks up a word.",
+      input: z.object({ word: z.string() }),
+      async run() {
+        clock.mockReturnValue(start + 60_000);
+        return "found";
+      },
+    });
+    const model = scripted(
+      step("Once.", ["lookup", { word: "a" }]),
+      step("Twice.", ["lookup", { word: "b" }]),
+    );
+
+    const run = await runAgent({
+      model,
+      system: "You define words.",
+      task: "Define two words.",
+      tools: [late, finish],
+      done: "finish",
+      limits: { seconds: 30 },
+    });
+    clock.mockRestore();
+
+    expect(run.stopped).toBe("time");
+    expect(run.calls.map((call) => call.result)).toEqual(["found"]);
+    expect(model.doGenerateCalls).toHaveLength(1);
+  });
+
+  test("has defaults of 15 steps, $0.50 and 120 seconds", () => {
+    expect(DEFAULT_LIMITS).toEqual({ steps: 15, dollars: 0.5, seconds: 120 });
   });
 });
