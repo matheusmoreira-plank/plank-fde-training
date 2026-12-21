@@ -27,7 +27,13 @@ const layerBoundaries = layers.map((layer, index) => {
                 ]
               : []),
             {
-              group: ["@/app", "@/lib/config", "@/lib/db", "@/lib/requests"],
+              group: [
+                "@/app",
+                "@/lib/config",
+                "@/lib/db",
+                "@/lib/memory",
+                "@/lib/requests",
+              ],
               message:
                 "Components get data and config as props from pages (src/app).",
             },

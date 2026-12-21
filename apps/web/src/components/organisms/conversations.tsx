@@ -3,6 +3,7 @@
 import type { UIMessage } from "ai";
 import { cn } from "cn";
 import { io } from "next/cache";
+import Link from "next/link";
 import { use, useCallback, useState, useSyncExternalStore } from "react";
 import { ConversationList } from "@/components/molecules/conversation-list";
 import { ConversationSelect } from "@/components/molecules/conversation-select";
@@ -75,12 +76,14 @@ export function Conversations({ className }: { className?: string }) {
   };
   return (
     <div className={cn("flex min-h-0 gap-6", className)}>
-      <aside className="hidden w-60 shrink-0 border-r py-6 pr-4 md:flex">
+      <aside className="hidden w-60 shrink-0 flex-col gap-4 border-r py-6 pr-4 md:flex">
         <ConversationList {...choice} />
+        <MemoryLink className="mt-auto px-2" />
       </aside>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <div className="pt-4 md:hidden">
+        <div className="grid gap-2 pt-4 md:hidden">
           <ConversationSelect {...choice} />
+          <MemoryLink />
         </div>
         {unsavedNote && (
           <p role="status" className="pt-4 text-sm text-destructive">
@@ -98,5 +101,20 @@ export function Conversations({ className }: { className?: string }) {
         />
       </div>
     </div>
+  );
+}
+
+// Where the visitor sees what WorkBot keeps about them, and forgets it.
+function MemoryLink({ className }: { className?: string }) {
+  return (
+    <Link
+      href="/settings"
+      className={cn(
+        "text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline",
+        className,
+      )}
+    >
+      What WorkBot remembers
+    </Link>
   );
 }
