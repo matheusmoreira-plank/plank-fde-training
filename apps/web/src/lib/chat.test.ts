@@ -586,6 +586,23 @@ describe("long conversations", () => {
     );
   });
 
+  test("stops the summary when the person leaves, as the reply", async () => {
+    const model = new MockLanguageModelV4({ doStream: [textStep("Friday.")] });
+    const smallModel = summarizer("A summary.");
+    const controller = new AbortController();
+
+    const result = await streamChat(history, {
+      model,
+      smallModel,
+      contextBudget: 400,
+      abortSignal: controller.signal,
+    });
+    if (!result.ok) throw new Error(result.error);
+    await result.response.text();
+
+    expect(smallModel.doGenerateCalls[0].abortSignal).toBe(controller.signal);
+  });
+
   test("a failed summary still gets a reply, from the messages that fit", async () => {
     const model = new MockLanguageModelV4({ doStream: [textStep("Friday.")] });
     const smallModel = new MockLanguageModelV4({

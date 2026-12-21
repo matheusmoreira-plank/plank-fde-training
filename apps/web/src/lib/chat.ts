@@ -250,7 +250,9 @@ export async function streamChat(
 
   const [memories, summary] = await Promise.all([
     visitor ? recall(visitor) : [],
-    smallModel && dropped.length > 0 ? recap(smallModel, dropped) : undefined,
+    smallModel && dropped.length > 0
+      ? recap(smallModel, dropped, options.abortSignal)
+      : undefined,
   ]);
   if (dropped.length > 0) {
     console.info(
@@ -350,10 +352,13 @@ function textOf(message: UIMessage | undefined): string {
 async function recap(
   model: LanguageModel,
   dropped: readonly UIMessage[],
+  abortSignal?: AbortSignal,
 ): Promise<string | undefined> {
   try {
-    return (await summarize(model, dropped)) || undefined;
+    return (await summarize(model, dropped, abortSignal)) || undefined;
   } catch (error) {
+    // A person who left the page stopped it; the reply stops as well.
+    if (abortSignal?.aborted) return undefined;
     console.error("WorkBot couldn't summarize the earlier messages:", error);
     return undefined;
   }

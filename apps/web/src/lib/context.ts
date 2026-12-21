@@ -129,12 +129,15 @@ Keep what the person asked for, told WorkBot and decided; names, numbers and dat
 export async function summarize(
   model: LanguageModel,
   dropped: readonly UIMessage[],
+  abortSignal?: AbortSignal,
 ): Promise<string> {
   const { text } = await generateText({
     model,
     instructions: SUMMARY_INSTRUCTIONS,
     prompt: transcriptOf(dropped),
     maxOutputTokens: 400,
+    // Leaving the page stops the summary as well as the reply.
+    abortSignal,
     // Nothing is stored at OpenAI, as with the chat itself.
     providerOptions: { openai: { store: false } },
   });
@@ -149,10 +152,14 @@ export async function compact(
   model: LanguageModel,
   messages: readonly UIMessage[],
   budget: number = CONTEXT_BUDGET,
+  abortSignal?: AbortSignal,
 ): Promise<Compacted> {
   const { kept, dropped } = fitContext(messages, budget);
   if (dropped.length === 0) return { messages: kept };
-  return { messages: kept, summary: await summarize(model, dropped) };
+  return {
+    messages: kept,
+    summary: await summarize(model, dropped, abortSignal),
+  };
 }
 
 // The note for the reply's instructions, which says the summary is a model's

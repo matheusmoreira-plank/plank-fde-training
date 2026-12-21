@@ -163,6 +163,20 @@ describe("compact", () => {
     expect(prompt).toContain("under 150 words");
   });
 
+  test("passes the request's abort signal to the summary", async () => {
+    const model = summarizer("A summary.");
+    const controller = new AbortController();
+
+    await compact(
+      model,
+      [...turn(1), ...turn(2), ...turn(3), ...turn(4)],
+      450,
+      controller.signal,
+    );
+
+    expect(model.doGenerateCalls[0].abortSignal).toBe(controller.signal);
+  });
+
   test("calls no model for a history within the budget", async () => {
     const model = summarizer("unused");
 
