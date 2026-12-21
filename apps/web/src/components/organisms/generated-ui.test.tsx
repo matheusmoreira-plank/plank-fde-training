@@ -1,10 +1,11 @@
 import type { Spec } from "@json-render/core";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   changedState,
   chartPoints,
   GeneratedUI,
+  handlers,
   numericColumns,
   registry,
 } from "@/components/organisms/generated-ui";
@@ -206,5 +207,101 @@ describe("changedState", () => {
       "/a~1b": 1,
       "/c~0d": 2,
     });
+  });
+});
+
+describe("submit_request", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  // The action's handler over a plain state object, as the page's store
+  // would hold it, and the outcomes it wrote, in order.
+  function page(state: Record<string, unknown>) {
+    const written: unknown[] = [];
+    const run = handlers(
+      () => (update) => {
+        state = update(state);
+        written.push(state.submission);
+      },
+      () => state,
+    ).submit_request;
+    return { run, written, state: () => state };
+  }
+
+  function stubFetch() {
+    const post = vi.fn(async (_url: string, init?: RequestInit) => {
+      const input = JSON.parse(String(init?.body));
+      return Response.json(
+        {
+          request: {
+            ...input,
+            id: "8f1c2a4e-5b6d-4e7f-9a0b-1c2d3e4f5a6b",
+            status: "open",
+            createdAt: "2026-12-21T15:00:00.000Z",
+          },
+        },
+        { status: 201 },
+      );
+    });
+    vi.stubGlobal("fetch", post);
+    return post;
+  }
+
+  test("files the form's values and writes the outcome to /submission", async () => {
+    const post = stubFetch();
+    const { run, written } = page({});
+
+    await run({
+      title: "Second monitor",
+      details: "For the people partner",
+      team: "people",
+      priority: "normal",
+    });
+
+    expect(JSON.parse(String(post.mock.calls[0][1]?.body))).toEqual({
+      title: "Second monitor",
+      details: "For the people partner",
+      team: "people",
+      priority: "normal",
+    });
+    expect(written).toEqual([
+      { status: "filing", message: "Filing the request…" },
+      {
+        status: "filed",
+        message:
+          'Filed "Second monitor" for People. It\'s on the requests list.',
+        requestId: "8f1c2a4e-5b6d-4e7f-9a0b-1c2d3e4f5a6b",
+      },
+    ]);
+  });
+
+  test("reads a field the model left out of the params from /form", async () => {
+    const post = stubFetch();
+    const { run } = page({ form: { title: "VPN access", team: "it" } });
+
+    await run({ title: null, details: null, team: null, priority: null });
+
+    expect(JSON.parse(String(post.mock.calls[0][1]?.body))).toMatchObject({
+      title: "VPN access",
+      team: "it",
+    });
+  });
+
+  test("ignores a second press while the first is filing", async () => {
+    const post = stubFetch();
+    const { run, written } = page({
+      submission: { status: "filing", message: "Filing the request…" },
+    });
+
+    await run({
+      title: "VPN access",
+      details: null,
+      team: "it",
+      priority: null,
+    });
+
+    expect(post).not.toHaveBeenCalled();
+    expect(written).toEqual([]);
   });
 });

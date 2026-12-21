@@ -225,7 +225,7 @@ export const catalog = defineCatalog(schema, {
         team: z.enum(TEAMS).nullable(),
         priority: z.enum(PRIORITIES).nullable(),
       }),
-      description: `Files a WorkBot request from a form, so it appears on /requests. Pass each param as { "$state": "/form/<field>" } from the form's fields. team is one of ${TEAMS.join(", ")}, and priority is one of ${PRIORITIES.join(", ")}. The outcome is written to /submission as { status, message }, where status is "filed", "invalid" or "failed", so an Alert with a visible condition on /submission/status can show it.`,
+      description: `Files a WorkBot request from a form, so it appears on /requests. Pass each param as { "$state": "/form/<field>" } from the form's fields. team is one of ${TEAMS.join(", ")}, and priority is one of ${PRIORITIES.join(", ")}. The outcome is written to /submission as { status, message }, where status is "filing" while it's sent, then "filed", "invalid" or "failed", so an Alert with a visible condition on /submission/status can show /submission/message.`,
     },
   },
 });
