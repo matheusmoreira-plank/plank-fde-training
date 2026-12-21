@@ -82,7 +82,10 @@ there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
   `src/lib/context.ts`, run on `chatModel({ size: "small" })`, the
   provider's `small` model. Agents run on the loop in `src/lib/agent.ts`, which
   declares the tools to the AI SDK without `execute` and runs each call
-  through `runTool` itself, within limits. Prices live on each provider's model list and nowhere
+  through `runTool` itself, within limits. The reply pipeline in
+  `src/lib/explainer.ts` runs on the Claude Agent SDK instead, with its
+  subagents, guardrails as hooks, and the knowledge tools served over an
+  in-process MCP server. Prices live on each provider's model list and nowhere
   else, and WorkBot's system prompt lives in `src/lib/system-prompt.ts`, as
   prose with no logic around it. The page builder's instructions are the
   catalog's own prompt (`src/lib/catalog.ts`) followed by the rules in
