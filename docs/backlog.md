@@ -1,8 +1,8 @@
 # WorkBot backlog
 
 The copy of the Linear backlog that Claude Code reads by path. The team key is
-`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-48 are the
-features of Days 3 to 11. Sizes: **S** is under an hour, **M** is 2 to 4
+`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-52 are the
+features of Days 3 to 12. Sizes: **S** is under an hour, **M** is 2 to 4
 hours. "Screen" marks a ticket whose Figma frame belongs on the Linear issue.
 
 Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
@@ -57,6 +57,10 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-46 | Limits on steps, cost and time       | S    |        | 11  | Done   |
 | WB-47 | The investigation agent              | M    |        | 11  | Done   |
 | WB-48 | Investigate from the terminal        | S    |        | 11  | Done   |
+| WB-49 | Share the knowledge tools            | S    |        | 12  | Todo   |
+| WB-50 | The intake workflow                  | M    |        | 12  | Todo   |
+| WB-51 | Reply agents, hooks and guardrails   | M    |        | 12  | Todo   |
+| WB-52 | Run and test the reply pipeline      | M    |        | 12  | Todo   |
 
 ## Acceptance criteria
 
@@ -496,3 +500,41 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 - A live test on the small model asks whether a support agent can approve a
   $250 refund alone, within 10 steps, $0.10 and 150 seconds, and expects a
   report that cites the refunds policy's limit.
+
+### WB-49 Share the knowledge tools
+
+- `src/lib/knowledge-tools.ts` holds `searchKnowledgeBase` and `readPolicy`,
+  and the investigation agent imports them instead of defining them.
+- A tool's input is a Zod object schema, whose `.shape` the Agent SDK takes.
+- `pnpm test` passes unchanged.
+
+### WB-50 The intake workflow
+
+- `src/lib/intake.ts` is a plain function of 2 fixed steps: `triage(message,
+model)` has the small model fill a Triage (title, body, team, priority)
+  whose field descriptions hold the routing rules, and `intake()` parses it
+  through the request schema and creates the request.
+- `POST /api/intake` takes `{ message }`, 10 to 10,000 characters, answers 201
+  with the request, and records `request_submitted` with `channel: "api"`.
+- A message written like an email becomes a request on `/requests`, its title
+  under 120 characters and naming the issue, with a team and a priority.
+
+### WB-51 Reply agents, hooks and guardrails
+
+- `src/lib/explainer.ts` serves the knowledge tools to the Claude Agent SDK
+  over an in-process MCP server, and defines 3 subagents: a researcher on
+  Haiku with the tools, and a writer and a safety editor on Sonnet with none.
+- The orchestrator's prompt runs researcher → writer → editor, back to the
+  writer on REVISE at most twice, and ends APPROVED or NOT APPROVED.
+- Hooks: `foreground` runs each subagent in the foreground, `guardrail`
+  blocks an unsourced fact or a REVISE without numbered edits, and `record`
+  traces every tool call and handoff. Tests call the hooks directly.
+
+### WB-52 Run and test the reply pipeline
+
+- `explain(question, on, run, model?)` returns `{ approved, reply, trace,
+cost, turns }`, and `pnpm explain "<question>"` prints the trace as it
+  happens, then the reply.
+- Tests with a scripted run cover an approved reply, one not approved and an
+  error; a live test runs the pipeline on Haiku and checks the handoff order
+  and the policy's figure in the reply.
