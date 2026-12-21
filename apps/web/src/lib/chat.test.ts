@@ -311,6 +311,49 @@ describe("streamChat", () => {
     expect(model.doStreamCalls).toHaveLength(0);
   });
 
+  test("goes on with a saved conversation that called a tool the web chat no longer has", async () => {
+    const model = new MockLanguageModelV4({ doStream: [textStep("Noted.")] });
+    const saved = [
+      {
+        id: "m1",
+        role: "user",
+        parts: [
+          { type: "text", text: "Remember that I'm on the finance team." },
+        ],
+      },
+      {
+        id: "m2",
+        role: "assistant",
+        parts: [
+          {
+            type: "tool-save_note",
+            toolCallId: "call-1",
+            state: "output-available",
+            input: { title: "", body: "On the finance team." },
+            output: "Saved note 1.",
+          },
+          { type: "text", text: "I'll remember that." },
+        ],
+      },
+      {
+        id: "m3",
+        role: "user",
+        parts: [{ type: "text", text: "Thanks!" }],
+      },
+    ];
+
+    const result = await streamChat(saved, { model });
+    if (!result.ok) throw new Error(result.error);
+    await result.response.text();
+
+    const prompt = JSON.stringify(model.doStreamCalls[0].prompt);
+    expect(prompt).toContain("I'll remember that.");
+    expect(prompt).not.toContain("save_note");
+    expect(
+      model.doStreamCalls[0].tools?.map((entry) => entry.name),
+    ).not.toContain("save_note");
+  });
+
   test("answers 503 when the provider has no key", async () => {
     // config reads the environment when it is imported, so the modules are
     // imported again after the key is cleared.

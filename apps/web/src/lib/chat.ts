@@ -33,7 +33,7 @@ import type { Memory } from "@/lib/memory-model";
 import { MAX_ROUNDS, type ProviderName, providers } from "@/lib/providers";
 import { SYSTEM_PROMPT } from "@/lib/system-prompt";
 import { runTool, type Tool } from "@/lib/tool";
-import { customerTools } from "@/lib/tools";
+import { customerTools, employeeTools } from "@/lib/tools";
 
 // The web chat runs on the AI SDK, which carries a model's stream from the
 // route handler to the browser for either provider. The terminal keeps the
@@ -144,14 +144,47 @@ function describeInvalid(error: Error): string {
     .join("; ");
 }
 
+// A part's tool name, or undefined for a part that isn't a tool call.
+function toolNameOf(part: UIMessage["parts"][number]): string | undefined {
+  if (part.type === "dynamic-tool") return part.toolName;
+  if (part.type.startsWith("tool-")) return part.type.slice("tool-".length);
+  return undefined;
+}
+
+// A conversation saved in the browser can hold a call to one of WorkBot's own
+// tools that this chat no longer has, such as save_note from before the web
+// chat lost it. Those calls are left out of what the model reads, so the
+// conversation goes on, and the tool stays out of reach. A tool WorkBot never
+// had is still refused.
+function withoutRetiredTools(
+  messages: UIMessage[],
+  tools: ToolSet,
+): UIMessage[] {
+  // Every name WorkBot has used, web_search included, whatever the keys.
+  const retired = new Set(
+    employeeTools("any-key")
+      .map((entry) => entry.name)
+      .filter((name) => !Object.hasOwn(tools, name)),
+  );
+  if (retired.size === 0) return messages;
+  return messages
+    .map((message) => ({
+      ...message,
+      parts: message.parts.filter((part) => {
+        const name = toolNameOf(part);
+        return name === undefined || !retired.has(name);
+      }),
+    }))
+    .filter((message) => message.parts.length > 0);
+}
+
 // The tools the messages' tool parts name that aren't in the set. The SDK's
 // validation checks the parts of known tools only.
 function unknownTools(messages: UIMessage[], tools: ToolSet): string[] {
   const names = messages.flatMap((message) =>
     message.parts.flatMap((part) => {
-      if (part.type === "dynamic-tool") return [part.toolName];
-      if (part.type.startsWith("tool-")) return [part.type.slice(5)];
-      return [];
+      const name = toolNameOf(part);
+      return name === undefined ? [] : [name];
     }),
   );
   return [...new Set(names)].filter((name) => !Object.hasOwn(tools, name));
@@ -196,7 +229,8 @@ export async function streamChat(
       error: `The messages aren't valid: ${describeInvalid(validated.error)}`,
     };
   }
-  const unknown = unknownTools(validated.data, tools);
+  const conversation = withoutRetiredTools(validated.data, tools);
+  const unknown = unknownTools(conversation, tools);
   if (unknown.length > 0) {
     return {
       ok: false,
@@ -209,7 +243,7 @@ export async function streamChat(
   // message and as many recent ones as fit go to the model, and the small
   // model summarizes the rest below.
   const { kept, dropped } = fitContext(
-    validated.data,
+    conversation,
     options.contextBudget ?? config.chat.contextBudget ?? CONTEXT_BUDGET,
   );
 
