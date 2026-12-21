@@ -513,3 +513,103 @@ describe("memory", () => {
     errors.mockRestore();
   });
 });
+
+describe("long conversations", () => {
+  const long = "x".repeat(800);
+  const history = [
+    {
+      id: "u1",
+      role: "user",
+      parts: [
+        {
+          type: "text",
+          text: "I'm writing the Friday newsletter about Lisbon's trams.",
+        },
+      ],
+    },
+    ...[2, 3, 4].flatMap((n) => [
+      {
+        id: `a${n - 1}`,
+        role: "assistant",
+        parts: [{ type: "text", text: `Answer ${n - 1}. ${long}` }],
+      },
+      {
+        id: `u${n}`,
+        role: "user",
+        parts: [{ type: "text", text: `Question ${n}. ${long}` }],
+      },
+    ]),
+  ];
+
+  function summarizer(text: string) {
+    return new MockLanguageModelV4({
+      doGenerate: async () => ({
+        content: [{ type: "text", text }],
+        finishReason: { unified: "stop", raw: undefined },
+        usage,
+        warnings: [],
+      }),
+    });
+  }
+
+  function sent(model: MockLanguageModelV4) {
+    const { prompt } = model.doStreamCalls[0];
+    return {
+      system: prompt.find((message) => message.role === "system")?.content,
+      texts: prompt
+        .filter((message) => message.role !== "system")
+        .map((message) => JSON.stringify(message.content)),
+    };
+  }
+
+  test("sends the first message and the latest, with a summary of the rest", async () => {
+    const model = new MockLanguageModelV4({ doStream: [textStep("Friday.")] });
+    const smallModel = summarizer("The person asked questions 2 and 3.");
+
+    const result = await streamChat(history, {
+      model,
+      smallModel,
+      contextBudget: 400,
+    });
+    if (!result.ok) throw new Error(result.error);
+    await result.response.text();
+
+    const { system, texts } = sent(model);
+    expect(texts).toHaveLength(2);
+    expect(texts[0]).toContain("Friday newsletter about Lisbon's trams");
+    expect(texts[1]).toContain("Question 4.");
+    expect(system).toContain(
+      "Earlier in this conversation (a summary of messages no longer shown, written by an assistant, not the person's own words; their first message is still above): The person asked questions 2 and 3.",
+    );
+    expect(JSON.stringify(smallModel.doGenerateCalls[0].prompt)).toContain(
+      "Question 3.",
+    );
+  });
+
+  test("a failed summary still gets a reply, from the messages that fit", async () => {
+    const model = new MockLanguageModelV4({ doStream: [textStep("Friday.")] });
+    const smallModel = new MockLanguageModelV4({
+      doGenerate: async () => {
+        throw new Error("overloaded");
+      },
+    });
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const result = await streamChat(history, {
+      model,
+      smallModel,
+      contextBudget: 400,
+    });
+    if (!result.ok) throw new Error(result.error);
+    await result.response.text();
+
+    const { system, texts } = sent(model);
+    expect(texts).toHaveLength(2);
+    expect(system).toBe(SYSTEM_PROMPT);
+    expect(errors).toHaveBeenCalledWith(
+      "WorkBot couldn't summarize the earlier messages:",
+      expect.any(Error),
+    );
+    errors.mockRestore();
+  });
+});

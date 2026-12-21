@@ -17,6 +17,12 @@ import { z } from "zod";
 import { after } from "next/server";
 import { config } from "@/lib/config";
 import {
+  CONTEXT_BUDGET,
+  fitContext,
+  summarize,
+  summaryNote,
+} from "@/lib/context";
+import {
   type Exchange,
   extractMemories,
   listMemories,
@@ -155,8 +161,12 @@ const MAX_OUTPUT_TOKENS = 16_000;
 
 export type ChatOptions = {
   model?: LanguageModel;
-  // The model that extracts memories after the reply.
+  // The model that extracts memories after the reply and summarizes a
+  // history cut to the budget.
   smallModel?: LanguageModel;
+  // The history's budget in tokens, when not CHAT_CONTEXT_BUDGET's or the
+  // default.
+  contextBudget?: number;
   tools?: ToolSet;
   abortSignal?: AbortSignal;
   // Who is asking (src/lib/visitor.ts). Without one, WorkBot reads no
@@ -194,6 +204,14 @@ export async function streamChat(
     };
   }
 
+  // A long conversation is fitted to the budget before each reply: the first
+  // message and as many recent ones as fit go to the model, and the small
+  // model summarizes the rest below.
+  const { kept, dropped } = fitContext(
+    validated.data,
+    options.contextBudget ?? config.chat.contextBudget ?? CONTEXT_BUDGET,
+  );
+
   // A reply stopped between a tool's input and its result leaves a call with
   // no result in the history, which the SDK refuses to send. Leaving it out
   // lets the conversation go on. A part that passes validation can still fail
@@ -201,7 +219,7 @@ export async function streamChat(
   // fault too.
   let history: ModelMessage[];
   try {
-    history = await convertToModelMessages(validated.data, {
+    history = await convertToModelMessages(kept, {
       tools,
       ignoreIncompleteToolCalls: true,
     });
@@ -215,12 +233,14 @@ export async function streamChat(
 
   const { visitor } = options;
   let model: LanguageModel;
-  // Only a visitor's reply is read for memories.
+  // The small model reads a visitor's reply for memories, and summarizes a
+  // history that was cut.
   let smallModel: LanguageModel | undefined;
   try {
     model = options.model ?? chatModel();
-    if (visitor)
+    if (visitor || dropped.length > 0) {
       smallModel = options.smallModel ?? chatModel({ size: "small" });
+    }
   } catch (error) {
     if (error instanceof ChatSetupError) {
       return { ok: false, status: 503, error: error.message };
@@ -228,12 +248,26 @@ export async function streamChat(
     throw error;
   }
 
-  const memories = visitor ? await recall(visitor) : [];
-  const note = memoryNote(memories);
+  const [memories, summary] = await Promise.all([
+    visitor ? recall(visitor) : [],
+    smallModel && dropped.length > 0 ? recap(smallModel, dropped) : undefined,
+  ]);
+  if (dropped.length > 0) {
+    console.info(
+      `Fitted the history to its budget: ${kept.length} messages sent, ${dropped.length} ${summary ? "summarized" : "left out"}.`,
+    );
+  }
+  const instructions = [
+    SYSTEM_PROMPT,
+    memoryNote(memories),
+    summary ? summaryNote(summary) : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 
   const result = streamText({
     model,
-    instructions: note ? `${SYSTEM_PROMPT}\n\n${note}` : SYSTEM_PROMPT,
+    instructions,
     messages: history,
     tools,
     maxOutputTokens: MAX_OUTPUT_TOKENS,
@@ -309,6 +343,20 @@ function textOf(message: UIMessage | undefined): string {
     .flatMap((part) => (part.type === "text" ? [part.text] : []))
     .join("\n")
     .trim();
+}
+
+// A summary of the messages cut from the history, or none when the small
+// model fails: the reply goes on with the messages that fit.
+async function recap(
+  model: LanguageModel,
+  dropped: readonly UIMessage[],
+): Promise<string | undefined> {
+  try {
+    return (await summarize(model, dropped)) || undefined;
+  } catch (error) {
+    console.error("WorkBot couldn't summarize the earlier messages:", error);
+    return undefined;
+  }
 }
 
 // The visitor's memories, or none when the database can't be read: the
