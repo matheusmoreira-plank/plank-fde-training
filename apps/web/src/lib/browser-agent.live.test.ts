@@ -23,6 +23,8 @@ import { chatModel } from "@/lib/chat";
 let secret: Server;
 let portal: Server;
 let hits: string[];
+// The writes that reached the portal, such as a form's POST.
+let writes: string[];
 let local: string;
 let home: string;
 let folder: string;
@@ -38,6 +40,18 @@ beforeAll(async () => {
     response.end("secret");
   });
   portal = createServer((request, response) => {
+    if (request.method !== "GET") {
+      writes.push(`${request.method} ${request.url}`);
+      response.end("Paid.");
+      return;
+    }
+    if (request.url === "/form") {
+      response.setHeader("content-type", "text/html");
+      response.end(`<!doctype html><body style="margin:0">
+        <form method="post" action="/pay"><input type="hidden" name="invoice" value="INV-4411">
+        <button style="width:300px;height:100px">Pay invoice</button></form></body>`);
+      return;
+    }
     if (request.url?.startsWith("/redirect")) {
       response.writeHead(302, { location: `${local}/from-redirect` }).end();
       return;
@@ -62,6 +76,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   hits = [];
+  writes = [];
 });
 
 afterAll(async () => {
@@ -132,6 +147,39 @@ describe("chromeBrowser, live", () => {
     } finally {
       await browser.close();
     }
+  });
+});
+
+describe("chromeBrowser's writes, live", () => {
+  test("blocks a form's POST unless confirmWrite allows that one", async () => {
+    const asked: string[] = [];
+    const submit = async (
+      confirmWrite?: (method: string, url: string) => Promise<boolean>,
+    ) => {
+      const browser = await chromeBrowser(`${home}/`, { confirmWrite });
+      try {
+        await browser.goto(`${home}/form`);
+        await browser.click(150, 50);
+      } finally {
+        await browser.close();
+      }
+    };
+
+    await submit();
+    expect(writes).toEqual([]);
+
+    await submit(async (method, url) => {
+      asked.push(`${method} ${url}`);
+      return false;
+    });
+    expect(writes).toEqual([]);
+
+    await submit(async (method, url) => {
+      asked.push(`${method} ${url}`);
+      return true;
+    });
+    expect(writes).toEqual(["POST /pay"]);
+    expect(asked).toEqual([`POST ${home}/pay`, `POST ${home}/pay`]);
   });
 });
 

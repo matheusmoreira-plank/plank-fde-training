@@ -53,10 +53,26 @@ async function settle(page: Page): Promise<void> {
 // around the proxy. Dialogs are dismissed as they appear, since one would
 // block every later action. The agent works in the newest open page: a
 // popup when one opens, and the page under it when the popup closes.
+//
+// The browser only reads, unless the caller says otherwise. A click the
+// model chose can submit a form that pays, deletes or sends something, and
+// AGENTS.md asks for a confirmation step before anything changes outside
+// WorkBot. So a request that could change something, any method but GET,
+// HEAD and OPTIONS, and any WebSocket, is blocked, unless confirmWrite is
+// given and allows that one request.
+export type ConfirmWrite = (method: string, url: string) => Promise<boolean>;
+
+const READS = new Set(["GET", "HEAD", "OPTIONS"]);
+
 export async function chromeBrowser(
   start: string,
-  options: { headless?: boolean; resolve?: Resolve } = {},
+  options: {
+    headless?: boolean;
+    resolve?: Resolve;
+    confirmWrite?: ConfirmWrite;
+  } = {},
 ): Promise<Browser> {
+  const confirm = options.confirmWrite ?? (async () => false);
   const allowed = bounds(start, options.resolve);
   const proxy = await boundary(start, { resolve: options.resolve });
   let browser: PlaywrightBrowser | undefined;
@@ -74,12 +90,23 @@ export async function chromeBrowser(
       acceptDownloads: false,
     });
     await context.route("**/*", async (route) => {
-      if (await allowed(route.request().url())) await route.continue();
+      const request = route.request();
+      const permitted =
+        (await allowed(request.url())) &&
+        (READS.has(request.method()) ||
+          (await confirm(request.method(), request.url())));
+      if (permitted) await route.continue();
       else await route.abort("blockedbyclient");
     });
     await context.routeWebSocket(/.*/, async (socket) => {
-      if (await allowed(socket.url())) socket.connectToServer();
-      else await socket.close({ code: 1008, reason: "Outside the bounds" });
+      if (
+        (await allowed(socket.url())) &&
+        (await confirm("WEBSOCKET", socket.url()))
+      ) {
+        socket.connectToServer();
+      } else {
+        await socket.close({ code: 1008, reason: "Blocked by the browser" });
+      }
     });
   } catch (error) {
     await browser?.close();

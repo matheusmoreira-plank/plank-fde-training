@@ -30,9 +30,11 @@ Run from the repo root (pnpm workspace, pnpm only):
 - `pnpm scrape <url> [--pages n]`: read a supplier's page, or a listing of
   them, and print a record for each supplier as JSON
   (`apps/web/cli/scrape.ts`), following the next link with `--pages`
-- `pnpm browse --start <url> "<task>" [--steps n]`: a browser agent on the
-  machine's Chrome (`apps/web/cli/browse.ts`), kept to the start site and
-  public addresses, which prints each action with its reason. The start can
+- `pnpm browse --start <url> "<task>" [--steps n] [--allow-writes]`: a
+  browser agent on the machine's Chrome (`apps/web/cli/browse.ts`), kept to
+  the start site and public addresses, which prints each action with its
+  reason. It only reads; with `--allow-writes`, it asks here before each
+  request that could change something, such as a form's POST. The start can
   be a file path read from `apps/web`, such as the legacy invoice portal in
   `src/lib/fixtures/legacy-portal.html`
 - `pnpm lint`: ESLint, zero warnings; also enforces the atomic layers and
