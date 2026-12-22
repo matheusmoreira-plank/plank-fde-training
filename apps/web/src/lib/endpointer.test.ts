@@ -78,6 +78,18 @@ describe("endpointer", () => {
     expect(send).toHaveBeenCalledExactlyOnceWith("The printer jams.");
   });
 
+  test("sends a turn at once when it reaches the length limit, cut at a word", () => {
+    const send = vi.fn();
+    const turn = endpointer(send, 1_000, 5_000, 20);
+
+    turn.final("The printer jams on");
+    expect(send).not.toHaveBeenCalled();
+    turn.final("every single page.");
+
+    expect(send).toHaveBeenCalledExactlyOnceWith("The printer jams on");
+    expect(turn.held()).toBe("");
+  });
+
   test("sends what it holds at once on flush, and drops it on cancel", () => {
     const send = vi.fn();
     const turn = endpointer(send, 1_000);

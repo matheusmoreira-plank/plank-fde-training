@@ -11,6 +11,16 @@
 
 export const ENDPOINT_MS = 1_200;
 export const UNSETTLED_MS = 5_000;
+// The longest turn /api/voice takes. A turn that reaches it is sent at once,
+// cut at a word.
+export const MAX_TURN = 2_000;
+
+function cap(text: string, limit: number): string {
+  if (text.length <= limit) return text;
+  const cut = text.slice(0, limit);
+  const space = cut.lastIndexOf(" ");
+  return space > 0 ? cut.slice(0, space) : cut;
+}
 
 export type Endpointer = {
   // A final result: held, and the wait starts again.
@@ -29,6 +39,7 @@ export function endpointer(
   send: (text: string) => void,
   wait = ENDPOINT_MS,
   unsettled = UNSETTLED_MS,
+  limit = MAX_TURN,
 ): Endpointer {
   let words = "";
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -36,7 +47,7 @@ export function endpointer(
   const flush = () => {
     clearTimeout(timer);
     timer = undefined;
-    const text = words;
+    const text = cap(words, limit);
     words = "";
     if (text) send(text);
   };
@@ -47,8 +58,9 @@ export function endpointer(
 
   return {
     final(text) {
-      words = `${words} ${text}`.trim();
-      restart(wait);
+      words = `${words} ${text.trim()}`.trim();
+      if (words.length >= limit) flush();
+      else restart(wait);
     },
     speaking() {
       if (words) restart(unsettled);
