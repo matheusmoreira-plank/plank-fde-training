@@ -4,8 +4,13 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   // A recording reaches attachRecording through a Server Action, whose body
-  // is 1 MB by default.
-  experimental: { serverActions: { bodySizeLimit: "50mb" } },
+  // is 1 MB by default. src/proxy.ts runs before every page, so Next.js also
+  // buffers the body for it, up to 10 MB by default, which would cut a larger
+  // recording short; both get room for 50 MB and the form's own bytes.
+  experimental: {
+    serverActions: { bodySizeLimit: "55mb" },
+    proxyClientMaxBodySize: "55mb",
+  },
   // ffmpeg-static finds its binary beside its own file, so it runs from
   // node_modules rather than a bundle. The binary isn't imported, so it's
   // traced into the request page's function by hand, for its recordings.
