@@ -1,0 +1,15 @@
+From: Rui Matos <rui.matos@workbot.example>
+To: Porto staff <porto-staff@workbot.example>
+Date: Tue, 22 Dec 2026 15:40:00 +0000
+Subject: FYI: Porto office closes at 14:00 on 31 December
+
+Hi all,
+
+Just so you know, the Porto office will close at 14:00 on Thursday 31
+December for the end of the year. The heating and the badge readers go off
+at 14:30.
+
+There's nothing you need to do. Enjoy the holidays!
+
+Rui Matos
+Facilities, Porto

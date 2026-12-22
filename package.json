@@ -20,7 +20,8 @@
     "scrape": "pnpm --silent --filter web scrape",
     "browse": "pnpm --silent --filter web browse",
     "video": "pnpm --silent --filter web video",
-    "extract": "pnpm --silent --filter web extract"
+    "extract": "pnpm --silent --filter web extract",
+    "extract:eval": "pnpm --silent --filter web extract:eval"
   },
   "packageManager": "pnpm@12.5.1",
   "devDependencies": {
