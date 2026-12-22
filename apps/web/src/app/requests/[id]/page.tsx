@@ -4,10 +4,16 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Button } from "@/components/atoms/button";
 import { RequestDetail } from "@/components/organisms/request-detail";
+import { RequestResearch } from "@/components/organisms/request-research";
 import { StatusActions } from "@/components/organisms/status-actions";
 import { trackView } from "@/lib/analytics";
+import { latestReport } from "@/lib/reports";
 import { getRequest } from "@/lib/requests";
-import { setStatus } from "@/app/requests/[id]/actions";
+import { investigateRequest, setStatus } from "@/app/requests/[id]/actions";
+
+// The time limit for the page's Server Actions too: Investigate runs the
+// research analyst, which takes up to a few minutes.
+export const maxDuration = 300;
 
 export async function generateMetadata({
   params,
@@ -41,7 +47,11 @@ export default function RequestPage({ params }: PageProps<"/requests/[id]">) {
 async function Request({
   params,
 }: Pick<PageProps<"/requests/[id]">, "params">) {
-  const request = await getRequest((await params).id);
+  const { id } = await params;
+  const [request, report] = await Promise.all([
+    getRequest(id),
+    latestReport(id),
+  ]);
   if (!request) notFound();
   await trackView("request_viewed", {
     requestId: request.id,
@@ -55,6 +65,10 @@ async function Request({
         id={request.id}
         status={request.status}
         action={setStatus}
+      />
+      <RequestResearch
+        report={report}
+        action={investigateRequest.bind(null, request.id)}
       />
     </>
   );
