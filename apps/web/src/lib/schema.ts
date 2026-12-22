@@ -70,4 +70,16 @@ export const schema: readonly string[] = [
     unique (path, position)
   )`,
   `create index if not exists chunks_search on chunks using gin (search)`,
+  // The research analyst's reports on a request (src/lib/reports.ts): the
+  // report, the findings it rests on, each with its source, and what the run
+  // cost. A request's reports go with it.
+  `create table if not exists reports (
+    id uuid primary key default gen_random_uuid(),
+    seq bigint generated always as identity,
+    request_id uuid not null references requests (id) on delete cascade,
+    report text not null,
+    findings jsonb not null,
+    dollars double precision not null check (dollars >= 0),
+    created_at timestamptz not null default now()
+  )`,
 ];
