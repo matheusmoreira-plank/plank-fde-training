@@ -17,6 +17,7 @@ import {
   frameInterval,
   pngWidth,
   splitPngs,
+  stamp,
   summarize,
   summaryBudget,
 } from "@/lib/video";
@@ -313,6 +314,40 @@ describe("summarize and askRecording", () => {
     expect(prompt).toContain("The question: When does the typing start?");
   });
 
+  test("shows time as m:ss, and with tenths where a frame falls between seconds", () => {
+    expect([0, 9.6, 75, 600].map(clock)).toEqual([
+      "0:00",
+      "0:10",
+      "1:15",
+      "10:00",
+    ]);
+    expect([0, 0.5, 1, 75.25].map(stamp)).toEqual([
+      "0:00",
+      "0:00.5",
+      "0:01",
+      "1:15.3",
+    ]);
+  });
+
+  test("keeps half-second frames apart in the notes and the timeline", async () => {
+    const model = new MockLanguageModelV4({
+      doGenerate: [
+        reply({ spans: [{ from: 0, to: 0.4, text: "A test pattern." }] }),
+      ],
+    });
+    const halves = [
+      { at: 0, text: "A test pattern." },
+      { at: 0.5, text: "The same pattern." },
+    ];
+
+    const timeline = await summarize(halves, model, { seconds: 0.4 });
+
+    expect(timeline).toBe("0:00-0:00.4: A test pattern.");
+    const prompt = JSON.stringify(model.doGenerateCalls[0].prompt);
+    expect(prompt).toContain("The recording ends at 0:00.4.");
+    expect(prompt).toContain("0:00.5 The same pattern.");
+  });
+
   test("gives the timeline room for a span per scene", async () => {
     const many = Array.from({ length: 90 }, (_, index) => ({
       at: index * 2,
@@ -326,14 +361,5 @@ describe("summarize and askRecording", () => {
 
     expect(model.doGenerateCalls[0].maxOutputTokens).toBe(summaryBudget(90));
     expect(summaryBudget(90)).toBeGreaterThanOrEqual(90 * 150);
-  });
-
-  test("shows time as m:ss", () => {
-    expect([0, 9.6, 75, 600].map(clock)).toEqual([
-      "0:00",
-      "0:10",
-      "1:15",
-      "10:00",
-    ]);
   });
 });

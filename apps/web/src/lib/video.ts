@@ -33,6 +33,15 @@ export function clock(seconds: number): string {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 }
 
+// m:ss, with tenths when the time falls between seconds, such as 0:00.5, so
+// frames taken every half second keep their own times.
+export function stamp(seconds: number): string {
+  const tenths = Math.max(0, Math.round(seconds * 10));
+  const whole = Math.floor(tenths / 10);
+  const minutes = `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+  return tenths % 10 ? `${minutes}.${tenths % 10}` : minutes;
+}
+
 // Runs ffmpeg and returns what it wrote to standard output and standard
 // error, whatever its exit code; `ok` says whether it exited with 0.
 function run(
@@ -185,7 +194,7 @@ export async function describeFrames(
               text: `${group.length} frames follow, each after its time. Describe each one, in order.`,
             },
             ...group.flatMap((frame) => [
-              { type: "text" as const, text: `Frame at ${clock(frame.at)}:` },
+              { type: "text" as const, text: `Frame at ${stamp(frame.at)}:` },
               {
                 type: "file" as const,
                 mediaType: "image/png",
@@ -216,7 +225,7 @@ export async function describeFrames(
 
 function notes(scenes: readonly Scene[]): string {
   return scenes
-    .map((scene) => `${clock(scene.at)} ${scene.text || "(no description)"}`)
+    .map((scene) => `${stamp(scene.at)} ${scene.text || "(no description)"}`)
     .join("\n");
 }
 
@@ -240,7 +249,7 @@ export async function summarize(
   const { output } = await generateText({
     model,
     instructions: SUMMARIZE_INSTRUCTIONS,
-    prompt: `The recording ends at ${clock(end)}. Its frame notes:\n${notes(scenes)}`,
+    prompt: `The recording ends at ${stamp(end)}. Its frame notes:\n${notes(scenes)}`,
     output: Output.object({
       schema: z.object({
         spans: z.array(
@@ -256,7 +265,7 @@ export async function summarize(
     providerOptions: { openai: { store: false } },
   });
   return output.spans
-    .map((span) => `${clock(span.from)}-${clock(span.to)}: ${span.text.trim()}`)
+    .map((span) => `${stamp(span.from)}-${stamp(span.to)}: ${span.text.trim()}`)
     .join("\n");
 }
 
