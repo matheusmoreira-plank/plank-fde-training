@@ -1,0 +1,21 @@
+From: Dana Ortiz <dana.ortiz@lisbonclinic.example>
+To: support@workbot.example
+Cc: orders@workbot.example
+Date: Mon, 21 Dec 2026 09:12:00 +0000
+Subject: Order 58214 arrived damaged, need replacements by Wednesday
+
+Hello,
+
+Our order 58214 arrived this morning, and 2 of the 6 monitors have cracked
+screens. One side of the box was crushed, so it looks like they were damaged
+in transit.
+
+We open the new consultation rooms on Wednesday 23 December and need all 6
+monitors working by then. Please send 2 replacement monitors before Tuesday,
+and tell me whether you need the damaged ones back.
+
+Photos of the screens and the box are attached.
+
+Thanks,
+Dana Ortiz
+Office manager, Lisbon Clinic
