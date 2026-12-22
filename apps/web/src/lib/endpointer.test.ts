@@ -47,6 +47,37 @@ describe("endpointer", () => {
     );
   });
 
+  test("waits for a segment in progress to settle, however long it takes", () => {
+    const send = vi.fn();
+    const turn = endpointer(send, 1_000, 5_000);
+
+    turn.final("The printer on the 2nd floor jams.");
+    vi.advanceTimersByTime(500);
+    turn.speaking();
+    // The recognizer is slow to settle what the caller says next.
+    vi.advanceTimersByTime(3_000);
+    expect(send).not.toHaveBeenCalled();
+    turn.final("It's in Lisbon.");
+    vi.advanceTimersByTime(1_000);
+
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      "The printer on the 2nd floor jams. It's in Lisbon.",
+    );
+  });
+
+  test("sends a held turn whose next segment never settles, after the longer limit", () => {
+    const send = vi.fn();
+    const turn = endpointer(send, 1_000, 5_000);
+
+    turn.final("The printer jams.");
+    turn.speaking();
+    vi.advanceTimersByTime(4_999);
+    expect(send).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+
+    expect(send).toHaveBeenCalledExactlyOnceWith("The printer jams.");
+  });
+
   test("sends what it holds at once on flush, and drops it on cancel", () => {
     const send = vi.fn();
     const turn = endpointer(send, 1_000);
