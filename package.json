@@ -18,7 +18,8 @@
     "knowledge:index": "pnpm --silent --filter web knowledge:index",
     "compare:retrieval": "pnpm --silent --filter web compare:retrieval",
     "scrape": "pnpm --silent --filter web scrape",
-    "browse": "pnpm --silent --filter web browse"
+    "browse": "pnpm --silent --filter web browse",
+    "video": "pnpm --silent --filter web video"
   },
   "packageManager": "pnpm@12.5.1",
   "devDependencies": {
