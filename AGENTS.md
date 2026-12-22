@@ -86,9 +86,13 @@ there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
   `next/link`.
 - **One database module.** `src/lib/db.ts` is the only module that opens the
   database. Call `query(text, params)` with `$1` to `$n`, never with values
-  in the SQL, and parse every row through its Zod schema. Change the schema by
-  adding a statement at the end of `src/lib/schema.ts`, never by editing one.
-  Components import the request model from `src/lib/request-model.ts`.
+  in the SQL, and parse every row through its Zod schema. Write a jsonb value
+  as JSON text cast with `$n::text::jsonb`: postgres.js encodes a parameter
+  it sees as jsonb itself, so `$n::jsonb` stores the text as one JSON string,
+  which the in-memory tests can't show. Change the schema by adding a
+  statement at the end of `src/lib/schema.ts`, never by editing one.
+  Components import the request model from `src/lib/request-model.ts`, and a
+  report's from `src/lib/report-model.ts`.
 - **Analytics from the server.** Record events with `track`, `trackView` or
   `<Track>` from `src/lib/analytics.tsx`, which post to PostHog after the
   response. Name events in snake_case, add them to `FUNNEL_EVENTS`, and give
