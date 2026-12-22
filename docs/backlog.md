@@ -79,7 +79,7 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-68 | Recordings on the request              | M    | Yes    | 16  | Done   |
 | WB-69 | One schema, both providers             | S    |        | 17  | Done   |
 | WB-70 | Validate, retry and score              | M    |        | 17  | Done   |
-| WB-71 | Measure on 18 documents                | M    |        | 17  | Todo   |
+| WB-71 | Measure on 18 documents                | M    |        | 17  | Done   |
 | WB-72 | Documents file their own requests      | M    | Yes    | 17  | Todo   |
 
 ## Acceptance criteria
