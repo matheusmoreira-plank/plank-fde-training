@@ -74,7 +74,7 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-63 | Logging and cost per agent             | M    |        | 15  | Done   |
 | WB-64 | File the report on the ticket          | M    | Yes    | 15  | Done   |
 | WB-65 | The call as a state machine            | S    |        | 16  | Done   |
-| WB-66 | The voice line                         | M    | Yes    | 16  | Todo   |
+| WB-66 | The voice line                         | M    | Yes    | 16  | Done   |
 | WB-67 | A recording, frame by frame            | M    |        | 16  | Todo   |
 | WB-68 | Recordings on the request              | M    | Yes    | 16  | Todo   |
 
