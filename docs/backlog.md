@@ -1,8 +1,8 @@
 # WorkBot backlog
 
 The copy of the Linear backlog that Claude Code reads by path. The team key is
-`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-68 are the
-features of Days 3 to 16. Sizes: **S** is under an hour, **M** is 2 to 4
+`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-72 are the
+features of Days 3 to 17. Sizes: **S** is under an hour, **M** is 2 to 4
 hours. "Screen" marks a ticket whose Figma frame belongs on the Linear issue.
 
 Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
@@ -77,6 +77,10 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-66 | The voice line                         | M    | Yes    | 16  | Done   |
 | WB-67 | A recording, frame by frame            | M    |        | 16  | Done   |
 | WB-68 | Recordings on the request              | M    | Yes    | 16  | Done   |
+| WB-69 | One schema, both providers             | S    |        | 17  | Todo   |
+| WB-70 | Validate, retry and score              | M    |        | 17  | Todo   |
+| WB-71 | Measure on 18 documents                | M    |        | 17  | Todo   |
+| WB-72 | Documents file their own requests      | M    | Yes    | 17  | Todo   |
 
 ## Acceptance criteria
 
@@ -774,3 +778,56 @@ knowledge:index` rebuilds it.
   WorkBot read it, its timeline and a question box. Attach a recording shows
   "Reading the recording…" until the timeline appears. A `PendingButton`
   serves both this and Day 15's Investigate.
+
+### WB-69 One schema, both providers
+
+- `src/lib/document-model.ts` has 4 Zod schemas, keyed by kind: Invoice
+  (vendor, number, dates, currency, lines, subtotal, tax, total and terms),
+  Email (from, to, subject, intent, actions and urgency), Letter, for letters
+  and filled forms (from, to, date, subject, summary, fields and requested),
+  and JobPosting (title, company, location, salary range, requirements,
+  responsibilities and workplace).
+- Every field has a description, what a document may not state is nullable,
+  and the enums are described in words the model can apply: an email is a
+  complaint when something went wrong, even if it asks for a fix.
+- The schemas suit both providers' structured modes: every field is required
+  and no object takes other keys, as OpenAI's strict mode needs. A test
+  checks it, and that a sample of each kind parses.
+
+### WB-70 Validate, retry and score
+
+- `extract(source, schema, model, { attempts, threshold })` in
+  `src/lib/extract.ts` takes text, a URL, or a PDF or an image, and returns
+  the record, a confidence per top-level field, the fields under the
+  threshold (0.7) to review, and the attempts it took.
+- A record that doesn't fit the schema goes back to the model with its own
+  output and the reason, up to 3 attempts in all.
+- `pnpm extract <file or url> [--as invoice|email|letter|job]` prints the
+  record, the confidences and the fields to check, classifying the document
+  first without `--as`.
+- Tests with a scripted model cover the retry (2 calls, with the assistant's
+  output between them), 3 misses, and the parts a page and a PDF become. A
+  live test reads an invoice as a PDF and a form as an image, rendered by
+  Chrome, and a damaged-delivery email as a complaint.
+
+### WB-71 Measure on 18 documents
+
+- `content/eval/documents` holds 18 labeled documents: 5 invoices, 5 emails,
+  5 job postings and 3 letters and forms, with `expected.json` naming each
+  one's kind and the fields to check.
+- `pnpm extract:eval` renders the invoices as PDFs and the letters and forms
+  as images with Chrome, classifies and extracts each document, and prints a
+  Markdown row per document, then the kinds and fields right in all.
+- The PR shows the run's table on the small model.
+
+### WB-72 Documents file their own requests
+
+- `classify`, `toRequest` and `ingest` in `src/lib/documents.ts` turn a
+  document into a request for its team (invoices to finance, complaints and
+  questions to support, the rest to operations), with the record saved in a
+  `documents` table.
+- `POST /api/documents` takes `{ text }`, `{ url }` or a file, and answers
+  201 with the request and the document.
+- The new-request page has a File it from a document button, which files the
+  document and opens its request. The request page's Documents section shows
+  the record field by field, with a Check badge on the fields to review.
