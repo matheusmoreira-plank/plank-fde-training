@@ -30,7 +30,7 @@ const HELP = `Commands:
   /model <provider> [model]    switch models, keeping the conversation
   /system [text]               show the system prompt, or replace it
   /research <question>         answer from the company's policies, with citations
-  /investigate <question>      an agent works on a ticket's question alone, with sources
+  /investigate <question>      the research analyst answers a ticket's question, with sources
   /cost                        the tokens and dollars spent so far
   /help                        this list
   /exit                        leave (Ctrl-D works too)`;
@@ -266,35 +266,46 @@ async function runResearch(question: string): Promise<void> {
   }
 }
 
-// Runs the investigation agent on the session's model: each thought and
-// tool call on its own line as it happens, then the report and what the run
-// used. Its model calls count in /cost, and the report joins the
-// conversation, so the next turn can follow up.
+// Runs the research analyst on the session's model, with its specialists on
+// the provider's small model: each thought and tool call on its own line as
+// it happens, then the report and what the run used. Its model calls count
+// in /cost, and the report joins the conversation, so the next turn can
+// follow up.
 async function runInvestigation(question: string): Promise<void> {
   const spent: Usage[] = [];
   let dollars = 0;
   try {
-    const { report, stopped, run } = await investigate(question, {
-      model: chatModel({
-        provider: session.provider.name,
-        model: session.model,
-      }),
-      on: {
-        thought: (text) => console.log(dim(`… ${text}`)),
-        tool: (call) => console.log(describeCall(call)),
-        spend: (usage, model) => {
-          session.record([usage], model);
-          spent.push(usage);
-          const price = priceOf(session.provider, model);
-          if (price) dollars += costOf(price, usage);
+    const { report, stopped, findings } = await investigate(
+      question,
+      {
+        analyst: chatModel({
+          provider: session.provider.name,
+          model: session.model,
+        }),
+        specialist: chatModel({
+          provider: session.provider.name,
+          size: "small",
+        }),
+      },
+      {
+        on: {
+          log: (entry) => {
+            if (entry.kind === "thought") console.log(dim(`… ${entry.text}`));
+            if (entry.kind === "tool") console.log(describeCall(entry));
+          },
+          spend: (usage, model) => {
+            session.record([usage], model);
+            spent.push(usage);
+            dollars += costOf(model, usage);
+          },
         },
       },
-    });
+    );
     console.log(`\n${report}`);
     session.remember(question, report);
     console.log(
       dim(
-        `\nInvestigation: ${run.steps} ${run.steps === 1 ? "step" : "steps"}, ${run.calls.length} tool ${run.calls.length === 1 ? "call" : "calls"}, ended ${stopped === "answered" ? "with the report" : `by the ${stopped} limit`}; ${describeUsage(spent, dollars)}.`,
+        `\nInvestigation: ${findings.length} ${findings.length === 1 ? "finding" : "findings"}, ended ${stopped === "answered" ? "with the report" : `by the ${stopped} limit`}; ${describeUsage(spent, dollars)}.`,
       ),
     );
   } catch (error) {

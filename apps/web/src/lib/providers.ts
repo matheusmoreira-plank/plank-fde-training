@@ -408,10 +408,12 @@ export const providers = { anthropic, openai } as const;
 export type ProviderName = keyof typeof providers;
 
 // A model's price from whichever provider lists it, or undefined for a model
-// on neither list. Ids are unique across providers.
+// on neither list. Ids are unique across providers, and a gateway id such as
+// openai/gpt-5.4-mini is priced as gpt-5.4-mini.
 export function priceOfModel(id: string): Price | undefined {
+  const bare = id.slice(id.lastIndexOf("/") + 1);
   for (const provider of Object.values(providers)) {
-    const price = priceOf(provider(), id);
+    const price = priceOf(provider(), id) ?? priceOf(provider(), bare);
     if (price) return price;
   }
   return undefined;
@@ -423,7 +425,11 @@ export function priceOf(provider: Provider, model: string): Price | undefined {
 }
 
 // What one call cost in US dollars, at the rates its prompt length falls in.
-export function costOf(price: Price, usage: Usage): number {
+// It takes the price, or the model's id, which costs 0 when the model has no
+// published price, as in the session's /cost.
+export function costOf(model: Price | string, usage: Usage): number {
+  const price = typeof model === "string" ? priceOfModel(model) : model;
+  if (!price) return 0;
   const rates =
     price.longPrompt && usage.inputTokens > price.longPrompt.above
       ? price.longPrompt

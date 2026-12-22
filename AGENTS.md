@@ -106,7 +106,10 @@ there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
   agent in `src/lib/browser-agent.ts` asks it for one action per screenshot.
   Agents run on the loop in `src/lib/agent.ts`, which declares the tools to
   the AI SDK without `execute` and runs each call through `runTool` itself,
-  within limits. The reply pipeline in `src/lib/explainer.ts` runs on the
+  within limits. The research analyst in `src/lib/investigate.ts` is 3
+  agents on that loop: the analyst, on `chatModel()`, calls 2 specialists on
+  the small model as tools, and all 3 share one list of findings. The reply
+  pipeline in `src/lib/explainer.ts` runs on the
   Claude Agent SDK instead, with its subagents, guardrails as hooks, and the
   knowledge tools served over an in-process MCP server. Prices live on each
   provider's model list and nowhere else, and WorkBot's system prompt lives

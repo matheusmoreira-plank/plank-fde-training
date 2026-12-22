@@ -6,7 +6,7 @@ import {
   type ToolResultPart,
   type ToolSet,
 } from "ai";
-import { costOf, priceOfModel, type Usage } from "@/lib/providers";
+import { costOf, type Usage } from "@/lib/providers";
 import { runTool, type Tool, type ToolCall } from "@/lib/tool";
 
 // An agent is a loop: ask the model, run the tools it calls, hand back the
@@ -52,8 +52,9 @@ export type AgentOptions = {
   system: string;
   task: string;
   tools: readonly Tool[];
-  // The name of the tool that ends the task, such as write_report.
-  done: string;
+  // The name of the tool that ends the task, such as write_report. An agent
+  // without one ends when it answers in text.
+  done?: string;
   limits?: Partial<AgentLimits>;
   on?: AgentEvents;
 };
@@ -110,10 +111,6 @@ export async function runAgent(options: AgentOptions): Promise<AgentRun> {
   const tools = sdkTools(options.tools);
   const modelId =
     typeof options.model === "string" ? options.model : options.model.modelId;
-  // A gateway id such as openai/gpt-5.4-mini is priced as gpt-5.4-mini.
-  const price =
-    priceOfModel(modelId) ??
-    priceOfModel(modelId.slice(modelId.lastIndexOf("/") + 1));
   const deadline = Date.now() + limits.seconds * 1000;
   const messages: ModelMessage[] = [{ role: "user", content: options.task }];
   const calls: ToolCall[] = [];
@@ -159,7 +156,7 @@ export async function runAgent(options: AgentOptions): Promise<AgentRun> {
     };
     usage.inputTokens += spent.inputTokens;
     usage.outputTokens += spent.outputTokens;
-    if (price) dollars += costOf(price, spent);
+    dollars += costOf(modelId, spent);
     options.on?.spend?.(spent, modelId);
     // The assistant's message, with its tool calls. For an invalid call the
     // SDK adds a tool message of its own; this loop answers every call
@@ -196,7 +193,7 @@ export async function runAgent(options: AgentOptions): Promise<AgentRun> {
       });
       // The task is over once the done tool succeeds, so no call after it
       // in the same response runs.
-      if (call.toolName === options.done && !ran.failed) {
+      if (options.done && call.toolName === options.done && !ran.failed) {
         return finish("answered", text, ran);
       }
     }

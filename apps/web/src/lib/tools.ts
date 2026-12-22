@@ -95,8 +95,8 @@ export function customerTools(): Tool[] {
   return [...knowledgeTools(customerSections), calculator, readUrl];
 }
 
-// Web search alone, for an agent that adds it to tools of its own, when a
-// Brave Search key is configured.
+// Page reading, and web search when a Brave Search key is configured, for an
+// agent that adds them to tools of its own.
 export function webTools(braveKey = config.braveSearchKey): Tool[] {
-  return braveKey ? [readUrl, webSearch(braveKey)] : [];
+  return [readUrl, ...(braveKey ? [webSearch(braveKey)] : [])];
 }

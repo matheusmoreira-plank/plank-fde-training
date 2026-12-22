@@ -280,6 +280,17 @@ describe("priceOfModel", () => {
     expect(priceOfModel("gpt-5.4-mini")).toEqual({ input: 0.75, output: 4.5 });
     expect(priceOfModel("mock-model-id")).toBeUndefined();
   });
+
+  test("prices a gateway id as the model it names", () => {
+    expect(priceOfModel("openai/gpt-5.4-mini")).toEqual({
+      input: 0.75,
+      output: 4.5,
+    });
+    expect(priceOfModel("anthropic/claude-opus-5-5")).toEqual({
+      input: 4,
+      output: 20,
+    });
+  });
 });
 
 describe("small models", () => {
@@ -483,6 +494,13 @@ describe("cost", () => {
 
   test("has no price for a model off the list", () => {
     expect(priceOf(openai(), "gpt-9-unknown")).toBeUndefined();
+  });
+
+  test("prices tokens by the model's id, and a model off the list at 0", () => {
+    const usage = { inputTokens: 1_000, outputTokens: 500 };
+    expect(costOf("claude-sonnet-5-5", usage)).toBeCloseTo(0.007);
+    expect(costOf("anthropic/claude-sonnet-5-5", usage)).toBeCloseTo(0.007);
+    expect(costOf("mock-model-id", usage)).toBe(0);
   });
 });
 

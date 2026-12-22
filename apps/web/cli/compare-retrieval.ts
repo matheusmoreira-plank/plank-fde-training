@@ -2,13 +2,14 @@ import { generateText } from "ai";
 import { chatModel } from "../src/lib/chat";
 import { closeDatabase } from "../src/lib/db";
 import { voyageEmbedder } from "../src/lib/embeddings";
-import { investigate } from "../src/lib/investigate";
+import { type Agent, investigate } from "../src/lib/investigate";
 import { find, getDocument, chunksOf } from "../src/lib/knowledge";
 
 // `pnpm compare:retrieval`: answers 10 questions over the knowledge base
 // twice, both on the small model, so the comparison measures retrieval, not
-// model size. Top-5 pastes the 5 best chunks into one call; the agent
-// explores with find, ls, cat and grep. Each answer comes with its tokens.
+// model size. Top-5 pastes the 5 best chunks into one call; the research
+// analyst asks its knowledge specialist, which explores with find, ls, cat
+// and grep. Each answer comes with its tokens.
 
 const MODEL = "claude-haiku-5-5";
 
@@ -60,16 +61,30 @@ async function topFive(question: string): Promise<Answer> {
 }
 
 async function agent(question: string): Promise<Answer> {
-  const { report, run } = await investigate(question, {
-    model: small(),
-    // The knowledge base alone, as top-5 has.
-    braveKey: "",
-    limits: { steps: 12, dollars: 0.1, seconds: 150 },
-  });
+  let tokens = 0;
+  const { report, log } = await investigate(
+    question,
+    { analyst: small(), specialist: small() },
+    {
+      // The knowledge base alone, as top-5 has.
+      web: false,
+      on: {
+        spend: (usage) => {
+          tokens += usage.inputTokens + usage.outputTokens;
+        },
+      },
+    },
+  );
+  const calls = (agent: Agent) =>
+    log
+      .flatMap((entry) =>
+        entry.kind === "tool" && entry.agent === agent ? [entry.name] : [],
+      )
+      .join(", ");
   return {
     text: report.trim(),
-    tokens: run.usage.inputTokens + run.usage.outputTokens,
-    detail: `${run.steps} steps: ${run.calls.map((call) => call.name).join(", ")}`,
+    tokens,
+    detail: `analyst: ${calls("analyst")}; knowledge: ${calls("knowledge")}`,
   };
 }
 

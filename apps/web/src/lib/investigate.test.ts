@@ -1,7 +1,6 @@
 import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, test } from "vitest";
-import { investigate } from "@/lib/investigate";
-import type { ToolCall } from "@/lib/tool";
+import { type Entry, investigate } from "@/lib/investigate";
 
 type GenerateResult = Awaited<ReturnType<MockLanguageModelV4["doGenerate"]>>;
 type Content = GenerateResult["content"][number];
@@ -16,10 +15,10 @@ const usage = {
   outputTokens: { total: 20, text: 20, reasoning: undefined },
 };
 
-// One scripted step: a sentence, then one tool call.
+// One scripted step: a sentence, when there is one, then one tool call.
 function step(text: string, toolName: string, input: object): GenerateResult {
   const content: Content[] = [
-    { type: "text", text },
+    ...(text ? [{ type: "text" as const, text }] : []),
     {
       type: "tool-call",
       toolCallId: `call-${toolName}`,
@@ -35,156 +34,300 @@ function step(text: string, toolName: string, input: object): GenerateResult {
   };
 }
 
-const source = "policies/customer-refunds#Refund approval limits";
+// A scripted step that answers in text, which ends a specialist's run.
+function answer(text: string): GenerateResult {
+  return {
+    content: [{ type: "text", text }],
+    finishReason: { unified: "stop", raw: undefined },
+    usage,
+    warnings: [],
+  };
+}
 
-const fullPath = [
-  step("I'll find the sections on refund approval.", "find", {
-    query: "Who approves a refund?",
-  }),
-  step("The refunds policy's limits look right; I'll read them.", "cat", {
-    path: "policies/customer-refunds#Refund approval limits",
-  }),
-  step("I'll save the limit.", "save_finding", {
-    text: "Any support agent can approve a refund of up to $500.",
-    source,
-  }),
-  step("I'll save who approves more.", "save_finding", {
-    text: "A refund from $500 to $5,000 needs a support team lead.",
-    source,
-  }),
-  step("I have what I need; I'll write the report.", "write_report", {
-    report:
-      "Yes: a support agent can approve a $250 refund alone.\n1. Up to $500: any support agent (policies/customer-refunds#Refund approval limits)",
-  }),
-];
+// Priced models, so the bill has figures: the analyst on Sonnet ($2 and $10
+// per million tokens) and the specialists on Haiku ($0.10 and $0.50).
+function models(analyst: GenerateResult[], specialist: GenerateResult[]) {
+  return {
+    analyst: new MockLanguageModelV4({
+      modelId: "claude-sonnet-5-5",
+      doGenerate: analyst,
+    }),
+    specialist: new MockLanguageModelV4({
+      modelId: "claude-haiku-5-5",
+      doGenerate: specialist,
+    }),
+  };
+}
+
+// 100 input and 20 output tokens on each model.
+const ANALYST_CALL = (100 * 2 + 20 * 10) / 1_000_000;
+const SPECIALIST_CALL = (100 * 0.1 + 20 * 0.5) / 1_000_000;
+
+const source = "policies/customer-refunds#Refund approval limits";
+const limit = "Any support agent can approve a refund of up to $500.";
+const QUESTION = "Can a support agent approve a $250 refund alone?";
+
+// What each entry was, without its time.
+function shape(entry: Entry): string {
+  return [entry.agent, entry.kind, entry.kind === "tool" ? entry.name : ""]
+    .join(" ")
+    .trim();
+}
+
+function toolNames(model: MockLanguageModelV4, call = 0): string[] {
+  return (model.doGenerateCalls[call].tools ?? []).map((entry) => entry.name);
+}
 
 describe("investigate", () => {
-  test("searches, reads, saves findings and ends with the report", async () => {
-    const model = new MockLanguageModelV4({ doGenerate: fullPath });
-    const thoughts: string[] = [];
-    const calls: ToolCall[] = [];
+  test("delegates to the knowledge specialist, and the report cites its finding's source", async () => {
+    const { analyst, specialist } = models(
+      [
+        step(
+          "I'll ask the knowledge base who approves refunds.",
+          "ask_knowledge_base",
+          { question: "Who can approve a refund, and up to what amount?" },
+        ),
+        step("", "write_report", {
+          report: `Yes: a support agent can approve a $250 refund alone.\n\n1. ${limit} [${source}]`,
+        }),
+      ],
+      [
+        step("", "find", { query: "Who approves a refund?" }),
+        step("", "save_finding", { text: limit, source }),
+        answer(`${limit} (${source})`),
+      ],
+    );
 
     const result = await investigate(
-      "Can a support agent approve a $250 refund alone?",
-      {
-        model,
-        braveKey: "",
-        on: {
-          thought: (text) => thoughts.push(text),
-          tool: (call) => calls.push(call),
-        },
-      },
+      QUESTION,
+      { analyst, specialist },
+      { braveKey: "" },
     );
 
     expect(result.stopped).toBe("answered");
     expect(result.report).toBe(
-      "Yes: a support agent can approve a $250 refund alone.\n1. Up to $500: any support agent (policies/customer-refunds#Refund approval limits)",
+      `Yes: a support agent can approve a $250 refund alone.\n\n1. ${limit} [${source}]`,
     );
-    expect(result.findings).toEqual([
-      { text: "Any support agent can approve a refund of up to $500.", source },
-      {
-        text: "A refund from $500 to $5,000 needs a support team lead.",
-        source,
-      },
+    expect(result.report).toContain(`[${result.findings[0].source}]`);
+    expect(result.findings).toEqual([{ text: limit, source }]);
+
+    expect(result.log.map(shape)).toEqual([
+      "analyst thought",
+      "knowledge tool find",
+      "knowledge tool save_finding",
+      "knowledge thought",
+      "knowledge done",
+      "analyst tool ask_knowledge_base",
+      "analyst tool write_report",
+      "analyst done",
     ]);
-    expect(thoughts[0]).toBe("I'll find the sections on refund approval.");
-    expect(calls.map((call) => call.name)).toEqual([
-      "find",
-      "cat",
-      "save_finding",
-      "save_finding",
-      "write_report",
-    ]);
-    // find found the refunds policy's limits, and cat read them.
-    expect(calls[0].result).toContain(
-      "policies/customer-refunds#Refund approval limits",
+    const times = result.log.map((entry) => Date.parse(entry.at));
+    expect(times.every((time) => Number.isFinite(time))).toBe(true);
+    expect(times).toEqual([...times].sort((a, b) => a - b));
+    // find searched the real knowledge base, and the specialist's answer is
+    // the analyst's tool result.
+    const [, find] = result.log;
+    expect(find).toMatchObject({ kind: "tool", failed: false });
+    expect(find.kind === "tool" && find.result).toContain(source);
+    expect(result.log[5]).toMatchObject({
+      kind: "tool",
+      input: { question: "Who can approve a refund, and up to what amount?" },
+      result: `${limit} (${source})`,
+    });
+    expect(result.log[4]).toMatchObject({
+      kind: "done",
+      outcome: "answered",
+      steps: 3,
+    });
+    expect(result.log[7]).toMatchObject({
+      kind: "done",
+      outcome: "answered",
+      steps: 2,
+    });
+
+    // Each agent's model calls on its own bill.
+    expect(result.cost.analyst).toBeCloseTo(2 * ANALYST_CALL, 10);
+    expect(result.cost.knowledge).toBeCloseTo(3 * SPECIALIST_CALL, 10);
+    expect(result.cost.web).toBe(0);
+    expect(result.total).toBeCloseTo(
+      2 * ANALYST_CALL + 3 * SPECIALIST_CALL,
+      10,
     );
-    expect(calls[1].result).toContain("- Up to $500: any support agent.");
-    // The prompt and the question reached the model.
-    const [first] = model.doGenerateCalls;
-    expect(JSON.stringify(first.prompt)).toContain(
-      "Find the sections that could answer it with find",
+
+    // The specialist got the analyst's question and the findings to date.
+    expect(JSON.stringify(specialist.doGenerateCalls[0].prompt)).toContain(
+      "Who can approve a refund, and up to what amount?\\n\\nKnown so far:\\nNothing yet.",
     );
-    expect(JSON.stringify(first.prompt)).toContain(
-      "The question from the ticket: Can a support agent approve a $250 refund alone?",
+    expect(JSON.stringify(analyst.doGenerateCalls[0].prompt)).toContain(
+      `The question from the ticket: ${QUESTION}`,
     );
   });
 
-  test("a run cut off before the report returns the findings it saved", async () => {
-    const model = new MockLanguageModelV4({ doGenerate: fullPath });
+  test("gives each agent its own tools, with save_finding shared", async () => {
+    const tools = async (options: { braveKey: string; web?: boolean }) => {
+      const { analyst, specialist } = models(
+        [
+          step("", "ask_knowledge_base", { question: "Refunds?" }),
+          step("", "ask_web", { question: "Refunds?" }),
+          step("", "write_report", { report: "Done." }),
+        ],
+        [answer("Nothing."), answer("Nothing.")],
+      );
+      await investigate(
+        "Who approves refunds?",
+        { analyst, specialist },
+        options,
+      );
+      return {
+        analyst: toolNames(analyst),
+        knowledge: toolNames(specialist, 0),
+        web: specialist.doGenerateCalls[1] && toolNames(specialist, 1),
+      };
+    };
+
+    expect(await tools({ braveKey: "" })).toEqual({
+      analyst: [
+        "ask_knowledge_base",
+        "ask_web",
+        "save_finding",
+        "write_report",
+      ],
+      knowledge: ["find", "ls", "cat", "grep", "save_finding"],
+      web: ["read_url", "save_finding"],
+    });
+    expect((await tools({ braveKey: "brave-key" })).web).toEqual([
+      "read_url",
+      "web_search",
+      "save_finding",
+    ]);
+    // Without the web, ask_web is an unknown tool, and only one specialist
+    // runs.
+    expect(await tools({ braveKey: "", web: false })).toEqual({
+      analyst: ["ask_knowledge_base", "save_finding", "write_report"],
+      knowledge: ["find", "ls", "cat", "grep", "save_finding"],
+      web: undefined,
+    });
+  });
+
+  test("hands each specialist the findings so far", async () => {
+    const { analyst, specialist } = models(
+      [
+        step("", "ask_knowledge_base", { question: "Refund limits?" }),
+        step("", "ask_web", { question: "Card refund times?" }),
+        step("", "write_report", { report: "Done." }),
+      ],
+      [
+        step("", "save_finding", { text: limit, source }),
+        answer("Up to $500."),
+        answer("Nothing on the web."),
+      ],
+    );
+
+    await investigate(QUESTION, { analyst, specialist }, { braveKey: "" });
+
+    expect(JSON.stringify(specialist.doGenerateCalls[2].prompt)).toContain(
+      `Card refund times?\\n\\nKnown so far:\\n1. ${limit} (${source})`,
+    );
+  });
+
+  test("a specialist stopped by a limit says so, and its findings stay in the list", async () => {
+    const { analyst, specialist } = models(
+      [
+        step("", "ask_knowledge_base", { question: "Refund limits?" }),
+        step("", "write_report", { report: "Up to $500." }),
+      ],
+      [
+        step("", "find", { query: "refund limits" }),
+        step("", "save_finding", { text: limit, source }),
+        answer("Never reached."),
+      ],
+    );
 
     const result = await investigate(
-      "Can a support agent approve a $250 refund?",
-      {
-        model,
-        braveKey: "",
-        limits: { steps: 3 },
+      QUESTION,
+      { analyst, specialist },
+      { braveKey: "", limits: { specialist: { steps: 2 } } },
+    );
+
+    expect(result.log.map(shape)).toEqual([
+      "knowledge tool find",
+      "knowledge tool save_finding",
+      "knowledge done",
+      "analyst tool ask_knowledge_base",
+      "analyst tool write_report",
+      "analyst done",
+    ]);
+    expect(result.log[2]).toMatchObject({ outcome: "steps", steps: 2 });
+    expect(result.log[3]).toMatchObject({
+      name: "ask_knowledge_base",
+      failed: false,
+      result: `The knowledge specialist stopped at its step limit before it answered. The findings it saved, which stay in the list:\n1. ${limit} (${source})`,
+    });
+    expect(result.findings).toEqual([{ text: limit, source }]);
+    expect(result.report).toBe("Up to $500.");
+  });
+
+  test("a specialist that fails comes back to the analyst as a failed call, and the analyst goes on", async () => {
+    const { analyst } = models(
+      [
+        step("", "ask_knowledge_base", { question: "Refund limits?" }),
+        step("", "write_report", {
+          report: "The knowledge base couldn't be searched.",
+        }),
+      ],
+      [],
+    );
+    const specialist = new MockLanguageModelV4({
+      doGenerate: async () => {
+        throw new Error("The model is overloaded.");
       },
+    });
+
+    const result = await investigate(
+      QUESTION,
+      { analyst, specialist },
+      { braveKey: "" },
+    );
+
+    expect(result.log.map(shape)).toEqual([
+      "analyst tool ask_knowledge_base",
+      "analyst tool write_report",
+      "analyst done",
+    ]);
+    expect(result.log[0]).toMatchObject({
+      failed: true,
+      result: "ask_knowledge_base failed: The model is overloaded.",
+    });
+    expect(result.report).toBe("The knowledge base couldn't be searched.");
+  });
+
+  test("an analyst cut off before the report returns the findings saved", async () => {
+    const { analyst, specialist } = models(
+      [
+        step("", "ask_knowledge_base", { question: "Refund limits?" }),
+        step("", "write_report", { report: "Never reached." }),
+      ],
+      [
+        step("", "save_finding", { text: limit, source }),
+        answer("Up to $500."),
+      ],
+    );
+
+    const result = await investigate(
+      QUESTION,
+      { analyst, specialist },
+      { braveKey: "", limits: { analyst: { steps: 1 } } },
     );
 
     expect(result.stopped).toBe("steps");
     expect(result.report).toBe(
-      "The investigation stopped (steps) before a report was written.\n\nFindings so far:\n1. Any support agent can approve a refund of up to $500. (policies/customer-refunds#Refund approval limits)",
+      `The investigation stopped (steps) before a report was written.\n\nFindings so far:\n1. ${limit} (${source})`,
     );
-    expect(result.findings).toHaveLength(1);
-  });
-
-  test("goes on after reading a document that doesn't exist", async () => {
-    const model = new MockLanguageModelV4({
-      doGenerate: [
-        step("I'll read the refunds policy.", "cat", {
-          path: "policies/refunds",
-        }),
-        step("That path was wrong; I'll find it.", "find", {
-          query: "refund",
-        }),
-        step("Done.", "write_report", { report: "See the refunds policy." }),
-      ],
+    expect(result.log.at(-1)).toMatchObject({
+      agent: "analyst",
+      kind: "done",
+      outcome: "steps",
+      steps: 1,
     });
-    const calls: ToolCall[] = [];
-
-    const result = await investigate("Who approves refunds?", {
-      model,
-      braveKey: "",
-      on: { tool: (call) => calls.push(call) },
-    });
-
-    expect(calls[0]).toMatchObject({
-      name: "cat",
-      failed: true,
-      result:
-        "cat failed: There is no document at policies/refunds. Use ls or find to see the paths.",
-    });
-    expect(result.stopped).toBe("answered");
-    expect(result.report).toBe("See the refunds policy.");
-  });
-
-  test("offers the web tools only with a Brave Search key", async () => {
-    const tools = async (braveKey: string) => {
-      const model = new MockLanguageModelV4({
-        doGenerate: [step("Done.", "write_report", { report: "Done." })],
-      });
-      await investigate("Who approves refunds?", { model, braveKey });
-      return (model.doGenerateCalls[0].tools ?? []).map((entry) => entry.name);
-    };
-
-    expect(await tools("")).toEqual([
-      "find",
-      "ls",
-      "cat",
-      "grep",
-      "save_finding",
-      "write_report",
-    ]);
-    expect(await tools("brave-key")).toEqual([
-      "find",
-      "ls",
-      "cat",
-      "grep",
-      "read_url",
-      "web_search",
-      "save_finding",
-      "write_report",
-    ]);
   });
 });

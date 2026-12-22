@@ -1,8 +1,8 @@
 # WorkBot backlog
 
 The copy of the Linear backlog that Claude Code reads by path. The team key is
-`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-60 are the
-features of Days 3 to 14. Sizes: **S** is under an hour, **M** is 2 to 4
+`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-64 are the
+features of Days 3 to 15. Sizes: **S** is under an hour, **M** is 2 to 4
 hours. "Screen" marks a ticket whose Figma frame belongs on the Linear issue.
 
 Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
@@ -69,6 +69,10 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-58 | Scrape real pages                      | S    |        | 14  | Done   |
 | WB-59 | A browser kept in bounds               | M    |        | 14  | Done   |
 | WB-60 | The screenshot loop                    | M    |        | 14  | Done   |
+| WB-61 | Specialists as tools                   | M    |        | 15  | Done   |
+| WB-62 | The web specialist's fallback          | M    |        | 15  | Todo   |
+| WB-63 | Logging and cost per agent             | M    |        | 15  | Todo   |
+| WB-64 | File the report on the ticket          | M    | Yes    | 15  | Todo   |
 
 ## Acceptance criteria
 
@@ -642,3 +646,68 @@ knowledge:index` rebuilds it.
 - Tests with a fake browser and a scripted model cover a 4-step run to done,
   a give_up and the step limit. A live test drives the portal on the small
   model.
+
+### WB-61 Specialists as tools
+
+- `src/lib/investigate.ts` has 3 agents, each with its own system prompt: the
+  analyst and 2 specialists, knowledge and web. The analyst asks the
+  knowledge base first, and the web only for what the documents don't cover
+  or when the question names a site. It ends with `write_report`.
+- `save_finding` is one tool shared by all 3 agents, which appends a finding's
+  text and source to one list.
+- `specialist(agent, name, description, system, tools)` returns a tool whose
+  run is `runAgent` on the small model, with the specialist's tools and
+  `save_finding`. Its task is the question and "Known so far", the findings
+  to date, and it returns the specialist's answer as text. A specialist has
+  8 steps, $0.20 and 90 seconds; the analyst has 15 steps, $0.50 and 300
+  seconds.
+- `ask_knowledge_base` has find, ls, cat and grep, and `ask_web` has
+  read_url, and web_search when a search key is set.
+- `investigate(question, { analyst, specialist }, { on, limits })` returns
+  the report, the findings, the log, the cost by agent and the total. Each
+  log entry has its time and agent, and is a thought, a tool call or a
+  finish.
+- A test runs a scripted analyst that calls `ask_knowledge_base`, then
+  `write_report`, and a scripted specialist that calls find, saves a finding
+  and answers. The report cites the finding's source, and the log is in the
+  order things happened.
+
+### WB-62 The web specialist's fallback
+
+- `browse_site({ url, task })` opens a browser, runs `browse` for at most 8
+  steps and closes the browser in a `finally`. It retries once on a thrown
+  error. When the run doesn't end in done, it returns the page's text
+  through `readPage` instead, and says so.
+- `browse` reports each model call's tokens through `on.spend`, and
+  `costOf(modelId, usage)` in `src/lib/providers.ts` prices them. The
+  browser's model calls go on the web agent's bill as they happen.
+- 2 tests use a fake browser and a scripted model. In one, the agent gives up
+  and the page's text comes back. In the other, a browser that throws midway
+  is launched again, and both attempts are on the bill.
+
+### WB-63 Logging and cost per agent
+
+- `/investigate` in `pnpm chat` prints each log entry on one line, with the
+  clock and the agent, then · for a thought, ⚙ for a tool call or ✓ for a
+  finish with its steps and dollars. It ends with the cost by agent and the
+  total.
+- `pnpm compare:retrieval` runs the analyst for the agentic column and ends
+  each row with 2 dollar figures.
+- `pnpm test` runs 4 end-to-end tests of the analyst with scripted models:
+  delegation with sources, the text fallback, the retry with its bill, and a
+  run cut off by its limits.
+- The PR shows a real run on the small model with lines from all 3 agents.
+
+### WB-64 File the report on the ticket
+
+- A `reports` table holds each report with its request, findings (jsonb), cost
+  and time, and goes when its request goes.
+- `saveReport` and `latestReport` in `src/lib/reports.ts`, with a test that
+  the latest report comes back, its findings parsed.
+- `investigateRequest(id)` runs the analyst on the request's title and
+  details, saves the report, records `request_investigated` with the
+  dollars and refreshes the page.
+- The request page has a Research section: the latest report's date, findings
+  count and cost, the report as Markdown, and an Investigate button that is
+  disabled with "Investigating…" while it runs. A second run replaces the
+  report shown.
