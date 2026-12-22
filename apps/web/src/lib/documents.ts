@@ -144,6 +144,16 @@ export function toRequest(document: DocumentRecord): DocumentRequest {
   }
 }
 
+// A document's name, from its file's name or its address: one short line.
+export function documentName(raw: string): string {
+  return (
+    raw
+      .replace(/[\\/\r\n]+/g, " ")
+      .trim()
+      .slice(0, 200) || "Document"
+  );
+}
+
 export class DocumentFilingError extends Error {}
 
 // Reads a document and files it: names its kind, reads its record with that

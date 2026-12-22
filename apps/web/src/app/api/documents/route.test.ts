@@ -1,0 +1,224 @@
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { track } from "@/lib/analytics";
+import { query } from "@/lib/db";
+import { listDocuments } from "@/lib/document-store";
+import { listRequests } from "@/lib/requests";
+import { POST } from "./route";
+import { documentResponse, errorResponse } from "./types";
+
+// The route runs on a mock small model, which gives the replies in
+// `replies` in turn and keeps each prompt, and the config has a key, so no
+// request leaves.
+let replies: string[] = [];
+const prompts: unknown[] = [];
+vi.mock("@ai-sdk/anthropic", async () => {
+  const { MockLanguageModelV4 } = await import("ai/test");
+  const model = new MockLanguageModelV4({
+    doGenerate: async ({ prompt }) => {
+      prompts.push(prompt);
+      return {
+        content: [{ type: "text", text: replies.shift() ?? "" }],
+        finishReason: { unified: "stop", raw: undefined },
+        usage: {
+          inputTokens: {
+            total: 10,
+            noCache: 10,
+            cacheRead: undefined,
+            cacheWrite: undefined,
+          },
+          outputTokens: { total: 5, text: 5, reasoning: undefined },
+        },
+        warnings: [],
+      };
+    },
+  });
+  return { createAnthropic: () => () => model };
+});
+
+vi.mock("@/lib/config", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/config")>();
+  return {
+    config: {
+      ...actual.config,
+      anthropicApiKey: "test-key",
+      chat: { provider: "anthropic", model: undefined },
+    },
+  };
+});
+
+// track() posts to PostHog after a real response, which a test doesn't have.
+vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
+
+const email = {
+  from: "Dana Ortiz <dana.ortiz@lisbonclinic.example>",
+  to: ["support@workbot.example"],
+  subject: "Order 58214 arrived damaged",
+  intent: "complaint",
+  actions: ["Send 2 replacement monitors"],
+  urgency: "high",
+};
+
+const invoice = {
+  vendor: "Acme Supplies Co.",
+  number: "INV-4471",
+  issued: "2026-12-01",
+  due: "2026-12-31",
+  currency: "USD",
+  lines: [],
+  subtotal: null,
+  tax: null,
+  total: 1551.35,
+  terms: "Net 30",
+};
+
+function read(kind: string, data: object) {
+  return [
+    JSON.stringify({
+      data: { kind },
+      confidence: [{ field: "kind", score: 1 }],
+    }),
+    JSON.stringify({
+      data,
+      confidence: Object.keys(data).map((field) => ({ field, score: 0.9 })),
+    }),
+  ];
+}
+
+function postJson(body: string) {
+  return POST(
+    new Request("http://localhost/api/documents", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+    }),
+  );
+}
+
+function postFile(file: File) {
+  const form = new FormData();
+  form.set("document", file);
+  return POST(
+    new Request("http://localhost/api/documents", {
+      method: "POST",
+      body: form,
+    }),
+  );
+}
+
+beforeEach(async () => {
+  await query("delete from requests");
+  replies = [];
+  prompts.length = 0;
+  vi.mocked(track).mockClear();
+});
+
+describe("POST /api/documents", () => {
+  test("files pasted text as a request, with its record", async () => {
+    replies = read("email", email);
+
+    const response = await postJson(
+      JSON.stringify({
+        text: "From: Dana Ortiz… Our order 58214 arrived damaged.",
+      }),
+    );
+
+    expect(response.status).toBe(201);
+    const { request, document } = documentResponse.parse(await response.json());
+    expect(request).toMatchObject({
+      title: "Order 58214 arrived damaged",
+      team: "support",
+      priority: "high",
+    });
+    expect(document).toMatchObject({
+      type: "email",
+      name: "Pasted text",
+      data: email,
+      review: [],
+    });
+    expect(await listDocuments(request.id)).toEqual([document]);
+    expect(track).toHaveBeenCalledExactlyOnceWith("request_submitted", {
+      requestId: request.id,
+      team: "support",
+      priority: "high",
+      channel: "document",
+    });
+  });
+
+  test("files a PDF sent as form data, which reaches the model whole", async () => {
+    replies = read("invoice", invoice);
+    const pdf = new File(
+      [new Uint8Array([0x25, 0x50, 0x44, 0x46])],
+      "invoice-1.pdf",
+      {
+        type: "application/pdf",
+      },
+    );
+
+    const response = await postFile(pdf);
+
+    expect(response.status).toBe(201);
+    const { request, document } = documentResponse.parse(await response.json());
+    expect(request.title).toBe(
+      "Pay Acme Supplies Co. invoice INV-4471, USD 1,551.35",
+    );
+    expect(request.team).toBe("finance");
+    expect(document.name).toBe("invoice-1.pdf");
+    expect(JSON.stringify(prompts[1])).toContain(
+      '"mediaType":"application/pdf"',
+    );
+  });
+
+  test.each([
+    ["a body that isn't JSON", () => postJson("{")],
+    [
+      "text and a url both",
+      () =>
+        postJson(
+          JSON.stringify({
+            text: "A long enough text.",
+            url: "https://example.com/",
+          }),
+        ),
+    ],
+    ["neither", () => postJson(JSON.stringify({}))],
+    [
+      "a private address",
+      () => postJson(JSON.stringify({ url: "http://192.168.1.20/invoice" })),
+    ],
+    [
+      "a text too short to be a document",
+      () => postJson(JSON.stringify({ text: "Hi" })),
+    ],
+    [
+      "a file of the wrong type",
+      () => postFile(new File(["a note"], "note.txt", { type: "text/plain" })),
+    ],
+    [
+      "an empty file",
+      () => postFile(new File([], "invoice.pdf", { type: "application/pdf" })),
+    ],
+  ])("turns down %s with 400, and files nothing", async (_, send) => {
+    const response = await send();
+
+    expect(response.status).toBe(400);
+    errorResponse.parse(await response.json());
+    expect(prompts).toEqual([]);
+    expect(await listRequests()).toEqual([]);
+  });
+
+  test("answers 502 when the model's record is unreadable", async () => {
+    replies = [
+      JSON.stringify({ data: { kind: "email" }, confidence: [] }),
+      "not JSON",
+      "not JSON",
+      "not JSON",
+    ];
+
+    const response = await postJson(
+      JSON.stringify({ text: "From: Dana Ortiz, about order 58214." }),
+    );
+
+    expect(response.status).toBe(502);
+    expect(await listRequests()).toEqual([]);
+  });
+});
