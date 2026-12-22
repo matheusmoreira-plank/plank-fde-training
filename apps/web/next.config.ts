@@ -1,9 +1,21 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
+  // A recording reaches attachRecording through a Server Action, whose body
+  // is 1 MB by default.
+  experimental: { serverActions: { bodySizeLimit: "50mb" } },
+  // ffmpeg-static finds its binary beside its own file, so it runs from
+  // node_modules rather than a bundle. The binary isn't imported, so it's
+  // traced into the request page's function by hand, for its recordings.
+  serverExternalPackages: ["ffmpeg-static"],
+  outputFileTracingIncludes: {
+    "/requests/\\[id\\]": [
+      "./node_modules/ffmpeg-static/ffmpeg",
+      "../../node_modules/.pnpm/ffmpeg-static@*/node_modules/ffmpeg-static/ffmpeg",
+    ],
+  },
   turbopack: {
     rules: {
       "*.css": {

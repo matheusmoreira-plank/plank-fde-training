@@ -1,11 +1,26 @@
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { refresh } from "next/cache";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { investigateRequest, setStatus } from "@/app/requests/[id]/actions";
+import {
+  askAboutRecording,
+  attachRecording,
+  investigateRequest,
+  setStatus,
+} from "@/app/requests/[id]/actions";
 import { track } from "@/lib/analytics";
 import { query } from "@/lib/db";
 import { investigate } from "@/lib/investigate";
+import { listRecordings, saveRecording } from "@/lib/recordings";
 import { latestReport } from "@/lib/reports";
 import { createRequest, getRequest, listRequests } from "@/lib/requests";
+import {
+  askRecording,
+  describeFrames,
+  duration,
+  extractFrames,
+  summarize,
+} from "@/lib/video";
 
 // refresh() only works inside a Server Action that Next.js runs. The
 // queries still need the real io().
@@ -31,6 +46,22 @@ vi.mock("@/lib/chat", () => ({
   ),
 }));
 vi.mock("@/lib/investigate", () => ({ investigate: vi.fn() }));
+
+// The video pipeline has its own tests on ffmpeg and a scripted model; here
+// it stands in, and records the file it was given.
+vi.mock("@/lib/video", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/video")>()),
+  duration: vi.fn(),
+  extractFrames: vi.fn(),
+  describeFrames: vi.fn(),
+  summarize: vi.fn(),
+  askRecording: vi.fn(),
+}));
+
+const scenes = [
+  { at: 0, text: "A badge reader by a door." },
+  { at: 2, text: "Its screen reads CARD REJECTED." },
+];
 
 const source = "policies/customer-refunds#Refund approval limits";
 
@@ -135,5 +166,170 @@ describe("investigateRequest", () => {
     expect(investigate).not.toHaveBeenCalled();
     expect(refresh).not.toHaveBeenCalled();
     expect(track).not.toHaveBeenCalled();
+  });
+});
+
+function upload(name: string, type: string, bytes = "fake video bytes") {
+  const form = new FormData();
+  form.set("recording", new File([bytes], name, { type }));
+  return form;
+}
+
+describe("attachRecording", () => {
+  beforeEach(() => {
+    vi.mocked(duration).mockReset().mockResolvedValue(4.5);
+    vi.mocked(extractFrames)
+      .mockReset()
+      .mockResolvedValue([
+        { at: 0, png: new Uint8Array([1]) },
+        { at: 2, png: new Uint8Array([2]) },
+      ]);
+    vi.mocked(describeFrames).mockReset().mockResolvedValue(scenes);
+    vi.mocked(summarize)
+      .mockReset()
+      .mockResolvedValue("0:00-0:04.5: A badge reader rejects a card.");
+  });
+
+  test("reads the recording, saves its notes and timeline, then refreshes the page", async () => {
+    const { id } = await filed();
+    let read = "";
+    let path = "";
+    vi.mocked(extractFrames).mockImplementation(async (file) => {
+      path = file;
+      read = await readFile(file, "utf8");
+      return [{ at: 0, png: new Uint8Array([1]) }];
+    });
+
+    const state = await attachRecording(
+      id,
+      {},
+      upload("door.webm", "video/webm"),
+    );
+
+    expect(state).toEqual({});
+    // ffmpeg read the upload from a temporary file, which is gone now.
+    expect(read).toBe("fake video bytes");
+    expect(path).toMatch(/recording\.webm$/);
+    expect(existsSync(path)).toBe(false);
+    expect(await listRecordings(id)).toMatchObject([
+      {
+        name: "door.webm",
+        seconds: 4.5,
+        scenes,
+        summary: "0:00-0:04.5: A badge reader rejects a card.",
+      },
+    ]);
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(track).toHaveBeenCalledExactlyOnceWith("recording_attached", {
+      requestId: id,
+      team: "finance",
+      seconds: 5,
+    });
+  });
+
+  test.each([
+    [
+      "a file that isn't a video",
+      upload("notes.txt", "text/plain"),
+      "notes.txt isn't a video.",
+    ],
+    ["no file", new FormData(), "Choose a video to attach."],
+    [
+      "an empty file",
+      upload("door.mp4", "video/mp4", ""),
+      "Choose a video to attach.",
+    ],
+  ])("turns down %s without reading anything", async (_, form, error) => {
+    const { id } = await filed();
+
+    expect(await attachRecording(id, {}, form)).toEqual({ error });
+    expect(extractFrames).not.toHaveBeenCalled();
+    expect(await listRecordings(id)).toEqual([]);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  test("says why a recording couldn't be read, and still removes its file", async () => {
+    const { id } = await filed();
+    let path = "";
+    vi.mocked(duration).mockImplementation(async (file) => {
+      path = file;
+      throw new Error("ffmpeg couldn't read it.");
+    });
+
+    const state = await attachRecording(
+      id,
+      {},
+      upload("door.mp4", "video/mp4"),
+    );
+
+    expect(state).toEqual({
+      error: "WorkBot couldn't read door.mp4: ffmpeg couldn't read it.",
+    });
+    expect(existsSync(path)).toBe(false);
+    expect(await listRecordings(id)).toEqual([]);
+    expect(track).not.toHaveBeenCalled();
+  });
+
+  test("reads nothing for a request that's gone", async () => {
+    const state = await attachRecording(
+      crypto.randomUUID(),
+      {},
+      upload("door.mp4", "video/mp4"),
+    );
+
+    expect(state).toEqual({ error: "This request is gone." });
+    expect(duration).not.toHaveBeenCalled();
+  });
+});
+
+describe("askAboutRecording", () => {
+  function asking(question: string) {
+    const form = new FormData();
+    form.set("question", question);
+    return form;
+  }
+
+  test("answers from the recording's stored frame notes", async () => {
+    const { id } = await filed();
+    const recording = await saveRecording({
+      requestId: id,
+      name: "door.mp4",
+      seconds: 4,
+      scenes,
+      summary: "",
+    });
+    vi.mocked(askRecording)
+      .mockReset()
+      .mockResolvedValue("The screen read CARD REJECTED at 0:02.");
+
+    const state = await askAboutRecording(
+      recording.id,
+      {},
+      asking(" What did the screen say? "),
+    );
+
+    expect(state).toEqual({
+      question: "What did the screen say?",
+      answer: "The screen read CARD REJECTED at 0:02.",
+    });
+    expect(askRecording).toHaveBeenCalledWith(
+      scenes,
+      "What did the screen say?",
+      "small-model",
+    );
+  });
+
+  test("asks for a question, and answers nothing for a recording that's gone", async () => {
+    vi.mocked(askRecording).mockReset();
+
+    expect(
+      await askAboutRecording(crypto.randomUUID(), {}, asking(" ")),
+    ).toEqual({
+      error: "Ask a question about the recording.",
+    });
+    expect(
+      await askAboutRecording(crypto.randomUUID(), {}, asking("What?")),
+    ).toEqual({ question: "What?", error: "This recording is gone." });
+    expect(askRecording).not.toHaveBeenCalled();
   });
 });
