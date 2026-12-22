@@ -49,6 +49,43 @@ describe("DocumentFields", () => {
     expect(html).toContain("Not stated");
   });
 
+  test("shows the fields, and a table's columns, in the schema's order whatever order the record has", () => {
+    // Postgres returns a jsonb object's keys in its own order.
+    const stored: StoredDocument = {
+      ...invoice,
+      data: {
+        due: null,
+        total: 1551.35,
+        lines: [
+          {
+            amount: 850,
+            quantity: 20,
+            unitPrice: 42.5,
+            description: "Printer paper",
+          },
+        ],
+        number: "INV-4471",
+        vendor: "Acme Supplies Co.",
+      },
+    };
+
+    const html = renderToStaticMarkup(<DocumentFields document={stored} />);
+
+    const fields = [...html.matchAll(/<dt[^>]*>([A-Za-z ]+)/g)].map(
+      ([, name]) => name,
+    );
+    expect(fields).toEqual(["Vendor", "Number", "Due", "Lines", "Total"]);
+    const columns = [...html.matchAll(/<th[^>]*>([^<]+)<\/th>/g)].map(
+      ([, name]) => name,
+    );
+    expect(columns).toEqual([
+      "Description",
+      "Quantity",
+      "Unit price",
+      "Amount",
+    ]);
+  });
+
   test("shows a list of records as a table, with the fields' names in words", () => {
     const html = renderToStaticMarkup(<DocumentFields document={invoice} />);
 
