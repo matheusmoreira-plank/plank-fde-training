@@ -7,6 +7,8 @@ import {
   describeFrames,
   duration,
   extractFrames,
+  frameInterval,
+  MAX_FRAMES,
   summarize,
 } from "../src/lib/video";
 
@@ -49,12 +51,14 @@ function parse(args: string[]): { file: string; every: number; ask?: string } {
 }
 
 async function main(): Promise<void> {
-  const { file, every, ask } = parse(process.argv.slice(2));
+  const { file, every: asked, ask } = parse(process.argv.slice(2));
   const model = chatModel({ size: "small" });
   const seconds = await duration(file);
+  // A long recording gets a longer interval, so its frames cover all of it.
+  const every = frameInterval(seconds, asked);
   const frames = await extractFrames(file, { every });
   console.log(
-    `${frames.length} ${frames.length === 1 ? "frame" : "frames"} from ${clock(seconds)} of recording, 1 every ${every} s.`,
+    `${frames.length} ${frames.length === 1 ? "frame" : "frames"} from ${clock(seconds)} of recording, 1 every ${every} s${every > asked ? `, to cover it all in ${MAX_FRAMES} frames` : ""}.`,
   );
   const scenes = await describeFrames(frames, model);
   console.log(`\n${await summarize(scenes, model, { seconds })}`);

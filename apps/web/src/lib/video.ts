@@ -91,6 +91,17 @@ export function pngWidth(png: Uint8Array): number {
   return Buffer.from(png).readUInt32BE(16);
 }
 
+// The interval that keeps a whole recording within `limit` frames: `every`
+// seconds, or longer for a long recording, so the frames cover all of it
+// rather than its first minutes.
+export function frameInterval(
+  seconds: number,
+  every = DEFAULT_EVERY,
+  limit = MAX_FRAMES,
+): number {
+  return Math.max(every, Math.ceil((seconds / limit) * 10) / 10);
+}
+
 // Takes the first frame of each `every` seconds, from 0, at most `limit` of
 // them, each scaled down to at most MAX_WIDTH pixels wide. The select filter
 // keeps a frame whose time starts a new interval, so each frame is labeled

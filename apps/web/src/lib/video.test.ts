@@ -14,6 +14,7 @@ import {
   duration,
   extractFrames,
   type Frame,
+  frameInterval,
   pngWidth,
   splitPngs,
   summarize,
@@ -180,6 +181,16 @@ describe("extractFrames", () => {
     await writeFile(text, "not a video");
 
     await expect(extractFrames(text)).rejects.toThrow(/ffmpeg couldn't read/);
+  });
+});
+
+describe("frameInterval", () => {
+  test("keeps the interval asked for, or stretches it so the frames cover the whole recording", () => {
+    expect(frameInterval(120, 2, 90)).toBe(2);
+    expect(frameInterval(180, 2, 90)).toBe(2);
+    expect(frameInterval(181, 2, 90)).toBe(2.1);
+    expect(frameInterval(3_600, 2, 90)).toBe(40);
+    expect(frameInterval(10, 1, 90)).toBe(1);
   });
 });
 
