@@ -1,6 +1,6 @@
 import { FiledAt } from "@/components/molecules/filed-at";
-import { InvestigateButton } from "@/components/molecules/investigate-button";
 import { Markdown } from "@/components/molecules/markdown";
+import { PendingButton } from "@/components/molecules/pending-button";
 import type { Report } from "@/lib/report-model";
 
 export type RequestResearchProps = {
@@ -41,7 +41,9 @@ export function RequestResearch({ report, action }: RequestResearchProps) {
           )}
         </div>
         <form action={action}>
-          <InvestigateButton again={Boolean(report)} />
+          <PendingButton type="submit" variant="outline" busy="Investigating…">
+            {report ? "Investigate again" : "Investigate"}
+          </PendingButton>
         </form>
       </div>
       {report ? (
