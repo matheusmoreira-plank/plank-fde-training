@@ -97,7 +97,7 @@ export function VoiceLine() {
     }
     listener.start(
       (text, final, segment) => {
-        if (!echo.current.isEcho(segment, text)) {
+        if (!echo.current.isEcho(segment, text, final)) {
           dispatch({ type: "heard", text, final });
         }
       },

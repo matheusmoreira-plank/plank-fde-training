@@ -16,13 +16,13 @@ describe("echoGuard", () => {
     echo.speaking(LINE);
 
     at(0.5);
-    expect(echo.isEcho("1:0", "is it")).toBe(true);
+    expect(echo.isEcho("1:0", "is it", false)).toBe(true);
     at(1.5);
-    expect(echo.isEcho("1:0", "is it on the second")).toBe(true);
+    expect(echo.isEcho("1:0", "is it on the second", false)).toBe(true);
     // A word the recognizer got wrong still leaves an echo.
     at(3);
     expect(
-      echo.isEcho("1:0", "is it on the second flour or the third floor"),
+      echo.isEcho("1:0", "is it on the second flour or the third floor", true),
     ).toBe(true);
   });
 
@@ -30,13 +30,13 @@ describe("echoGuard", () => {
     const { echo, at } = guard();
     echo.speaking(LINE);
     at(0.5);
-    expect(echo.isEcho("1:0", "is it on")).toBe(true);
+    expect(echo.isEcho("1:0", "is it on", false)).toBe(true);
     at(3);
     echo.stopped();
 
     at(3.8);
     expect(
-      echo.isEcho("1:0", "is it on the second floor or the third floor"),
+      echo.isEcho("1:0", "is it on the second floor or the third floor", true),
     ).toBe(true);
   });
 
@@ -47,29 +47,37 @@ describe("echoGuard", () => {
     echo.stopped();
 
     at(2.2);
-    expect(echo.isEcho("1:0", "Which office is it in")).toBe(true);
+    expect(echo.isEcho("1:0", "Which office is it in", true)).toBe(true);
   });
 
-  test("lets a short answer in WorkBot's words through just after the line", () => {
+  test("lets a cut-in in WorkBot's words through with its final result", () => {
     const { echo, at } = guard();
     echo.speaking(LINE);
+    // The caller says an option WorkBot has already said. While WorkBot
+    // speaks, it can't be told from an echo.
+    at(2);
+    expect(echo.isEcho("1:0", "the second floor", false)).toBe(true);
     at(3);
     echo.stopped();
 
-    at(3.5);
-    expect(echo.isEcho("1:0", "the second floor")).toBe(false);
-    // Long after the line, nothing is an echo.
-    at(6);
-    expect(
-      echo.isEcho("1:1", "is it on the second floor or the third floor"),
-    ).toBe(false);
+    // Its final result is too little of the line to be an echo.
+    at(3.4);
+    expect(echo.isEcho("1:0", "the second floor", true)).toBe(false);
+  });
+
+  test("lets the caller cut in with words WorkBot hasn't said yet", () => {
+    const { echo, at } = guard();
+    echo.speaking(LINE);
+
+    at(0.6);
+    expect(echo.isEcho("1:0", "the second floor", false)).toBe(false);
   });
 
   test("keeps a segment's echo an echo when WorkBot moves on to its next line", () => {
     const { echo, at } = guard();
     echo.speaking("Which office is it in?");
     at(0.8);
-    expect(echo.isEcho("1:0", "which office")).toBe(true);
+    expect(echo.isEcho("1:0", "which office", false)).toBe(true);
     at(1.5);
     echo.stopped();
     // The caller typed an answer, and WorkBot asks its next question.
@@ -77,29 +85,22 @@ describe("echoGuard", () => {
     echo.speaking("Can people print somewhere else?");
 
     at(2.3);
-    expect(echo.isEcho("1:0", "Which office is it in")).toBe(true);
+    expect(echo.isEcho("1:0", "Which office is it in", true)).toBe(true);
   });
 
-  test("lets the caller cut in with WorkBot's own words before WorkBot says them", () => {
-    const { echo, at } = guard();
-    echo.speaking(LINE);
-
-    at(0.6);
-    expect(echo.isEcho("1:0", "the second floor")).toBe(false);
-  });
-
-  test("never takes a segment that began before or after the line for an echo", () => {
+  test("never takes a segment that began before or long after the line for an echo", () => {
     const { echo, at } = guard();
     // The caller was still speaking when WorkBot began.
-    expect(echo.isEcho("1:0", "it's on")).toBe(false);
+    expect(echo.isEcho("1:0", "it's on", false)).toBe(false);
     echo.speaking(LINE);
     at(1);
-    expect(echo.isEcho("1:0", "it's on the second floor")).toBe(false);
+    expect(echo.isEcho("1:0", "it's on the second floor", true)).toBe(false);
     at(3);
     echo.stopped();
 
-    // An answer after the question uses its words, and is the caller's.
-    at(4);
-    expect(echo.isEcho("1:1", "the second floor")).toBe(false);
+    at(6);
+    expect(
+      echo.isEcho("1:1", "is it on the second floor or the third floor", true),
+    ).toBe(false);
   });
 });
