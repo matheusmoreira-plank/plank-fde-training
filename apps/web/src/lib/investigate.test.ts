@@ -2,6 +2,7 @@ import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, test, vi } from "vitest";
 import type { Action, Browser } from "@/lib/browser-agent";
 import { type Entry, investigate } from "@/lib/investigate";
+import type { Fetch } from "@/lib/web";
 
 type GenerateResult = Awaited<ReturnType<MockLanguageModelV4["doGenerate"]>>;
 type Content = GenerateResult["content"][number];
@@ -107,7 +108,10 @@ function toolNames(model: MockLanguageModelV4, call = 0): string[] {
   return (model.doGenerateCalls[call].tools ?? []).map((entry) => entry.name);
 }
 
-describe("investigate", () => {
+// The analyst with scripted models, through its specialists and their real
+// tools: the knowledge base, browse_site with a fake browser, and readPage
+// with a fake fetch.
+describe("the analyst, end to end", () => {
   test("delegates to the knowledge specialist, and the report cites its finding's source", async () => {
     const { analyst, specialist } = models(
       [
@@ -192,6 +196,157 @@ describe("investigate", () => {
     );
   });
 
+  test("reads the page's text when the browser gives up, and the report cites the page", async () => {
+    const text = "Invoice INV-4411: paid on 2026-09-10.";
+    const { analyst, specialist } = models(
+      [
+        step(
+          "I'll ask the web for the invoice's status, since the ticket names the portal.",
+          "ask_web",
+          { question: `INV-4411's status, at ${PORTAL}?` },
+        ),
+        step("", "write_report", {
+          report: `INV-4411 was paid on 2026-09-10.\n\n1. Paid on 2026-09-10. [${PORTAL}]`,
+        }),
+      ],
+      [
+        step("", "browse_site", {
+          url: PORTAL,
+          task: "Find the payment status of INV-4411.",
+        }),
+        act({
+          action: "give_up",
+          reason: "The lookup form doesn't respond.",
+          why: "Nothing happens on Look up.",
+        }),
+        step("", "save_finding", {
+          text: "INV-4411 was paid on 2026-09-10.",
+          source: PORTAL,
+        }),
+        answer(`INV-4411 was paid on 2026-09-10 (${PORTAL}).`),
+      ],
+    );
+    const fetch = vi.fn<Fetch>(
+      async () =>
+        new Response(`<title>Invoice status</title><p>${text}</p>`, {
+          headers: { "content-type": "text/html" },
+        }),
+    );
+
+    const result = await investigate(
+      "Has invoice INV-4411 been paid?",
+      { analyst, specialist },
+      { braveKey: "", browser: async () => fakeBrowser(), fetch },
+    );
+
+    expect(result.log.map(shape)).toEqual([
+      "analyst thought",
+      "web tool browse_site",
+      "web tool save_finding",
+      "web thought",
+      "web done",
+      "analyst tool ask_web",
+      "analyst tool write_report",
+      "analyst done",
+    ]);
+    expect(result.log[1]).toMatchObject({
+      failed: false,
+      result: `The browser could not finish (gave_up: The lookup form doesn't respond.). The page's text instead:\n\n# Invoice status\n${PORTAL}\n\n${text}`,
+    });
+    expect(fetch).toHaveBeenCalledOnce();
+    // The specialist read the page's text in its next step, and saved what
+    // it said, which the report cites.
+    expect(JSON.stringify(specialist.doGenerateCalls[2].prompt)).toContain(
+      text,
+    );
+    expect(result.findings).toEqual([
+      { text: "INV-4411 was paid on 2026-09-10.", source: PORTAL },
+    ]);
+    expect(result.report).toContain(`[${PORTAL}]`);
+  });
+
+  test("launches a browser that crashed again, with both attempts on the web agent's bill", async () => {
+    const { analyst, specialist } = models(
+      [
+        step("", "ask_web", { question: `INV-4411's status, at ${PORTAL}?` }),
+        step("", "write_report", { report: `Paid. [${PORTAL}]` }),
+      ],
+      [
+        step("", "browse_site", {
+          url: PORTAL,
+          task: "Find the payment status of invoice INV-4411.",
+        }),
+        // The browser agent's first attempt, which crashes after its click.
+        act({ action: "click", x: 330, y: 214, why: "Focus the field." }),
+        // The second attempt.
+        act({ action: "done", result: STATUS, why: "The status is shown." }),
+        answer(`INV-4411: ${STATUS} (${PORTAL}).`),
+      ],
+    );
+    const launch = vi
+      .fn()
+      .mockImplementationOnce(async () => fakeBrowser(1))
+      .mockImplementationOnce(async () => fakeBrowser());
+
+    const result = await investigate(
+      "Has invoice INV-4411 been paid?",
+      { analyst, specialist },
+      { braveKey: "", browser: launch },
+    );
+
+    expect(launch).toHaveBeenCalledTimes(2);
+    expect(result.log.map(shape)).toEqual([
+      "web tool browse_site",
+      "web thought",
+      "web done",
+      "analyst tool ask_web",
+      "analyst tool write_report",
+      "analyst done",
+    ]);
+    expect(result.log[0]).toMatchObject({ failed: false, result: STATUS });
+    // 4 model calls: the specialist's 2, and 1 per browser attempt.
+    expect(specialist.doGenerateCalls).toHaveLength(4);
+    expect(result.cost.web).toBeCloseTo(4 * SPECIALIST_CALL, 10);
+    expect(result.log[2]).toMatchObject({ outcome: "answered", steps: 2 });
+    expect(result.log[2].kind === "done" && result.log[2].dollars).toBeCloseTo(
+      4 * SPECIALIST_CALL,
+      10,
+    );
+    expect(result.cost.analyst).toBeCloseTo(2 * ANALYST_CALL, 10);
+  });
+
+  test("an analyst cut off before the report returns the findings saved", async () => {
+    const { analyst, specialist } = models(
+      [
+        step("", "ask_knowledge_base", { question: "Refund limits?" }),
+        step("", "write_report", { report: "Never reached." }),
+      ],
+      [
+        step("", "save_finding", { text: limit, source }),
+        answer("Up to $500."),
+      ],
+    );
+
+    const result = await investigate(
+      QUESTION,
+      { analyst, specialist },
+      { braveKey: "", limits: { analyst: { steps: 1 } } },
+    );
+
+    expect(result.stopped).toBe("steps");
+    expect(result.report).toBe(
+      `The investigation stopped (steps) before a report was written.\n\nFindings so far:\n1. ${limit} (${source})`,
+    );
+    expect(result.log.at(-1)).toMatchObject({
+      agent: "analyst",
+      kind: "done",
+      outcome: "steps",
+      steps: 1,
+    });
+  });
+});
+
+describe("investigate", () => {
   test("gives each agent its own tools, with save_finding shared", async () => {
     const tools = async (options: { braveKey: string; web?: boolean }) => {
       const { analyst, specialist } = models(
@@ -331,56 +486,6 @@ describe("investigate", () => {
     expect(result.report).toBe("The knowledge base couldn't be searched.");
   });
 
-  test("bills the web agent for the browser's model calls, both attempts included", async () => {
-    const { analyst, specialist } = models(
-      [
-        step("", "ask_web", { question: `INV-4411's status, at ${PORTAL}?` }),
-        step("", "write_report", { report: `Paid. [${PORTAL}]` }),
-      ],
-      [
-        step("", "browse_site", {
-          url: PORTAL,
-          task: "Find the payment status of invoice INV-4411.",
-        }),
-        // The browser agent's first attempt, which crashes after its click.
-        act({ action: "click", x: 330, y: 214, why: "Focus the field." }),
-        // The second attempt.
-        act({ action: "done", result: STATUS, why: "The status is shown." }),
-        answer(`INV-4411: ${STATUS} (${PORTAL}).`),
-      ],
-    );
-    const launch = vi
-      .fn()
-      .mockImplementationOnce(async () => fakeBrowser(1))
-      .mockImplementationOnce(async () => fakeBrowser());
-
-    const result = await investigate(
-      "Has invoice INV-4411 been paid?",
-      { analyst, specialist },
-      { braveKey: "", browser: launch },
-    );
-
-    expect(launch).toHaveBeenCalledTimes(2);
-    expect(result.log.map(shape)).toEqual([
-      "web tool browse_site",
-      "web thought",
-      "web done",
-      "analyst tool ask_web",
-      "analyst tool write_report",
-      "analyst done",
-    ]);
-    expect(result.log[0]).toMatchObject({ failed: false, result: STATUS });
-    // 4 model calls: the specialist's 2, and 1 per browser attempt.
-    expect(specialist.doGenerateCalls).toHaveLength(4);
-    expect(result.cost.web).toBeCloseTo(4 * SPECIALIST_CALL, 10);
-    expect(result.log[2]).toMatchObject({ outcome: "answered", steps: 2 });
-    expect(result.log[2].kind === "done" && result.log[2].dollars).toBeCloseTo(
-      4 * SPECIALIST_CALL,
-      10,
-    );
-    expect(result.cost.analyst).toBeCloseTo(2 * ANALYST_CALL, 10);
-  });
-
   test("stops a browser run once the web specialist's dollars run out", async () => {
     const click = act({ action: "click", x: 330, y: 214, why: "Focus it." });
     const { analyst, specialist } = models(
@@ -457,35 +562,5 @@ describe("investigate", () => {
       result: "browse_site failed: The web specialist reached its cost limit.",
     });
     expect(result.log[1]).toMatchObject({ outcome: "dollars", steps: 1 });
-  });
-
-  test("an analyst cut off before the report returns the findings saved", async () => {
-    const { analyst, specialist } = models(
-      [
-        step("", "ask_knowledge_base", { question: "Refund limits?" }),
-        step("", "write_report", { report: "Never reached." }),
-      ],
-      [
-        step("", "save_finding", { text: limit, source }),
-        answer("Up to $500."),
-      ],
-    );
-
-    const result = await investigate(
-      QUESTION,
-      { analyst, specialist },
-      { braveKey: "", limits: { analyst: { steps: 1 } } },
-    );
-
-    expect(result.stopped).toBe("steps");
-    expect(result.report).toBe(
-      `The investigation stopped (steps) before a report was written.\n\nFindings so far:\n1. ${limit} (${source})`,
-    );
-    expect(result.log.at(-1)).toMatchObject({
-      agent: "analyst",
-      kind: "done",
-      outcome: "steps",
-      steps: 1,
-    });
   });
 });
