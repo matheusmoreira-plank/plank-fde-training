@@ -17,7 +17,8 @@
     "scrape": "node --env-file-if-exists=.env.local --import tsx cli/scrape.ts",
     "browse": "node --env-file-if-exists=.env.local --import tsx cli/browse.ts",
     "video": "node --env-file-if-exists=.env.local --import tsx cli/video.ts",
-    "extract": "node --env-file-if-exists=.env.local --import tsx cli/extract.ts"
+    "extract": "node --env-file-if-exists=.env.local --import tsx cli/extract.ts",
+    "extract:eval": "node --env-file-if-exists=.env.local --import tsx cli/extract-eval.ts"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.125",
