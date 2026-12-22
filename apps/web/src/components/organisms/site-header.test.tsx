@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import { SiteHeader } from "@/components/organisms/site-header";
 
-test("links home, to the chat, the dashboards, the requests, the policies and the admin console", () => {
+test("links home, to the chat, the voice line, the dashboards, the requests, the policies and the admin console", () => {
   const html = renderToStaticMarkup(<SiteHeader />);
 
   expect(html).toContain("WorkBot");
@@ -11,12 +11,18 @@ test("links home, to the chat, the dashboards, the requests, the policies and th
   expect(html.indexOf('href="/chat"')).toBeLessThan(
     html.indexOf('href="/requests"'),
   );
-  // Dashboards follows Chat from sm up; a phone reaches it from the landing
-  // page.
+  // Voice and Dashboards follow Chat from sm up; a phone reaches them from
+  // the landing page.
+  expect(html.match(/<a[^>]*href="\/voice"[^>]*>/)?.[0]).toContain(
+    "hidden sm:inline-flex",
+  );
   expect(html.match(/<a[^>]*href="\/dashboards"[^>]*>/)?.[0]).toContain(
     "hidden sm:inline-flex",
   );
   expect(html.indexOf('href="/chat"')).toBeLessThan(
+    html.indexOf('href="/voice"'),
+  );
+  expect(html.indexOf('href="/voice"')).toBeLessThan(
     html.indexOf('href="/dashboards"'),
   );
   expect(html.indexOf('href="/dashboards"')).toBeLessThan(

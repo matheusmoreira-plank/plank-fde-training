@@ -9,15 +9,23 @@ export function SiteHeader() {
           WorkBot
         </Link>
         {/* On a phone the links are tighter, so four fit at 320 px; on a
-            narrower screen the links scroll rather than the page. Dashboards
-            would make them scroll on most phones, so it shows from sm up,
-            and a phone reaches it from the landing page. */}
+            narrower screen the links scroll rather than the page. Voice and
+            Dashboards would make them scroll on most phones, so they show
+            from sm up, and a phone reaches them from the landing page. */}
         <nav
           aria-label="Main"
           className="flex min-w-0 items-center overflow-x-auto *:px-1.5 *:text-xs sm:gap-1 sm:*:px-2.5 sm:*:text-[0.8rem]"
         >
           <Button asChild variant="ghost" size="sm">
             <Link href="/chat">Chat</Link>
+          </Button>
+          <Button
+            asChild
+            variant="ghost"
+            size="sm"
+            className="hidden sm:inline-flex"
+          >
+            <Link href="/voice">Voice</Link>
           </Button>
           <Button
             asChild
