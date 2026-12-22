@@ -27,11 +27,24 @@ export type VoiceEvent =
   | { type: "start" }
   | { type: "stop" }
   // What the recognizer heard; final once it has settled on the words.
-  | { type: "heard"; text: string; final: boolean }
+  // Typed words come as heard too, and are never an echo.
+  | { type: "heard"; text: string; final: boolean; typed?: boolean }
   | { type: "reply"; text: string }
   | { type: "spoken" };
 
 export const IDLE: Voice = { state: "idle", turns: [], interim: "" };
+
+function words(text: string): string[] {
+  return text.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? [];
+}
+
+// Through a laptop's speakers, the microphone hears WorkBot too. Words that
+// only repeat the line WorkBot is speaking are its own voice, not the caller
+// cutting in.
+export function isEcho(heard: string, line: string): boolean {
+  const spoken = new Set(words(line));
+  return words(heard).every((word) => spoken.has(word));
+}
 
 // A final transcript becomes the caller's turn, for WorkBot to answer.
 function callerSaid(voice: Voice, text: string): Voice {
@@ -55,6 +68,12 @@ export function next(voice: Voice, event: VoiceEvent): Voice {
       // The interruption: the caller speaks while WorkBot does, so WorkBot
       // stops and listens. Leaving speaking is what cancels the speech.
       if (voice.state === "speaking") {
+        if (
+          !event.typed &&
+          isEcho(event.text, voice.turns.at(-1)?.text ?? "")
+        ) {
+          return voice;
+        }
         return event.final
           ? callerSaid(voice, event.text)
           : { ...voice, state: "listening", interim: event.text };

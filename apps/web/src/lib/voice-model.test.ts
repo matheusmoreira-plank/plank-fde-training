@@ -82,6 +82,21 @@ describe("next", () => {
       state: "thinking",
       turns: [...speaking.turns, { role: "caller", text: "It's in Porto." }],
     });
+    // WorkBot's own line, heard back through the speakers, isn't a cut-in.
+    expect(
+      next(speaking, { type: "heard", text: "which office is", final: false }),
+    ).toBe(speaking);
+    expect(
+      next(speaking, {
+        type: "heard",
+        text: "Which office is it in",
+        final: true,
+      }),
+    ).toBe(speaking);
+    // Typed words are the caller's, whatever they repeat.
+    expect(
+      next(speaking, { type: "heard", text: "it", final: true, typed: true }),
+    ).toMatchObject({ state: "thinking" });
     // A recognizer that settles at once still interrupts.
     expect(
       next(speaking, { type: "heard", text: "Porto.", final: true }),
