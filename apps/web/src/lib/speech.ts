@@ -71,15 +71,29 @@ export function webSpeechListener(): Listener | undefined {
         current.continuous = true;
         current.interimResults = true;
         current.lang = "en-US";
+        // One event can settle more than one segment. They're one turn, so
+        // they go as one final result, named by the first, before the
+        // segments still in progress.
         current.onresult = (event) => {
+          const finals: string[] = [];
+          let first = "";
+          const interim: [string, string][] = [];
           for (
             let index = event.resultIndex;
             index < event.results.length;
             index++
           ) {
             const result = event.results[index];
-            heard(result[0].transcript, result.isFinal, `${session}:${index}`);
+            const segment = `${session}:${index}`;
+            if (result.isFinal) {
+              finals.push(result[0].transcript.trim());
+              first ||= segment;
+            } else {
+              interim.push([result[0].transcript, segment]);
+            }
           }
+          if (finals.length > 0) heard(finals.join(" "), true, first);
+          for (const [text, segment] of interim) heard(text, false, segment);
         };
         current.onerror = (event) => {
           if (PASSING.has(event.error)) return;
