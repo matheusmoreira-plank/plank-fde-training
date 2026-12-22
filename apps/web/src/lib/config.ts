@@ -41,11 +41,11 @@ export const config = {
     contextBudget:
       Number.parseInt(process.env.CHAT_CONTEXT_BUDGET ?? "", 10) || undefined,
   },
-  // The largest recording the request page reads. Vercel's functions take a
-  // request body of at most 4.5 MB, whatever Next.js allows, so a deployment
-  // takes 4 MB; elsewhere the Server Actions limit in next.config.ts, 50 MB,
-  // applies.
-  recordingLimitBytes: process.env.VERCEL ? 4_000_000 : 50_000_000,
+  // The largest file WorkBot takes, a recording or a document. Vercel's
+  // functions take a request body of at most 4.5 MB, whatever Next.js
+  // allows, so a deployment takes 4 MB; elsewhere the Server Actions limit
+  // in next.config.ts, 50 MB, applies.
+  uploadLimitBytes: process.env.VERCEL ? 4_000_000 : 50_000_000,
   // The environment for the reply pipeline's Claude Code process
   // (src/lib/explainer.ts): this one, without ANTHROPIC_API_KEY, so Claude
   // Code signs in as it does on this machine rather than billing the key.

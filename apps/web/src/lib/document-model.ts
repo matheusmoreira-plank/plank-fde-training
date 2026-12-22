@@ -54,7 +54,12 @@ export const Invoice = z.object({
     .string()
     .nullable()
     .describe(
-      "The payment terms as written, such as Net 30, or that it is already paid",
+      "The payment terms as written, such as Net 30; null when none are stated. Whether it is paid goes in paid.",
+    ),
+  paid: z
+    .boolean()
+    .describe(
+      "true only when the document says the whole amount has been paid, such as a receipt marked paid in full. false for anything still owed, partly paid, or to be paid later.",
     ),
 });
 export type Invoice = z.infer<typeof Invoice>;
@@ -186,3 +191,18 @@ export type DocumentRecord =
   | { type: "email"; data: Email }
   | { type: "letter"; data: Letter }
   | { type: "job"; data: JobPosting };
+
+// A document as WorkBot keeps it on a request: the record, how sure the
+// model was of each field, and the fields to check. The queries live in
+// src/lib/document-store.ts.
+export const storedDocument = z.object({
+  id: z.uuid(),
+  requestId: z.uuid(),
+  type: z.enum(DOCUMENT_KINDS),
+  name: z.string(),
+  data: z.record(z.string(), z.unknown()),
+  confidence: z.record(z.string(), z.number()),
+  review: z.array(z.string()),
+  createdAt: z.iso.datetime(),
+});
+export type StoredDocument = z.infer<typeof storedDocument>;

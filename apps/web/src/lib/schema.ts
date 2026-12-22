@@ -95,4 +95,19 @@ export const schema: readonly string[] = [
     summary text not null,
     created_at timestamptz not null default now()
   )`,
+  // Documents read into requests (src/lib/documents.ts): the kind, the file's
+  // name, the record the model read, its confidence in each field, and the
+  // fields under the threshold, for a person to check. A request's documents
+  // go with it.
+  `create table if not exists documents (
+    id uuid primary key default gen_random_uuid(),
+    seq bigint generated always as identity,
+    request_id uuid not null references requests (id) on delete cascade,
+    type text not null check (type in ('invoice', 'email', 'letter', 'job')),
+    name text not null check (length(name) between 1 and 200),
+    data jsonb not null,
+    confidence jsonb not null,
+    review jsonb not null,
+    created_at timestamptz not null default now()
+  )`,
 ];

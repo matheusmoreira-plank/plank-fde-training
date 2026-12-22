@@ -4,9 +4,9 @@ import {
   type RecordingQuestionState,
 } from "@/components/molecules/recording-question";
 import {
-  RecordingUpload,
-  type RecordingUploadState,
-} from "@/components/molecules/recording-upload";
+  FileUpload,
+  type FileUploadState,
+} from "@/components/molecules/file-upload";
 import { clock } from "@/lib/clock";
 import type { Recording } from "@/lib/recording-model";
 
@@ -14,9 +14,9 @@ export type RequestRecordingsProps = {
   recordings: readonly Recording[];
   // Reads an uploaded recording and saves it on the request.
   attach: (
-    state: RecordingUploadState,
+    state: FileUploadState,
     formData: FormData,
-  ) => Promise<RecordingUploadState>;
+  ) => Promise<FileUploadState>;
   // Answers a question about the recording with the id it's bound to.
   ask: (
     recordingId: string,
@@ -57,7 +57,14 @@ export function RequestRecordings({
             video, and doesn&apos;t hear the sound.
           </p>
         </div>
-        <RecordingUpload action={attach} limitBytes={limitBytes} />
+        <FileUpload
+          action={attach}
+          name="recording"
+          accept="video/*"
+          label="Attach a recording"
+          busy="Reading the recording…"
+          limitBytes={limitBytes}
+        />
       </div>
       {recordings.length === 0 ? (
         <p className="text-muted-foreground">No recordings yet.</p>

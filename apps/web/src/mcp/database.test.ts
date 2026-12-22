@@ -114,13 +114,14 @@ test("schema returns the columns and constraints of each table", async () => {
 
   expect(tables.map((table: { name: string }) => table.name)).toEqual([
     "chunks",
+    "documents",
     "memories",
     "notes",
     "recordings",
     "reports",
     "requests",
   ]);
-  const requests = tables[5];
+  const requests = tables[6];
   expect(requests.columns[0]).toMatchObject({
     name: "id",
     type: "uuid",
@@ -143,7 +144,7 @@ test("schema returns the columns and constraints of each table", async () => {
     ),
   ).toHaveLength(3);
   // A report's foreign key shows how it relates to its request.
-  expect(tables[4].constraints).toContainEqual({
+  expect(tables[5].constraints).toContainEqual({
     name: "reports_request_id_fkey",
     type: "foreign key",
     definition:
@@ -184,7 +185,7 @@ describe("describe-table", () => {
 
     expect(result.isError).toBe(true);
     expect(result.text).toContain(
-      "Tables: chunks, memories, notes, recordings, reports, requests.",
+      "Tables: chunks, documents, memories, notes, recordings, reports, requests.",
     );
     expect(await query("select count(*)::int as count from requests")).toEqual([
       { count: 3 },
@@ -215,6 +216,20 @@ test("the tables resource lists each table with its columns", async () => {
         "search tsvector",
         "embedding USER-DEFINED",
         "model text",
+      ],
+    },
+    {
+      name: "documents",
+      columns: [
+        "id uuid",
+        "seq bigint",
+        "request_id uuid",
+        "type text",
+        "name text",
+        "data jsonb",
+        "confidence jsonb",
+        "review jsonb",
+        "created_at timestamp with time zone",
       ],
     },
     {

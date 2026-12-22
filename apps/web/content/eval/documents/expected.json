@@ -6,7 +6,8 @@
       "number": "INV-4471",
       "currency": "USD",
       "total": 1551.35,
-      "due": "2026-12-31"
+      "due": "2026-12-31",
+      "paid": false
     }
   },
   "invoice-2.html": {
@@ -16,7 +17,8 @@
       "number": "HF-2026-118",
       "currency": "GBP",
       "total": 2880,
-      "due": "2026-12-18"
+      "due": "2026-12-18",
+      "paid": false
     }
   },
   "invoice-3.html": {
@@ -26,7 +28,8 @@
       "number": "FT 2026/0917",
       "currency": "EUR",
       "total": 1626.68,
-      "due": "2027-01-09"
+      "due": "2027-01-09",
+      "paid": false
     }
   },
   "invoice-4.html": {
@@ -36,7 +39,7 @@
       "number": "R-30552",
       "currency": "USD",
       "total": 597.72,
-      "terms": "paid"
+      "paid": true
     }
   },
   "invoice-5.html": {
@@ -46,7 +49,8 @@
       "number": "2026/0457",
       "currency": "EUR",
       "total": 541.2,
-      "due": "2027-01-06"
+      "due": "2027-01-06",
+      "paid": false
     }
   },
   "email-1.txt": {

@@ -31,6 +31,7 @@ const layerBoundaries = layers.map((layer, index) => {
                 "@/app",
                 "@/lib/config",
                 "@/lib/db",
+                "@/lib/document-store",
                 "@/lib/memory",
                 "@/lib/recordings",
                 "@/lib/reports",

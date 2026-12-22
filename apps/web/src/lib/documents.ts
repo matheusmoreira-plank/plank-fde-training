@@ -1,12 +1,23 @@
 import type { LanguageModel } from "ai";
 import { z } from "zod";
-import { DOCUMENT_KINDS, type DocumentKind } from "@/lib/document-model";
+import {
+  DOCUMENT_KINDS,
+  type DocumentKind,
+  type DocumentRecord,
+  schemas,
+  type StoredDocument,
+} from "@/lib/document-model";
+import { fileDocument } from "@/lib/document-store";
 import { extract, type Source } from "@/lib/extract";
+import type { Priority, Team, WorkRequest } from "@/lib/request-model";
 import type { Fetch } from "@/lib/web";
 
-// Documents that arrive at WorkBot, read in 2 passes: a cheap first pass
-// names the kind of document, and the kind decides the schema for the full
-// pass (src/lib/extract.ts).
+// Documents that arrive at WorkBot, read in 2 passes and filed as requests.
+// A cheap first pass names the kind of document, and the kind decides the
+// schema for the full pass (src/lib/extract.ts): the routing workflow, which
+// classifies an input and hands it to a task made for its kind. The record
+// then becomes a request for the team that owns it, and stays on the request
+// with the fields a person should check.
 
 const Kind = z.object({
   kind: z
@@ -23,4 +34,157 @@ export async function classify(
 ): Promise<DocumentKind> {
   const { data } = await extract(source, Kind, model, options);
   return data.kind;
+}
+
+export type DocumentRequest = {
+  title: string;
+  details: string;
+  team: Team;
+  priority: Priority;
+};
+
+// The longest a request's title and details may be.
+const MAX_TITLE = 120;
+const MAX_DETAILS = 2_000;
+
+function fit(text: string, length: number): string {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length > length
+    ? `${line.slice(0, length - 1).trimEnd()}…`
+    : line;
+}
+
+// Details keep their lines, cut at the limit.
+function cut(text: string, length: number): string {
+  return text.length > length ? `${text.slice(0, length - 1)}…` : text;
+}
+
+function money(amount: number, currency: string): string {
+  return `${currency} ${amount.toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+function lines(...parts: (string | false | null | undefined)[]): string {
+  return parts.filter(Boolean).join("\n");
+}
+
+const PRIORITY_BY_URGENCY = {
+  low: "low",
+  medium: "normal",
+  high: "high",
+} as const;
+
+// What a document asks of the company, as a request: invoices go to
+// finance, an email's complaints and questions to support, and the rest to
+// operations. An email's urgency is its priority.
+export function toRequest(document: DocumentRecord): DocumentRequest {
+  switch (document.type) {
+    case "invoice": {
+      const { vendor, number, currency, total, due, terms, paid } =
+        document.data;
+      // A receipt is paid already, so there is nothing to pay. The model says
+      // so in paid, rather than WorkBot reading it from the terms' wording,
+      // where "to be paid in 30 days" is no payment.
+      return {
+        title: fit(
+          `${paid ? "Record" : "Pay"} ${vendor} ${paid ? "receipt" : "invoice"} ${number}, ${money(total, currency)}`,
+          MAX_TITLE,
+        ),
+        details: lines(
+          `${paid ? "Receipt" : "Invoice"} ${number} from ${vendor}, for ${money(total, currency)}.`,
+          due && `Due ${due}.`,
+          terms && `Terms: ${terms}.`,
+        ),
+        team: "finance",
+        priority: "normal",
+      };
+    }
+    case "email": {
+      const { from, subject, intent, actions, urgency } = document.data;
+      return {
+        title: fit(subject || `Email from ${from}`, MAX_TITLE),
+        details: lines(
+          `An email from ${from}, read as ${intent === "information" ? "information" : `a ${intent}`}.`,
+          actions.length > 0 && `It asks to: ${actions.join("; ")}.`,
+        ),
+        team:
+          intent === "complaint" || intent === "question"
+            ? "support"
+            : "operations",
+        priority: PRIORITY_BY_URGENCY[urgency],
+      };
+    }
+    case "letter": {
+      const { from, subject, summary, requested } = document.data;
+      return {
+        title: fit(
+          subject ? `${subject}, from ${from}` : `Letter from ${from}`,
+          MAX_TITLE,
+        ),
+        details: lines(
+          summary,
+          requested.length > 0 && `It asks for: ${requested.join("; ")}.`,
+        ),
+        team: "operations",
+        priority: "normal",
+      };
+    }
+    case "job": {
+      const { title, company, location } = document.data;
+      return {
+        title: fit(`Job posting: ${title} at ${company}`, MAX_TITLE),
+        details: lines(
+          `${title} at ${company}${location ? `, ${location}` : ""}.`,
+        ),
+        team: "operations",
+        priority: "normal",
+      };
+    }
+  }
+}
+
+// A document's name, from its file's name or its address: one short line.
+export function documentName(raw: string): string {
+  return (
+    raw
+      .replace(/[\\/\r\n]+/g, " ")
+      .trim()
+      .slice(0, 200) || "Document"
+  );
+}
+
+export class DocumentFilingError extends Error {}
+
+// Reads a document and files it: names its kind, reads its record with that
+// kind's schema, files the request and keeps the record on it.
+export async function ingest(
+  source: Source,
+  name: string,
+  model: LanguageModel,
+  options: { fetch?: Fetch } = {},
+): Promise<{ request: WorkRequest; document: StoredDocument }> {
+  const type = await classify(source, model, options);
+  const extraction = await extract(source, schemas[type], model, options);
+  const fields = toRequest({ type, data: extraction.data } as DocumentRecord);
+  const filed = await fileDocument(
+    {
+      ...fields,
+      details: cut(`${fields.details}\n\nRead from ${name}.`, MAX_DETAILS),
+    },
+    {
+      type,
+      name,
+      data: extraction.data,
+      confidence: extraction.confidence,
+      review: extraction.review,
+    },
+  );
+  if (!filed.ok) {
+    throw new DocumentFilingError(
+      `The document couldn't be filed: ${Object.keys(filed.errors).join(", ")} didn't pass.`,
+    );
+  }
+  return { request: filed.request, document: filed.document };
 }

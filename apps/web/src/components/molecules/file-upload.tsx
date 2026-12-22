@@ -3,14 +3,20 @@
 import { type ChangeEvent, useActionState, useRef, useState } from "react";
 import { PendingButton } from "@/components/molecules/pending-button";
 
-export type RecordingUploadState = { error?: string };
+export type FileUploadState = { error?: string };
 
-export type RecordingUploadProps = {
-  // Reads the recording and saves it on the request.
+export type FileUploadProps = {
+  // Reads the file, such as a recording or a document.
   action: (
-    state: RecordingUploadState,
+    state: FileUploadState,
     formData: FormData,
-  ) => Promise<RecordingUploadState>;
+  ) => Promise<FileUploadState>;
+  // The form field the file goes under, and the files the picker offers.
+  name: string;
+  accept: string;
+  // What the button says, and what it says while the action runs.
+  label: string;
+  busy: string;
   // The largest file the server takes, which is checked before sending.
   limitBytes: number;
 };
@@ -19,11 +25,19 @@ function megabytes(bytes: number): string {
   return `${(bytes / 1_000_000).toFixed(bytes < 10_000_000 ? 1 : 0)} MB`;
 }
 
-// Attach a recording: a hidden file input behind the button, so choosing a
+// A button that uploads a file: a hidden file input behind it, so choosing a
 // file submits the form. requestSubmit sends it through the form's action,
-// so the button's pending state and the page's refresh work as for any
-// form. A file over the limit is turned down here, before the upload.
-export function RecordingUpload({ action, limitBytes }: RecordingUploadProps) {
+// so the button's pending state, and a refresh or a redirect after it, work
+// as for any form. A file over the limit is turned down here, before the
+// upload.
+export function FileUpload({
+  action,
+  name,
+  accept,
+  label,
+  busy,
+  limitBytes,
+}: FileUploadProps) {
   const [state, formAction] = useActionState(action, {});
   const [tooBig, setTooBig] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -33,7 +47,7 @@ export function RecordingUpload({ action, limitBytes }: RecordingUploadProps) {
     if (!file) return;
     if (file.size > limitBytes) {
       setTooBig(
-        `${file.name} is ${megabytes(file.size)}; WorkBot reads recordings up to ${megabytes(limitBytes)} here.`,
+        `${file.name} is ${megabytes(file.size)}; WorkBot reads files up to ${megabytes(limitBytes)} here.`,
       );
       event.target.value = "";
       return;
@@ -48,18 +62,18 @@ export function RecordingUpload({ action, limitBytes }: RecordingUploadProps) {
       <input
         ref={input}
         type="file"
-        name="recording"
-        accept="video/*"
+        name={name}
+        accept={accept}
         hidden
         onChange={chosen}
       />
       <PendingButton
         type="button"
         variant="outline"
-        busy="Reading the recording…"
+        busy={busy}
         onClick={() => input.current?.click()}
       >
-        Attach a recording
+        {label}
       </PendingButton>
       {problem && (
         <p

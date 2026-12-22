@@ -109,8 +109,11 @@ there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
   which the in-memory tests can't show. Change the schema by adding a
   statement at the end of `src/lib/schema.ts`, never by editing one.
   Components import the request model from `src/lib/request-model.ts`, a
-  report's from `src/lib/report-model.ts` and a recording's from
-  `src/lib/recording-model.ts`.
+  report's from `src/lib/report-model.ts`, a recording's from
+  `src/lib/recording-model.ts` and a document's from
+  `src/lib/document-model.ts`. Postgres keeps a jsonb object's keys in its own
+  order, so a page that shows a stored record takes the order from its
+  schema.
 - **Analytics from the server.** Record events with `track`, `trackView` or
   `<Track>` from `src/lib/analytics.tsx`, which post to PostHog after the
   response. Name events in snake_case, add them to `FUNNEL_EVENTS`, and give

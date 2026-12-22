@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { submitRequest } from "@/app/requests/actions";
+import { submitDocument, submitRequest } from "@/app/requests/actions";
 import type { RequestFormState } from "@/components/organisms/request-form";
 import { track } from "@/lib/analytics";
 import { query } from "@/lib/db";
-import { listRequests } from "@/lib/requests";
+import { ingest } from "@/lib/documents";
+import { createRequest, listRequests } from "@/lib/requests";
 
 const initial: RequestFormState = {
   errors: {},
@@ -18,6 +19,14 @@ function form(fields: Record<string, string>) {
 
 // track() posts to PostHog after a real response, which a test doesn't have.
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
+
+// The documents' own tests script the model; here ingest stands in, on a
+// model named by size.
+vi.mock("@/lib/chat", () => ({ chatModel: vi.fn(() => "small-model") }));
+vi.mock("@/lib/documents", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/documents")>()),
+  ingest: vi.fn(),
+}));
 
 beforeEach(async () => {
   await query("delete from requests");
@@ -87,5 +96,89 @@ describe("submitRequest", () => {
       team: "it",
       priority: "high",
     });
+  });
+});
+
+describe("submitDocument", () => {
+  function upload(file: File) {
+    const data = new FormData();
+    data.set("document", file);
+    return data;
+  }
+  const pdf = () =>
+    new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], "invoice-1.pdf", {
+      type: "application/pdf",
+    });
+
+  beforeEach(() => {
+    vi.mocked(ingest).mockReset();
+  });
+
+  test("files the document, then opens its request", async () => {
+    const created = await createRequest({
+      title: "Pay Acme Supplies Co. invoice INV-4471, USD 1,551.35",
+      team: "finance",
+    });
+    if (!created.ok) throw new Error("The request was not filed.");
+    const { request } = created;
+    vi.mocked(ingest).mockResolvedValue({
+      request,
+      document: {
+        id: crypto.randomUUID(),
+        requestId: request.id,
+        type: "invoice",
+        name: "invoice-1.pdf",
+        data: {},
+        confidence: {},
+        review: [],
+        createdAt: new Date().toISOString(),
+      },
+    });
+
+    const submit = submitDocument({}, upload(pdf()));
+
+    await expect(submit).rejects.toMatchObject({
+      digest: expect.stringContaining(`;/requests/${request.id};`),
+    });
+    expect(ingest).toHaveBeenCalledExactlyOnceWith(
+      {
+        kind: "file",
+        data: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
+        mediaType: "application/pdf",
+      },
+      "invoice-1.pdf",
+      "small-model",
+    );
+    expect(track).toHaveBeenCalledExactlyOnceWith("request_submitted", {
+      requestId: request.id,
+      team: "finance",
+      priority: "normal",
+      channel: "document",
+    });
+  });
+
+  test.each([
+    [
+      "a file of the wrong type",
+      new File(["a note"], "note.txt", { type: "text/plain" }),
+      "note.txt isn't a PDF or a PNG, JPEG or WebP image.",
+    ],
+    [
+      "an empty file",
+      new File([], "invoice.pdf", { type: "application/pdf" }),
+      "Choose a PDF or an image to file.",
+    ],
+  ])("turns down %s without reading it", async (_, file, error) => {
+    expect(await submitDocument({}, upload(file))).toEqual({ error });
+    expect(ingest).not.toHaveBeenCalled();
+  });
+
+  test("says why a document couldn't be read", async () => {
+    vi.mocked(ingest).mockRejectedValue(new Error("The model is overloaded."));
+
+    expect(await submitDocument({}, upload(pdf()))).toEqual({
+      error: "WorkBot couldn't read invoice-1.pdf: The model is overloaded.",
+    });
+    expect(track).not.toHaveBeenCalled();
   });
 });
