@@ -108,6 +108,10 @@ there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
   provider's `small` model. The scraper in `src/lib/scrape.ts` takes a model
   the same way and asks it for records that fit a Zod schema, and the browser
   agent in `src/lib/browser-agent.ts` asks it for one action per screenshot.
+  The voice line (`/voice`, `POST /api/voice`) asks the small model for each
+  line in `src/lib/voice.ts` and files the call through intake. Its rules are
+  the reducer in `src/lib/voice-model.ts`, and the browser's speech services
+  sit behind the `Listener` and `Speaker` in `src/lib/speech.ts`.
   Agents run on the loop in `src/lib/agent.ts`, which declares the tools to
   the AI SDK without `execute` and runs each call through `runTool` itself,
   within limits. The research analyst in `src/lib/investigate.ts` is 3
