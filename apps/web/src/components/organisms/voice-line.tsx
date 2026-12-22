@@ -54,8 +54,11 @@ export function VoiceLine() {
   // when the first call starts.
   const speech = useRef<Speech | null>(null);
   const microphone = useRef<MediaStream | null>(null);
+  // Counts calls, so a microphone that opens after its call ended is closed.
+  const calls = useRef(0);
 
   const release = () => {
+    calls.current += 1;
     speech.current?.listener?.stop();
     speech.current?.speaker?.stop();
     microphone.current?.getTracks().forEach((track) => track.stop());
@@ -78,6 +81,7 @@ export function VoiceLine() {
     };
     setFiled(null);
     setProblem(null);
+    const call = ++calls.current;
     dispatch({ type: "start" });
     const { listener } = speech.current;
     if (!listener) {
@@ -98,6 +102,10 @@ export function VoiceLine() {
     navigator.mediaDevices
       ?.getUserMedia({ audio: true })
       .then((opened) => {
+        if (call !== calls.current) {
+          opened.getTracks().forEach((track) => track.stop());
+          return;
+        }
         microphone.current = opened;
         setStream(opened);
       })
