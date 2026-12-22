@@ -47,7 +47,7 @@ describe("webSpeechListener", () => {
     expect(webSpeechListener()).toBeUndefined();
   });
 
-  test("hears interim and final results, and joins the finals of one event into one", () => {
+  test("hears each segment apart, under its own name, final or not", () => {
     vi.stubGlobal("webkitSpeechRecognition", FakeRecognition);
     const heard = vi.fn();
     const listener = webSpeechListener();
@@ -69,7 +69,8 @@ describe("webSpeechListener", () => {
 
     expect(heard.mock.calls).toEqual([
       ["The printer", false, "1:0"],
-      ["The printer on the 2nd floor jams. It's in Lisbon.", true, "1:0"],
+      ["The printer on the 2nd floor jams.", true, "1:0"],
+      [" It's in Lisbon.", true, "1:1"],
       ["We print", false, "1:2"],
     ]);
   });
