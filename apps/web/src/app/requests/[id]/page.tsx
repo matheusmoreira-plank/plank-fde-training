@@ -4,15 +4,24 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Button } from "@/components/atoms/button";
 import { RequestDetail } from "@/components/organisms/request-detail";
+import { RequestRecordings } from "@/components/organisms/request-recordings";
 import { RequestResearch } from "@/components/organisms/request-research";
 import { StatusActions } from "@/components/organisms/status-actions";
 import { trackView } from "@/lib/analytics";
+import { config } from "@/lib/config";
+import { listRecordings } from "@/lib/recordings";
 import { latestReport } from "@/lib/reports";
 import { getRequest } from "@/lib/requests";
-import { investigateRequest, setStatus } from "@/app/requests/[id]/actions";
+import {
+  askAboutRecording,
+  attachRecording,
+  investigateRequest,
+  setStatus,
+} from "@/app/requests/[id]/actions";
 
 // The time limit for the page's Server Actions too: Investigate runs the
-// research analyst, which takes up to a few minutes.
+// research analyst, and a recording is read frame by frame, which each take
+// up to a few minutes.
 export const maxDuration = 300;
 
 export async function generateMetadata({
@@ -48,9 +57,10 @@ async function Request({
   params,
 }: Pick<PageProps<"/requests/[id]">, "params">) {
   const { id } = await params;
-  const [request, report] = await Promise.all([
+  const [request, report, recordings] = await Promise.all([
     getRequest(id),
     latestReport(id),
+    listRecordings(id),
   ]);
   if (!request) notFound();
   await trackView("request_viewed", {
@@ -69,6 +79,12 @@ async function Request({
       <RequestResearch
         report={report}
         action={investigateRequest.bind(null, request.id)}
+      />
+      <RequestRecordings
+        recordings={recordings}
+        attach={attachRecording.bind(null, request.id)}
+        ask={askAboutRecording}
+        limitBytes={config.recordingLimitBytes}
       />
     </>
   );

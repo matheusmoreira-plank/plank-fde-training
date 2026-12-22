@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { generateText, type LanguageModel, Output } from "ai";
 import ffmpegStatic from "ffmpeg-static";
 import { z } from "zod";
+import { clock, stamp } from "@/lib/clock";
 
 // WorkBot reads a recording as a vision model can: as still frames. ffmpeg
 // takes a frame every few seconds, the model describes the frames a batch at
@@ -9,6 +10,8 @@ import { z } from "zod";
 // questions are answered from those frame notes, not the frames, which takes
 // one text call instead of another pass over the images. WorkBot keeps no
 // transcript of the audio, which would need a hosted speech-to-text provider.
+
+export { clock, stamp };
 
 // The ffmpeg that ffmpeg-static's install downloaded for this machine, or one
 // on the PATH.
@@ -26,21 +29,6 @@ export const DEFAULT_EVERY = 2;
 // 3 minutes at a frame every 2 seconds, which is 12 calls at 8 per batch.
 export const MAX_FRAMES = 90;
 export const DEFAULT_BATCH = 8;
-
-// m:ss, the way a timeline reads.
-export function clock(seconds: number): string {
-  const whole = Math.max(0, Math.round(seconds));
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
-}
-
-// m:ss, with tenths when the time falls between seconds, such as 0:00.5, so
-// frames taken every half second keep their own times.
-export function stamp(seconds: number): string {
-  const tenths = Math.max(0, Math.round(seconds * 10));
-  const whole = Math.floor(tenths / 10);
-  const minutes = `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
-  return tenths % 10 ? `${minutes}.${tenths % 10}` : minutes;
-}
 
 // Runs ffmpeg and returns what it wrote to standard output and standard
 // error, whatever its exit code; `ok` says whether it exited with 0.
