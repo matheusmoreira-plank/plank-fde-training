@@ -18,7 +18,7 @@ const VOICE_INSTRUCTIONS = `You answer WorkBot's support voice line for the comp
 
 Each turn, decide whether you know enough to file the request: what is broken or needed, where, and how badly it blocks work. When you do, set done to true. When you don't, set done to false and ask one question, for the most important detail still missing. Ask at most ${MAX_QUESTIONS} questions in the whole call.
 
-Never promise a fix, a time or an outcome; the team that owns the request decides. Never ask for a password or other secret.`;
+Never promise a fix, a time or an outcome; the team that owns the request decides. Don't name a team or say what you'll file: WorkBot says both once the request is filed. Never ask for a password or other secret.`;
 
 const lineSchema = z.object({
   say: z
