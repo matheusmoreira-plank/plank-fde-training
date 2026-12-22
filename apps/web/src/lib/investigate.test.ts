@@ -429,6 +429,36 @@ describe("investigate", () => {
     expect(result.cost.web).toBeCloseTo(3 * SPECIALIST_CALL, 10);
   });
 
+  test("opens no browser once the web specialist's own call has spent its dollars", async () => {
+    const { analyst, specialist } = models(
+      [
+        step("", "ask_web", { question: `INV-4411's status, at ${PORTAL}?` }),
+        step("", "write_report", { report: "The portal couldn't be read." }),
+      ],
+      [step("", "browse_site", { url: PORTAL, task: "Find INV-4411." })],
+    );
+    const launch = vi.fn(async () => fakeBrowser());
+
+    const result = await investigate(
+      "Has invoice INV-4411 been paid?",
+      { analyst, specialist },
+      {
+        braveKey: "",
+        browser: launch,
+        limits: { specialist: { dollars: 0.5 * SPECIALIST_CALL } },
+      },
+    );
+
+    expect(launch).not.toHaveBeenCalled();
+    expect(specialist.doGenerateCalls).toHaveLength(1);
+    expect(result.log[0]).toMatchObject({
+      name: "browse_site",
+      failed: true,
+      result: "browse_site failed: The web specialist reached its cost limit.",
+    });
+    expect(result.log[1]).toMatchObject({ outcome: "dollars", steps: 1 });
+  });
+
   test("an analyst cut off before the report returns the findings saved", async () => {
     const { analyst, specialist } = models(
       [

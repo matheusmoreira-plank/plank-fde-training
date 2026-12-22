@@ -228,15 +228,20 @@ export async function investigate(
           Math.max(0, (deadline - Date.now()) / 1000),
         );
         const ended = new AbortController();
-        let toolDollars = 0;
-        const spend = (usage: Usage, model: string) => {
-          bill(agent, usage, model);
-          toolDollars += costOf(model, usage);
+        // Any call that brings the run to its dollar limit, its own or a
+        // tool's, stops the tools' model calls there.
+        const checkBudget = () => {
           if (cost[agent] - before >= limits.dollars) {
             ended.abort(
               new Error(`The ${agent} specialist reached its cost limit.`),
             );
           }
+        };
+        let toolDollars = 0;
+        const spend = (usage: Usage, model: string) => {
+          bill(agent, usage, model);
+          toolDollars += costOf(model, usage);
+          checkBudget();
         };
         const run = await runAgent({
           model: models.specialist,
@@ -244,7 +249,13 @@ export async function investigate(
           task: `${asked}\n\nKnown so far:\n${listFindings(findings) || "Nothing yet."}`,
           tools: [...tools({ spend, signal: ended.signal }), saveFinding],
           limits,
-          on: events(agent),
+          on: {
+            ...events(agent),
+            spend: (usage, model) => {
+              bill(agent, usage, model);
+              checkBudget();
+            },
+          },
           toolDollars: () => toolDollars,
         }).finally(() =>
           ended.abort(new Error(`The ${agent} specialist's run has ended.`)),
