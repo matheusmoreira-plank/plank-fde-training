@@ -1,3 +1,4 @@
+import { NoObjectGeneratedError } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { beforeEach, describe, expect, test } from "vitest";
 import { query } from "@/lib/db";
@@ -111,6 +112,16 @@ describe("voiceTurn", () => {
     expect(model.doGenerateCalls).toHaveLength(1);
     expect(result.done).toBe(true);
     expect(result.request?.title).toBe(printer.title);
+  });
+
+  test("takes a blank line for an unreadable reply", async () => {
+    const model = new MockLanguageModelV4({
+      doGenerate: [reply({ say: "   ", done: false })],
+    });
+
+    await expect(voiceTurn([report], model)).rejects.toThrow(
+      NoObjectGeneratedError,
+    );
   });
 
   test("cuts a line that runs too long at its last sentence that fits", async () => {

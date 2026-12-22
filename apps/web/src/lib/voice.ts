@@ -23,6 +23,8 @@ Never promise a fix, a time or an outcome; the team that owns the request decide
 const lineSchema = z.object({
   say: z
     .string()
+    .trim()
+    .min(1)
     .describe(
       `WorkBot's next line: one question, at most ${MAX_LINE} characters, or a short acknowledgement when done.`,
     ),

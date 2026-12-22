@@ -130,8 +130,11 @@ describe("POST /api/voice", () => {
     expect(await listRequests()).toEqual([]);
   });
 
-  test("answers 502 when the model's line is unreadable", async () => {
-    replies = ["not JSON"];
+  test.each([
+    ["isn't JSON", "not JSON"],
+    ["is blank", JSON.stringify({ say: " ", done: false })],
+  ])("answers 502 when the model's line %s", async (_, line) => {
+    replies = [line];
 
     const response = await post(JSON.stringify({ turns: [report] }));
 
