@@ -176,8 +176,10 @@ export function VoiceLine() {
     let current = true;
     if (speaker) guard.speaking(line);
     void (speaker ? speaker.speak(line) : Promise.resolve()).then(() => {
-      guard.stopped();
+      // A cut-off line can settle after the next one began; its cleanup
+      // already told the guard it stopped.
       if (!current) return;
+      guard.stopped();
       if (filed) end();
       else dispatch({ type: "spoken" });
     });
