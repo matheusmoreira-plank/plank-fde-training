@@ -23,6 +23,7 @@ import {
   webSpeechSpeaker,
 } from "@/lib/speech";
 import { echoGuard } from "@/lib/echo-guard";
+import { type Endpointer, endpointer } from "@/lib/endpointer";
 import { IDLE, next, type VoiceState } from "@/lib/voice-model";
 
 const STATUS: Record<VoiceState, string> = {
@@ -42,9 +43,11 @@ type Speech = { listener?: Listener; speaker?: Speaker };
 // caller cuts in, the state leaves speaking early, and the effect's cleanup
 // cancels the speech. Through a laptop's speakers the recognizer hears
 // WorkBot too, and the echo guard (src/lib/echo-guard.ts) keeps that from
-// counting as a cut-in. The text field feeds the same reducer, for a browser
-// with no speech services, a refused microphone, or a caller who'd rather
-// type.
+// counting as a cut-in. The endpointer (src/lib/endpointer.ts) sends the
+// caller's turn once they pause, so a breath mid-report doesn't cut it short.
+// Words said while WorkBot thinks are dropped, as the reducer says. The text
+// field feeds the same reducer, for a browser with no speech services, a
+// refused microphone, or a caller who'd rather type.
 export function VoiceLine() {
   const [voice, dispatch] = useReducer(next, IDLE);
   const [stream, setStream] = useState<MediaStream | null>(null);
@@ -58,11 +61,13 @@ export function VoiceLine() {
   const speech = useRef<Speech | null>(null);
   const microphone = useRef<MediaStream | null>(null);
   const echo = useRef(echoGuard());
+  const endpoint = useRef<Endpointer | null>(null);
   // Counts calls, so a microphone that opens after its call ended is closed.
   const calls = useRef(0);
 
   const release = () => {
     calls.current += 1;
+    endpoint.current?.cancel();
     speech.current?.listener?.stop();
     speech.current?.speaker?.stop();
     microphone.current?.getTracks().forEach((track) => track.stop());
@@ -87,6 +92,10 @@ export function VoiceLine() {
     setProblem(null);
     const call = ++calls.current;
     echo.current = echoGuard();
+    const turn = endpointer((text) =>
+      dispatch({ type: "heard", text, final: true }),
+    );
+    endpoint.current = turn;
     dispatch({ type: "start" });
     const { listener } = speech.current;
     if (!listener) {
@@ -97,9 +106,16 @@ export function VoiceLine() {
     }
     listener.start(
       (text, final, segment) => {
-        if (!echo.current.isEcho(segment, text, final)) {
-          dispatch({ type: "heard", text, final });
-        }
+        if (echo.current.isEcho(segment, text, final)) return;
+        if (final) turn.final(text);
+        else turn.speaking();
+        // Shown as the caller speaks, and a cut-in while WorkBot speaks; the
+        // endpointer sends the turn once they pause.
+        dispatch({
+          type: "heard",
+          text: final ? turn.held() : `${turn.held()} ${text}`.trim(),
+          final: false,
+        });
       },
       (reason) =>
         setProblem(
@@ -194,8 +210,10 @@ export function VoiceLine() {
   const send = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const text = typed.trim();
-    if (!text) return;
-    dispatch({ type: "heard", text, final: true });
+    if (!text || !endpoint.current) return;
+    // Typed words end the turn at once, with any speech held for it.
+    endpoint.current.final(text);
+    endpoint.current.flush();
     setTyped("");
   };
 
