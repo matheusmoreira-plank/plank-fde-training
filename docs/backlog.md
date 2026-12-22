@@ -1,8 +1,8 @@
 # WorkBot backlog
 
 The copy of the Linear backlog that Claude Code reads by path. The team key is
-`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-64 are the
-features of Days 3 to 15. Sizes: **S** is under an hour, **M** is 2 to 4
+`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-68 are the
+features of Days 3 to 16. Sizes: **S** is under an hour, **M** is 2 to 4
 hours. "Screen" marks a ticket whose Figma frame belongs on the Linear issue.
 
 Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
@@ -73,6 +73,10 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-62 | The web specialist's fallback          | M    |        | 15  | Done   |
 | WB-63 | Logging and cost per agent             | M    |        | 15  | Done   |
 | WB-64 | File the report on the ticket          | M    | Yes    | 15  | Done   |
+| WB-65 | The call as a state machine            | S    |        | 16  | Todo   |
+| WB-66 | The voice line                         | M    | Yes    | 16  | Todo   |
+| WB-67 | A recording, frame by frame            | M    |        | 16  | Todo   |
+| WB-68 | Recordings on the request              | M    | Yes    | 16  | Todo   |
 
 ## Acceptance criteria
 
@@ -711,3 +715,62 @@ knowledge:index` rebuilds it.
   count and cost, the report as Markdown, and an Investigate button that is
   disabled with "Investigating…" while it runs. A second run replaces the
   report shown.
+
+### WB-65 The call as a state machine
+
+- `src/lib/voice-model.ts` defines `Voice` as `{ state, turns, interim }`,
+  with the states idle, listening, thinking and speaking, and the events
+  start, stop, heard (its text, and whether it is final), reply and spoken.
+- `next(voice, event)` is a pure reducer. A final transcript while listening
+  adds a caller turn and moves to thinking, a reply adds a WorkBot turn and
+  moves to speaking, and spoken returns to listening.
+- One branch holds the interruption: heard while speaking moves to listening,
+  with the words as the interim text. Words heard while idle or thinking are
+  ignored.
+- 3 tests: a full turn, the interruption, and the events the reducer ignores.
+
+### WB-66 The voice line
+
+- `/voice` is a call with WorkBot: a status pill, a waveform from the
+  microphone, the transcript as bubbles, and a text field that feeds the same
+  reducer when the browser has no speech services.
+- The browser's speech recognition and speech synthesis sit behind a
+  `Listener` and a `Speaker`, of 2 methods each, which a hosted provider such
+  as Deepgram or Cartesia could fill instead. When the caller cuts in,
+  WorkBot stops speaking.
+- `voiceTurn(turns, model)` in `src/lib/voice.ts` asks the small model for
+  the next line, at most 300 characters, and whether it knows enough. Then it
+  files the request through Day 12's intake, and the last line names the
+  team and the title. `POST /api/voice` takes the turns.
+- Tests cover `voiceTurn` with a scripted model, the route and the
+  component. A live test files a caller's report about a printer on the
+  small model, as an open request with priority high.
+
+### WB-67 A recording, frame by frame
+
+- `extractFrames(file, { every, limit })` in `src/lib/video.ts` takes a frame
+  every 2 seconds by default with ffmpeg, scaled to at most 1024 pixels wide,
+  and `duration(file)` reads the recording's length.
+- `describeFrames(frames, model, { batch })` sends 8 frames per call, each
+  after its time, and returns a description per frame. `summarize` writes a
+  timeline with time spans, and `askRecording` answers a question from the
+  frame notes, with the time.
+- `pnpm video <file> [--every n] [--ask "<question>"]` prints the frame
+  count, the timeline and the answer.
+- Tests extract frames from a test pattern that ffmpeg generates, and check
+  the batching, the timeline and an answer against a scripted model. A live
+  test reads 3 labeled scenes on the small model.
+
+### WB-68 Recordings on the request
+
+- A `recordings` table holds each recording's request, name, length, frame
+  notes (jsonb), timeline and time, with `saveRecording`, `listRecordings`
+  and `getRecording` in `src/lib/recordings.ts`.
+- `attachRecording(id, formData)` reads an uploaded video into frame notes
+  and a timeline, saves them, records `recording_attached` and refreshes the
+  page. The video itself isn't kept. `askAboutRecording` answers a question
+  from the stored notes.
+- The request page has a Recordings section: each recording's length, when
+  WorkBot read it, its timeline and a question box. Attach a recording shows
+  "Reading the recording…" until the timeline appears. A `PendingButton`
+  serves both this and Day 15's Investigate.
