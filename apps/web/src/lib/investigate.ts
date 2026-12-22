@@ -24,7 +24,8 @@ import type { Fetch } from "@/lib/web";
 // each specialist is handed when it starts. The analyst decides and writes
 // on the large model, and the specialists read on the small one.
 
-export type Agent = "analyst" | "knowledge" | "web";
+export const AGENTS = ["analyst", "knowledge", "web"] as const;
+export type Agent = (typeof AGENTS)[number];
 
 const ANALYST_PROMPT = `You are WorkBot's research analyst. You answer a question from a ticket for the company's operations and support teams, with a source for every fact. You don't search yourself: 2 specialists do, and you call each one as a tool, with a question of its own.
 

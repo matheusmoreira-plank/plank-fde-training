@@ -11,7 +11,7 @@ import {
   type Usage,
 } from "../src/lib/providers";
 import { chatModel } from "../src/lib/chat";
-import { investigate } from "../src/lib/investigate";
+import { AGENTS, type Entry, investigate } from "../src/lib/investigate";
 import { research } from "../src/lib/research";
 import { Session } from "../src/lib/session";
 import { SYSTEM_PROMPT } from "../src/lib/system-prompt";
@@ -266,16 +266,42 @@ async function runResearch(question: string): Promise<void> {
   }
 }
 
+// A log entry's text on one line, cut to `limit` characters: a
+// specialist's answer can run to paragraphs, and the report follows anyway.
+function oneLine(text: string, limit: number): string {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length > limit ? `${line.slice(0, limit)}…` : line;
+}
+
+const MAX_THOUGHT_SHOWN = 200;
+const AGENT_WIDTH = Math.max(...AGENTS.map((agent) => agent.length));
+
+// One line per entry of the analyst's log: the clock and the agent, then ·
+// for a thought, ⚙ for a tool call, with ✗ and the error when it failed, or
+// ✓ for a finish, with its steps and dollars.
+function describeEntry(entry: Entry): string {
+  const clock = new Date(entry.at).toLocaleTimeString("en-GB");
+  const who = `${clock} ${entry.agent.padEnd(AGENT_WIDTH)}`;
+  switch (entry.kind) {
+    case "thought":
+      return `${who} · ${oneLine(entry.text, MAX_THOUGHT_SHOWN)}`;
+    case "tool":
+      return `${who} ⚙ ${entry.name} ${oneLine(JSON.stringify(entry.input), MAX_INPUT_SHOWN)}${entry.failed ? ` ✗ ${oneLine(entry.result, MAX_THOUGHT_SHOWN)}` : ""}`;
+    case "done":
+      return `${who} ✓ ${entry.outcome === "answered" ? "answered" : `stopped by its ${entry.outcome} limit`} in ${entry.steps} ${entry.steps === 1 ? "step" : "steps"}, ${formatDollars(entry.dollars)}`;
+  }
+}
+
 // Runs the research analyst on the session's model, with its specialists on
-// the provider's small model: each thought and tool call on its own line as
-// it happens, then the report and what the run used. Its model calls count
-// in /cost, and the report joins the conversation, so the next turn can
-// follow up.
+// the provider's small model: each entry of its log on its own line as it
+// happens, then the report, what the run used, and its cost by agent and in
+// all. Its model calls count in /cost, and the report joins the
+// conversation, so the next turn can follow up.
 async function runInvestigation(question: string): Promise<void> {
   const spent: Usage[] = [];
   let dollars = 0;
   try {
-    const { report, stopped, findings } = await investigate(
+    const { report, stopped, findings, cost, total } = await investigate(
       question,
       {
         analyst: chatModel({
@@ -289,10 +315,7 @@ async function runInvestigation(question: string): Promise<void> {
       },
       {
         on: {
-          log: (entry) => {
-            if (entry.kind === "thought") console.log(dim(`… ${entry.text}`));
-            if (entry.kind === "tool") console.log(describeCall(entry));
-          },
+          log: (entry) => console.log(dim(describeEntry(entry))),
           spend: (usage, model) => {
             session.record([usage], model);
             spent.push(usage);
@@ -306,6 +329,11 @@ async function runInvestigation(question: string): Promise<void> {
     console.log(
       dim(
         `\nInvestigation: ${findings.length} ${findings.length === 1 ? "finding" : "findings"}, ended ${stopped === "answered" ? "with the report" : `by the ${stopped} limit`}; ${describeUsage(spent, dollars)}.`,
+      ),
+    );
+    console.log(
+      dim(
+        `Cost: ${AGENTS.map((agent) => `${agent} ${formatDollars(cost[agent])}`).join(", ")}; ${formatDollars(total)} in all.`,
       ),
     );
   } catch (error) {
