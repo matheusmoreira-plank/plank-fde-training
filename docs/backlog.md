@@ -72,7 +72,7 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-61 | Specialists as tools                   | M    |        | 15  | Done   |
 | WB-62 | The web specialist's fallback          | M    |        | 15  | Done   |
 | WB-63 | Logging and cost per agent             | M    |        | 15  | Done   |
-| WB-64 | File the report on the ticket          | M    | Yes    | 15  | Todo   |
+| WB-64 | File the report on the ticket          | M    | Yes    | 15  | Done   |
 
 ## Acceptance criteria
 
