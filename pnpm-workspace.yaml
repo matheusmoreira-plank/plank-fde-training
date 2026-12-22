@@ -4,5 +4,7 @@ packages:
 
 allowBuilds:
   esbuild: false
+  # Downloads the ffmpeg binary for the machine, which src/lib/video.ts runs.
+  ffmpeg-static: true
   sharp: false
   unrs-resolver: false

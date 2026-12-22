@@ -1,0 +1,244 @@
+import { spawn } from "node:child_process";
+import { generateText, type LanguageModel, Output } from "ai";
+import ffmpegStatic from "ffmpeg-static";
+import { z } from "zod";
+
+// WorkBot reads a recording as a vision model can: as still frames. ffmpeg
+// takes a frame every few seconds, the model describes the frames a batch at
+// a time, and a second call writes a timeline from the descriptions. Later
+// questions are answered from those frame notes, not the frames, which takes
+// one text call instead of another pass over the images. WorkBot keeps no
+// transcript of the audio, which would need a hosted speech-to-text provider.
+
+// The ffmpeg that ffmpeg-static's install downloaded for this machine, or one
+// on the PATH.
+const FFMPEG = ffmpegStatic ?? "ffmpeg";
+
+// A frame, at its time in seconds, as a PNG.
+export type Frame = { at: number; png: Uint8Array };
+// What the model saw in a frame, at its time in seconds.
+export type Scene = { at: number; text: string };
+
+// The widest a frame is, whatever the recording's size, which bounds what a
+// frame costs in memory and in the request.
+export const MAX_WIDTH = 1024;
+export const DEFAULT_EVERY = 2;
+// 3 minutes at a frame every 2 seconds, which is 12 calls at 8 per batch.
+export const MAX_FRAMES = 90;
+export const DEFAULT_BATCH = 8;
+
+// m:ss, the way a timeline reads.
+export function clock(seconds: number): string {
+  const whole = Math.max(0, Math.round(seconds));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+}
+
+// Runs ffmpeg and returns what it wrote to standard output and standard
+// error, whatever its exit code; `ok` says whether it exited with 0.
+function run(
+  args: string[],
+): Promise<{ ok: boolean; stdout: Buffer; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(FFMPEG, args, { stdio: ["ignore", "pipe", "pipe"] });
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+    child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
+    child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
+    child.on("error", reject);
+    child.on("close", (code) =>
+      resolve({
+        ok: code === 0,
+        stdout: Buffer.concat(out),
+        stderr: Buffer.concat(err).toString("utf8"),
+      }),
+    );
+  });
+}
+
+const SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+// Cuts ffmpeg's stream of PNGs into whole images. Each PNG starts with the
+// same 8-byte signature and ends with its IEND chunk, so the stream is read
+// chunk by chunk: a chunk's length says where it ends, and a signature that
+// happens to sit inside image data can't cut a frame in two.
+export function splitPngs(stream: Buffer): Uint8Array[] {
+  const images: Uint8Array[] = [];
+  let start = 0;
+  while (start + SIGNATURE.length <= stream.length) {
+    if (!stream.subarray(start, start + SIGNATURE.length).equals(SIGNATURE)) {
+      throw new Error(
+        `ffmpeg wrote something other than a PNG at byte ${start}.`,
+      );
+    }
+    let offset = start + SIGNATURE.length;
+    for (;;) {
+      if (offset + 12 > stream.length) {
+        throw new Error("ffmpeg's last frame was cut short.");
+      }
+      const length = stream.readUInt32BE(offset);
+      const type = stream.toString("latin1", offset + 4, offset + 8);
+      offset += 12 + length;
+      if (type === "IEND") break;
+    }
+    images.push(new Uint8Array(stream.subarray(start, offset)));
+    start = offset;
+  }
+  return images;
+}
+
+// A PNG's width, from its IHDR chunk, which always comes first.
+export function pngWidth(png: Uint8Array): number {
+  return Buffer.from(png).readUInt32BE(16);
+}
+
+// Takes a frame every `every` seconds, from 0, at most `limit` of them, each
+// scaled down to at most MAX_WIDTH pixels wide. image2pipe writes them as
+// PNGs to standard output, so no frame touches the disk.
+export async function extractFrames(
+  file: string,
+  { every = DEFAULT_EVERY, limit = MAX_FRAMES } = {},
+): Promise<Frame[]> {
+  const { ok, stdout, stderr } = await run([
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-i",
+    file,
+    "-vf",
+    `fps=1/${every},scale='min(${MAX_WIDTH},iw)':-2`,
+    "-frames:v",
+    String(limit),
+    "-f",
+    "image2pipe",
+    "-vcodec",
+    "png",
+    "-",
+  ]);
+  if (!ok) {
+    throw new Error(
+      `ffmpeg couldn't read ${file}: ${stderr.trim().split("\n").at(-1) ?? "no reason given"}`,
+    );
+  }
+  return splitPngs(stdout).map((png, index) => ({ at: index * every, png }));
+}
+
+// The recording's length in seconds, from the Duration line ffmpeg prints
+// when it opens a file.
+export async function duration(file: string): Promise<number> {
+  const { stderr } = await run(["-hide_banner", "-i", file]);
+  const match = /Duration: (\d+):(\d+):(\d+(?:\.\d+)?)/.exec(stderr);
+  if (!match) throw new Error(`${file} has no duration ffmpeg can read.`);
+  const [, hours, minutes, seconds] = match;
+  return Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds);
+}
+
+const DESCRIBE_INSTRUCTIONS = `You describe frames taken from a work recording, such as a screen recording or a video of an office, for a timeline. For each frame, in order, write one or two sentences on what it shows: the people and what they're doing, the place, the screen and any text you can read on it word for word. Describe only what you see; don't guess at what happened between frames.`;
+
+// Sends the frames to the model `batch` at a time, each after a text part
+// with its time, and returns what it saw in each one.
+export async function describeFrames(
+  frames: readonly Frame[],
+  model: LanguageModel,
+  { batch = DEFAULT_BATCH } = {},
+): Promise<Scene[]> {
+  const scenes: Scene[] = [];
+  for (let first = 0; first < frames.length; first += batch) {
+    const group = frames.slice(first, first + batch);
+    const { output } = await generateText({
+      model,
+      instructions: DESCRIBE_INSTRUCTIONS,
+      messages: [
+        {
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text: `${group.length} frames follow, each after its time. Describe each one, in order.`,
+            },
+            ...group.flatMap((frame) => [
+              { type: "text" as const, text: `Frame at ${clock(frame.at)}:` },
+              {
+                type: "file" as const,
+                mediaType: "image/png",
+                data: frame.png,
+              },
+            ]),
+          ],
+        },
+      ],
+      output: Output.object({
+        schema: z.object({
+          frames: z
+            .array(z.string())
+            .describe("One description per frame, in the order they came."),
+        }),
+      }),
+      maxOutputTokens: 2_000,
+      // Nothing is stored at OpenAI, as with the chat.
+      providerOptions: { openai: { store: false } },
+    });
+    // A description per frame, in order; a frame the model skipped gets none.
+    group.forEach((frame, index) =>
+      scenes.push({ at: frame.at, text: output.frames[index]?.trim() ?? "" }),
+    );
+  }
+  return scenes;
+}
+
+function notes(scenes: readonly Scene[]): string {
+  return scenes
+    .map((scene) => `${clock(scene.at)} ${scene.text || "(no description)"}`)
+    .join("\n");
+}
+
+const SUMMARIZE_INSTRUCTIONS = `You write the timeline of a recording from notes on its frames, each at its time. Write one span per stretch of time that shows one thing, merging consecutive frames that show the same thing, and describe it in one sentence. The spans run in order from the first frame's time, without gaps, and the last one ends at the recording's end.`;
+
+// Writes the timeline, one line per span, such as "0:00-0:15: A person sits
+// at a desk.", merging consecutive frames that show the same thing.
+export async function summarize(
+  scenes: readonly Scene[],
+  model: LanguageModel,
+  { seconds }: { seconds?: number } = {},
+): Promise<string> {
+  if (scenes.length === 0) return "";
+  const end = seconds ?? scenes[scenes.length - 1].at;
+  const { output } = await generateText({
+    model,
+    instructions: SUMMARIZE_INSTRUCTIONS,
+    prompt: `The recording ends at ${clock(end)}. Its frame notes:\n${notes(scenes)}`,
+    output: Output.object({
+      schema: z.object({
+        spans: z.array(
+          z.object({
+            from: z.number().describe("Where the span starts, in seconds"),
+            to: z.number().describe("Where the span ends, in seconds"),
+            text: z.string(),
+          }),
+        ),
+      }),
+    }),
+    maxOutputTokens: 2_000,
+    providerOptions: { openai: { store: false } },
+  });
+  return output.spans
+    .map((span) => `${clock(span.from)}-${clock(span.to)}: ${span.text.trim()}`)
+    .join("\n");
+}
+
+const ASK_INSTRUCTIONS = `You answer a question about a recording from notes on its frames, each at its time. Answer in one to three sentences from the notes alone, and give the time, as m:ss, where the notes show it. When the notes don't show it, say so.`;
+
+// Answers a question about the recording from its frame notes.
+export async function askRecording(
+  scenes: readonly Scene[],
+  question: string,
+  model: LanguageModel,
+): Promise<string> {
+  const { text } = await generateText({
+    model,
+    instructions: ASK_INSTRUCTIONS,
+    prompt: `The frame notes:\n${notes(scenes)}\n\nThe question: ${question}`,
+    maxOutputTokens: 500,
+    providerOptions: { openai: { store: false } },
+  });
+  return text.trim();
+}
