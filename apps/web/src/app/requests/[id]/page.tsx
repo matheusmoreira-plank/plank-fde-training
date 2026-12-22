@@ -4,11 +4,13 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Button } from "@/components/atoms/button";
 import { RequestDetail } from "@/components/organisms/request-detail";
+import { RequestDocuments } from "@/components/organisms/request-documents";
 import { RequestRecordings } from "@/components/organisms/request-recordings";
 import { RequestResearch } from "@/components/organisms/request-research";
 import { StatusActions } from "@/components/organisms/status-actions";
 import { trackView } from "@/lib/analytics";
 import { config } from "@/lib/config";
+import { listDocuments } from "@/lib/document-store";
 import { listRecordings } from "@/lib/recordings";
 import { latestReport } from "@/lib/reports";
 import { getRequest } from "@/lib/requests";
@@ -57,10 +59,11 @@ async function Request({
   params,
 }: Pick<PageProps<"/requests/[id]">, "params">) {
   const { id } = await params;
-  const [request, report, recordings] = await Promise.all([
+  const [request, report, recordings, documents] = await Promise.all([
     getRequest(id),
     latestReport(id),
     listRecordings(id),
+    listDocuments(id),
   ]);
   if (!request) notFound();
   await trackView("request_viewed", {
@@ -71,6 +74,8 @@ async function Request({
   return (
     <>
       <RequestDetail request={request} />
+      {/* Only a request filed from a document has its record to show. */}
+      {documents.length > 0 && <RequestDocuments documents={documents} />}
       <StatusActions
         id={request.id}
         status={request.status}
