@@ -1,17 +1,23 @@
 import type { Metadata } from "next";
+import { FileUpload } from "@/components/molecules/file-upload";
 import { RequestForm } from "@/components/organisms/request-form";
 import { Track } from "@/lib/analytics";
+import { config } from "@/lib/config";
 import {
   PRIORITIES,
   PRIORITY_LABELS,
   TEAM_LABELS,
   TEAMS,
 } from "@/lib/request-model";
-import { submitRequest } from "@/app/requests/actions";
+import { submitDocument, submitRequest } from "@/app/requests/actions";
 
 export const metadata: Metadata = {
   title: "New request",
 };
+
+// The time limit for the page's Server Actions too: filing a document is 2
+// model calls, with the PDF or the image in each.
+export const maxDuration = 120;
 
 export default function NewRequestPage() {
   const teams = TEAMS.map((team) => ({
@@ -37,6 +43,32 @@ export default function NewRequestPage() {
         teams={teams}
         priorities={priorities}
       />
+      <section
+        aria-labelledby="from-a-document"
+        className="flex flex-wrap items-start justify-between gap-4 border-t pt-6"
+      >
+        <div className="flex max-w-sm flex-col gap-1">
+          <h2
+            id="from-a-document"
+            className="text-lg font-semibold tracking-tight"
+          >
+            Or file it from a document
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            An invoice, an email, a letter or form, or a job posting, as a PDF
+            or an image. WorkBot reads it, files a request for the team that
+            owns it, and marks the fields to check.
+          </p>
+        </div>
+        <FileUpload
+          action={submitDocument}
+          name="document"
+          accept=".pdf,image/png,image/jpeg,image/webp"
+          label="File it from a document"
+          busy="Reading the document…"
+          limitBytes={config.uploadLimitBytes}
+        />
+      </section>
       <Track event="request_form_viewed" />
     </main>
   );

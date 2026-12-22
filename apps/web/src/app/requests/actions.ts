@@ -6,6 +6,10 @@ import type {
   RequestFormValues,
 } from "@/components/organisms/request-form";
 import { track } from "@/lib/analytics";
+import { chatModel } from "@/lib/chat";
+import { config } from "@/lib/config";
+import { documentName, ingest } from "@/lib/documents";
+import { isFileType } from "@/lib/extract";
 import { createRequest } from "@/lib/requests";
 
 export async function submitRequest(
@@ -41,4 +45,55 @@ export async function submitRequest(
 
   // redirect throws, so nothing after it runs.
   redirect("/requests");
+}
+
+// What the document upload shows: nothing, or why the document wasn't filed.
+export type DocumentFormState = { error?: string };
+
+// Files a PDF or an image as a request: WorkBot names its kind, reads its
+// record, files the request for the team that owns it, and opens it. The
+// file's type is checked before a byte is read.
+export async function submitDocument(
+  _state: DocumentFormState,
+  formData: FormData,
+): Promise<DocumentFormState> {
+  const file = formData.get("document");
+  if (!(file instanceof File) || file.size === 0) {
+    return { error: "Choose a PDF or an image to file." };
+  }
+  if (!isFileType(file.type)) {
+    return { error: `${file.name} isn't a PDF or a PNG, JPEG or WebP image.` };
+  }
+  if (file.size > config.uploadLimitBytes) {
+    return {
+      error: `${file.name} is over ${config.uploadLimitBytes / 1_000_000} MB, the most WorkBot reads here.`,
+    };
+  }
+
+  let filed: Awaited<ReturnType<typeof ingest>>;
+  try {
+    filed = await ingest(
+      {
+        kind: "file",
+        data: new Uint8Array(await file.arrayBuffer()),
+        mediaType: file.type,
+      },
+      documentName(file.name),
+      chatModel({ size: "small" }),
+    );
+  } catch (cause) {
+    return {
+      error: `WorkBot couldn't read ${file.name}: ${cause instanceof Error ? cause.message : String(cause)}`,
+    };
+  }
+
+  const { request } = filed;
+  await track("request_submitted", {
+    requestId: request.id,
+    team: request.team,
+    priority: request.priority,
+    channel: "document",
+  });
+  // redirect throws, so nothing after it runs.
+  redirect(`/requests/${request.id}`);
 }
