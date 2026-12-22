@@ -1,0 +1,15 @@
+From: Tomás Ferreira <tomas.ferreira@workbot.example>
+To: Ana Costa <ana.costa@workbot.example>
+Cc: people@workbot.example
+Date: Mon, 21 Dec 2026 16:20:00 +0000
+Subject: Leave request: 18 to 22 January
+
+Hi Ana,
+
+I'd like to take annual leave from Monday 18 to Friday 22 January 2027,
+5 days in all. Lena has agreed to cover the support queue while I'm away.
+
+Could you approve it in WorkBot by the end of next week?
+
+Thanks,
+Tomás

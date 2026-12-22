@@ -1,0 +1,17 @@
+From: Accounts Receivable, Acme Supplies Co. <ar@acmesupplies.example>
+To: accounts.payable@workbot.example
+Date: Tue, 22 Dec 2026 08:30:00 +0000
+Subject: Reminder: invoice INV-4390 is 21 days past due
+
+Dear customer,
+
+Our records show that invoice INV-4390 for USD 812.40, due on 1 December
+2026, is still unpaid.
+
+Please arrange payment, or let us know if there is a problem with the
+invoice. If we haven't heard from you by 8 January, we'll put further
+orders on hold.
+
+Kind regards,
+Accounts Receivable
+Acme Supplies Co.
