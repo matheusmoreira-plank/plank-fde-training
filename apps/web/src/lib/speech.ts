@@ -6,11 +6,12 @@
 // the Web Audio API, a Speaker. These run in the browser only.
 
 export type Listener = {
-  // Calls `heard` with each result's text and whether it is final, until
-  // stop, and `failed` when listening can't go on, such as when the
+  // Calls `heard` with each result's text, whether it is final, and its
+  // segment, a stretch of speech that ends in one final result, until stop.
+  // It calls `failed` when listening can't go on, such as when the
   // microphone is refused.
   start(
-    heard: (text: string, final: boolean) => void,
+    heard: (text: string, final: boolean, segment: string) => void,
     failed?: (reason: string) => void,
   ): void;
   stop(): void;
@@ -57,12 +58,16 @@ export function webSpeechListener(): Listener | undefined {
   if (!Constructor) return undefined;
   let recognition: Recognition | undefined;
   let running = false;
+  // Each recognition numbers its results from 0, so a segment is named by
+  // both.
+  let sessions = 0;
 
   return {
     start(heard, failed) {
       running = true;
       const listen = () => {
         const current = new Constructor();
+        const session = ++sessions;
         current.continuous = true;
         current.interimResults = true;
         current.lang = "en-US";
@@ -73,7 +78,7 @@ export function webSpeechListener(): Listener | undefined {
             index++
           ) {
             const result = event.results[index];
-            heard(result[0].transcript, result.isFinal);
+            heard(result[0].transcript, result.isFinal, `${session}:${index}`);
           }
         };
         current.onerror = (event) => {

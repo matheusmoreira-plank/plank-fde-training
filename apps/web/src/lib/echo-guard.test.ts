@@ -1,0 +1,65 @@
+import { describe, expect, test } from "vitest";
+import { echoGuard } from "@/lib/echo-guard";
+
+const LINE = "Is it on the second floor or the third floor?";
+
+// A guard on a clock the test moves, in seconds.
+function guard() {
+  let time = 0;
+  const echo = echoGuard(() => time * 1000);
+  return { echo, at: (seconds: number) => (time = seconds) };
+}
+
+describe("echoGuard", () => {
+  test("takes WorkBot's line, heard back while it speaks, for an echo", () => {
+    const { echo, at } = guard();
+    echo.speaking(LINE);
+
+    at(0.5);
+    expect(echo.isEcho("1:0", "is it")).toBe(true);
+    at(1.5);
+    expect(echo.isEcho("1:0", "is it on the second")).toBe(true);
+    // A word the recognizer got wrong still leaves an echo.
+    at(3);
+    expect(
+      echo.isEcho("1:0", "is it on the second flour or the third floor"),
+    ).toBe(true);
+  });
+
+  test("keeps an echo's late final result an echo after the line ends", () => {
+    const { echo, at } = guard();
+    echo.speaking(LINE);
+    at(0.5);
+    expect(echo.isEcho("1:0", "is it on")).toBe(true);
+    at(3);
+    echo.stopped();
+
+    at(3.8);
+    expect(
+      echo.isEcho("1:0", "is it on the second floor or the third floor"),
+    ).toBe(true);
+  });
+
+  test("lets the caller cut in with WorkBot's own words before WorkBot says them", () => {
+    const { echo, at } = guard();
+    echo.speaking(LINE);
+
+    at(0.6);
+    expect(echo.isEcho("1:0", "the second floor")).toBe(false);
+  });
+
+  test("never takes a segment that began before or after the line for an echo", () => {
+    const { echo, at } = guard();
+    // The caller was still speaking when WorkBot began.
+    expect(echo.isEcho("1:0", "it's on")).toBe(false);
+    echo.speaking(LINE);
+    at(1);
+    expect(echo.isEcho("1:0", "it's on the second floor")).toBe(false);
+    at(3);
+    echo.stopped();
+
+    // An answer after the question uses its words, and is the caller's.
+    at(4);
+    expect(echo.isEcho("1:1", "the second floor")).toBe(false);
+  });
+});

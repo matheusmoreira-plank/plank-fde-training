@@ -22,6 +22,7 @@ import {
   webSpeechListener,
   webSpeechSpeaker,
 } from "@/lib/speech";
+import { echoGuard } from "@/lib/echo-guard";
 import { IDLE, next, type VoiceState } from "@/lib/voice-model";
 
 const STATUS: Record<VoiceState, string> = {
@@ -39,7 +40,9 @@ type Speech = { listener?: Listener; speaker?: Speaker };
 // the whole call, so the caller can cut in. While thinking, it asks
 // /api/voice for WorkBot's line, and while speaking, it speaks it. When the
 // caller cuts in, the state leaves speaking early, and the effect's cleanup
-// cancels the speech. The text field feeds the same reducer, for a browser
+// cancels the speech. Through a laptop's speakers the recognizer hears
+// WorkBot too, and the echo guard (src/lib/echo-guard.ts) keeps that from
+// counting as a cut-in. The text field feeds the same reducer, for a browser
 // with no speech services, a refused microphone, or a caller who'd rather
 // type.
 export function VoiceLine() {
@@ -54,6 +57,7 @@ export function VoiceLine() {
   // when the first call starts.
   const speech = useRef<Speech | null>(null);
   const microphone = useRef<MediaStream | null>(null);
+  const echo = useRef(echoGuard());
   // Counts calls, so a microphone that opens after its call ended is closed.
   const calls = useRef(0);
 
@@ -82,6 +86,7 @@ export function VoiceLine() {
     setFiled(null);
     setProblem(null);
     const call = ++calls.current;
+    echo.current = echoGuard();
     dispatch({ type: "start" });
     const { listener } = speech.current;
     if (!listener) {
@@ -91,7 +96,11 @@ export function VoiceLine() {
       return;
     }
     listener.start(
-      (text, final) => dispatch({ type: "heard", text, final }),
+      (text, final, segment) => {
+        if (!echo.current.isEcho(segment, text)) {
+          dispatch({ type: "heard", text, final });
+        }
+      },
       (reason) =>
         setProblem(
           reason === "not-allowed" || reason === "service-not-allowed"
@@ -163,14 +172,18 @@ export function VoiceLine() {
     if (voice.state !== "speaking") return;
     const line = voice.turns.at(-1)?.text ?? "";
     const speaker = speech.current?.speaker;
+    const guard = echo.current;
     let current = true;
+    if (speaker) guard.speaking(line);
     void (speaker ? speaker.speak(line) : Promise.resolve()).then(() => {
+      guard.stopped();
       if (!current) return;
       if (filed) end();
       else dispatch({ type: "spoken" });
     });
     return () => {
       current = false;
+      guard.stopped();
       speaker?.stop();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -180,7 +193,7 @@ export function VoiceLine() {
     event.preventDefault();
     const text = typed.trim();
     if (!text) return;
-    dispatch({ type: "heard", text, final: true, typed: true });
+    dispatch({ type: "heard", text, final: true });
     setTyped("");
   };
 
