@@ -43,6 +43,7 @@ const invoice: Invoice = {
   tax: 101.49,
   total: 1551.35,
   terms: "Net 30",
+  paid: false,
 };
 
 const email: Email = {
@@ -96,10 +97,17 @@ describe("toRequest", () => {
           number: "R-30552",
           total: 597.72,
           due: null,
-          terms: "Paid in full by Visa",
+          terms: null,
+          paid: true,
         },
       }).title,
     ).toBe("Record Acme Supplies Co. receipt R-30552, USD 597.72");
+    // Terms that only mention payment are still to pay.
+    for (const terms of ["To be paid within 30 days", "50% paid", "Not paid"]) {
+      expect(
+        toRequest({ type: "invoice", data: { ...invoice, terms } }).title,
+      ).toBe("Pay Acme Supplies Co. invoice INV-4471, USD 1,551.35");
+    }
   });
 
   test("files an email by its intent, with its urgency as the priority", () => {

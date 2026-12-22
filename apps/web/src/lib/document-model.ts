@@ -54,7 +54,12 @@ export const Invoice = z.object({
     .string()
     .nullable()
     .describe(
-      "The payment terms as written, such as Net 30, or that it is already paid",
+      "The payment terms as written, such as Net 30; null when none are stated. Whether it is paid goes in paid.",
+    ),
+  paid: z
+    .boolean()
+    .describe(
+      "true only when the document says the whole amount has been paid, such as a receipt marked paid in full. false for anything still owed, partly paid, or to be paid later.",
     ),
 });
 export type Invoice = z.infer<typeof Invoice>;

@@ -83,9 +83,11 @@ const PRIORITY_BY_URGENCY = {
 export function toRequest(document: DocumentRecord): DocumentRequest {
   switch (document.type) {
     case "invoice": {
-      const { vendor, number, currency, total, due, terms } = document.data;
-      // A receipt is paid already, so there is nothing to pay.
-      const paid = terms !== null && /\bpaid\b/i.test(terms);
+      const { vendor, number, currency, total, due, terms, paid } =
+        document.data;
+      // A receipt is paid already, so there is nothing to pay. The model says
+      // so in paid, rather than WorkBot reading it from the terms' wording,
+      // where "to be paid in 30 days" is no payment.
       return {
         title: fit(
           `${paid ? "Record" : "Pay"} ${vendor} ${paid ? "receipt" : "invoice"} ${number}, ${money(total, currency)}`,

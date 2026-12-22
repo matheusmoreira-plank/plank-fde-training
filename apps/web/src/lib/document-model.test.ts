@@ -50,6 +50,7 @@ const samples: Record<DocumentKind, unknown> = {
     tax: 30.64,
     total: 413.64,
     terms: "Net 30",
+    paid: false,
   },
   email: {
     from: "Dana Ortiz <dana@example.com>",

@@ -69,6 +69,7 @@ const invoice = {
   tax: null,
   total: 1551.35,
   terms: "Net 30",
+  paid: false,
 };
 
 function read(kind: string, data: object) {
