@@ -18,6 +18,7 @@ import {
   pngWidth,
   splitPngs,
   summarize,
+  summaryBudget,
 } from "@/lib/video";
 
 type GenerateResult = Awaited<ReturnType<MockLanguageModelV4["doGenerate"]>>;
@@ -310,6 +311,21 @@ describe("summarize and askRecording", () => {
     const prompt = JSON.stringify(model.doGenerateCalls[0].prompt);
     expect(prompt).toContain("0:04 The person types on a laptop.");
     expect(prompt).toContain("The question: When does the typing start?");
+  });
+
+  test("gives the timeline room for a span per scene", async () => {
+    const many = Array.from({ length: 90 }, (_, index) => ({
+      at: index * 2,
+      text: `Scene ${index + 1}.`,
+    }));
+    const model = new MockLanguageModelV4({
+      doGenerate: [reply({ spans: [] })],
+    });
+
+    await summarize(many, model, { seconds: 180 });
+
+    expect(model.doGenerateCalls[0].maxOutputTokens).toBe(summaryBudget(90));
+    expect(summaryBudget(90)).toBeGreaterThanOrEqual(90 * 150);
   });
 
   test("shows time as m:ss", () => {

@@ -222,6 +222,12 @@ function notes(scenes: readonly Scene[]): string {
 
 const SUMMARIZE_INSTRUCTIONS = `You write the timeline of a recording from notes on its frames, each at its time. Write one span per stretch of time that shows one thing, merging consecutive frames that show the same thing, and describe it in one sentence. The spans run in order from the first frame's time, without gaps, and the last one ends at the recording's end.`;
 
+// Room for a span per scene, each a sentence with its times, since a
+// recording that changes at every frame has as many spans as frames.
+export function summaryBudget(scenes: number): number {
+  return Math.min(32_000, 500 + scenes * 150);
+}
+
 // Writes the timeline, one line per span, such as "0:00-0:15: A person sits
 // at a desk.", merging consecutive frames that show the same thing.
 export async function summarize(
@@ -246,7 +252,7 @@ export async function summarize(
         ),
       }),
     }),
-    maxOutputTokens: 2_000,
+    maxOutputTokens: summaryBudget(scenes.length),
     providerOptions: { openai: { store: false } },
   });
   return output.spans
