@@ -67,6 +67,8 @@ export function VoiceLine() {
   // that finishes after its call ended still shows.
   const calls = useRef(0);
   const live = useRef(0);
+  // Set while WorkBot thinks, when the caller's words are dropped.
+  const thinking = useRef(false);
 
   const release = () => {
     live.current = 0;
@@ -110,7 +112,9 @@ export function VoiceLine() {
     }
     listener.start(
       (text, final, segment) => {
-        if (echo.current.isEcho(segment, text, final)) return;
+        if (thinking.current || echo.current.isEcho(segment, text, final)) {
+          return;
+        }
         if (final) turn.final(text);
         else turn.speaking();
         // Shown as the caller speaks, and a cut-in while WorkBot speaks; the
@@ -147,6 +151,14 @@ export function VoiceLine() {
   // started.
   useEffect(() => {
     if (voice.state !== "thinking") return;
+    // A call that filed its request never asks again: another turn would
+    // file it twice. The listener stops and the form locks at the filing, so
+    // this is a last guard.
+    if (filed) return;
+    // The turn is sent, so words the caller says from now until WorkBot
+    // answers are dropped, rather than held for a turn of their own.
+    endpoint.current?.cancel();
+    thinking.current = true;
     const call = calls.current;
     let current = true;
     void (async () => {
@@ -175,7 +187,10 @@ export function VoiceLine() {
         }
         // Once the request is filed, the call takes no more words: another
         // turn would file it twice.
-        if (body.request) speech.current?.listener?.stop();
+        if (body.request) {
+          speech.current?.listener?.stop();
+          endpoint.current?.cancel();
+        }
         dispatch({ type: "reply", text: body.say });
       } catch (cause) {
         if (!current) return;
@@ -187,6 +202,7 @@ export function VoiceLine() {
     })();
     return () => {
       current = false;
+      thinking.current = false;
     };
     // end changes identity on each render, but only the state and the turns
     // decide when to ask.
