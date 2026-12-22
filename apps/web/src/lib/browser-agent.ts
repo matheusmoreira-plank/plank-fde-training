@@ -5,12 +5,11 @@ import {
   NoObjectGeneratedError,
   Output,
 } from "ai";
-import {
-  type BrowserContext,
-  chromium,
-  type Page,
-  type Browser as PlaywrightBrowser,
-  type Route,
+import type {
+  BrowserContext,
+  Page,
+  Browser as PlaywrightBrowser,
+  Route,
 } from "playwright-core";
 import { boundary, bounds, type Resolve } from "@/lib/browser-bounds";
 import type { Usage } from "@/lib/providers";
@@ -142,6 +141,12 @@ export async function chromeBrowser(
   let browser: PlaywrightBrowser | undefined;
   let context: BrowserContext;
   try {
+    // Playwright loads only when a browser launches, so a page whose
+    // actions can open one, such as a request's Investigate, doesn't depend
+    // on it. On a server without it, such as Vercel's, where its files
+    // aren't deployed, the launch fails instead, and browse_site falls back
+    // to the page's text.
+    const { chromium } = await import("playwright-core");
     browser = await chromium.launch({
       channel: "chrome",
       headless: options.headless ?? true,
