@@ -76,7 +76,7 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-65 | The call as a state machine            | S    |        | 16  | Done   |
 | WB-66 | The voice line                         | M    | Yes    | 16  | Done   |
 | WB-67 | A recording, frame by frame            | M    |        | 16  | Done   |
-| WB-68 | Recordings on the request              | M    | Yes    | 16  | Todo   |
+| WB-68 | Recordings on the request              | M    | Yes    | 16  | Done   |
 
 ## Acceptance criteria
 
