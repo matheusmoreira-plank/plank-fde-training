@@ -90,11 +90,13 @@ async function main(): Promise<void> {
         browser,
         {
           maxSteps: steps,
-          on: (step, action, outcome) => {
-            const failed = outcome && outcome !== "ok" ? ` → ${outcome}` : "";
-            console.log(
-              `${step}. ${actionLabel(action)} (${action.why})${failed}`,
-            );
+          on: {
+            step: (step, action, outcome) => {
+              const failed = outcome && outcome !== "ok" ? ` → ${outcome}` : "";
+              console.log(
+                `${step}. ${actionLabel(action)} (${action.why})${failed}`,
+              );
+            },
           },
         },
       );

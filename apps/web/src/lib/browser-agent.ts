@@ -7,6 +7,7 @@ import {
   type Route,
 } from "playwright-core";
 import { boundary, bounds, type Resolve } from "@/lib/browser-bounds";
+import type { Usage } from "@/lib/providers";
 import { z } from "zod";
 
 // A browser for an agent that works a system through its screen, such as a
@@ -405,10 +406,20 @@ export async function browse(
   browser: Browser,
   options: {
     maxSteps?: number;
-    on?: (step: number, action: Action, outcome: string) => void;
+    on?: {
+      // Each step, once its action has run.
+      step?(step: number, action: Action, outcome: string): void;
+      // Each model call's tokens, as it is made, so a run that fails midway
+      // is still billed.
+      spend?(usage: Usage, model: string): void;
+    };
+    // Ends the run: no step starts after it fires, and the model call in
+    // flight is cancelled.
+    signal?: AbortSignal;
   } = {},
 ): Promise<BrowseResult> {
   const maxSteps = options.maxSteps ?? 15;
+  const modelId = typeof model === "string" ? model : model.modelId;
   const steps: Step[] = [];
   const usage = { inputTokens: 0, outputTokens: 0 };
   const history: string[] = [];
@@ -418,6 +429,7 @@ export async function browse(
     history.push(`0. goto ${start} → page did not load: ${firstLine(error)}`);
   }
   for (let step = 1; step <= maxSteps; step++) {
+    options.signal?.throwIfAborted();
     const screenshot = await browser.screenshot();
     const { output, usage: used } = await generateText({
       model,
@@ -438,13 +450,19 @@ export async function browse(
       maxOutputTokens: 1_000,
       // Nothing is stored at OpenAI, as with the chat.
       providerOptions: { openai: { store: false } },
+      abortSignal: options.signal,
     });
-    usage.inputTokens += used.inputTokens ?? 0;
-    usage.outputTokens += used.outputTokens ?? 0;
+    const spent = {
+      inputTokens: used.inputTokens ?? 0,
+      outputTokens: used.outputTokens ?? 0,
+    };
+    usage.inputTokens += spent.inputTokens;
+    usage.outputTokens += spent.outputTokens;
+    options.on?.spend?.(spent, modelId);
     const action = output.next;
     const outcome = await run(action, browser);
     steps.push({ action, outcome });
-    options.on?.(step, action, outcome);
+    options.on?.step?.(step, action, outcome);
     if (action.action === "done") {
       return { outcome: "done", text: action.result, steps, usage };
     }

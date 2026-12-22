@@ -106,9 +106,12 @@ describe("browse", () => {
         why: "The status is on the page.",
       },
     ]);
-    const on = vi.fn();
+    const step = vi.fn();
+    const spend = vi.fn();
 
-    const result = await browse(GOAL, START, model, browser, { on });
+    const result = await browse(GOAL, START, model, browser, {
+      on: { step, spend },
+    });
 
     expect(result).toEqual({
       outcome: "done",
@@ -133,12 +136,36 @@ describe("browse", () => {
         "3. click (420, 214) (Press Look up.) → ok",
       ].join("\n"),
     );
-    expect(on).toHaveBeenCalledTimes(4);
-    expect(on).toHaveBeenLastCalledWith(
+    expect(step).toHaveBeenCalledTimes(4);
+    expect(step).toHaveBeenLastCalledWith(
       4,
       expect.objectContaining({ action: "done" }),
       "",
     );
+    // Each model call's tokens, with the model's id.
+    expect(spend.mock.calls).toEqual(
+      Array.from({ length: 4 }, () => [
+        { inputTokens: 1_200, outputTokens: 40 },
+        "mock-model-id",
+      ]),
+    );
+  });
+
+  test("stops between steps when its signal fires", async () => {
+    const { browser, calls } = fakeBrowser();
+    const { model, prompts } = scripted([
+      { action: "scroll", direction: "down", why: "Look for the form." },
+    ]);
+    const stop = new AbortController();
+
+    const run = browse(GOAL, START, model, browser, {
+      signal: stop.signal,
+      on: { step: () => stop.abort(new Error("The time is up.")) },
+    });
+
+    await expect(run).rejects.toThrow("The time is up.");
+    expect(prompts).toHaveLength(1);
+    expect(calls).toEqual([`goto ${START}`, "scroll down"]);
   });
 
   test("gives up with the model's reason", async () => {
