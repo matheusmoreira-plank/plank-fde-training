@@ -36,57 +36,63 @@ export type EchoGuard = {
   isEcho(segment: string, text: string): boolean;
 };
 
+// One line WorkBot spoke: its words, when it began and when it stopped.
+type Spoken = { line: string; started: number; ended?: number };
+
 export function echoGuard(now: () => number = Date.now): EchoGuard {
-  let line = "";
-  let started = 0;
-  let ended: number | undefined;
-  // The segments seen so far, those that began while WorkBot spoke, and
-  // those that first showed up just after.
-  const seen = new Set<string>();
-  const suspect = new Set<string>();
-  const late = new Set<string>();
+  let current: Spoken | undefined;
+  // Each segment seen so far, with the line it began under, and whether it
+  // began during the line or just after. A segment keeps its line, even once
+  // WorkBot moves on to the next one.
+  const segments = new Map<
+    string,
+    { spoken: Spoken; late: boolean } | undefined
+  >();
 
   return {
     speaking(text) {
-      line = text;
-      started = now();
-      ended = undefined;
+      current = { line: text, started: now() };
     },
     stopped() {
-      ended ??= now();
+      if (current) current.ended ??= now();
     },
     isEcho(segment, text) {
-      if (!seen.has(segment)) {
-        seen.add(segment);
-        if (line && ended === undefined) suspect.add(segment);
-        else if (line && ended !== undefined && now() - ended <= LATE_MS) {
-          late.add(segment);
-        }
+      if (!segments.has(segment)) {
+        const during = current && current.ended === undefined;
+        const after =
+          current?.ended !== undefined && now() - current.ended <= LATE_MS;
+        segments.set(
+          segment,
+          current && (during || after)
+            ? { spoken: current, late: !during }
+            : undefined,
+        );
       }
+      const tracked = segments.get(segment);
+      if (!tracked) return false;
+      const { spoken, late } = tracked;
       const heard = words(text);
-      if (suspect.has(segment)) {
+      if (!late) {
         if (heard.length === 0) return true;
-        const elapsed = ((ended ?? now()) - started) / 1000;
-        const spoken = new Set(
+        const elapsed = ((spoken.ended ?? now()) - spoken.started) / 1000;
+        const said = new Set(
           words(
-            line.slice(0, Math.ceil(elapsed * CHARACTERS_PER_SECOND) + MARGIN),
+            spoken.line.slice(
+              0,
+              Math.ceil(elapsed * CHARACTERS_PER_SECOND) + MARGIN,
+            ),
           ),
         );
-        const repeated = heard.filter((word) => spoken.has(word)).length;
+        const repeated = heard.filter((word) => said.has(word)).length;
         return repeated / heard.length >= ECHO_SHARE;
       }
-      if (late.has(segment)) {
-        const said = words(line);
-        const ofLine = new Set(said);
-        const repeated = heard.filter((word) => ofLine.has(word)).length;
-        const covered = new Set(heard.filter((word) => ofLine.has(word)));
-        return (
-          heard.length > 0 &&
-          repeated / heard.length >= ECHO_SHARE &&
-          covered.size / new Set(said).size >= LATE_COVERAGE
-        );
-      }
-      return false;
+      const ofLine = new Set(words(spoken.line));
+      const repeated = heard.filter((word) => ofLine.has(word));
+      return (
+        heard.length > 0 &&
+        repeated.length / heard.length >= ECHO_SHARE &&
+        new Set(repeated).size / ofLine.size >= LATE_COVERAGE
+      );
     },
   };
 }

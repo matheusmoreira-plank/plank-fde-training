@@ -65,6 +65,21 @@ describe("echoGuard", () => {
     ).toBe(false);
   });
 
+  test("keeps a segment's echo an echo when WorkBot moves on to its next line", () => {
+    const { echo, at } = guard();
+    echo.speaking("Which office is it in?");
+    at(0.8);
+    expect(echo.isEcho("1:0", "which office")).toBe(true);
+    at(1.5);
+    echo.stopped();
+    // The caller typed an answer, and WorkBot asks its next question.
+    at(2);
+    echo.speaking("Can people print somewhere else?");
+
+    at(2.3);
+    expect(echo.isEcho("1:0", "Which office is it in")).toBe(true);
+  });
+
   test("lets the caller cut in with WorkBot's own words before WorkBot says them", () => {
     const { echo, at } = guard();
     echo.speaking(LINE);
