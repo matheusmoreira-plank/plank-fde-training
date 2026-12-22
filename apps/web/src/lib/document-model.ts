@@ -118,7 +118,7 @@ export const Letter = z.object({
   requested: z
     .array(z.string())
     .describe(
-      "Each thing it asks the reader to do or provide, in a few words; empty when it asks for nothing",
+      "Each thing the writer, or the person who filled the form in, asks for, in a few words, such as the item on an equipment request; not the form's own printed instructions. Empty when it asks for nothing.",
     ),
 });
 export type Letter = z.infer<typeof Letter>;
