@@ -1,5 +1,6 @@
 import { generateText } from "ai";
 import { chatModel } from "../src/lib/chat";
+import { costOf } from "../src/lib/providers";
 import { closeDatabase } from "../src/lib/db";
 import { voyageEmbedder } from "../src/lib/embeddings";
 import { type Agent, investigate } from "../src/lib/investigate";
@@ -9,7 +10,8 @@ import { find, getDocument, chunksOf } from "../src/lib/knowledge";
 // twice, both on the small model, so the comparison measures retrieval, not
 // model size. Top-5 pastes the 5 best chunks into one call; the research
 // analyst asks its knowledge specialist, which explores with find, ls, cat
-// and grep. Each answer comes with its tokens.
+// and grep. Each answer comes with its tokens, and each row ends with what
+// both answers cost.
 
 const MODEL = "claude-haiku-5-5";
 
@@ -33,7 +35,13 @@ const QUESTIONS = [
 
 const TOP5_INSTRUCTIONS = `You answer an employee's question from the 5 knowledge base sections below, and nothing else. Answer in one to three sentences, with every figure exactly as the sections give it, and cite the path of each section you used in brackets, such as [policies/customer-refunds#Refund approval limits]. When the sections don't answer the question, say so.`;
 
-type Answer = { text: string; tokens: number; detail: string };
+type Answer = {
+  text: string;
+  tokens: number;
+  // At the model's published price.
+  dollars: number;
+  detail: string;
+};
 
 async function topFive(question: string): Promise<Answer> {
   const { mode, hits } = await find(question, voyageEmbedder(), undefined, 5);
@@ -53,16 +61,21 @@ async function topFive(question: string): Promise<Answer> {
     prompt: `Question: ${question}\n\n${sections.join("\n\n")}`,
     maxOutputTokens: 600,
   });
+  const spent = {
+    inputTokens: usage.inputTokens ?? 0,
+    outputTokens: usage.outputTokens ?? 0,
+  };
   return {
     text: text.trim(),
-    tokens: (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0),
+    tokens: spent.inputTokens + spent.outputTokens,
+    dollars: costOf(MODEL, spent),
     detail: `by ${mode}: ${hits.map((hit) => `${hit.path}#${hit.heading}`).join("; ")}`,
   };
 }
 
 async function agent(question: string): Promise<Answer> {
   let tokens = 0;
-  const { report, log } = await investigate(
+  const { report, log, total } = await investigate(
     question,
     { analyst: small(), specialist: small() },
     {
@@ -84,6 +97,7 @@ async function agent(question: string): Promise<Answer> {
   return {
     text: report.trim(),
     tokens,
+    dollars: total,
     detail: `analyst: ${calls("analyst")}; knowledge: ${calls("knowledge")}`,
   };
 }
@@ -95,24 +109,35 @@ function indent(text: string): string {
     .join("\n");
 }
 
+// Dollars to the hundredth of a cent, since a top-5 answer costs less than
+// one.
+function dollars(amount: number): string {
+  return `$${amount.toFixed(4)}`;
+}
+
 async function main(): Promise<void> {
-  const totals = { top5: 0, agent: 0 };
+  const totals = { top5: 0, agent: 0, top5Dollars: 0, agentDollars: 0 };
   for (const [index, question] of QUESTIONS.entries()) {
     const [one, two] = await Promise.all([topFive(question), agent(question)]);
     totals.top5 += one.tokens;
     totals.agent += two.tokens;
+    totals.top5Dollars += one.dollars;
+    totals.agentDollars += two.dollars;
     console.log(`\n${index + 1}. ${question}`);
     console.log(
       `   Top-5, ${one.tokens.toLocaleString("en-US")} tokens (${one.detail}):`,
     );
     console.log(indent(one.text));
     console.log(
-      `   Agent, ${two.tokens.toLocaleString("en-US")} tokens (${two.detail}):`,
+      `   Analyst, ${two.tokens.toLocaleString("en-US")} tokens (${two.detail}):`,
     );
     console.log(indent(two.text));
+    console.log(
+      `   Cost: top-5 ${dollars(one.dollars)}, analyst ${dollars(two.dollars)}`,
+    );
   }
   console.log(
-    `\nTotal: top-5 ${totals.top5.toLocaleString("en-US")} tokens, agent ${totals.agent.toLocaleString("en-US")} tokens (${(totals.agent / totals.top5).toFixed(1)} times as many).`,
+    `\nTotal: top-5 ${totals.top5.toLocaleString("en-US")} tokens and ${dollars(totals.top5Dollars)}, analyst ${totals.agent.toLocaleString("en-US")} tokens and ${dollars(totals.agentDollars)} (${(totals.agent / totals.top5).toFixed(1)} times the tokens).`,
   );
 }
 
