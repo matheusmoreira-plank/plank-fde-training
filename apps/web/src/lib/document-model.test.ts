@@ -118,6 +118,12 @@ describe("the document schemas", () => {
     for (const value of WORKPLACES) expect(workplace).toContain(`${value}:`);
   });
 
+  test("take a job posting that doesn't say where the work happens", () => {
+    const unsaid = { ...(samples.job as object), workplace: null };
+
+    expect(schemas.job.parse(unsaid)).toEqual(unsaid);
+  });
+
   test("turn down a record that breaks the schema", () => {
     const wrong = { ...(samples.email as object), intent: "angry" };
 

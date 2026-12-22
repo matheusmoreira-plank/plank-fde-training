@@ -155,8 +155,9 @@ export const JobPosting = z.object({
     .describe("Each thing the job involves doing"),
   workplace: z
     .enum(WORKPLACES)
+    .nullable()
     .describe(
-      "remote: from anywhere, or from home. hybrid: some days in an office and some at home. onsite: at a workplace every working day.",
+      "remote: from anywhere, or from home. hybrid: some days in an office and some at home. onsite: at a workplace every working day. null when the posting doesn't say.",
     ),
 });
 export type JobPosting = z.infer<typeof JobPosting>;
