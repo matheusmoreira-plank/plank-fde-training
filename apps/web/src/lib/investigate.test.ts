@@ -394,6 +394,35 @@ describe("investigate", () => {
     });
   });
 
+  test("keeps the knowledge specialist to the sections it is given", async () => {
+    const { analyst, specialist } = models(
+      [
+        step("", "ask_knowledge_base", {
+          question: "How do I set up the VPN?",
+        }),
+        step("", "write_report", { report: "Ask IT." }),
+      ],
+      [
+        step("", "cat", { path: "it/vpn-access" }),
+        answer("The knowledge base doesn't cover the VPN."),
+      ],
+    );
+
+    const result = await investigate(
+      "How do I set up the VPN?",
+      { analyst, specialist },
+      { braveKey: "", sections: ["faq", "policies"] },
+    );
+
+    expect(result.log[0]).toMatchObject({
+      agent: "knowledge",
+      name: "cat",
+      failed: true,
+      result:
+        "cat failed: There is no document at it/vpn-access. Use ls or find to see the paths.",
+    });
+  });
+
   test("hands each specialist the findings so far", async () => {
     const { analyst, specialist } = models(
       [
