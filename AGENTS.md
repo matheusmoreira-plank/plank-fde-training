@@ -43,6 +43,10 @@ Run from the repo root (pnpm workspace, pnpm only):
   frame count, a timeline with time spans, and the answer to the question.
   ffmpeg comes from `ffmpeg-static`, whose install downloads it for the
   machine (`allowBuilds` in `pnpm-workspace.yaml`)
+- `pnpm extract <file or url> [--as invoice|email|letter|job]`: read a
+  document on the small model (`apps/web/cli/extract.ts`) and print its
+  record, the confidence in each field and the fields to check. Without
+  `--as`, it names the document's kind first
 - `pnpm lint`: ESLint, zero warnings; also enforces the atomic layers and
   the config module
 - `pnpm format`: format everything with Prettier
@@ -114,25 +118,27 @@ there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
   `chatModel({ size: "small" })`, the provider's `small` model. The scraper in
   `src/lib/scrape.ts` takes a model the same way and asks it for records that
   fit a Zod schema, and the browser agent in `src/lib/browser-agent.ts` asks it
-  for one action per screenshot. The video reader in `src/lib/video.ts` sends a
-  recording's frames to the small model in batches, as images, and writes the
-  timeline from what it saw. The voice line (`/voice`, `POST /api/voice`) asks
-  the small model for each line in `src/lib/voice.ts` and files the call through
-  intake. Its rules are the reducer in `src/lib/voice-model.ts`, and the
-  browser's speech services sit behind the `Listener` and `Speaker` in
-  `src/lib/speech.ts`. Agents run on the loop in `src/lib/agent.ts`, which
-  declares the tools to the AI SDK without `execute` and runs each call through
-  `runTool` itself, within limits. The research analyst in
-  `src/lib/investigate.ts` is 3 agents on that loop: the analyst, on
-  `chatModel()`, calls 2 specialists on the small model as tools, and all 3
-  share one list of findings. The web specialist works a page with `browse_site`
-  (`src/lib/browse-site.ts`), the browser agent in a browser kept to public
-  addresses, which retries once and falls back to the page's text. The reply
-  pipeline in `src/lib/explainer.ts` runs on the Claude Agent SDK instead, with
-  its subagents, guardrails as hooks, and the knowledge tools served over an
-  in-process MCP server. Prices live on each provider's model list and nowhere
-  else, and WorkBot's system prompt lives in `src/lib/system-prompt.ts`, as
-  prose with no logic around it. The page builder's instructions are the
+  for one action per screenshot. The extraction engine in `src/lib/extract.ts`
+  fills a document schema from `src/lib/document-model.ts` through the
+  provider's structured mode, and retries with the validation error. The video
+  reader in `src/lib/video.ts` sends a recording's frames to the small model in
+  batches, as images, and writes the timeline from what it saw. The voice line
+  (`/voice`, `POST /api/voice`) asks the small model for each line in
+  `src/lib/voice.ts` and files the call through intake. Its rules are the
+  reducer in `src/lib/voice-model.ts`, and the browser's speech services sit
+  behind the `Listener` and `Speaker` in `src/lib/speech.ts`. Agents run on the
+  loop in `src/lib/agent.ts`, which declares the tools to the AI SDK without
+  `execute` and runs each call through `runTool` itself, within limits. The
+  research analyst in `src/lib/investigate.ts` is 3 agents on that loop: the
+  analyst, on `chatModel()`, calls 2 specialists on the small model as tools,
+  and all 3 share one list of findings. The web specialist works a page with
+  `browse_site` (`src/lib/browse-site.ts`), the browser agent in a browser kept
+  to public addresses, which retries once and falls back to the page's text. The
+  reply pipeline in `src/lib/explainer.ts` runs on the Claude Agent SDK instead,
+  with its subagents, guardrails as hooks, and the knowledge tools served over
+  an in-process MCP server. Prices live on each provider's model list and
+  nowhere else, and WorkBot's system prompt lives in `src/lib/system-prompt.ts`,
+  as prose with no logic around it. The page builder's instructions are the
   catalog's own prompt (`src/lib/catalog.ts`) followed by the rules in
   `src/lib/generate.ts`.
 - **Tools in one registry.** A tool the model can call lives in
