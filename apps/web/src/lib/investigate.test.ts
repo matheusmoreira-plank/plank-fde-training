@@ -1,5 +1,6 @@
 import { MockLanguageModelV4 } from "ai/test";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
+import type { Action, Browser } from "@/lib/browser-agent";
 import { type Entry, investigate } from "@/lib/investigate";
 
 type GenerateResult = Awaited<ReturnType<MockLanguageModelV4["doGenerate"]>>;
@@ -43,6 +44,34 @@ function answer(text: string): GenerateResult {
     warnings: [],
   };
 }
+
+// The browser agent's step: the next action, as JSON.
+function act(action: Action): GenerateResult {
+  return answer(JSON.stringify({ next: action }));
+}
+
+// A browser on one page that crashes at its screenshot after taking
+// `screenshots` of them.
+function fakeBrowser(screenshots = Infinity): Browser {
+  let taken = 0;
+  return {
+    goto: async () => {},
+    screenshot: async () => {
+      if (taken++ >= screenshots) throw new Error("Target page crashed");
+      return new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+    },
+    click: async () => {},
+    type: async () => {},
+    press: async () => {},
+    scroll: async () => {},
+    wait: async () => {},
+    url: () => PORTAL,
+    close: async () => {},
+  };
+}
+
+const PORTAL = "https://portal.example.com/invoices";
+const STATUS = "Paid on 2026-09-10 by ACH, reference FS-88213";
 
 // Priced models, so the bill has figures: the analyst on Sonnet ($2 and $10
 // per million tokens) and the specialists on Haiku ($0.10 and $0.50).
@@ -193,11 +222,12 @@ describe("investigate", () => {
         "write_report",
       ],
       knowledge: ["find", "ls", "cat", "grep", "save_finding"],
-      web: ["read_url", "save_finding"],
+      web: ["read_url", "browse_site", "save_finding"],
     });
     expect((await tools({ braveKey: "brave-key" })).web).toEqual([
       "read_url",
       "web_search",
+      "browse_site",
       "save_finding",
     ]);
     // Without the web, ask_web is an unknown tool, and only one specialist
@@ -299,6 +329,56 @@ describe("investigate", () => {
       result: "ask_knowledge_base failed: The model is overloaded.",
     });
     expect(result.report).toBe("The knowledge base couldn't be searched.");
+  });
+
+  test("bills the web agent for the browser's model calls, both attempts included", async () => {
+    const { analyst, specialist } = models(
+      [
+        step("", "ask_web", { question: `INV-4411's status, at ${PORTAL}?` }),
+        step("", "write_report", { report: `Paid. [${PORTAL}]` }),
+      ],
+      [
+        step("", "browse_site", {
+          url: PORTAL,
+          task: "Find the payment status of invoice INV-4411.",
+        }),
+        // The browser agent's first attempt, which crashes after its click.
+        act({ action: "click", x: 330, y: 214, why: "Focus the field." }),
+        // The second attempt.
+        act({ action: "done", result: STATUS, why: "The status is shown." }),
+        answer(`INV-4411: ${STATUS} (${PORTAL}).`),
+      ],
+    );
+    const launch = vi
+      .fn()
+      .mockImplementationOnce(async () => fakeBrowser(1))
+      .mockImplementationOnce(async () => fakeBrowser());
+
+    const result = await investigate(
+      "Has invoice INV-4411 been paid?",
+      { analyst, specialist },
+      { braveKey: "", browser: launch },
+    );
+
+    expect(launch).toHaveBeenCalledTimes(2);
+    expect(result.log.map(shape)).toEqual([
+      "web tool browse_site",
+      "web thought",
+      "web done",
+      "analyst tool ask_web",
+      "analyst tool write_report",
+      "analyst done",
+    ]);
+    expect(result.log[0]).toMatchObject({ failed: false, result: STATUS });
+    // 4 model calls: the specialist's 2, and 1 per browser attempt.
+    expect(specialist.doGenerateCalls).toHaveLength(4);
+    expect(result.cost.web).toBeCloseTo(4 * SPECIALIST_CALL, 10);
+    expect(result.log[2]).toMatchObject({ outcome: "answered", steps: 2 });
+    expect(result.log[2].kind === "done" && result.log[2].dollars).toBeCloseTo(
+      4 * SPECIALIST_CALL,
+      10,
+    );
+    expect(result.cost.analyst).toBeCloseTo(2 * ANALYST_CALL, 10);
   });
 
   test("an analyst cut off before the report returns the findings saved", async () => {
