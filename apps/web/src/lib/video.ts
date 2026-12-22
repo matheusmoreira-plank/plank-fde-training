@@ -48,7 +48,9 @@ function run(
   args: string[],
 ): Promise<{ ok: boolean; stdout: Buffer; stderr: string }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(FFMPEG, args, { stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(FFMPEG, ["-nostdin", ...args], {
+      stdio: ["ignore", "pipe", "pipe"],
+    });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
@@ -160,14 +162,36 @@ export async function extractFrames(
   }));
 }
 
+// A time ffmpeg prints, HH:MM:SS.ss, in seconds.
+function seconds(hours: string, minutes: string, rest: string): number {
+  return Number(hours) * 3600 + Number(minutes) * 60 + Number(rest);
+}
+
 // The recording's length in seconds, from the Duration line ffmpeg prints
-// when it opens a file.
+// when it opens a file. A recording with none, such as a WebM from the
+// browser's MediaRecorder, which writes as it records, is read through, its
+// video copied without decoding, and its last timestamp is the length.
 export async function duration(file: string): Promise<number> {
-  const { stderr } = await run(["-hide_banner", "-i", file]);
-  const match = /Duration: (\d+):(\d+):(\d+(?:\.\d+)?)/.exec(stderr);
-  if (!match) throw new Error(`${file} has no duration ffmpeg can read.`);
-  const [, hours, minutes, seconds] = match;
-  return Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds);
+  const opened = await run(["-hide_banner", "-i", file]);
+  const header = /Duration: (\d+):(\d+):(\d+(?:\.\d+)?)/.exec(opened.stderr);
+  if (header) return seconds(header[1], header[2], header[3]);
+
+  const { stderr } = await run([
+    "-hide_banner",
+    "-i",
+    file,
+    "-map",
+    "0:v:0",
+    "-c",
+    "copy",
+    "-f",
+    "null",
+    "-",
+  ]);
+  const times = [...stderr.matchAll(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/g)];
+  const last = times.at(-1);
+  if (!last) throw new Error(`${file} has no duration ffmpeg can read.`);
+  return seconds(last[1], last[2], last[3]);
 }
 
 const DESCRIBE_INSTRUCTIONS = `You describe frames taken from a work recording, such as a screen recording or a video of an office, for a timeline. For each frame, in order, write one or two sentences on what it shows: the people and what they're doing, the place, the screen and any text you can read on it word for word. Describe only what you see; don't guess at what happened between frames.`;

@@ -200,6 +200,31 @@ describe("duration", () => {
   test("reads the recording's length in seconds", async () => {
     expect(await duration(pattern)).toBeCloseTo(5, 1);
   });
+
+  test("reads the length of a WebM written as it recorded, with no Duration", async () => {
+    // Written to a pipe, as MediaRecorder writes, so ffmpeg can't go back
+    // and put the length in the header.
+    const { stdout } = await run(
+      ffmpegStatic ?? "ffmpeg",
+      [
+        ...["-hide_banner", "-loglevel", "error", "-f", "lavfi"],
+        ...["-i", "testsrc=duration=3:size=160x120:rate=10"],
+        ...["-c:v", "libvpx", "-f", "webm", "pipe:1"],
+      ],
+      { encoding: "buffer", maxBuffer: 10_000_000 },
+    );
+    const webm = join(folder, "recorded.webm");
+    await writeFile(webm, stdout);
+
+    expect(await duration(webm)).toBeCloseTo(3, 0);
+  });
+
+  test("fails on a file with no recording in it", async () => {
+    const text = join(folder, "notes.txt");
+    await writeFile(text, "not a video");
+
+    await expect(duration(text)).rejects.toThrow("has no duration");
+  });
 });
 
 describe("splitPngs", () => {
