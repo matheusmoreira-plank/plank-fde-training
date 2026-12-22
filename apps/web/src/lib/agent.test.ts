@@ -281,6 +281,43 @@ describe("limits", () => {
     expect(spent).toEqual(["claude-opus-5-5", "claude-opus-5-5"]);
   });
 
+  test("counts what its tools spent on models of their own against the dollar limit", async () => {
+    // $0.0008 a step, as above, and a tool whose own model call costs $0.0005.
+    const model = new MockLanguageModelV4({
+      modelId: "claude-opus-5-5",
+      doGenerate: [
+        step("One.", ["lookup", { word: "a" }]),
+        step("Two.", ["lookup", { word: "b" }]),
+      ],
+    });
+    let toolDollars = 0;
+    const costly = tool({
+      name: "lookup",
+      description: "Looks up a word with a model of its own.",
+      input: z.object({ word: z.string() }),
+      async run({ word }) {
+        toolDollars += 0.0005;
+        return `${word}: a thing`;
+      },
+    });
+
+    const run = await runAgent({
+      model,
+      system: "You define words.",
+      task: "Define everything.",
+      tools: [costly, finish],
+      done: "finish",
+      limits: { dollars: 0.001 },
+      toolDollars: () => toolDollars,
+    });
+
+    // $0.0008 of its own and $0.0005 in its tool reach the $0.001 limit
+    // after one step, where its own calls alone would take 2.
+    expect(run.stopped).toBe("dollars");
+    expect(run.steps).toBe(1);
+    expect(run.dollars).toBeCloseTo(0.0008, 6);
+  });
+
   test("stops a model call that runs past the deadline", async () => {
     const model = new MockLanguageModelV4({
       doGenerate: ({ abortSignal }) =>

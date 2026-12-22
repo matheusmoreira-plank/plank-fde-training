@@ -292,10 +292,12 @@ describe("browse, live", () => {
         browser,
         {
           maxSteps: 10,
-          on: (step, action, outcome) =>
-            console.info(
-              `${step}. ${action.action} (${action.why}) ${outcome}`,
-            ),
+          on: {
+            step: (step, action, outcome) =>
+              console.info(
+                `${step}. ${action.action} (${action.why}) ${outcome}`,
+              ),
+          },
         },
       );
       console.info(result.outcome, result.text, result.usage);
