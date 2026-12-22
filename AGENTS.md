@@ -18,7 +18,8 @@ Run from the repo root (pnpm workspace, pnpm only):
   since the Agent SDK runs as Claude Code and never gets the model keys. The
   scraper's test reads 2 pages of Hacker News, 30 seconds apart, as its
   robots.txt asks, and the browser's tests drive the Chrome installed on the
-  machine (`playwright-core` brings no browser of its own)
+  machine (`playwright-core` brings no browser of its own). The video test
+  draws its scenes in that Chrome too, and stitches them with ffmpeg
 - `pnpm dev`: start the web app at http://localhost:3000
 - `pnpm dev:site`: start the public site (`apps/site`) at http://localhost:3001
 - `pnpm chat`: talk to WorkBot in the terminal (`apps/web/cli/chat.ts`), with
@@ -37,6 +38,11 @@ Run from the repo root (pnpm workspace, pnpm only):
   request that could change something, such as a form's POST. The start can
   be a file path read from `apps/web`, such as the legacy invoice portal in
   `src/lib/fixtures/legacy-portal.html`
+- `pnpm video <file> [--every n] [--ask "<question>"]`: read a recording
+  frame by frame on the small model (`apps/web/cli/video.ts`), and print the
+  frame count, a timeline with time spans, and the answer to the question.
+  ffmpeg comes from `ffmpeg-static`, whose install downloads it for the
+  machine (`allowBuilds` in `pnpm-workspace.yaml`)
 - `pnpm lint`: ESLint, zero warnings; also enforces the atomic layers and
   the config module
 - `pnpm format`: format everything with Prettier
@@ -99,33 +105,35 @@ there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
   them properties that name records (`requestId`, `team`), never a person.
 - **One model interface.** Call a model through a `Provider` from
   `src/lib/providers.ts`, never through an SDK directly. The exceptions stream
-  to the browser through the AI SDK, on `chatModel()`, whose default comes
-  from the same lists: the web chat in `src/lib/chat.ts` (`/api/chat`), with
-  the same tools, and generated pages in `src/lib/generate.ts`
-  (`/api/generate`). The web chat's side tasks, extracting memories in
-  `src/lib/memory.ts` and summarizing a history cut to its budget in
-  `src/lib/context.ts`, run on `chatModel({ size: "small" })`, the
-  provider's `small` model. The scraper in `src/lib/scrape.ts` takes a model
-  the same way and asks it for records that fit a Zod schema, and the browser
-  agent in `src/lib/browser-agent.ts` asks it for one action per screenshot.
-  The voice line (`/voice`, `POST /api/voice`) asks the small model for each
-  line in `src/lib/voice.ts` and files the call through intake. Its rules are
-  the reducer in `src/lib/voice-model.ts`, and the browser's speech services
-  sit behind the `Listener` and `Speaker` in `src/lib/speech.ts`.
-  Agents run on the loop in `src/lib/agent.ts`, which declares the tools to
-  the AI SDK without `execute` and runs each call through `runTool` itself,
-  within limits. The research analyst in `src/lib/investigate.ts` is 3
-  agents on that loop: the analyst, on `chatModel()`, calls 2 specialists on
-  the small model as tools, and all 3 share one list of findings. The web
-  specialist works a page with `browse_site` (`src/lib/browse-site.ts`), the
-  browser agent in a browser kept to public addresses, which retries once
-  and falls back to the page's text. The reply pipeline in `src/lib/explainer.ts` runs on the
-  Claude Agent SDK instead, with its subagents, guardrails as hooks, and the
-  knowledge tools served over an in-process MCP server. Prices live on each
-  provider's model list and nowhere else, and WorkBot's system prompt lives
-  in `src/lib/system-prompt.ts`, as prose with no logic around it. The page
-  builder's instructions are the catalog's own prompt (`src/lib/catalog.ts`)
-  followed by the rules in `src/lib/generate.ts`.
+  to the browser through the AI SDK, on `chatModel()`, whose default comes from
+  the same lists: the web chat in `src/lib/chat.ts` (`/api/chat`), with the same
+  tools, and generated pages in `src/lib/generate.ts` (`/api/generate`). The web
+  chat's side tasks, extracting memories in `src/lib/memory.ts` and summarizing
+  a history cut to its budget in `src/lib/context.ts`, run on
+  `chatModel({ size: "small" })`, the provider's `small` model. The scraper in
+  `src/lib/scrape.ts` takes a model the same way and asks it for records that
+  fit a Zod schema, and the browser agent in `src/lib/browser-agent.ts` asks it
+  for one action per screenshot. The video reader in `src/lib/video.ts` sends a
+  recording's frames to the small model in batches, as images, and writes the
+  timeline from what it saw. The voice line (`/voice`, `POST /api/voice`) asks
+  the small model for each line in `src/lib/voice.ts` and files the call through
+  intake. Its rules are the reducer in `src/lib/voice-model.ts`, and the
+  browser's speech services sit behind the `Listener` and `Speaker` in
+  `src/lib/speech.ts`. Agents run on the loop in `src/lib/agent.ts`, which
+  declares the tools to the AI SDK without `execute` and runs each call through
+  `runTool` itself, within limits. The research analyst in
+  `src/lib/investigate.ts` is 3 agents on that loop: the analyst, on
+  `chatModel()`, calls 2 specialists on the small model as tools, and all 3
+  share one list of findings. The web specialist works a page with `browse_site`
+  (`src/lib/browse-site.ts`), the browser agent in a browser kept to public
+  addresses, which retries once and falls back to the page's text. The reply
+  pipeline in `src/lib/explainer.ts` runs on the Claude Agent SDK instead, with
+  its subagents, guardrails as hooks, and the knowledge tools served over an
+  in-process MCP server. Prices live on each provider's model list and nowhere
+  else, and WorkBot's system prompt lives in `src/lib/system-prompt.ts`, as
+  prose with no logic around it. The page builder's instructions are the
+  catalog's own prompt (`src/lib/catalog.ts`) followed by the rules in
+  `src/lib/generate.ts`.
 - **Tools in one registry.** A tool the model can call lives in
   `src/lib/tools.ts`, with a Zod input schema and a description that says when
   to call it, since the model chooses from those words. Its implementation gets
