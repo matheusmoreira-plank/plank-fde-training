@@ -161,15 +161,17 @@ export async function investigate(
     log.push(entry);
     options.on?.log?.(entry);
   };
-  // The agent loop's callbacks as entries, with each model call on its
-  // agent's bill as it is made, so a run cut off midway is billed too.
+  // Each model call goes on its agent's bill as it is made, so a run cut
+  // off midway is billed too.
+  const bill = (agent: Agent, usage: Usage, model: string) => {
+    cost[agent] += costOf(model, usage);
+    options.on?.spend?.(usage, model, agent);
+  };
+  // The agent loop's callbacks as entries.
   const events = (agent: Agent): AgentEvents => ({
     thought: (text) => record(agent, { kind: "thought", text }),
     tool: (call) => record(agent, { kind: "tool", ...call }),
-    spend: (usage, model) => {
-      cost[agent] += costOf(model, usage);
-      options.on?.spend?.(usage, model, agent);
-    },
+    spend: (usage, model) => bill(agent, usage, model),
   });
 
   // The one tool all 3 agents share.
@@ -189,15 +191,21 @@ export async function investigate(
 
   // A specialist is a tool whose run is its own agent loop, on the small
   // model, with its tools and save_finding. The analyst's deadline bounds
-  // it too, so it never runs on after the analyst has stopped waiting. Its
-  // tools get a signal that fires when its run ends, which stops a browser
-  // run the loop stopped waiting for at the deadline.
+  // it too, so it never runs on after the analyst has stopped waiting.
+  //
+  // Its tools get the run's spend, for a tool's own model calls, which go
+  // on the agent's bill and count against the run's dollar limit. They also
+  // get a signal, which fires when the run ends or its dollars run out, and
+  // stops a browser run the loop stopped waiting for.
   const specialist = (
     agent: Agent,
     name: string,
     description: string,
     system: string,
-    tools: (signal: AbortSignal) => readonly Tool[],
+    tools: (run: {
+      spend(usage: Usage, model: string): void;
+      signal: AbortSignal;
+    }) => readonly Tool[],
   ): Tool =>
     tool({
       name,
@@ -220,13 +228,24 @@ export async function investigate(
           Math.max(0, (deadline - Date.now()) / 1000),
         );
         const ended = new AbortController();
+        let toolDollars = 0;
+        const spend = (usage: Usage, model: string) => {
+          bill(agent, usage, model);
+          toolDollars += costOf(model, usage);
+          if (cost[agent] - before >= limits.dollars) {
+            ended.abort(
+              new Error(`The ${agent} specialist reached its cost limit.`),
+            );
+          }
+        };
         const run = await runAgent({
           model: models.specialist,
           system,
           task: `${asked}\n\nKnown so far:\n${listFindings(findings) || "Nothing yet."}`,
-          tools: [...tools(ended.signal), saveFinding],
+          tools: [...tools({ spend, signal: ended.signal }), saveFinding],
           limits,
           on: events(agent),
+          toolDollars: () => toolDollars,
         }).finally(() =>
           ended.abort(new Error(`The ${agent} specialist's run has ended.`)),
         );
@@ -269,14 +288,13 @@ export async function investigate(
             "ask_web",
             "Hands one question to the web specialist, which reads public web pages and can work one in a browser, saves each fact it finds with the page's URL, and answers with them. Call it only for what the knowledge base doesn't cover, or when the question names a site, and include the site's address when you have it.",
             WEB_PROMPT,
-            (signal) => [
+            ({ spend, signal }) => [
               ...webTools(options.braveKey ?? config.braveSearchKey),
               browseSite({
                 model: models.specialist,
                 launch: options.browser,
                 fetch: options.fetch,
-                // The browser's model calls are the web agent's.
-                spend: events("web").spend,
+                spend,
                 signal,
               }),
             ],

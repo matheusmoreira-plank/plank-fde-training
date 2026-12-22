@@ -381,6 +381,54 @@ describe("investigate", () => {
     expect(result.cost.analyst).toBeCloseTo(2 * ANALYST_CALL, 10);
   });
 
+  test("stops a browser run once the web specialist's dollars run out", async () => {
+    const click = act({ action: "click", x: 330, y: 214, why: "Focus it." });
+    const { analyst, specialist } = models(
+      [
+        step("", "ask_web", { question: `INV-4411's status, at ${PORTAL}?` }),
+        step("", "write_report", { report: "The portal couldn't be read." }),
+      ],
+      [
+        step("", "browse_site", { url: PORTAL, task: "Find INV-4411." }),
+        // Clicks until it is stopped.
+        ...Array.from({ length: 8 }, () => click),
+      ],
+    );
+    const launch = vi.fn(async () => fakeBrowser());
+
+    const result = await investigate(
+      "Has invoice INV-4411 been paid?",
+      { analyst, specialist },
+      {
+        braveKey: "",
+        browser: launch,
+        // The specialist's own call and 2 of the browser's reach the limit.
+        limits: { specialist: { dollars: 2.5 * SPECIALIST_CALL } },
+      },
+    );
+
+    expect(specialist.doGenerateCalls).toHaveLength(3);
+    // No second attempt once the budget is spent.
+    expect(launch).toHaveBeenCalledTimes(1);
+    expect(result.log.map(shape)).toEqual([
+      "web tool browse_site",
+      "web done",
+      "analyst tool ask_web",
+      "analyst tool write_report",
+      "analyst done",
+    ]);
+    expect(result.log[0]).toMatchObject({
+      failed: true,
+      result: "browse_site failed: The web specialist reached its cost limit.",
+    });
+    expect(result.log[1]).toMatchObject({ outcome: "dollars", steps: 1 });
+    expect(result.log[2]).toMatchObject({
+      result:
+        "The web specialist stopped at its cost limit before it answered. It saved no findings.",
+    });
+    expect(result.cost.web).toBeCloseTo(3 * SPECIALIST_CALL, 10);
+  });
+
   test("an analyst cut off before the report returns the findings saved", async () => {
     const { analyst, specialist } = models(
       [

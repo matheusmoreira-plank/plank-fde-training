@@ -57,6 +57,10 @@ export type AgentOptions = {
   done?: string;
   limits?: Partial<AgentLimits>;
   on?: AgentEvents;
+  // What the run's tools have spent on models of their own, such as a
+  // browser agent's, in US dollars. It counts against the dollar limit with
+  // the loop's own calls.
+  toolDollars?: () => number;
 };
 
 export type AgentRun = {
@@ -128,7 +132,9 @@ export async function runAgent(options: AgentOptions): Promise<AgentRun> {
     // The limits are checked before each model call, so a run never starts
     // a step it can't afford.
     if (steps >= limits.steps) return finish("steps");
-    if (dollars >= limits.dollars) return finish("dollars");
+    if (dollars + (options.toolDollars?.() ?? 0) >= limits.dollars) {
+      return finish("dollars");
+    }
     if (Date.now() >= deadline) return finish("time");
     steps += 1;
 
