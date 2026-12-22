@@ -8,13 +8,17 @@ export default function HomePage() {
       <p className="max-w-prose text-lg text-muted-foreground">
         WorkBot is an enterprise workflow platform, built one feature at a time
         during Plank&apos;s AI FDE course. Ask its assistant a question in the
-        chat, have it build a dashboard from the live requests, or see where
-        this build runs: the Settings page lists its environment and commit, and
-        the health check returns the same data as JSON.
+        chat, report a problem out loud on the voice line, have it build a
+        dashboard from the live requests, or see where this build runs: the
+        Settings page lists its environment and commit, and the health check
+        returns the same data as JSON.
       </p>
       <div className="flex flex-wrap gap-3">
         <Button asChild>
           <Link href="/chat">Chat with WorkBot</Link>
+        </Button>
+        <Button asChild variant="outline">
+          <Link href="/voice">Call the voice line</Link>
         </Button>
         <Button asChild variant="outline">
           <Link href="/dashboards">Build a dashboard</Link>

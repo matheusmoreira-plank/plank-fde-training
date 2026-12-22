@@ -139,6 +139,8 @@ export async function runAgent(options: AgentOptions): Promise<AgentRun> {
     steps += 1;
 
     let result: Awaited<ReturnType<typeof generateText<ToolSet>>>;
+    // The deadline cancels a model call that runs past it, retries included.
+    const late = AbortSignal.timeout(Math.max(1, deadline - Date.now()));
     try {
       result = await generateText({
         model: options.model,
@@ -148,12 +150,12 @@ export async function runAgent(options: AgentOptions): Promise<AgentRun> {
         maxOutputTokens: MAX_OUTPUT_TOKENS,
         // Nothing is stored at OpenAI, as with the chat.
         providerOptions: { openai: { store: false } },
-        // The deadline cancels a model call that runs past it, retries
-        // included.
-        abortSignal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
+        abortSignal: late,
       });
     } catch (error) {
-      if (Date.now() >= deadline) return finish("time");
+      // The timer can fire a moment before the clock reaches the deadline,
+      // so the signal says whether the deadline cut the call off.
+      if (late.aborted || Date.now() >= deadline) return finish("time");
       throw error;
     }
     const spent = {

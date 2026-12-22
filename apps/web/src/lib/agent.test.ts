@@ -343,6 +343,35 @@ describe("limits", () => {
     expect(Date.now() - started).toBeLessThan(2_000);
   });
 
+  test("stops at the deadline when its timer fires before the clock gets there", async () => {
+    // A frozen clock never reaches the deadline, as a timer that fires a
+    // millisecond early finds it.
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    try {
+      const model = new MockLanguageModelV4({
+        doGenerate: ({ abortSignal }) =>
+          new Promise((_, reject) => {
+            abortSignal?.addEventListener("abort", () =>
+              reject(abortSignal.reason),
+            );
+          }),
+      });
+
+      const run = await runAgent({
+        model,
+        system: "You define words.",
+        task: "What is a tram?",
+        tools,
+        done: "finish",
+        limits: { seconds: 0.05 },
+      });
+
+      expect(run.stopped).toBe("time");
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   test("stops waiting for a tool that runs past the deadline", async () => {
     const stuck = tool({
       name: "lookup",

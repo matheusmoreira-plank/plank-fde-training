@@ -27,6 +27,7 @@ export type VoiceEvent =
   | { type: "start" }
   | { type: "stop" }
   // What the recognizer heard; final once it has settled on the words.
+  // Typed words come as heard too.
   | { type: "heard"; text: string; final: boolean }
   | { type: "reply"; text: string }
   | { type: "spoken" };
