@@ -50,6 +50,26 @@ describe("echoGuard", () => {
     expect(echo.isEcho("1:0", "Which office is it in", true)).toBe(true);
   });
 
+  test("takes an echo the recognizer settles sentence by sentence for an echo", () => {
+    const { echo, at } = guard();
+    echo.speaking(
+      "Thanks, I've noted the jam on the second floor. Which office is it in, and can people print elsewhere?",
+    );
+
+    at(3);
+    expect(
+      echo.isEcho("1:0", "thanks I've noted the jam on the second floor", true),
+    ).toBe(true);
+    at(6);
+    expect(
+      echo.isEcho(
+        "1:1",
+        "which office is it in and can people print elsewhere",
+        true,
+      ),
+    ).toBe(true);
+  });
+
   test("lets a cut-in in WorkBot's words through with its final result", () => {
     const { echo, at } = guard();
     echo.speaking(LINE);

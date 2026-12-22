@@ -13,8 +13,9 @@
 //   said by then, estimated from the time since the line began, so WorkBot
 //   doesn't cut itself off. A caller's short answer in the line's words waits
 //   for its final result.
-// - A final result is an echo only when it repeats most of the line, as an
-//   echo of the line does. A short answer in the line's words gets through.
+// - A final result is an echo only when it repeats most of one of the line's
+//   sentences, as an echo does, sentence by sentence when the recognizer
+//   settles them apart. A short answer in the line's words gets through.
 //
 // A segment keeps the line it began under, even once WorkBot moves on.
 
@@ -24,7 +25,7 @@ const MARGIN = 10;
 // The share of heard words that must be WorkBot's, which leaves room for a
 // word the recognizer got wrong.
 const ECHO_SHARE = 0.8;
-// How much of the line's words an echo's final result repeats.
+// How much of a sentence's words an echo's final result repeats.
 const ECHO_COVERAGE = 0.6;
 // How long after a line a held-back echo can first show up.
 const LATE_MS = 1_500;
@@ -86,9 +87,18 @@ export function echoGuard(now: () => number = Date.now): EchoGuard {
 
       if (final || late) {
         const repeated = new Set(heard.filter((word) => line.has(word)));
+        const sentences = spoken.line
+          .split(/[.!?]+/)
+          .map((sentence) => new Set(words(sentence)))
+          .filter((sentence) => sentence.size > 0);
         return (
           share(heard, line) >= ECHO_SHARE &&
-          repeated.size / line.size >= ECHO_COVERAGE
+          sentences.some(
+            (sentence) =>
+              [...sentence].filter((word) => repeated.has(word)).length /
+                sentence.size >=
+              ECHO_COVERAGE,
+          )
         );
       }
       const elapsed = ((spoken.ended ?? now()) - spoken.started) / 1000;
