@@ -19,6 +19,7 @@ export const FUNNEL_EVENTS = [
   "request_list_viewed",
   "request_viewed",
   "request_status_changed",
+  "request_investigated",
 ] as const;
 
 export type FunnelEvent = (typeof FUNNEL_EVENTS)[number];

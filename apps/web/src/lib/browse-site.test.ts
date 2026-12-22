@@ -245,6 +245,31 @@ describe("browse_site", () => {
     expect(launch).toHaveBeenCalledTimes(1);
   });
 
+  test("loads where Playwright can't, and falls back to the page's text there", async () => {
+    // A server where Playwright's files are missing, as on Vercel.
+    vi.resetModules();
+    vi.doMock("playwright-core", () => {
+      throw new Error("Cannot find module 'playwright-core/browsers.json'");
+    });
+    try {
+      // Fails to import if anything loads Playwright before a launch.
+      const fresh = await import("@/lib/browse-site");
+      const tool = fresh.browseSite({ model: scripted([]), fetch: portalPage });
+
+      const result = await tool.run({ url: URL, task: TASK });
+
+      expect(result).toMatch(
+        /^The browser could not finish \(failed: .+\)\. The page's text instead:/,
+      );
+      expect(result).toContain(
+        "Enter an invoice number to see whether it has been paid.",
+      );
+    } finally {
+      vi.doUnmock("playwright-core");
+      vi.resetModules();
+    }
+  });
+
   test("refuses a private address before it opens a browser", async () => {
     const launch = vi.fn(async () => fakeBrowser([]));
     const tool = browseSite({ model: scripted([]), launch });

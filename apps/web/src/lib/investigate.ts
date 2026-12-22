@@ -9,6 +9,7 @@ import {
 } from "@/lib/agent";
 import { browseSite, type Launch } from "@/lib/browse-site";
 import { config } from "@/lib/config";
+import type { Section } from "@/lib/knowledge";
 import { knowledgeTools } from "@/lib/knowledge-tools";
 import { costOf, type Usage } from "@/lib/providers";
 import { tool, type Tool } from "@/lib/tool";
@@ -112,6 +113,10 @@ export type InvestigateOptions = {
   // false leaves the analyst the knowledge base alone, as a comparison with
   // one-shot retrieval needs.
   web?: boolean;
+  // The knowledge base's sections the knowledge specialist reads, all of
+  // them by default. A run whose report anyone could read gets the customer
+  // sections only, as the public web chat does.
+  sections?: readonly Section[];
   // Opens a browser for browse_site; Chrome on this machine by default.
   browser?: Launch;
   // For the pages browse_site falls back to, as in the tests.
@@ -290,7 +295,7 @@ export async function investigate(
       "ask_knowledge_base",
       "Hands one question to the knowledge specialist, which searches and reads the company's knowledge base (its policies, manuals, IT guides, customer FAQs and people guides), saves each fact it finds with its source, and answers with them. Call it first.",
       KNOWLEDGE_PROMPT,
-      () => knowledgeTools(),
+      () => knowledgeTools(options.sections),
     ),
     ...(options.web === false
       ? []
