@@ -62,11 +62,14 @@ export function VoiceLine() {
   const microphone = useRef<MediaStream | null>(null);
   const echo = useRef(echoGuard());
   const endpoint = useRef<Endpointer | null>(null);
-  // Counts calls, so a microphone that opens after its call ended is closed.
+  // Numbers each call, and names the one in progress (0 when none is), so
+  // a microphone that opens after its call ended is closed, and a filing
+  // that finishes after its call ended still shows.
   const calls = useRef(0);
+  const live = useRef(0);
 
   const release = () => {
-    calls.current += 1;
+    live.current = 0;
     endpoint.current?.cancel();
     speech.current?.listener?.stop();
     speech.current?.speaker?.stop();
@@ -91,6 +94,7 @@ export function VoiceLine() {
     setFiled(null);
     setProblem(null);
     const call = ++calls.current;
+    live.current = call;
     echo.current = echoGuard();
     const turn = endpointer((text) =>
       dispatch({ type: "heard", text, final: true }),
@@ -127,7 +131,7 @@ export function VoiceLine() {
     navigator.mediaDevices
       ?.getUserMedia({ audio: true })
       .then((opened) => {
-        if (call !== calls.current) {
+        if (call !== live.current) {
           opened.getTracks().forEach((track) => track.stop());
           return;
         }
@@ -138,9 +142,12 @@ export function VoiceLine() {
   };
 
   // While thinking, WorkBot's next line comes from the server. A call that
-  // stops meanwhile drops the answer.
+  // stops meanwhile drops the answer, but not a request the turn filed: the
+  // server filed it all the same, so its card shows, unless a new call has
+  // started.
   useEffect(() => {
     if (voice.state !== "thinking") return;
+    const call = calls.current;
     let current = true;
     void (async () => {
       try {
@@ -154,16 +161,21 @@ export function VoiceLine() {
           error?: string;
           request?: WorkRequest | null;
         };
+        if (response.ok && body.request && call === calls.current) {
+          setFiled(body.request);
+          if (!current) {
+            setProblem(
+              "The call ended while WorkBot was filing, so here is the request it filed.",
+            );
+          }
+        }
         if (!current) return;
         if (!response.ok || !body.say) {
           throw new Error(body.error ?? `WorkBot answered ${response.status}.`);
         }
         // Once the request is filed, the call takes no more words: another
         // turn would file it twice.
-        if (body.request) {
-          speech.current?.listener?.stop();
-          setFiled(body.request);
-        }
+        if (body.request) speech.current?.listener?.stop();
         dispatch({ type: "reply", text: body.say });
       } catch (cause) {
         if (!current) return;
