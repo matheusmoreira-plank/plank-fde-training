@@ -66,6 +66,13 @@ export function browseSite(options: {
       const once = async (): Promise<Outcome> => {
         options.signal?.throwIfAborted();
         const browser = await launch();
+        // browse sees the signal only between steps, and a stalled page can
+        // keep it from getting there. So the signal closes the browser
+        // itself, which ends whatever browse is waiting on.
+        let closing: Promise<void> | undefined;
+        const close = () => (closing ??= browser.close());
+        const stop = () => void close().catch(() => {});
+        options.signal?.addEventListener("abort", stop, { once: true });
         try {
           return await browse(task, url, options.model, browser, {
             maxSteps: MAX_STEPS,
@@ -73,7 +80,8 @@ export function browseSite(options: {
             signal: options.signal,
           });
         } finally {
-          await browser.close();
+          options.signal?.removeEventListener("abort", stop);
+          await close();
         }
       };
       // The second catch turns an error on the retry into a value, so one

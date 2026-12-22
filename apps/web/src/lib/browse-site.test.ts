@@ -153,6 +153,43 @@ describe("browse_site", () => {
     expect(launch).toHaveBeenCalledTimes(2);
   });
 
+  test("closes a browser stalled on a page when its signal fires", async () => {
+    const calls: string[] = [];
+    // A screenshot that waits until the browser closes, as on a page that
+    // never finishes drawing.
+    let closed: (error: Error) => void = () => {};
+    const stalled: Browser = {
+      ...fakeBrowser(calls),
+      screenshot: () =>
+        new Promise((_, fail) => {
+          closed = fail;
+        }),
+      close: async () => {
+        calls.push("close");
+        closed(new Error("Target page, context or browser has been closed"));
+      },
+    };
+    const launch = vi.fn(async () => stalled);
+    const stop = new AbortController();
+    const tool = browseSite({
+      model: scripted([]),
+      launch,
+      fetch: portalPage,
+      signal: stop.signal,
+    });
+
+    const run = tool.run({ url: URL, task: TASK });
+    setTimeout(
+      () => stop.abort(new Error("The web specialist's run has ended.")),
+      50,
+    );
+
+    await expect(run).rejects.toThrow("The web specialist's run has ended.");
+    // Closed once, by the signal, and neither retried nor read as text.
+    expect(calls).toEqual([`goto ${URL}`, "close"]);
+    expect(launch).toHaveBeenCalledTimes(1);
+  });
+
   test("refuses a private address before it opens a browser", async () => {
     const launch = vi.fn(async () => fakeBrowser([]));
     const tool = browseSite({ model: scripted([]), launch });
