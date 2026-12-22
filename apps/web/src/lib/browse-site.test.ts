@@ -44,12 +44,21 @@ function fakeBrowser(calls: string[], screenshots = Infinity): Browser {
   };
 }
 
-// A model that answers each step with the next action in its script.
-function scripted(actions: Action[]) {
+// A model that answers each step with the next action in its script, or
+// with a text that is not an action.
+function scripted(actions: (Action | string)[]) {
   return new MockLanguageModelV4({
     modelId: "claude-haiku-5-5",
     doGenerate: actions.map((action) => ({
-      content: [{ type: "text", text: JSON.stringify({ next: action }) }],
+      content: [
+        {
+          type: "text",
+          text:
+            typeof action === "string"
+              ? action
+              : JSON.stringify({ next: action }),
+        },
+      ],
       finishReason: { unified: "stop", raw: undefined },
       usage: {
         inputTokens: {
@@ -135,6 +144,31 @@ describe("browse_site", () => {
       [{ inputTokens: 1_200, outputTokens: 40 }, "claude-haiku-5-5"],
       [{ inputTokens: 1_200, outputTokens: 40 }, "claude-haiku-5-5"],
     ]);
+  });
+
+  test("bills a call whose answer isn't an action, then tries again", async () => {
+    const calls: string[] = [];
+    const launch = vi.fn(async () => fakeBrowser(calls));
+    const spend = vi.fn();
+    const tool = browseSite({
+      model: scripted([
+        '{"next": {"action": "click", "x": 330',
+        {
+          action: "done",
+          result: "Paid on 2026-09-10 by ACH, reference FS-88213",
+          why: "The status is on the page.",
+        },
+      ]),
+      launch,
+      fetch: portalPage,
+      spend,
+    });
+
+    const result = await tool.run({ url: URL, task: TASK });
+
+    expect(result).toBe("Paid on 2026-09-10 by ACH, reference FS-88213");
+    expect(launch).toHaveBeenCalledTimes(2);
+    expect(spend).toHaveBeenCalledTimes(2);
   });
 
   test("fails with both reasons when neither the browser nor the page can be read", async () => {

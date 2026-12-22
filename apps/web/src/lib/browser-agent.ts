@@ -1,4 +1,10 @@
-import { generateText, type LanguageModel, Output } from "ai";
+import {
+  generateText,
+  type LanguageModel,
+  type LanguageModelUsage,
+  NoObjectGeneratedError,
+  Output,
+} from "ai";
 import {
   type BrowserContext,
   chromium,
@@ -431,7 +437,18 @@ export async function browse(
   for (let step = 1; step <= maxSteps; step++) {
     options.signal?.throwIfAborted();
     const screenshot = await browser.screenshot();
-    const { output, usage: used } = await generateText({
+    // A call is billed whether or not its answer fits the schema, so one
+    // that fails validation is reported before its error goes on.
+    const bill = (used: LanguageModelUsage) => {
+      const spent = {
+        inputTokens: used.inputTokens ?? 0,
+        outputTokens: used.outputTokens ?? 0,
+      };
+      usage.inputTokens += spent.inputTokens;
+      usage.outputTokens += spent.outputTokens;
+      options.on?.spend?.(spent, modelId);
+    };
+    const answer = await generateText({
       model,
       instructions: INSTRUCTIONS,
       messages: [
@@ -451,15 +468,14 @@ export async function browse(
       // Nothing is stored at OpenAI, as with the chat.
       providerOptions: { openai: { store: false } },
       abortSignal: options.signal,
+    }).catch((error: unknown) => {
+      if (NoObjectGeneratedError.isInstance(error) && error.usage) {
+        bill(error.usage);
+      }
+      throw error;
     });
-    const spent = {
-      inputTokens: used.inputTokens ?? 0,
-      outputTokens: used.outputTokens ?? 0,
-    };
-    usage.inputTokens += spent.inputTokens;
-    usage.outputTokens += spent.outputTokens;
-    options.on?.spend?.(spent, modelId);
-    const action = output.next;
+    bill(answer.usage);
+    const action = answer.output.next;
     const outcome = await run(action, browser);
     steps.push({ action, outcome });
     options.on?.step?.(step, action, outcome);
