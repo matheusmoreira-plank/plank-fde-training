@@ -98,6 +98,16 @@ describe("readPage", () => {
     ]);
   });
 
+  test("cuts the text to the limit it is given", async () => {
+    const { fetch } = fakeFetch(html(`<p>${"a".repeat(50)}</p>`));
+
+    const page = await readPage("https://example.com/", { fetch, limit: 20 });
+
+    expect(page.text).toBe(
+      `${"a".repeat(20)}\n[The page goes on; WorkBot reads the first 20 characters.]`,
+    );
+  });
+
   test("follows public redirects, relative ones included", async () => {
     const { fetch, urls } = fakeFetch(
       redirect("/policies"),

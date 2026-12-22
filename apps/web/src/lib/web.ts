@@ -204,13 +204,14 @@ export function pageText(
     : extractText(page.html, limit);
 }
 
-// Fetches a page and returns its text.
+// Fetches a page and returns its text, up to `limit` characters (8,000 by
+// default).
 export async function readPage(
   raw: string,
-  options: FetchOptions = {},
+  options: FetchOptions & { limit?: number } = {},
 ): Promise<Page> {
   const page = await fetchPage(raw, options);
-  return { url: page.url, ...pageText(page) };
+  return { url: page.url, ...pageText(page, options.limit) };
 }
 
 async function readCapped(
