@@ -7,10 +7,9 @@ import {
   schemas,
   type StoredDocument,
 } from "@/lib/document-model";
-import { saveDocument } from "@/lib/document-store";
+import { fileDocument } from "@/lib/document-store";
 import { extract, type Source } from "@/lib/extract";
 import type { Priority, Team, WorkRequest } from "@/lib/request-model";
-import { createRequest } from "@/lib/requests";
 import type { Fetch } from "@/lib/web";
 
 // Documents that arrive at WorkBot, read in 2 passes and filed as requests.
@@ -169,22 +168,23 @@ export async function ingest(
   const type = await classify(source, model, options);
   const extraction = await extract(source, schemas[type], model, options);
   const fields = toRequest({ type, data: extraction.data } as DocumentRecord);
-  const created = await createRequest({
-    ...fields,
-    details: cut(`${fields.details}\n\nRead from ${name}.`, MAX_DETAILS),
-  });
-  if (!created.ok) {
+  const filed = await fileDocument(
+    {
+      ...fields,
+      details: cut(`${fields.details}\n\nRead from ${name}.`, MAX_DETAILS),
+    },
+    {
+      type,
+      name,
+      data: extraction.data,
+      confidence: extraction.confidence,
+      review: extraction.review,
+    },
+  );
+  if (!filed.ok) {
     throw new DocumentFilingError(
-      `The document couldn't be filed: ${Object.keys(created.errors).join(", ")} didn't pass.`,
+      `The document couldn't be filed: ${Object.keys(filed.errors).join(", ")} didn't pass.`,
     );
   }
-  const document = await saveDocument({
-    requestId: created.request.id,
-    type,
-    name,
-    data: extraction.data,
-    confidence: extraction.confidence,
-    review: extraction.review,
-  });
-  return { request: created.request, document };
+  return { request: filed.request, document: filed.document };
 }
