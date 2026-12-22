@@ -40,6 +40,31 @@ describe("echoGuard", () => {
     ).toBe(true);
   });
 
+  test("takes an echo whose first result comes just after the line for an echo", () => {
+    const { echo, at } = guard();
+    echo.speaking("Which office is it in?");
+    at(1.5);
+    echo.stopped();
+
+    at(2.2);
+    expect(echo.isEcho("1:0", "Which office is it in")).toBe(true);
+  });
+
+  test("lets a short answer in WorkBot's words through just after the line", () => {
+    const { echo, at } = guard();
+    echo.speaking(LINE);
+    at(3);
+    echo.stopped();
+
+    at(3.5);
+    expect(echo.isEcho("1:0", "the second floor")).toBe(false);
+    // Long after the line, nothing is an echo.
+    at(6);
+    expect(
+      echo.isEcho("1:1", "is it on the second floor or the third floor"),
+    ).toBe(false);
+  });
+
   test("lets the caller cut in with WorkBot's own words before WorkBot says them", () => {
     const { echo, at } = guard();
     echo.speaking(LINE);
