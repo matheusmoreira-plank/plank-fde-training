@@ -186,3 +186,18 @@ export type DocumentRecord =
   | { type: "email"; data: Email }
   | { type: "letter"; data: Letter }
   | { type: "job"; data: JobPosting };
+
+// A document as WorkBot keeps it on a request: the record, how sure the
+// model was of each field, and the fields to check. The queries live in
+// src/lib/document-store.ts.
+export const storedDocument = z.object({
+  id: z.uuid(),
+  requestId: z.uuid(),
+  type: z.enum(DOCUMENT_KINDS),
+  name: z.string(),
+  data: z.record(z.string(), z.unknown()),
+  confidence: z.record(z.string(), z.number()),
+  review: z.array(z.string()),
+  createdAt: z.iso.datetime(),
+});
+export type StoredDocument = z.infer<typeof storedDocument>;
