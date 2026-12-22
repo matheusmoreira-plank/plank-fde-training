@@ -82,4 +82,17 @@ export const schema: readonly string[] = [
     dollars double precision not null check (dollars >= 0),
     created_at timestamptz not null default now()
   )`,
+  // Recordings read on a request (src/lib/recordings.ts): the file's name,
+  // its length, what the model saw in each frame and the timeline. The video
+  // itself isn't kept. A request's recordings go with it.
+  `create table if not exists recordings (
+    id uuid primary key default gen_random_uuid(),
+    seq bigint generated always as identity,
+    request_id uuid not null references requests (id) on delete cascade,
+    name text not null check (length(name) between 1 and 200),
+    seconds double precision not null check (seconds >= 0),
+    scenes jsonb not null,
+    summary text not null,
+    created_at timestamptz not null default now()
+  )`,
 ];
