@@ -91,21 +91,28 @@ export function pngWidth(png: Uint8Array): number {
   return Buffer.from(png).readUInt32BE(16);
 }
 
-// Takes a frame every `every` seconds, from 0, at most `limit` of them, each
-// scaled down to at most MAX_WIDTH pixels wide. image2pipe writes them as
-// PNGs to standard output, so no frame touches the disk.
+// Takes the first frame of each `every` seconds, from 0, at most `limit` of
+// them, each scaled down to at most MAX_WIDTH pixels wide. The select filter
+// keeps a frame whose time starts a new interval, so each frame is labeled
+// with its own time, which showinfo reports, and a clip shorter than the
+// interval still gives its first frame. ffmpeg's fps filter would round to
+// a later frame than its label. image2pipe writes the frames as PNGs to
+// standard output, so no frame touches the disk.
 export async function extractFrames(
   file: string,
   { every = DEFAULT_EVERY, limit = MAX_FRAMES } = {},
 ): Promise<Frame[]> {
   const { ok, stdout, stderr } = await run([
     "-hide_banner",
+    "-nostats",
     "-loglevel",
-    "error",
+    "info",
     "-i",
     file,
     "-vf",
-    `fps=1/${every},scale='min(${MAX_WIDTH},iw)':-2`,
+    `select='isnan(prev_selected_t)+gt(floor(t/${every}),floor(prev_selected_t/${every}))',showinfo,scale='min(${MAX_WIDTH},iw)':-2`,
+    "-fps_mode",
+    "vfr",
     "-frames:v",
     String(limit),
     "-f",
@@ -115,11 +122,22 @@ export async function extractFrames(
     "-",
   ]);
   if (!ok) {
+    const reason = stderr
+      .trim()
+      .split("\n")
+      .filter((line) => !line.includes("showinfo"))
+      .at(-1);
     throw new Error(
-      `ffmpeg couldn't read ${file}: ${stderr.trim().split("\n").at(-1) ?? "no reason given"}`,
+      `ffmpeg couldn't read ${file}: ${reason ?? "no reason given"}`,
     );
   }
-  return splitPngs(stdout).map((png, index) => ({ at: index * every, png }));
+  const times = [...stderr.matchAll(/showinfo.*?pts_time:\s*(-?[\d.]+)/g)].map(
+    ([, time]) => Math.max(0, Math.round(Number(time) * 100) / 100),
+  );
+  return splitPngs(stdout).map((png, index) => ({
+    at: times[index] ?? index * every,
+    png,
+  }));
 }
 
 // The recording's length in seconds, from the Duration line ffmpeg prints

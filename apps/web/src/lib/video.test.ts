@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { inflateSync } from "node:zlib";
 import { MockLanguageModelV4 } from "ai/test";
 import ffmpegStatic from "ffmpeg-static";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -25,6 +26,8 @@ const run = promisify(execFile);
 let folder: string;
 let pattern: string;
 let wide: string;
+let colors: string;
+let short: string;
 
 // ffmpeg's own test pattern, encoded with a codec every build has.
 async function testPattern(file: string, size: string, seconds: number) {
@@ -49,6 +52,19 @@ beforeAll(async () => {
   wide = join(folder, "wide.mp4");
   await testPattern(pattern, "320x240", 5);
   await testPattern(wide, "1600x900", 1);
+  // Red for half a second, green from 0.5 to 2.5 and blue to 5, at 10
+  // frames a second, so a frame taken late shows the wrong color.
+  colors = join(folder, "colors.mp4");
+  await run(ffmpegStatic ?? "ffmpeg", [
+    ...["-hide_banner", "-loglevel", "error"],
+    ...["-f", "lavfi", "-i", "color=c=red:s=64x48:r=10:d=0.5"],
+    ...["-f", "lavfi", "-i", "color=c=green:s=64x48:r=10:d=2"],
+    ...["-f", "lavfi", "-i", "color=c=blue:s=64x48:r=10:d=2.5"],
+    ...["-filter_complex", "[0][1][2]concat=n=3:v=1[v]", "-map", "[v]"],
+    ...["-c:v", "mpeg4", "-q:v", "2", "-y", colors],
+  ]);
+  short = join(folder, "short.mp4");
+  await testPattern(short, "320x240", 0.4);
 });
 
 afterAll(async () => {
@@ -82,6 +98,28 @@ function parts(prompt: Prompt) {
   return message && Array.isArray(message.content) ? message.content : [];
 }
 
+// The color of a PNG's first pixel. Whatever filter its first row has, the
+// first pixel is stored as it is, since there is nothing left of or above it.
+function firstPixel(png: Uint8Array): string {
+  const bytes = Buffer.from(png);
+  const data: Buffer[] = [];
+  for (let offset = 8; offset < bytes.length;) {
+    const length = bytes.readUInt32BE(offset);
+    if (bytes.toString("latin1", offset + 4, offset + 8) === "IDAT") {
+      data.push(bytes.subarray(offset + 8, offset + 8 + length));
+    }
+    offset += 12 + length;
+  }
+  const [, red, green, blue] = inflateSync(Buffer.concat(data));
+  return red > 200
+    ? "red"
+    : green > 100
+      ? "green"
+      : blue > 200
+        ? "blue"
+        : `${red},${green},${blue}`;
+}
+
 // A PNG chunk: its length, type and data, with a CRC nobody checks.
 function chunk(type: string, data: Buffer): Buffer {
   const length = Buffer.alloc(4);
@@ -107,6 +145,22 @@ describe("extractFrames", () => {
       );
       expect(pngWidth(frame.png)).toBe(320);
     }
+  });
+
+  test("labels each frame with its own time, so it shows what was on screen then", async () => {
+    const frames = await extractFrames(colors);
+
+    expect(frames.map((frame) => [frame.at, firstPixel(frame.png)])).toEqual([
+      [0, "red"],
+      [2, "green"],
+      [4, "blue"],
+    ]);
+  });
+
+  test("takes the first frame of a clip shorter than the interval", async () => {
+    const frames = await extractFrames(short);
+
+    expect(frames.map((frame) => frame.at)).toEqual([0]);
   });
 
   test("scales a recording 1600 pixels wide down to 1024", async () => {
