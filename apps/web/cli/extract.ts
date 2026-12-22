@@ -1,0 +1,81 @@
+import { resolve } from "node:path";
+import { chatModel } from "../src/lib/chat";
+import {
+  DOCUMENT_KINDS,
+  type DocumentKind,
+  schemas,
+} from "../src/lib/document-model";
+import { classify } from "../src/lib/documents";
+import {
+  extract,
+  fromPath,
+  REVIEW_THRESHOLD,
+  type Source,
+} from "../src/lib/extract";
+
+// `pnpm extract <file or url> [--as invoice|email|letter|job]`: reads a
+// document on the provider's small model and prints its record, how sure the
+// model is of each field, and the fields to check. Without --as, it names the
+// document's kind first. A file's path is read from where pnpm ran.
+
+const USAGE = `Usage: pnpm extract <file or url> [--as ${DOCUMENT_KINDS.join("|")}]`;
+
+function isKind(value: string | undefined): value is DocumentKind {
+  return (DOCUMENT_KINDS as readonly (string | undefined)[]).includes(value);
+}
+
+function parse(args: string[]): { target: string; kind?: DocumentKind } {
+  let target: string | undefined;
+  let kind: DocumentKind | undefined;
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index];
+    if (arg === "--as") {
+      const value = args[++index];
+      if (!isKind(value))
+        throw new Error(`--as takes ${DOCUMENT_KINDS.join(", ")}. ${USAGE}`);
+      kind = value;
+    } else if (!target && !arg.startsWith("--")) {
+      target = arg;
+    } else {
+      throw new Error(`Unexpected "${arg}". ${USAGE}`);
+    }
+  }
+  if (!target) throw new Error(USAGE);
+  return { target, kind };
+}
+
+async function main(): Promise<void> {
+  const { target, kind: asked } = parse(process.argv.slice(2));
+  const source: Source = /^https?:\/\//i.test(target)
+    ? { kind: "url", url: target }
+    : await fromPath(resolve(process.env.INIT_CWD ?? process.cwd(), target));
+  const model = chatModel({ size: "small" });
+  const kind = asked ?? (await classify(source, model));
+  console.log(asked ? kind : `${kind} (classified)`);
+
+  const result = await extract(source, schemas[kind], model);
+  console.log(`\n${JSON.stringify(result.data, null, 2)}\n\nConfidence:`);
+  const width = Math.max(
+    ...Object.keys(result.confidence).map((field) => field.length),
+  );
+  for (const [field, score] of Object.entries(result.confidence)) {
+    console.log(
+      `  ${field.padEnd(width)}  ${score.toFixed(2)}${score < REVIEW_THRESHOLD ? "  check" : ""}`,
+    );
+  }
+  console.log(
+    `\n${result.review.length > 0 ? `Check: ${result.review.join(", ")}.` : "Nothing to check."}`,
+  );
+  const tokens = result.usage.inputTokens + result.usage.outputTokens;
+  console.log(
+    `${result.attempts} ${result.attempts === 1 ? "attempt" : "attempts"}, ${tokens.toLocaleString("en-US")} tokens for the record.`,
+  );
+}
+
+// tsx runs this file as CommonJS, which has no top-level await.
+main().catch((error: unknown) => {
+  console.error(
+    `Error: ${error instanceof Error ? error.message : String(error)}`,
+  );
+  process.exitCode = 1;
+});

@@ -19,7 +19,8 @@
     "compare:retrieval": "pnpm --silent --filter web compare:retrieval",
     "scrape": "pnpm --silent --filter web scrape",
     "browse": "pnpm --silent --filter web browse",
-    "video": "pnpm --silent --filter web video"
+    "video": "pnpm --silent --filter web video",
+    "extract": "pnpm --silent --filter web extract"
   },
   "packageManager": "pnpm@12.5.1",
   "devDependencies": {
