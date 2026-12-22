@@ -74,6 +74,8 @@ export function browseSite(options: {
         const stop = () => void close().catch(() => {});
         options.signal?.addEventListener("abort", stop, { once: true });
         try {
+          // A signal that fired during the launch fired before the listener.
+          options.signal?.throwIfAborted();
           return await browse(task, url, options.model, browser, {
             maxSteps: MAX_STEPS,
             on: { spend: options.spend },

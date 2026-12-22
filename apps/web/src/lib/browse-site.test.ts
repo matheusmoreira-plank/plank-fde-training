@@ -190,6 +190,27 @@ describe("browse_site", () => {
     expect(launch).toHaveBeenCalledTimes(1);
   });
 
+  test("closes a browser whose signal fired while it launched, before it opens the page", async () => {
+    const calls: string[] = [];
+    const stop = new AbortController();
+    const launch = vi.fn(async () => {
+      stop.abort(new Error("The web specialist's run has ended."));
+      return fakeBrowser(calls);
+    });
+    const tool = browseSite({
+      model: scripted([]),
+      launch,
+      fetch: portalPage,
+      signal: stop.signal,
+    });
+
+    await expect(tool.run({ url: URL, task: TASK })).rejects.toThrow(
+      "The web specialist's run has ended.",
+    );
+    expect(calls).toEqual(["close"]);
+    expect(launch).toHaveBeenCalledTimes(1);
+  });
+
   test("refuses a private address before it opens a browser", async () => {
     const launch = vi.fn(async () => fakeBrowser([]));
     const tool = browseSite({ model: scripted([]), launch });
