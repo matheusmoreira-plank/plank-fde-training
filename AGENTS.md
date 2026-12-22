@@ -47,6 +47,13 @@ Run from the repo root (pnpm workspace, pnpm only):
   document on the small model (`apps/web/cli/extract.ts`) and print its
   record, the confidence in each field and the fields to check. Without
   `--as`, it names the document's kind first
+- `pnpm extract:eval`: measure the extraction engine on the 18 labeled
+  documents in `apps/web/content/eval/documents`
+  (`apps/web/cli/extract-eval.ts`), printing a row per document, then the
+  kinds and the fields right. Chrome
+  renders the invoices as PDFs and the letters and forms as images. Run it
+  after changing a document schema or the engine, and add each corrected
+  document to it
 - `pnpm lint`: ESLint, zero warnings; also enforces the atomic layers and
   the config module
 - `pnpm format`: format everything with Prettier
