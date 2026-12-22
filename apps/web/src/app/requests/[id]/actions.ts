@@ -103,9 +103,9 @@ export async function attachRecording(
   if (!file.type.startsWith("video/")) {
     return { error: `${file.name} isn't a video.` };
   }
-  if (file.size > config.recordingLimitBytes) {
+  if (file.size > config.uploadLimitBytes) {
     return {
-      error: `${file.name} is over ${config.recordingLimitBytes / 1_000_000} MB, the most WorkBot reads here.`,
+      error: `${file.name} is over ${config.uploadLimitBytes / 1_000_000} MB, the most WorkBot reads here.`,
     };
   }
   // The name is the person's own text, kept to a single short line.

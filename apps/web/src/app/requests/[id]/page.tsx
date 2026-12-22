@@ -84,7 +84,7 @@ async function Request({
         recordings={recordings}
         attach={attachRecording.bind(null, request.id)}
         ask={askAboutRecording}
-        limitBytes={config.recordingLimitBytes}
+        limitBytes={config.uploadLimitBytes}
       />
     </>
   );
