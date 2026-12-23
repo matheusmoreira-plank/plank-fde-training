@@ -103,6 +103,9 @@ export const documentApproval = inngest.createFunction(
     name: "Document approval",
     retries: 3,
     triggers: [documentReceived],
+    // One run per document: the engine skips a second event for the same
+    // id, as from a send that was retried, for 24 hours.
+    idempotency: "event.data.id",
     // When a step has spent its retries, the run fails, and the engine runs
     // this as a function of its own.
     onFailure: ({ event, error }) =>

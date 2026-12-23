@@ -166,9 +166,10 @@ export type FiledRequest =
 
 // Files a document's request once. The engine runs a step again when it
 // didn't record the step's result, as after a crash between the write and
-// the answer, so the request and the row's link to it are written in one
-// statement, and a document that has its request already gets that one
-// back.
+// the answer, and 2 runs could reach the same document at once. So the
+// statement first claims the row, setting the id the request will have; a
+// second statement waits on that row's lock, finds the id set and files
+// nothing. A document that has its request already gets that one back.
 export async function fileRequest(
   id: string,
   fields: RequestInput,
@@ -178,31 +179,33 @@ export async function fileRequest(
     return { ok: false, errors: z.flattenError(parsed.error).fieldErrors };
   }
   const { title, details, team, priority } = parsed.data;
-  const [row] = await query(
-    `with item as (
-       select request_id from inbox where id = $1
-     ), existing as (
-       select ${REQUEST_COLUMNS} from requests
-       where id = (select request_id from item)
-     ), created as (
-       insert into requests (title, details, team, priority)
-       select $2, $3, $4, $5
-       where exists (select 1 from item where request_id is null)
-       returning ${REQUEST_COLUMNS}
-     ), linked as (
-       update inbox set request_id = (select id from created),
-         updated_at = now()
-       where id = $1 and exists (select 1 from created)
+  // The link to the request is checked at the end of the statement, once
+  // the request is there.
+  const [created] = await query(
+    `with claimed as (
+       update inbox set request_id = gen_random_uuid(), updated_at = now()
+       where id = $1 and request_id is null
+       returning request_id
      )
-     select * from existing union all select * from created`,
+     insert into requests (id, title, details, team, priority)
+     select request_id, $2, $3, $4, $5 from claimed
+     returning ${REQUEST_COLUMNS}`,
     [id, title, details, team, priority],
   );
-  if (!row) throw new Error(`Document ${id} is not in the inbox.`);
-  return { ok: true, request: workRequest.parse(row) };
+  if (created) return { ok: true, request: workRequest.parse(created) };
+  // A statement of its own, so it sees a request another run just filed.
+  const [existing] = await query(
+    `select ${REQUEST_COLUMNS} from requests
+     where id = (select request_id from inbox where id = $1)`,
+    [id],
+  );
+  if (!existing) throw new Error(`Document ${id} is not in the inbox.`);
+  return { ok: true, request: workRequest.parse(existing) };
 }
 
 // Keeps a document's record on its request, once, and marks the document
-// filed. Like fileRequest, it can run twice and save one record.
+// filed. As in fileRequest, marking the row claims it, so a second run, or
+// the same step again, saves no second record.
 export async function attachRecord(
   id: string,
   document: {
@@ -212,25 +215,18 @@ export async function attachRecord(
     review: readonly string[];
   },
 ): Promise<InboxItem> {
-  const [row] = await query(
-    `with item as (
-       select request_id, name from inbox
-       where id = $1 and request_id is not null
-     ), saved as (
-       insert into documents (request_id, type, name, data, confidence, review)
-       select request_id, $2, name, $3::text::jsonb, $4::text::jsonb,
-         $5::text::jsonb
-       from item
-       where not exists (
-         select 1 from documents where request_id = (select request_id from item)
-       )
-       returning id
+  await query(
+    `with claimed as (
+       update inbox set status = 'stored', type = $2, data = $3::text::jsonb,
+         confidence = $4::text::jsonb, review = $5::text::jsonb,
+         updated_at = now()
+       where id = $1 and request_id is not null and status <> 'stored'
+       returning request_id, name
      )
-     update inbox set status = 'stored', type = $2, data = $3::text::jsonb,
-       confidence = $4::text::jsonb, review = $5::text::jsonb,
-       updated_at = now()
-     where id = $1 and request_id is not null
-     returning ${COLUMNS}`,
+     insert into documents (request_id, type, name, data, confidence, review)
+     select request_id, $2, name, $3::text::jsonb, $4::text::jsonb,
+       $5::text::jsonb
+     from claimed`,
     [
       id,
       document.type,
@@ -239,6 +235,9 @@ export async function attachRecord(
       JSON.stringify(document.review),
     ],
   );
-  if (!row) throw new Error(`Document ${id} has no request to attach to.`);
-  return inboxItem.parse(row);
+  const item = await getItem(id);
+  if (!item?.requestId) {
+    throw new Error(`Document ${id} has no request to attach to.`);
+  }
+  return item;
 }

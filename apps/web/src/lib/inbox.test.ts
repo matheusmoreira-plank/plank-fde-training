@@ -123,11 +123,16 @@ describe("the inbox", () => {
       uploader,
     );
 
-    const first = await fileRequest(item.id, fields);
+    // 2 runs at once, then the same step again.
+    const [first, twin] = await Promise.all([
+      fileRequest(item.id, fields),
+      fileRequest(item.id, fields),
+    ]);
     const again = await fileRequest(item.id, fields);
 
-    expect(first.ok && again.ok).toBe(true);
-    if (!first.ok || !again.ok) return;
+    expect(first.ok && twin.ok && again.ok).toBe(true);
+    if (!first.ok || !twin.ok || !again.ok) return;
+    expect(twin.request.id).toBe(first.request.id);
     expect(again.request.id).toBe(first.request.id);
     expect(first.request).toMatchObject({ ...fields, status: "open" });
     expect((await listRequests()).map((request) => request.id)).toEqual([
@@ -170,7 +175,10 @@ describe("the inbox", () => {
       review: [],
     };
 
-    const stored = await attachRecord(item.id, document);
+    const [stored] = await Promise.all([
+      attachRecord(item.id, document),
+      attachRecord(item.id, document),
+    ]);
     await attachRecord(item.id, document);
 
     expect(stored).toMatchObject({ status: "stored", ...document });
