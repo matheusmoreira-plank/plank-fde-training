@@ -114,10 +114,11 @@ there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
   statement at the end of `src/lib/schema.ts`, never by editing one.
   Components import the request model from `src/lib/request-model.ts`, a
   report's from `src/lib/report-model.ts`, a recording's from
-  `src/lib/recording-model.ts` and a document's from
-  `src/lib/document-model.ts`. Postgres keeps a jsonb object's keys in its own
-  order, so a page that shows a stored record takes the order from its
-  schema.
+  `src/lib/recording-model.ts`, a document's from `src/lib/document-model.ts`
+  and the inbox's and outbox's from `src/lib/inbox-model.ts`. Postgres keeps a
+  jsonb object's keys in its own order, so a page that shows a stored record
+  takes the order from its schema. `db.ts` has no transactions, so writes that
+  belong together go in one statement, with data-modifying CTEs.
 - **Analytics from the server.** Record events with `track`, `trackView` or
   `<Track>` from `src/lib/analytics.tsx`, which post to PostHog after the
   response. Name events in snake_case, add them to `FUNNEL_EVENTS`, and give
@@ -155,6 +156,19 @@ there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
   as prose with no logic around it. The page builder's instructions are the
   catalog's own prompt (`src/lib/catalog.ts`) followed by the rules in
   `src/lib/generate.ts`.
+- **Durable workflows on Inngest.** Work that must survive a restart or wait
+  for a person is an Inngest function in `src/inngest/`, listed in the serve
+  route (`src/app/api/inngest/route.ts`), with its events in
+  `src/inngest/events.ts`. The engine runs a function from the top after every
+  step and pause, and a recorded step returns its saved result. So each model
+  call and each write is a `step.run` whose result is small JSON (ids, not
+  rows), a step reads a file from the database rather than from the step
+  before, and the code between steps only decides. A step can run twice when
+  its result wasn't recorded, so a write that must happen once checks for
+  itself, as `fileRequest` in `src/lib/inbox.ts` does. Each step writes its
+  outcome to the database, and pages read that, not the engine. Throw
+  `NonRetriableError` for a failure a retry can't fix. Test with
+  `@inngest/test`, on a new `InngestTestEngine` for each run.
 - **Tools in one registry.** A tool the model can call lives in
   `src/lib/tools.ts`, with a Zod input schema and a description that says when
   to call it, since the model chooses from those words. Its implementation gets
