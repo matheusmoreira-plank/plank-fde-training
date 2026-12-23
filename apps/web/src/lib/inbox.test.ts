@@ -6,8 +6,10 @@ import {
   fileOf,
   fileRequest,
   getItem,
+  decisionOf,
   listInbox,
   receive,
+  recordDecision,
   updateItem,
   waitingSince,
 } from "@/lib/inbox";
@@ -115,6 +117,26 @@ describe("the inbox", () => {
       "old.pdf",
       "recent.pdf",
     ]);
+  });
+
+  test("records a reviewer's answer once, and only on a document that waits", async () => {
+    const [item] = await receive(
+      [{ name: "invoice-1.pdf", mediaType: "application/pdf", bytes: pdf }],
+      uploader,
+    );
+    const approve = {
+      decision: "approve",
+      corrections: { total: 1600 },
+    } as const;
+
+    expect(await recordDecision(item.id, approve)).toBeUndefined();
+    await updateItem(item.id, { status: "awaiting_review" });
+    expect(await recordDecision(item.id, approve)).toMatchObject(approve);
+    expect(
+      await recordDecision(item.id, { decision: "reject", corrections: {} }),
+    ).toBeUndefined();
+    expect(await decisionOf(item.id)).toEqual(approve);
+    expect(await decisionOf("not-an-id")).toBeNull();
   });
 
   test("files a document's request once, however often the step runs", async () => {

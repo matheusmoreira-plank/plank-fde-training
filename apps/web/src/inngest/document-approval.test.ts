@@ -8,7 +8,7 @@ import { documentReviewed } from "@/inngest/events";
 import { query } from "@/lib/db";
 import type { Invoice } from "@/lib/document-model";
 import { listDocuments } from "@/lib/document-store";
-import { getItem, receive } from "@/lib/inbox";
+import { getItem, receive, recordDecision, updateItem } from "@/lib/inbox";
 import { listNotifications } from "@/lib/notify";
 import { listRequests } from "@/lib/requests";
 
@@ -263,6 +263,34 @@ describe("the document approval workflow", () => {
       "invoice-1.pdf needs a review: WorkBot is unsure of total.",
       "No one reviewed invoice-1.pdf within 3 days, so WorkBot didn't file it.",
     ]);
+  });
+
+  test("files a decision that came before the run began to wait", async () => {
+    const item = await received();
+    // The review recorded the answer, but its event reached no wait.
+    await updateItem(item.id, { status: "awaiting_review" });
+    await recordDecision(item.id, {
+      decision: "approve",
+      corrections: { total: 1009.5 },
+    });
+
+    const { result, ctx } = await engine().execute({
+      events: event(item.id),
+      steps: [
+        ...modelSteps(["total"]),
+        { id: "ask-for-review", handler: () => undefined },
+      ],
+      transformCtx: answering(null),
+    });
+
+    const [request] = await listRequests();
+    expect(ctx.step.run).toHaveBeenCalledWith(
+      "check-decision",
+      expect.any(Function),
+    );
+    expect(result).toEqual({ status: "stored", requestId: request.id });
+    const [document] = await listDocuments(request.id);
+    expect(document.data).toEqual({ ...invoice, total: 1009.5 });
   });
 
   test("classifies and extracts on the model, and writes what it found to the row", async () => {

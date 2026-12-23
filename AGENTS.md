@@ -166,7 +166,9 @@ there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
   before, and the code between steps only decides. A step can run twice when
   its result wasn't recorded, so a write that must happen once checks for
   itself, as `fileRequest` in `src/lib/inbox.ts` does. Each step writes its
-  outcome to the database, and pages read that, not the engine. Throw
+  outcome to the database, and pages read that, not the engine. The engine
+  drops an event that arrives before a run waits for it, so an answer a run
+  waits for is also recorded in the database, for the run to check. Throw
   `NonRetriableError` for a failure a retry can't fix. Test with
   `@inngest/test`, on a new `InngestTestEngine` for each run.
 - **Tools in one registry.** A tool the model can call lives in

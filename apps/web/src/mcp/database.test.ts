@@ -251,6 +251,8 @@ test("the tables resource lists each table with its columns", async () => {
         "request_id uuid",
         "error text",
         "waiting_since timestamp with time zone",
+        "decision text",
+        "corrections jsonb",
         "created_at timestamp with time zone",
         "updated_at timestamp with time zone",
       ],

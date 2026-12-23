@@ -115,7 +115,7 @@ export const schema: readonly string[] = [
   // each step reads the same file, and where its run is. The kind, the
   // record, the confidence and the fields to review arrive as the steps run,
   // and the request once it is filed. waiting_since is when it began to wait
-  // for a reviewer.
+  // for a reviewer, and decision and corrections are the reviewer's answer.
   `create table if not exists inbox (
     id uuid primary key default gen_random_uuid(),
     seq bigint generated always as identity,
@@ -134,6 +134,8 @@ export const schema: readonly string[] = [
     request_id uuid references requests (id) on delete set null,
     error text,
     waiting_since timestamptz,
+    decision text check (decision in ('approve', 'reject')),
+    corrections jsonb,
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now()
   )`,

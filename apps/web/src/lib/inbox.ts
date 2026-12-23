@@ -3,7 +3,12 @@ import { z } from "zod";
 import { query } from "@/lib/db";
 import type { DocumentKind } from "@/lib/document-model";
 import type { FileType } from "@/lib/extract";
-import { type InboxItem, type InboxStatus, inboxItem } from "@/lib/inbox-model";
+import {
+  type InboxItem,
+  type InboxStatus,
+  inboxItem,
+  type ReviewDecision,
+} from "@/lib/inbox-model";
 import {
   type RequestInput,
   requestInput,
@@ -23,7 +28,7 @@ const at = (column: string) =>
 // Every column but the bytes, in the shape InboxItem expects.
 const COLUMNS = `id, name, media_type as "mediaType", uploader, status, type,
   data, confidence, review, request_id as "requestId", error,
-  ${at("waiting_since")} as "waitingSince", ${at("created_at")} as "createdAt",
+  ${at("waiting_since")} as "waitingSince", decision, corrections, ${at("created_at")} as "createdAt",
   ${at("updated_at")} as "updatedAt"`;
 
 function isItemId(id: string): boolean {
@@ -155,6 +160,39 @@ export async function waitingSince(hours: number): Promise<InboxItem[]> {
     [hours],
   );
   return rows.map((row) => inboxItem.parse(row));
+}
+
+export type Decision = {
+  decision: ReviewDecision;
+  corrections: Record<string, unknown>;
+};
+
+// Records a reviewer's answer on a document that waits for one, once. The
+// event that resumes the run can arrive before the run has begun to wait, as
+// after a crash between asking and waiting, and the engine drops it, so the
+// row keeps the answer for the run to find. Undefined when the document
+// isn't waiting or has its answer already.
+export async function recordDecision(
+  id: string,
+  { decision, corrections }: Decision,
+): Promise<InboxItem | undefined> {
+  if (!isItemId(id)) return undefined;
+  const [row] = await query(
+    `update inbox set decision = $2, corrections = $3::text::jsonb,
+       updated_at = now()
+     where id = $1 and status = 'awaiting_review' and decision is null
+     returning ${COLUMNS}`,
+    [id, decision, JSON.stringify(corrections)],
+  );
+  return row ? inboxItem.parse(row) : undefined;
+}
+
+// The answer recorded on a document, if any.
+export async function decisionOf(id: string): Promise<Decision | null> {
+  const item = await getItem(id);
+  return item?.decision
+    ? { decision: item.decision, corrections: item.corrections ?? {} }
+    : null;
 }
 
 const REQUEST_COLUMNS = `id, title, details, team, priority, status,

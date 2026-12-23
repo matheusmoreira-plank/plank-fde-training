@@ -13,6 +13,8 @@ import { classify, documentRequest } from "@/lib/documents";
 import { extract, type Source } from "@/lib/extract";
 import {
   attachRecord,
+  type Decision,
+  decisionOf,
   fileOf,
   fileRequest,
   getItem,
@@ -152,7 +154,17 @@ export const documentApproval = inngest.createFunction(
         match: "data.id",
         timeout: REVIEW_TIMEOUT,
       });
-      if (!answer) {
+      // The engine drops an event that comes before the run has begun to
+      // wait, as after a crash between asking and waiting. The review
+      // records each answer on the row before it sends the event, so a run
+      // that times out looks there before it gives up. (The step's result
+      // comes back as JSON, which loses its type.)
+      const decision: Decision | null =
+        answer?.data ??
+        ((await step.run("check-decision", () =>
+          decisionOf(id),
+        )) as Decision | null);
+      if (!decision) {
         await step.run("expire", async () => {
           await updateItem(id, { status: "expired" });
           await notify(
@@ -163,7 +175,7 @@ export const documentApproval = inngest.createFunction(
         });
         return { status: "expired" as const };
       }
-      if (answer.data.decision === "reject") {
+      if (decision.decision === "reject") {
         await step.run("reject", async () => {
           await updateItem(id, { status: "rejected" });
           await notify(
@@ -175,7 +187,7 @@ export const documentApproval = inngest.createFunction(
         return { status: "rejected" as const };
       }
       // A person has checked the doubtful fields, so none is left to check.
-      record = corrected(type, record, answer.data.corrections);
+      record = corrected(type, record, decision.corrections);
       review = [];
     }
 

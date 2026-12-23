@@ -29,6 +29,10 @@ export const INBOX_STATUS_LABELS: Record<InboxStatus, string> = {
   failed: "Failed",
 };
 
+// A reviewer approves a document, with any corrected fields, or rejects it.
+export const REVIEW_DECISIONS = ["approve", "reject"] as const;
+export type ReviewDecision = (typeof REVIEW_DECISIONS)[number];
+
 export const inboxItem = z.object({
   id: z.uuid(),
   name: z.string(),
@@ -43,6 +47,9 @@ export const inboxItem = z.object({
   requestId: z.uuid().nullable(),
   error: z.string().nullable(),
   waitingSince: z.iso.datetime().nullable(),
+  // A reviewer's answer, recorded before the run hears of it.
+  decision: z.enum(REVIEW_DECISIONS).nullable(),
+  corrections: z.record(z.string(), z.unknown()).nullable(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 });
