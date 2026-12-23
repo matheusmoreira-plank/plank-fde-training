@@ -132,7 +132,8 @@ function valueOf(
         };
       }
     default:
-      return { ok: true, value: typed };
+      // A browser sends a text box's line breaks as CRLF.
+      return { ok: true, value: typed.replace(/\r\n/g, "\n") };
   }
 }
 

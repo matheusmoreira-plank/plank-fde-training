@@ -41,15 +41,17 @@ function FieldInput({
   const name = correctionName(field.field);
   const inputId = `${id}-${field.field}`;
   const value = typed ?? field.value;
-  if (field.input === "json") {
+  // A list or a group of fields as JSON, and text with line breaks, which a
+  // one-line input would drop.
+  if (field.input === "json" || value.includes("\n")) {
     return (
       <Textarea
         id={inputId}
         name={name}
         defaultValue={value}
         rows={Math.min(12, value.split("\n").length)}
-        spellCheck={false}
-        className="font-mono text-xs"
+        spellCheck={field.input !== "json"}
+        className={field.input === "json" ? "font-mono text-xs" : undefined}
       />
     );
   }

@@ -88,4 +88,26 @@ describe("ReviewForm", () => {
       /<textarea(?=[^>]*name="field\.lines")(?=[^>]*rows="5")[^>]*>\[\n {2}\{\n {4}&quot;amount&quot;: 850/,
     );
   });
+
+  test("puts text with line breaks in a text box", () => {
+    const html = renderToStaticMarkup(
+      <ReviewForm
+        action={answer}
+        id={id}
+        fields={[
+          field({
+            field: "terms",
+            label: "Terms",
+            input: "text",
+            value: "Net 30.\nLate payments: 1.5% a month.",
+            optional: true,
+          }),
+        ]}
+      />,
+    );
+
+    expect(html).toMatch(
+      /<textarea(?=[^>]*name="field\.terms")[^>]*>Net 30\.\nLate payments/,
+    );
+  });
 });

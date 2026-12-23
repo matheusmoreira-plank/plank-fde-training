@@ -217,6 +217,19 @@ describe("readCorrections", () => {
     expect(!read.ok && read.error).toMatch(/^Check Lines: /);
   });
 
+  test("keeps text with line breaks as it was, whatever the browser sends", () => {
+    const terms = "Net 30.\nLate payments: 1.5% a month.";
+
+    expect(
+      readCorrections(
+        "invoice",
+        { ...invoice, terms },
+        ["terms"],
+        form({ terms: terms.replace(/\n/g, "\r\n") }),
+      ),
+    ).toEqual({ ok: true, corrections: {} });
+  });
+
   test("turns down a number that isn't one", () => {
     const read = readCorrections(
       "invoice",
