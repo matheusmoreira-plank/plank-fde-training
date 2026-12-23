@@ -22,6 +22,10 @@ Run from the repo root (pnpm workspace, pnpm only):
   draws its scenes in that Chrome too, and stitches them with ffmpeg
 - `pnpm dev`: start the web app at http://localhost:3000
 - `pnpm dev:site`: start the public site (`apps/site`) at http://localhost:3001
+- `pnpm inngest`: start Inngest's dev server, the workflow engine, at
+  http://localhost:8288, pointed at the app's serve route
+  (`/api/inngest`), with a dashboard of the runs. Run it beside `pnpm dev`;
+  with `PORT` set for `pnpm dev`, set the same for `pnpm inngest`
 - `pnpm chat`: talk to WorkBot in the terminal (`apps/web/cli/chat.ts`), with
   the model keys from `apps/web/.env.local`; `/help` lists its commands
 - `pnpm explain "<question>"`: run the reply pipeline on a customer's
@@ -178,6 +182,7 @@ apps/web/src/
 │   ├── molecules/        # a few atoms with one job (labelled field, env badge)
 │   ├── organisms/        # page sections (site header, footer, settings card)
 │   └── templates/        # page skeletons with slots; no data
+├── inngest/              # the workflow engine's client, events and functions
 ├── lib/                  # non-UI code: config.ts, db.ts, schema.ts, models, queries
 └── mcp/                  # MCP servers for Claude Code; stdio entry points in apps/web/mcp/
 apps/web/cli/             # terminal programs, such as chat.ts (pnpm chat)

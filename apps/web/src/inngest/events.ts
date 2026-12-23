@@ -1,0 +1,30 @@
+import { eventType } from "inngest";
+import { z } from "zod";
+
+// The events that start and resume WorkBot's workflows. An event is an input
+// like any other, so each has a Zod schema, and the engine checks an event's
+// data against it. Each carries ids, not documents: a run reads what it needs
+// from the database, so an event stays small and a replay reads the same
+// bytes.
+
+// A document is in the inbox, waiting for its run (src/lib/inbox.ts).
+export const documentReceived = eventType("document/received", {
+  schema: z.object({ id: z.uuid() }),
+});
+
+export const REVIEW_DECISIONS = ["approve", "reject"] as const;
+
+// A reviewer answered a document that was waiting: approve it, with any
+// corrected fields, or reject it. The paused run matches it by id.
+export const documentReviewed = eventType("document/reviewed", {
+  schema: z.object({
+    id: z.uuid(),
+    decision: z.enum(REVIEW_DECISIONS),
+    corrections: z.record(z.string(), z.unknown()),
+  }),
+});
+
+// Someone asked for the reminders now, rather than at the morning's run.
+export const remindersRequested = eventType("reminders/requested", {
+  schema: z.object({}),
+});

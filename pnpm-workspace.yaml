@@ -6,5 +6,8 @@ allowBuilds:
   esbuild: false
   # Downloads the ffmpeg binary for the machine, which src/lib/video.ts runs.
   ffmpeg-static: true
+  # Downloads the Inngest dev server's binary, which pnpm inngest runs.
+  inngest-cli: true
+  protobufjs: false
   sharp: false
   unrs-resolver: false

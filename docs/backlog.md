@@ -1,8 +1,8 @@
 # WorkBot backlog
 
 The copy of the Linear backlog that Claude Code reads by path. The team key is
-`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-72 are the
-features of Days 3 to 17. Sizes: **S** is under an hour, **M** is 2 to 4
+`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-76 are the
+features of Days 3 to 18. Sizes: **S** is under an hour, **M** is 2 to 4
 hours. "Screen" marks a ticket whose Figma frame belongs on the Linear issue.
 
 Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
@@ -81,6 +81,10 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-70 | Validate, retry and score              | M    |        | 17  | Done   |
 | WB-71 | Measure on 18 documents                | M    |        | 17  | Done   |
 | WB-72 | Documents file their own requests      | M    | Yes    | 17  | Done   |
+| WB-73 | The workflow engine                    | S    |        | 18  | Done   |
+| WB-74 | The approval workflow                  | M    |        | 18  | Todo   |
+| WB-75 | The document inbox                     | M    | Yes    | 18  | Todo   |
+| WB-76 | Reminders on a schedule                | S    |        | 18  | Todo   |
 
 ## Acceptance criteria
 
@@ -831,3 +835,63 @@ knowledge:index` rebuilds it.
 - The new-request page has a File it from a document button, which files the
   document and opens its request. The request page's Documents section shows
   the record field by field, with a Check badge on the fields to review.
+
+### WB-73 The workflow engine
+
+- `inngest` is a dependency, with `inngest-cli` and `@inngest/test` for
+  development; `allowBuilds` in `pnpm-workspace.yaml` lets `inngest-cli`'s
+  install script fetch its binary.
+- `src/inngest/client.ts` creates the Inngest client with the event and
+  signing keys from config, in dev mode when there is no signing key.
+  `src/inngest/events.ts` defines `document/received`, `document/reviewed` and
+  `reminders/requested`, each with a Zod schema.
+- `/api/inngest` is the SDK's serve route for GET, POST and PUT, named in
+  `src/app/api/CLAUDE.md` as the one route the SDK writes. Its test reads the
+  functions it serves.
+- `pnpm inngest` starts Inngest's dev server pointed at the app, with its
+  dashboard at localhost:8288.
+
+### WB-74 The approval workflow
+
+- An `inbox` table keeps each document's bytes and its status (received,
+  extracted, awaiting_review, stored, rejected, expired or failed), with the
+  kind, the record, the confidence, the fields to review and the request it
+  became. `src/lib/inbox.ts` has `receive`, `fileOf`, `getItem`,
+  `updateItem`, `listInbox` and `waitingSince`.
+- A `notifications` table is the outbox, the messages a mail or chat
+  integration would send. `src/lib/notify.ts` has `notify` and
+  `listNotifications`.
+- `src/inngest/document-approval.ts` classifies and extracts a document. When
+  a field is doubtful, it asks the reviewers and waits up to 3 days for
+  `document/reviewed` with the same id. It then files the request with the
+  record, the corrections merged, or rejects or expires it, and notifies the
+  uploader. Each step retries 3 times, and `onFailure` marks the row failed.
+- 4 tests on `@inngest/test`: a confident document filed, a doubtful one
+  paused at review and then filed with its corrections, a rejection and a
+  timeout that file nothing, and the real classify and extract steps on a
+  scripted model.
+
+### WB-75 The document inbox
+
+- `/admin/inbox` takes up to 10 PDFs or images at once, keeps them and sends
+  one `document/received` event for each, and discards the rows if the send
+  fails.
+- A table shows each document's kind, status, fields to check and time, with
+  Approve and Reject on the ones waiting and a link to the request on the
+  ones filed. The outbox is shown below it.
+- `review(id, decision)` checks its input with Zod before it sends
+  `document/reviewed`.
+- By hand, with the dev server: a batch of 4 runs in parallel, and a batch
+  finishes after `pnpm dev` restarts under it.
+
+### WB-76 Reminders on a schedule
+
+- `src/inngest/reminders.ts` runs at 09:00 UTC every day and on
+  `reminders/requested`. It nudges the reviewers on each document waiting
+  over a day, and checks in with the team on each open request older than a
+  week, one step per message.
+- The inbox's Run the reminders now button sends `reminders/requested`.
+- A test runs it on backdated rows and checks the step ids and the
+  notifications.
+- On Vercel, the serve route runs on Inngest Cloud, with the keys set by
+  Inngest's Vercel integration.
