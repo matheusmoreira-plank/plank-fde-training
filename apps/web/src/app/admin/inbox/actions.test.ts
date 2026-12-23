@@ -1,6 +1,10 @@
 import { refresh } from "next/cache";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { review, uploadDocuments } from "@/app/admin/inbox/actions";
+import {
+  review,
+  runReminders,
+  uploadDocuments,
+} from "@/app/admin/inbox/actions";
 import { inngest } from "@/inngest/client";
 import { query } from "@/lib/db";
 import { claimRun, getItem, listInbox, receive, updateItem } from "@/lib/inbox";
@@ -270,5 +274,27 @@ describe("review", () => {
       reviewSentAt: null,
     });
     expect(refresh).toHaveBeenCalledOnce();
+  });
+});
+
+describe("runReminders", () => {
+  test("sends the event the reminders start on, and says so", async () => {
+    const state = await runReminders();
+
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ name: "reminders/requested", data: {} }),
+    );
+    expect(state).toEqual({
+      done: "The reminders are running; their messages show up in the outbox.",
+      at: expect.any(Number),
+    });
+  });
+
+  test("says when the engine can't be told", async () => {
+    send.mockRejectedValue(new Error("fetch failed"));
+
+    expect(await runReminders()).toEqual({
+      error: "WorkBot couldn't start the reminders: fetch failed",
+    });
   });
 });

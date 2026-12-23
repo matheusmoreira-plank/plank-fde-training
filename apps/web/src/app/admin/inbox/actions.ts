@@ -2,10 +2,15 @@
 
 import { refresh } from "next/cache";
 import { z } from "zod";
+import type { ActionButtonState } from "@/components/molecules/action-button";
 import type { FileUploadState } from "@/components/molecules/file-upload";
 import type { ReviewFormState } from "@/components/molecules/review-form";
 import { inngest } from "@/inngest/client";
-import { documentReceived, documentReviewed } from "@/inngest/events";
+import {
+  documentReceived,
+  documentReviewed,
+  remindersRequested,
+} from "@/inngest/events";
 import { config } from "@/lib/config";
 import { correctionName, readCorrections } from "@/lib/corrections";
 import { documentName } from "@/lib/documents";
@@ -165,4 +170,18 @@ export async function review(
   await markReviewSent(id);
   refresh();
   return {};
+}
+
+// Runs the morning reminders now, by sending the event they also start on.
+// The run writes its messages to the outbox a moment later.
+export async function runReminders(): Promise<ActionButtonState> {
+  try {
+    await inngest.send(remindersRequested.create({}));
+  } catch (cause) {
+    return { error: `WorkBot couldn't start the reminders: ${message(cause)}` };
+  }
+  return {
+    done: "The reminders are running; their messages show up in the outbox.",
+    at: Date.now(),
+  };
 }
