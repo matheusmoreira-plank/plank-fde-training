@@ -266,6 +266,16 @@ describe("the document approval workflow", () => {
     ]);
   });
 
+  test("ends a run whose document the upload discarded", async () => {
+    const { result } = await engine().execute({
+      events: event("9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"),
+      steps: modelSteps(),
+    });
+
+    expect(result).toEqual({ status: "discarded" });
+    expect(await listRequests()).toEqual([]);
+  });
+
   test("stops a second run on a document that has its own", async () => {
     const item = await received();
     await engine().execute({ events: event(item.id), steps: modelSteps() });

@@ -121,8 +121,11 @@ export const documentApproval = inngest.createFunction(
     const { id } = event.data;
     // Reading a row is no step: its name and uploader never change.
     const item = await getItem(id);
-    if (!item)
-      throw new NonRetriableError(`Document ${id} is not in the inbox.`);
+    // The upload discards its documents when it can't tell the engine, and
+    // the engine may have taken the event anyway, as when its answer was
+    // lost on the way. That run ends here: the uploader was told nothing
+    // was kept. (The upload only discards documents no run has claimed.)
+    if (!item) return { status: "discarded" as const };
     const uploader = uploaderRecipient(item.uploader);
 
     // An event sent again, past the engine's deduplication, starts a second
