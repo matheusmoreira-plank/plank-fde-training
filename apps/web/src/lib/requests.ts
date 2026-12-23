@@ -73,6 +73,22 @@ export async function getRequest(id: string): Promise<WorkRequest | undefined> {
   return row && parseRow(row);
 }
 
+// The requests still open after this many days, the oldest first, for the
+// reminders' check-ins (src/inngest/reminders.ts).
+export async function openSince(
+  days: number,
+  limit = 50,
+): Promise<WorkRequest[]> {
+  const rows = await query(
+    `select ${COLUMNS} from requests
+     where status = 'open' and created_at <= now() - make_interval(days => $1)
+     order by created_at, seq
+     limit $2`,
+    [days, limit],
+  );
+  return rows.map(parseRow);
+}
+
 // Both values come from the client, so an id that isn't a UUID, an id no
 // request has, or a status outside STATUSES returns undefined and changes
 // nothing.

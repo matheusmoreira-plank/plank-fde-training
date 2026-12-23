@@ -159,6 +159,9 @@ describe("the inbox", () => {
       "old.pdf",
       "recent.pdf",
     ]);
+    // An answered document has had its review.
+    await recordDecision(old.id, { decision: "reject", corrections: {} });
+    expect(await waitingSince(24)).toEqual([]);
   });
 
   test("records a reviewer's answer once, and only on a document that waits", async () => {
