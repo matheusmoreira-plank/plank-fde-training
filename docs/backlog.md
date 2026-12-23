@@ -84,7 +84,7 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-73 | The workflow engine                    | S    |        | 18  | Done   |
 | WB-74 | The approval workflow                  | M    |        | 18  | Done   |
 | WB-75 | The document inbox                     | M    | Yes    | 18  | Done   |
-| WB-76 | Reminders on a schedule                | S    |        | 18  | Todo   |
+| WB-76 | Reminders on a schedule                | S    |        | 18  | Done   |
 
 ## Acceptance criteria
 
