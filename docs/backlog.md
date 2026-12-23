@@ -82,7 +82,7 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-71 | Measure on 18 documents                | M    |        | 17  | Done   |
 | WB-72 | Documents file their own requests      | M    | Yes    | 17  | Done   |
 | WB-73 | The workflow engine                    | S    |        | 18  | Done   |
-| WB-74 | The approval workflow                  | M    |        | 18  | Todo   |
+| WB-74 | The approval workflow                  | M    |        | 18  | Done   |
 | WB-75 | The document inbox                     | M    | Yes    | 18  | Todo   |
 | WB-76 | Reminders on a schedule                | S    |        | 18  | Todo   |
 
