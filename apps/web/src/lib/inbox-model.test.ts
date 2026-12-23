@@ -17,6 +17,7 @@ const item = (overrides: Partial<InboxItem>): InboxItem => ({
   decision: null,
   corrections: null,
   reviewSentAt: null,
+  answerWaiting: false,
   createdAt: "2026-12-23T18:00:00.000Z",
   updatedAt: "2026-12-23T18:00:00.000Z",
   ...overrides,
@@ -34,7 +35,7 @@ describe("isUnderWay", () => {
     expect(
       isUnderWay({ ...answered, reviewSentAt: "2026-12-23T18:00:00.000Z" }),
     ).toBe(true);
-    expect(isUnderWay(answered)).toBe(false);
+    expect(isUnderWay({ ...answered, answerWaiting: true })).toBe(false);
     expect(isUnderWay(item({ status: "awaiting_review" }))).toBe(false);
   });
 

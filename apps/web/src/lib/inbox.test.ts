@@ -11,6 +11,7 @@ import {
   fileRequest,
   getItem,
   listInbox,
+  markReviewSent,
   receive,
   recordDecision,
   updateItem,
@@ -174,6 +175,29 @@ describe("the inbox", () => {
     expect(
       await recordDecision(item.id, { decision: "reject", corrections: {} }),
     ).toBeUndefined();
+  });
+
+  test("says when an answer waits on the row for the run", async () => {
+    const [item] = await receive(
+      [{ name: "invoice-1.pdf", mediaType: "application/pdf", bytes: pdf }],
+      uploader,
+    );
+    await updateItem(item.id, { status: "awaiting_review" });
+    expect((await getItem(item.id))?.answerWaiting).toBe(false);
+
+    // Recorded, but its event hasn't gone out.
+    await recordDecision(item.id, { decision: "approve", corrections: {} });
+    expect((await getItem(item.id))?.answerWaiting).toBe(true);
+    // Sent a moment ago: on its way to the run.
+    await markReviewSent(item.id);
+    expect((await getItem(item.id))?.answerWaiting).toBe(false);
+    // Sent over a minute ago, and the run hasn't taken it.
+    await query(
+      `update inbox set review_sent_at = now() - interval '2 minutes'
+       where id = $1`,
+      [item.id],
+    );
+    expect((await getItem(item.id))?.answerWaiting).toBe(true);
   });
 
   test("expires a document only if no one answered it", async () => {

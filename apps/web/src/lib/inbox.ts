@@ -29,7 +29,10 @@ const at = (column: string) =>
 const COLUMNS = `id, name, media_type as "mediaType", uploader, status, type,
   data, confidence, review, request_id as "requestId", error,
   ${at("waiting_since")} as "waitingSince", decision, corrections,
-  ${at("review_sent_at")} as "reviewSentAt", ${at("created_at")} as "createdAt",
+  ${at("review_sent_at")} as "reviewSentAt",
+  (status = 'awaiting_review' and decision is not null
+    and (review_sent_at is null
+      or review_sent_at < now() - interval '1 minute')) as "answerWaiting", ${at("created_at")} as "createdAt",
   ${at("updated_at")} as "updatedAt"`;
 
 function isItemId(id: string): boolean {

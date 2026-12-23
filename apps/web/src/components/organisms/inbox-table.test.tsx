@@ -21,6 +21,7 @@ const item = (overrides: Partial<InboxItem>): InboxItem => ({
   decision: null,
   corrections: null,
   reviewSentAt: null,
+  answerWaiting: false,
   createdAt: "2026-12-23T18:05:35.000Z",
   updatedAt: "2026-12-23T18:05:35.000Z",
   ...overrides,
@@ -108,6 +109,7 @@ describe("InboxTable", () => {
             id: "6eb5fc00-d1c4-42cb-a4cf-3ce84d347f01",
             decision: "reject",
             waitingSince: "2026-12-23T18:05:40.000Z",
+            answerWaiting: true,
           }),
         ]}
         review={answer}
@@ -123,7 +125,7 @@ describe("InboxTable", () => {
     expect(html).toContain("Approved; WorkBot is filing it.");
     // An answer whose event didn't go out says when the run acts on it.
     expect(html).toContain(
-      "Rejected, but WorkBot couldn&#x27;t tell the run, so it acts on the answer when the wait ends, by",
+      "Rejected, but the run hasn&#x27;t taken the answer, so it acts on it when the wait ends, by",
     );
     expect(html).toContain("26 Dec 2026, 18:05");
   });

@@ -31,7 +31,7 @@ function Answer({
 }) {
   if (item.decision) {
     const answered = item.decision === "approve" ? "Approved" : "Rejected";
-    if (item.reviewSentAt) {
+    if (!item.answerWaiting) {
       return (
         <p className="text-sm text-muted-foreground">
           {item.decision === "approve"
@@ -40,16 +40,15 @@ function Answer({
         </p>
       );
     }
-    // The answer is on the row, but the run hasn't heard of it, so it acts
-    // on it when its wait ends.
+    // The run hasn't taken the answer, so it acts on it when its wait ends.
     const ends = new Date(
       new Date(item.waitingSince ?? item.updatedAt).getTime() +
         REVIEW_DAYS * 24 * 60 * 60 * 1_000,
     ).toISOString();
     return (
       <p role="status" className="text-sm text-destructive">
-        {answered}, but WorkBot couldn&apos;t tell the run, so it acts on the
-        answer when the wait ends, by <FiledAt createdAt={ends} /> UTC.
+        {answered}, but the run hasn&apos;t taken the answer, so it acts on it
+        when the wait ends, by <FiledAt createdAt={ends} /> UTC.
       </p>
     );
   }

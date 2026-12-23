@@ -61,19 +61,25 @@ export const inboxItem = z.object({
   corrections: z.record(z.string(), z.unknown()).nullable(),
   // When the answer's event went out; null while it waits on the row.
   reviewSentAt: z.iso.datetime().nullable(),
+  // Whether the answer waits on the row for the run, which takes it when its
+  // wait ends: its event didn't go out, or went out over a minute ago and
+  // the run hasn't taken it, since a run that hadn't begun to wait missed
+  // it. The database's clock decides.
+  answerWaiting: z.boolean(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 });
 export type InboxItem = z.infer<typeof inboxItem>;
 
 // Whether the inbox page should keep following a document: its run is
-// reading it, or an answer is on its way to the run.
+// reading it, or an answer is on its way to the run. An answer that waits on
+// the row changes nothing until the wait ends.
 export function isUnderWay(item: InboxItem): boolean {
   return (
     INBOX_RUNNING.includes(item.status) ||
     (item.status === "awaiting_review" &&
       item.decision !== null &&
-      item.reviewSentAt !== null)
+      !item.answerWaiting)
   );
 }
 
