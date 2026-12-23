@@ -52,8 +52,8 @@ describe("reviewFields", () => {
       {
         field: "lines",
         label: "Lines",
-        input: "fixed",
-        value: JSON.stringify(invoice.lines),
+        input: "json",
+        value: JSON.stringify(invoice.lines, null, 2),
         options: [],
         optional: false,
       },
@@ -133,6 +133,55 @@ describe("readCorrections", () => {
         form({ terms: " ", vendor: "Someone else" }),
       ),
     ).toEqual({ ok: true, corrections: { terms: null } });
+  });
+
+  test("reads a list of records written as JSON, whatever its line breaks", () => {
+    const lines = [
+      {
+        description: "Printer paper",
+        quantity: 20,
+        unitPrice: 42.5,
+        amount: 850,
+      },
+      { description: "Toner", quantity: 1, unitPrice: 59.5, amount: 59.5 },
+    ];
+
+    expect(
+      readCorrections(
+        "invoice",
+        invoice,
+        ["lines"],
+        form({ lines: JSON.stringify(lines, null, 2).replace(/\n/g, "\r\n") }),
+      ),
+    ).toEqual({ ok: true, corrections: { lines } });
+    // The same lines with a browser's CRLF breaks are no correction.
+    expect(
+      readCorrections(
+        "invoice",
+        invoice,
+        ["lines"],
+        form({
+          lines: JSON.stringify(invoice.lines, null, 2).replace(/\n/g, "\r\n"),
+        }),
+      ),
+    ).toEqual({ ok: true, corrections: {} });
+  });
+
+  test("turns down JSON that isn't, or that doesn't fit the schema", () => {
+    expect(
+      readCorrections("invoice", invoice, ["lines"], form({ lines: "[{" })),
+    ).toEqual({
+      ok: false,
+      error: "Lines must be JSON, written as WorkBot showed it.",
+    });
+    const read = readCorrections(
+      "invoice",
+      invoice,
+      ["lines"],
+      form({ lines: '[{"description": "Paper"}]' }),
+    );
+    expect(read.ok).toBe(false);
+    expect(!read.ok && read.error).toMatch(/^Check Lines: /);
   });
 
   test("turns down a number that isn't one", () => {

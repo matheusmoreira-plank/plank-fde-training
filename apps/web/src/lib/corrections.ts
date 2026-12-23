@@ -11,8 +11,9 @@ export type ReviewField = {
   field: string;
   label: string;
   // text, number and choice are inputs; yes-no is a choice of true or false;
-  // fixed is a list or a group of fields, shown but corrected on the request.
-  input: "text" | "number" | "choice" | "yes-no" | "fixed";
+  // json is a list or a group of fields, such as an invoice's lines, written
+  // out as JSON to correct.
+  input: "text" | "number" | "choice" | "yes-no" | "json";
   value: string;
   options: readonly string[];
   // Whether the field may be left empty, for "not stated".
@@ -30,12 +31,14 @@ function inputFor(schema: z.ZodType): ReviewField["input"] {
   if (schema instanceof z.ZodBoolean) return "yes-no";
   if (schema instanceof z.ZodEnum) return "choice";
   if (schema instanceof z.ZodString) return "text";
-  return "fixed";
+  return "json";
 }
 
 function text(value: unknown): string {
   if (value === null || value === undefined) return "";
-  return typeof value === "object" ? JSON.stringify(value) : String(value);
+  return typeof value === "object"
+    ? JSON.stringify(value, null, 2)
+    : String(value);
 }
 
 // The doubtful fields of a record, in its schema's order, as inputs.
@@ -66,17 +69,37 @@ export function correctionName(field: string): string {
   return `field.${field}`;
 }
 
-function valueOf(field: ReviewField, raw: string): unknown {
+// A field's input as its schema's value, or why it can't be one.
+function valueOf(
+  field: ReviewField,
+  raw: string,
+): { ok: true; value: unknown } | { ok: false; error: string } {
   const typed = raw.trim();
-  if (typed === "") return field.optional ? null : typed;
+  if (typed === "") return { ok: true, value: field.optional ? null : typed };
   switch (field.input) {
-    case "number":
+    case "number": {
       // People type amounts with thousands separators.
-      return Number(typed.replace(/,/g, ""));
+      const value = Number(typed.replace(/,/g, ""));
+      return Number.isFinite(value)
+        ? { ok: true, value }
+        : {
+            ok: false,
+            error: `${field.label} must be a number, such as 1,551.35.`,
+          };
+    }
     case "yes-no":
-      return typed === "true";
+      return { ok: true, value: typed === "true" };
+    case "json":
+      try {
+        return { ok: true, value: JSON.parse(typed) };
+      } catch {
+        return {
+          ok: false,
+          error: `${field.label} must be JSON, written as WorkBot showed it.`,
+        };
+      }
     default:
-      return typed;
+      return { ok: true, value: typed };
   }
 }
 
@@ -95,17 +118,17 @@ export function readCorrections(
   const corrections: Record<string, unknown> = {};
   for (const field of reviewFields(type, data, review)) {
     const raw = get(correctionName(field.field));
-    if (field.input === "fixed" || raw === null || raw === field.value) {
+    if (raw === null) continue;
+    const read = valueOf(field, raw);
+    if (!read.ok) return read;
+    // A browser sends a text box's lines with CRLF, so a field counts as
+    // changed by its value, not its text.
+    if (
+      JSON.stringify(read.value) === JSON.stringify(data[field.field] ?? null)
+    ) {
       continue;
     }
-    const value = valueOf(field, raw);
-    if (typeof value === "number" && !Number.isFinite(value)) {
-      return {
-        ok: false,
-        error: `${field.label} must be a number, such as 1,551.35.`,
-      };
-    }
-    corrections[field.field] = value;
+    corrections[field.field] = read.value;
   }
   const parsed = schemas[type].safeParse({ ...data, ...corrections });
   if (!parsed.success) {

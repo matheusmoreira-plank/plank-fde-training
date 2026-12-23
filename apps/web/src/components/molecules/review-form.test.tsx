@@ -68,7 +68,7 @@ describe("ReviewForm", () => {
     );
   });
 
-  test("shows a list or a group of fields without an input", () => {
+  test("writes a list or a group of fields out as JSON to correct", () => {
     const html = renderToStaticMarkup(
       <ReviewForm
         action={answer}
@@ -77,14 +77,15 @@ describe("ReviewForm", () => {
           field({
             field: "lines",
             label: "Lines",
-            input: "fixed",
-            value: '[{"amount":850}]',
+            input: "json",
+            value: '[\n  {\n    "amount": 850\n  }\n]',
           }),
         ]}
       />,
     );
 
-    expect(html).not.toContain('name="field.lines"');
-    expect(html).toContain("correct it on the request once it is filed");
+    expect(html).toMatch(
+      /<textarea(?=[^>]*name="field\.lines")(?=[^>]*rows="5")[^>]*>\[\n {2}\{\n {4}&quot;amount&quot;: 850/,
+    );
   });
 });

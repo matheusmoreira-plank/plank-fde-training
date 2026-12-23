@@ -7,6 +7,7 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from "@/components/atoms/native-select";
+import { Textarea } from "@/components/atoms/textarea";
 import { PendingButton } from "@/components/molecules/pending-button";
 import { correctionName, type ReviewField } from "@/lib/corrections";
 
@@ -26,14 +27,16 @@ export type ReviewFormProps = {
 function FieldInput({ id, field }: { id: string; field: ReviewField }) {
   const name = correctionName(field.field);
   const inputId = `${id}-${field.field}`;
-  if (field.input === "fixed") {
+  if (field.input === "json") {
     return (
-      <p id={inputId} className="text-sm break-words">
-        {field.value || "Not stated"}{" "}
-        <span className="text-muted-foreground">
-          (correct it on the request once it is filed)
-        </span>
-      </p>
+      <Textarea
+        id={inputId}
+        name={name}
+        defaultValue={field.value}
+        rows={Math.min(12, field.value.split("\n").length)}
+        spellCheck={false}
+        className="font-mono text-xs"
+      />
     );
   }
   if (field.input === "choice" || field.input === "yes-no") {
@@ -78,7 +81,10 @@ export function ReviewForm({ action, id, fields }: ReviewFormProps) {
       <input type="hidden" name="id" value={id} />
       <div className="grid gap-3 sm:grid-cols-2">
         {fields.map((field) => (
-          <div key={field.field} className="flex flex-col gap-1.5">
+          <div
+            key={field.field}
+            className={`flex flex-col gap-1.5 ${field.input === "json" ? "sm:col-span-2" : ""}`}
+          >
             <Label htmlFor={`${id}-${field.field}`}>{field.label}</Label>
             <FieldInput id={id} field={field} />
           </div>
