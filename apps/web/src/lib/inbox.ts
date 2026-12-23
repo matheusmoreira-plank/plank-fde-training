@@ -28,7 +28,11 @@ const at = (column: string) =>
 // Every column but the bytes, in the shape InboxItem expects.
 const COLUMNS = `id, name, media_type as "mediaType", uploader, status, type,
   data, confidence, review, request_id as "requestId", error,
-  ${at("waiting_since")} as "waitingSince", decision, corrections, ${at("created_at")} as "createdAt",
+  ${at("waiting_since")} as "waitingSince", decision, corrections,
+  ${at("review_sent_at")} as "reviewSentAt",
+  (status = 'awaiting_review' and decision is not null
+    and (review_sent_at is null
+      or review_sent_at < now() - interval '1 minute')) as "answerWaiting", ${at("created_at")} as "createdAt",
   ${at("updated_at")} as "updatedAt"`;
 
 function isItemId(id: string): boolean {
@@ -61,6 +65,22 @@ export async function receive(
     params,
   );
   return rows.map((row) => inboxItem.parse(row));
+}
+
+// Removes documents the engine never heard of, as when sending their
+// events failed, so none waits at Received for a run that won't come. A
+// document a run has claimed stays: the engine had the event after all. It
+// returns the ids it removed.
+export async function discard(ids: readonly string[]): Promise<string[]> {
+  const valid = ids.filter(isItemId);
+  if (valid.length === 0) return [];
+  const rows = await query(
+    `delete from inbox where status = 'received' and run_id is null
+       and id in (${valid.map((_, index) => `$${index + 1}`).join(", ")})
+     returning id`,
+    valid,
+  );
+  return rows.map((row) => String(row.id));
 }
 
 const fileRow = z.object({
@@ -170,13 +190,18 @@ export async function updateItem(
   return row ? inboxItem.parse(row) : undefined;
 }
 
-// The newest documents first, for the inbox page.
+// The newest documents first, for the inbox page, and every document that
+// waits for a reviewer however old, so none drops out of sight and expires
+// unanswered.
 export async function listInbox(limit = 50): Promise<InboxItem[]> {
   // Runs move rows between requests, so the page reads them at request time.
   await io();
   const rows = await query(
-    `select ${COLUMNS} from inbox order by created_at desc, seq desc
-     limit $1`,
+    `select ${COLUMNS} from inbox
+     where status = 'awaiting_review'
+       or id in (select id from inbox order by created_at desc, seq desc
+                 limit $1)
+     order by created_at desc, seq desc`,
     [limit],
   );
   return rows.map((row) => inboxItem.parse(row));
@@ -218,6 +243,12 @@ export async function recordDecision(
     [id, decision, JSON.stringify(corrections)],
   );
   return row ? inboxItem.parse(row) : undefined;
+}
+
+// Records that a reviewer's answer reached the engine.
+export async function markReviewSent(id: string): Promise<void> {
+  if (!isItemId(id)) return;
+  await query(`update inbox set review_sent_at = now() where id = $1`, [id]);
 }
 
 const answerRow = inboxItem.pick({ decision: true, corrections: true });

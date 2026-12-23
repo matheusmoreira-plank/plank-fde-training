@@ -7,6 +7,7 @@ import {
   DOCUMENT_KIND_LABELS,
   type DocumentKind,
   type DocumentRecord,
+  fieldLabel,
   schemas,
 } from "@/lib/document-model";
 import { classify, documentRequest } from "@/lib/documents";
@@ -22,7 +23,7 @@ import {
   getItem,
   updateItem,
 } from "@/lib/inbox";
-import { REVIEWERS, uploaderRecipient } from "@/lib/inbox-model";
+import { REVIEW_DAYS, REVIEWERS, uploaderRecipient } from "@/lib/inbox-model";
 import { notify } from "@/lib/notify";
 import { TEAM_LABELS } from "@/lib/request-model";
 
@@ -40,7 +41,7 @@ import { TEAM_LABELS } from "@/lib/request-model";
 // step before, and writes its outcome to the inbox row, which is what the
 // inbox page shows.
 
-export const REVIEW_TIMEOUT = "3d";
+export const REVIEW_TIMEOUT = `${REVIEW_DAYS}d` as const;
 
 async function source(id: string): Promise<Source> {
   const file = await fileOf(id);
@@ -120,8 +121,11 @@ export const documentApproval = inngest.createFunction(
     const { id } = event.data;
     // Reading a row is no step: its name and uploader never change.
     const item = await getItem(id);
-    if (!item)
-      throw new NonRetriableError(`Document ${id} is not in the inbox.`);
+    // The upload discards its documents when it can't tell the engine, and
+    // the engine may have taken the event anyway, as when its answer was
+    // lost on the way. That run ends here: the uploader was told nothing
+    // was kept. (The upload only discards documents no run has claimed.)
+    if (!item) return { status: "discarded" as const };
     const uploader = uploaderRecipient(item.uploader);
 
     // An event sent again, past the engine's deduplication, starts a second
@@ -152,7 +156,7 @@ export const documentApproval = inngest.createFunction(
         await updateItem(id, { status: "awaiting_review" });
         await notify(
           REVIEWERS,
-          `${item.name} needs a review: WorkBot is unsure of ${list(review)}.`,
+          `${item.name} needs a review of ${review.length} ${review.length === 1 ? "field" : "fields"}: ${list(review.map(fieldLabel))}.`,
           "/admin/inbox",
           `${id}:review`,
         );
@@ -176,7 +180,7 @@ export const documentApproval = inngest.createFunction(
           if (!recorded) {
             await notify(
               uploader,
-              `No one reviewed ${item.name} within 3 days, so WorkBot didn't file it.`,
+              `No one reviewed ${item.name} within ${REVIEW_DAYS} days, so WorkBot didn't file it.`,
               "/admin/inbox",
               `${id}:expired`,
             );

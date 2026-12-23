@@ -159,4 +159,8 @@ export const schema: readonly string[] = [
     link text,
     created_at timestamptz not null default now()
   )`,
+  // When the run heard of a reviewer's answer (src/app/admin/inbox): null
+  // while the answer waits on the row for the run to find it, as when the
+  // event couldn't be sent.
+  `alter table inbox add column if not exists review_sent_at timestamptz`,
 ];

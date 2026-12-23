@@ -1,0 +1,274 @@
+import { refresh } from "next/cache";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { review, uploadDocuments } from "@/app/admin/inbox/actions";
+import { inngest } from "@/inngest/client";
+import { query } from "@/lib/db";
+import { claimRun, getItem, listInbox, receive, updateItem } from "@/lib/inbox";
+
+// refresh() only works inside a Server Action that Next.js runs. The
+// queries still need the real io().
+vi.mock("next/cache", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/cache")>()),
+  refresh: vi.fn(),
+}));
+
+// The visitor cookie needs a request; the uploader is this visitor.
+const visitor = "0b7c3f7e-5a3b-4f6e-9a51-5d8c2f3b4a10";
+vi.mock("@/lib/visitor", () => ({ visitorId: vi.fn(async () => visitor) }));
+
+// No engine runs in the tests, so the client's send is a spy.
+const send = vi.spyOn(inngest, "send");
+
+function upload(...files: File[]) {
+  const data = new FormData();
+  for (const file of files) data.append("documents", file);
+  return data;
+}
+
+function pdf(name: string, size = 8) {
+  return new File([new Uint8Array(size)], name, { type: "application/pdf" });
+}
+
+beforeEach(async () => {
+  await query("delete from inbox");
+  vi.mocked(refresh).mockReset();
+  send.mockReset();
+  send.mockResolvedValue({ ids: [] });
+});
+
+describe("uploadDocuments", () => {
+  test("keeps the batch and sends one event per document", async () => {
+    const state = await uploadDocuments(
+      {},
+      upload(
+        pdf("invoice-1.pdf"),
+        new File([new Uint8Array(4)], "form.png", { type: "image/png" }),
+      ),
+    );
+
+    expect(state).toEqual({});
+    const items = await listInbox();
+    expect(
+      items.map(({ name, status, uploader }) => ({ name, status, uploader })),
+    ).toEqual([
+      { name: "form.png", status: "received", uploader: visitor },
+      { name: "invoice-1.pdf", status: "received", uploader: visitor },
+    ]);
+    expect(send).toHaveBeenCalledOnce();
+    const [events] = send.mock.calls[0];
+    expect(events).toEqual(
+      [...items].reverse().map((item) =>
+        expect.objectContaining({
+          name: "document/received",
+          data: { id: item.id },
+          id: `received-${item.id}`,
+        }),
+      ),
+    );
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  test("turns down an empty upload, too many files, a wrong type or too much at once", async () => {
+    const tooMany = Array.from({ length: 11 }, (_, index) =>
+      pdf(`${index}.pdf`),
+    );
+
+    expect(await uploadDocuments({}, upload())).toEqual({
+      error: "Choose the PDFs or images to upload.",
+    });
+    expect(await uploadDocuments({}, upload(...tooMany))).toEqual({
+      error: "Upload up to 10 documents at once; these are 11.",
+    });
+    expect(
+      await uploadDocuments(
+        {},
+        upload(new File(["hello"], "notes.txt", { type: "text/plain" })),
+      ),
+    ).toEqual({ error: "notes.txt isn't a PDF or a PNG, JPEG or WebP image." });
+    expect(
+      await uploadDocuments(
+        {},
+        upload(pdf("a.pdf", 30_000_000), pdf("b.pdf", 30_000_000)),
+      ),
+    ).toEqual({
+      error:
+        "These are over 50 MB together, the most WorkBot takes at once here.",
+    });
+    expect(await listInbox()).toEqual([]);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  test("discards the batch when the engine can't be told", async () => {
+    send.mockRejectedValue(new Error("connect ECONNREFUSED 127.0.0.1:8288"));
+
+    const state = await uploadDocuments({}, upload(pdf("invoice-1.pdf")));
+
+    expect(state).toEqual({
+      error:
+        "WorkBot couldn't start reading it, so nothing was kept: connect ECONNREFUSED 127.0.0.1:8288",
+    });
+    expect(await listInbox()).toEqual([]);
+  });
+});
+
+describe("uploadDocuments, when the send fails after a run began", () => {
+  test("keeps and names the documents a run claimed", async () => {
+    // The engine took the first event and its run claimed the document
+    // before the send's answer was lost.
+    send.mockImplementation(async (events) => {
+      const [first] = events as { data: { id: string } }[];
+      await claimRun(first.data.id, "run-1");
+      throw new Error("socket hang up");
+    });
+
+    const state = await uploadDocuments(
+      {},
+      upload(pdf("invoice-1.pdf"), pdf("invoice-2.pdf")),
+    );
+
+    expect(state).toEqual({
+      error:
+        "WorkBot couldn't confirm it started reading them (socket hang up). It is reading invoice-1.pdf, shown below, so upload only the others again.",
+    });
+    expect((await listInbox()).map((item) => item.name)).toEqual([
+      "invoice-1.pdf",
+    ]);
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+});
+
+describe("review", () => {
+  async function waiting() {
+    const [item] = await receive(
+      [
+        {
+          name: "invoice-1.pdf",
+          mediaType: "application/pdf",
+          bytes: new Uint8Array(4),
+        },
+      ],
+      visitor,
+    );
+    await updateItem(item.id, {
+      status: "awaiting_review",
+      type: "invoice",
+      data: {
+        vendor: "Acme Supplies Co.",
+        number: "INV-4471",
+        issued: "2026-12-01",
+        due: "2026-12-31",
+        currency: "USD",
+        lines: [],
+        subtotal: 1449.86,
+        tax: 101.49,
+        total: 1551.35,
+        terms: "Net 30",
+        paid: false,
+      },
+      review: ["due", "total"],
+    });
+    return item;
+  }
+
+  function answer(fields: Record<string, string>) {
+    const data = new FormData();
+    for (const [name, value] of Object.entries(fields)) data.set(name, value);
+    return data;
+  }
+
+  test("records an approval with its corrections, then sends it", async () => {
+    const item = await waiting();
+
+    const state = await review(
+      {},
+      answer({
+        id: item.id,
+        decision: "approve",
+        "field.due": "2027-01-15",
+        "field.total": "1551.35",
+      }),
+    );
+
+    expect(state).toEqual({});
+    expect(await getItem(item.id)).toMatchObject({
+      decision: "approve",
+      corrections: { due: "2027-01-15" },
+      reviewSentAt: expect.any(String),
+    });
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        name: "document/reviewed",
+        data: {
+          id: item.id,
+          decision: "approve",
+          corrections: { due: "2027-01-15" },
+        },
+        id: `reviewed-${item.id}`,
+      }),
+    );
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  test("records a rejection without its corrections", async () => {
+    const item = await waiting();
+
+    await review(
+      {},
+      answer({ id: item.id, decision: "reject", "field.due": "2027-01-15" }),
+    );
+
+    expect(await getItem(item.id)).toMatchObject({
+      decision: "reject",
+      corrections: {},
+    });
+  });
+
+  test("turns down a correction that doesn't fit, a bad input, and a second answer", async () => {
+    const item = await waiting();
+
+    expect(
+      await review(
+        {},
+        answer({
+          id: item.id,
+          decision: "approve",
+          "field.due": "2027-01-15",
+          "field.total": "lots",
+        }),
+      ),
+    ).toEqual({
+      error: "Total must be a number, such as 1,551.35.",
+      // What was typed comes back, the valid correction too.
+      values: { "field.due": "2027-01-15", "field.total": "lots" },
+    });
+    expect(
+      await review({}, answer({ id: item.id, decision: "maybe" })),
+    ).toEqual({ error: "That review didn't name a document and a decision." });
+    expect(
+      await review({}, answer({ id: "not-an-id", decision: "approve" })),
+    ).toEqual({ error: "That review didn't name a document and a decision." });
+    expect(send).not.toHaveBeenCalled();
+
+    await review({}, answer({ id: item.id, decision: "reject" }));
+    expect(
+      await review({}, answer({ id: item.id, decision: "approve" })),
+    ).toEqual({ error: "This document has its answer already." });
+  });
+
+  test("keeps the answer when the event can't be sent", async () => {
+    const item = await waiting();
+    send.mockRejectedValue(new Error("The engine is down."));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const state = await review({}, answer({ id: item.id, decision: "reject" }));
+
+    // The row says the answer didn't go out, which the inbox shows after
+    // the refresh.
+    expect(state).toEqual({});
+    expect(await getItem(item.id)).toMatchObject({
+      decision: "reject",
+      reviewSentAt: null,
+    });
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+});

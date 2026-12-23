@@ -1,13 +1,11 @@
 import { Fragment, type ReactNode } from "react";
 import { z } from "zod";
 import { Badge } from "@/components/atoms/badge";
-import { schemas, type StoredDocument } from "@/lib/document-model";
-
-// A field's name in words: unitPrice becomes "Unit price".
-function label(field: string): string {
-  const words = field.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
+import {
+  fieldLabel as label,
+  schemas,
+  type StoredDocument,
+} from "@/lib/document-model";
 
 const missing = <span className="text-muted-foreground">Not stated</span>;
 

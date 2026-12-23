@@ -4,12 +4,14 @@ import { listDocuments } from "@/lib/document-store";
 import {
   attachRecord,
   claimRun,
+  discard,
   expireUnanswered,
   failItem,
   fileOf,
   fileRequest,
   getItem,
   listInbox,
+  markReviewSent,
   receive,
   recordDecision,
   updateItem,
@@ -65,6 +67,44 @@ describe("the inbox", () => {
     ]);
     expect(await getItem("not-an-id")).toBeUndefined();
     expect(await fileOf("not-an-id")).toBeUndefined();
+  });
+
+  test("discards documents the engine never heard of, and no others", async () => {
+    const [unsent, running] = await receive(
+      ["unsent.pdf", "running.pdf"].map((name) => ({
+        name,
+        mediaType: "application/pdf" as const,
+        bytes: pdf,
+      })),
+      uploader,
+    );
+    await claimRun(running.id, "run-1");
+
+    expect(await discard([unsent.id, running.id, "not-an-id"])).toEqual([
+      unsent.id,
+    ]);
+
+    expect((await listInbox()).map((item) => item.name)).toEqual([
+      "running.pdf",
+    ]);
+  });
+
+  test("lists the newest documents, and every one that waits for a reviewer", async () => {
+    const [waiting, older, newest] = await receive(
+      ["waiting.pdf", "older.pdf", "newest.pdf"].map((name) => ({
+        name,
+        mediaType: "application/pdf" as const,
+        bytes: pdf,
+      })),
+      uploader,
+    );
+    await updateItem(waiting.id, { status: "awaiting_review" });
+
+    expect((await listInbox(1)).map((item) => item.id)).toEqual([
+      newest.id,
+      waiting.id,
+    ]);
+    expect(older.status).toBe("received");
   });
 
   test("writes each step's outcome and leaves the rest as it was", async () => {
@@ -137,6 +177,29 @@ describe("the inbox", () => {
     expect(
       await recordDecision(item.id, { decision: "reject", corrections: {} }),
     ).toBeUndefined();
+  });
+
+  test("says when an answer waits on the row for the run", async () => {
+    const [item] = await receive(
+      [{ name: "invoice-1.pdf", mediaType: "application/pdf", bytes: pdf }],
+      uploader,
+    );
+    await updateItem(item.id, { status: "awaiting_review" });
+    expect((await getItem(item.id))?.answerWaiting).toBe(false);
+
+    // Recorded, but its event hasn't gone out.
+    await recordDecision(item.id, { decision: "approve", corrections: {} });
+    expect((await getItem(item.id))?.answerWaiting).toBe(true);
+    // Sent a moment ago: on its way to the run.
+    await markReviewSent(item.id);
+    expect((await getItem(item.id))?.answerWaiting).toBe(false);
+    // Sent over a minute ago, and the run hasn't taken it.
+    await query(
+      `update inbox set review_sent_at = now() - interval '2 minutes'
+       where id = $1`,
+      [item.id],
+    );
+    expect((await getItem(item.id))?.answerWaiting).toBe(true);
   });
 
   test("expires a document only if no one answered it", async () => {
