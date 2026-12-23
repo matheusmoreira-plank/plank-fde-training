@@ -1,0 +1,390 @@
+import { InngestTestEngine, mockCtx } from "@inngest/test";
+import type { LanguageModel } from "ai";
+import { MockLanguageModelV4 } from "ai/test";
+import type { Context } from "inngest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { documentApproval, markFailed } from "@/inngest/document-approval";
+import { documentReviewed } from "@/inngest/events";
+import { query } from "@/lib/db";
+import type { Invoice } from "@/lib/document-model";
+import { listDocuments } from "@/lib/document-store";
+import { getItem, receive, recordDecision, updateItem } from "@/lib/inbox";
+import { listNotifications } from "@/lib/notify";
+import { listRequests } from "@/lib/requests";
+
+// The workflow on @inngest/test's engine, against the in-memory database.
+// The first 3 tests mock the model's steps by id, classify and extract, and
+// run the rest for real. Mocked steps can hide a bug in a step itself, so the
+// fourth runs the real classify and extract on a scripted model.
+
+const scripted: { model?: LanguageModel } = {};
+vi.mock("@/lib/chat", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/chat")>()),
+  chatModel: () => {
+    if (!scripted.model) throw new Error("No scripted model for this test.");
+    return scripted.model;
+  },
+}));
+
+type GenerateResult = Awaited<ReturnType<MockLanguageModelV4["doGenerate"]>>;
+
+function reply(value: object): GenerateResult {
+  return {
+    content: [{ type: "text", text: JSON.stringify(value) }],
+    finishReason: { unified: "stop", raw: undefined },
+    usage: {
+      inputTokens: {
+        total: 100,
+        noCache: 100,
+        cacheRead: undefined,
+        cacheWrite: undefined,
+      },
+      outputTokens: { total: 20, text: 20, reasoning: undefined },
+    },
+    warnings: [],
+  };
+}
+
+const invoice: Invoice = {
+  vendor: "Acme Supplies Co.",
+  number: "INV-4471",
+  issued: "2026-12-01",
+  due: "2026-12-31",
+  currency: "USD",
+  lines: [
+    {
+      description: "Printer paper",
+      quantity: 20,
+      unitPrice: 42.5,
+      amount: 850,
+    },
+  ],
+  subtotal: 850,
+  tax: 59.5,
+  total: 909.5,
+  terms: "Net 30",
+  paid: false,
+};
+
+function scores(doubtful: string[] = []): Record<string, number> {
+  return Object.fromEntries(
+    Object.keys(invoice).map((field) => [
+      field,
+      doubtful.includes(field) ? 0.4 : 0.95,
+    ]),
+  );
+}
+
+// The model's steps, as the engine would replay them.
+function modelSteps(doubtful: string[] = []) {
+  return [
+    { id: "classify", handler: () => "invoice" },
+    {
+      id: "extract",
+      handler: () => ({
+        data: invoice,
+        confidence: scores(doubtful),
+        review: doubtful,
+      }),
+    },
+  ];
+}
+
+const uploader = "0b7c3f7e-5a3b-4f6e-9a51-5d8c2f3b4a10";
+
+// A new engine for each run: one engine carried a run's mocks and state into
+// the next, and a test that passed alone failed after another.
+function engine() {
+  return new InngestTestEngine({ function: documentApproval });
+}
+
+async function received() {
+  const [item] = await receive(
+    [
+      {
+        name: "invoice-1.pdf",
+        mediaType: "application/pdf",
+        bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
+      },
+    ],
+    uploader,
+  );
+  return item;
+}
+
+function event(id: string) {
+  return [{ name: "document/received", data: { id } }] as [
+    { name: string; data: { id: string } },
+  ];
+}
+
+// A reviewer's answer, from a stub in place of the step tool: in
+// @inngest/test 1.0.0, a mocked waitForEvent step fails the engine's event
+// validation before its value is awaited. mockCtx keeps the other spies.
+function answering(answer: unknown) {
+  return (ctx: Context.Any) => {
+    const mocked = mockCtx(ctx);
+    mocked.step.waitForEvent = vi.fn(async () => answer) as never;
+    return mocked;
+  };
+}
+
+async function outbox() {
+  return (await listNotifications())
+    .map(({ recipient, message, link }) => ({ recipient, message, link }))
+    .reverse();
+}
+
+beforeEach(async () => {
+  scripted.model = undefined;
+  await query("delete from inbox");
+  await query("delete from notifications");
+  await query("delete from requests");
+});
+
+describe("the document approval workflow", () => {
+  test("files a confident extraction and tells the uploader", async () => {
+    const item = await received();
+
+    const { result } = await engine().execute({
+      events: event(item.id),
+      steps: modelSteps(),
+    });
+
+    const [request] = await listRequests();
+    expect(result).toEqual({ status: "stored", requestId: request.id });
+    expect(request).toMatchObject({
+      title: "Pay Acme Supplies Co. invoice INV-4471, USD 909.50",
+      team: "finance",
+    });
+    expect(request.details).toMatch(/Read from invoice-1\.pdf\.$/);
+    expect(await getItem(item.id)).toMatchObject({
+      status: "stored",
+      type: "invoice",
+      requestId: request.id,
+      review: [],
+    });
+    const [document] = await listDocuments(request.id);
+    expect(document).toMatchObject({ type: "invoice", data: invoice });
+    expect(await outbox()).toEqual([
+      {
+        recipient: `visitor:${uploader}`,
+        message: `WorkBot filed invoice-1.pdf as "${request.title}" for Finance.`,
+        link: `/requests/${request.id}`,
+      },
+    ]);
+  });
+
+  test("pauses a doubtful one for a reviewer, then files the approved corrections", async () => {
+    const item = await received();
+
+    const paused = await engine().executeStep("review", {
+      events: event(item.id),
+      steps: modelSteps(["total", "due"]),
+    });
+
+    expect(paused.ctx.step.waitForEvent).toHaveBeenCalledWith("review", {
+      event: documentReviewed,
+      match: "data.id",
+      timeout: "3d",
+    });
+    expect(await getItem(item.id)).toMatchObject({
+      status: "awaiting_review",
+      waitingSince: expect.any(String),
+    });
+    expect(await listRequests()).toEqual([]);
+    expect(await outbox()).toEqual([
+      {
+        recipient: "reviewers",
+        message:
+          "invoice-1.pdf needs a review: WorkBot is unsure of total and due.",
+        link: "/admin/inbox",
+      },
+    ]);
+
+    // The reviewer approves, correcting the total. The engine replays the
+    // same run, with its claim and its request for a review recorded.
+    const { result } = await engine().execute({
+      events: event(item.id),
+      steps: [
+        { id: "claim", handler: () => true },
+        ...modelSteps(["total", "due"]),
+        { id: "ask-for-review", handler: () => undefined },
+      ],
+      transformCtx: answering({
+        name: "document/reviewed",
+        data: {
+          id: item.id,
+          decision: "approve",
+          corrections: { total: 1009.5, unknown: "dropped" },
+        },
+      }),
+    });
+
+    const [request] = await listRequests();
+    expect(result).toEqual({ status: "stored", requestId: request.id });
+    expect(request.title).toBe(
+      "Pay Acme Supplies Co. invoice INV-4471, USD 1,009.50",
+    );
+    const [document] = await listDocuments(request.id);
+    expect(document.data).toEqual({ ...invoice, total: 1009.5 });
+    // A person checked the doubtful fields, so none is left to check.
+    expect(document.review).toEqual([]);
+    expect(await getItem(item.id)).toMatchObject({
+      status: "stored",
+      requestId: request.id,
+    });
+  });
+
+  test("files nothing when the reviewer rejects it, or no one answers", async () => {
+    const rejected = await received();
+    const expired = await received();
+
+    const rejection = await engine().execute({
+      events: event(rejected.id),
+      steps: modelSteps(["total"]),
+      transformCtx: answering({
+        name: "document/reviewed",
+        data: { id: rejected.id, decision: "reject", corrections: {} },
+      }),
+    });
+    const timeout = await engine().execute({
+      events: event(expired.id),
+      steps: modelSteps(["total"]),
+      transformCtx: answering(null),
+    });
+
+    expect(rejection.result).toEqual({ status: "rejected" });
+    expect(timeout.result).toEqual({ status: "expired" });
+    expect(await listRequests()).toEqual([]);
+    expect((await getItem(rejected.id))?.status).toBe("rejected");
+    expect((await getItem(expired.id))?.status).toBe("expired");
+    expect((await outbox()).map(({ message }) => message)).toEqual([
+      "invoice-1.pdf needs a review: WorkBot is unsure of total.",
+      "A reviewer rejected invoice-1.pdf, so WorkBot didn't file it.",
+      "invoice-1.pdf needs a review: WorkBot is unsure of total.",
+      "No one reviewed invoice-1.pdf within 3 days, so WorkBot didn't file it.",
+    ]);
+  });
+
+  test("stops a second run on a document that has its own", async () => {
+    const item = await received();
+    await engine().execute({ events: event(item.id), steps: modelSteps() });
+
+    // The same event again, as after the engine's 24 hours of deduplication.
+    const { result } = await engine().execute({
+      events: event(item.id),
+      steps: modelSteps(),
+    });
+
+    expect(result).toEqual({ status: "duplicate" });
+    const requests = await listRequests();
+    expect(requests).toHaveLength(1);
+    expect(await listDocuments(requests[0].id)).toHaveLength(1);
+    expect((await getItem(item.id))?.status).toBe("stored");
+  });
+
+  test("files a decision that came before the run began to wait", async () => {
+    const item = await received();
+    // The review recorded the answer, but its event reached no wait.
+    await updateItem(item.id, { status: "awaiting_review" });
+    await recordDecision(item.id, {
+      decision: "approve",
+      corrections: { total: 1009.5 },
+    });
+
+    const { result, ctx } = await engine().execute({
+      events: event(item.id),
+      steps: [
+        ...modelSteps(["total"]),
+        { id: "ask-for-review", handler: () => undefined },
+      ],
+      transformCtx: answering(null),
+    });
+
+    const [request] = await listRequests();
+    expect(ctx.step.run).toHaveBeenCalledWith("expire", expect.any(Function));
+    expect(result).toEqual({ status: "stored", requestId: request.id });
+    const [document] = await listDocuments(request.id);
+    expect(document.data).toEqual({ ...invoice, total: 1009.5 });
+  });
+
+  test("classifies and extracts on the model, and writes what it found to the row", async () => {
+    const item = await received();
+    // The model answers by the schema it is asked to fill: the kind, then
+    // the invoice. @inngest/test runs a step that isn't mocked again on each
+    // pass through the function, so the replies can't be a fixed list.
+    const model = new MockLanguageModelV4({
+      doGenerate: async ({ responseFormat }) =>
+        JSON.stringify(responseFormat).includes('"kind"')
+          ? reply({
+              data: { kind: "invoice" },
+              confidence: [{ field: "kind", score: 0.99 }],
+            })
+          : reply({
+              data: invoice,
+              confidence: Object.entries(scores(["due"])).map(
+                ([field, score]) => ({ field, score }),
+              ),
+            }),
+    });
+    scripted.model = model;
+
+    const { result } = await engine().executeStep("extract", {
+      events: event(item.id),
+    });
+
+    expect(result).toEqual({
+      data: invoice,
+      confidence: scores(["due"]),
+      review: ["due"],
+    });
+    // Both steps had the model read the file itself, as a PDF.
+    const asked = model.doGenerateCalls.map((call) =>
+      JSON.stringify(call.responseFormat).includes('"kind"')
+        ? "classify"
+        : "extract",
+    );
+    expect(new Set(asked)).toEqual(new Set(["classify", "extract"]));
+    for (const call of model.doGenerateCalls) {
+      expect(JSON.stringify(call.prompt)).toContain("application/pdf");
+    }
+    expect(await getItem(item.id)).toMatchObject({
+      status: "extracted",
+      type: "invoice",
+      data: invoice,
+      confidence: scores(["due"]),
+      review: ["due"],
+    });
+  });
+
+  test("keeps a long error whole on the row, and short in the notice", async () => {
+    const item = await received();
+    const error = new Error(`Overloaded. ${"x".repeat(3_000)}`);
+
+    await markFailed(item.id, error);
+
+    expect((await getItem(item.id))?.error).toBe(error.message);
+    const [notice] = await outbox();
+    expect(notice.message.length).toBeLessThanOrEqual(2_000);
+  });
+
+  test("marks a failed run's document and tells the uploader", async () => {
+    const item = await received();
+
+    await markFailed(item.id, new Error("The model is overloaded."));
+
+    expect(await getItem(item.id)).toMatchObject({
+      status: "failed",
+      error: "The model is overloaded.",
+    });
+    expect(await outbox()).toEqual([
+      {
+        recipient: `visitor:${uploader}`,
+        message:
+          "WorkBot couldn't file invoice-1.pdf: The model is overloaded.",
+        link: "/admin/inbox",
+      },
+    ]);
+  });
+});

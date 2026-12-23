@@ -1,5 +1,6 @@
 import { eventType } from "inngest";
 import { z } from "zod";
+import { REVIEW_DECISIONS } from "@/lib/inbox-model";
 
 // The events that start and resume WorkBot's workflows. An event is an input
 // like any other, so each has a Zod schema, and the engine checks an event's
@@ -11,8 +12,6 @@ import { z } from "zod";
 export const documentReceived = eventType("document/received", {
   schema: z.object({ id: z.uuid() }),
 });
-
-export const REVIEW_DECISIONS = ["approve", "reject"] as const;
 
 // A reviewer answered a document that was waiting: approve it, with any
 // corrected fields, or reject it. The paused run matches it by id.

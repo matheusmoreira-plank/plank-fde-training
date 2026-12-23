@@ -1,0 +1,238 @@
+import { NonRetriableError } from "inngest";
+import { z } from "zod";
+import { inngest } from "@/inngest/client";
+import { documentReceived, documentReviewed } from "@/inngest/events";
+import { ChatSetupError, chatModel } from "@/lib/chat";
+import {
+  DOCUMENT_KIND_LABELS,
+  type DocumentKind,
+  type DocumentRecord,
+  schemas,
+} from "@/lib/document-model";
+import { classify, documentRequest } from "@/lib/documents";
+import { extract, type Source } from "@/lib/extract";
+import {
+  attachRecord,
+  claimRun,
+  type Decision,
+  expireUnanswered,
+  failItem,
+  fileOf,
+  fileRequest,
+  getItem,
+  updateItem,
+} from "@/lib/inbox";
+import { REVIEWERS, uploaderRecipient } from "@/lib/inbox-model";
+import { notify } from "@/lib/notify";
+import { TEAM_LABELS } from "@/lib/request-model";
+
+// The document approval workflow: Day 17's pipeline as durable steps. It
+// classifies a document and extracts its record. When a field is doubtful,
+// it asks the reviewers and pauses until one answers, for up to 3 days,
+// without holding a server. Then it files the request, keeps the record on
+// it and tells the uploader.
+//
+// The engine runs the function from the top after every step and every
+// pause, and a step it has recorded returns its saved result instead of
+// running again. So the model calls and each write are steps, and a step's
+// result is small JSON: the record and its scores, or the request's id, title
+// and team. Each step reads the file from the database rather than from the
+// step before, and writes its outcome to the inbox row, which is what the
+// inbox page shows.
+
+export const REVIEW_TIMEOUT = "3d";
+
+async function source(id: string): Promise<Source> {
+  const file = await fileOf(id);
+  // A retry can't bring back a document that isn't there.
+  if (!file) throw new NonRetriableError(`Document ${id} is not in the inbox.`);
+  return { kind: "file", data: file.bytes, mediaType: file.mediaType };
+}
+
+// The small model, as Day 17's upload uses. A missing key fails the run at
+// once rather than after 3 retries.
+function model() {
+  try {
+    return chatModel({ size: "small" });
+  } catch (error) {
+    if (error instanceof ChatSetupError) {
+      throw new NonRetriableError(error.message, { cause: error });
+    }
+    throw error;
+  }
+}
+
+// The record with a reviewer's corrections, checked against its kind's
+// schema. A correction to a field the schema doesn't have is dropped.
+function corrected(
+  type: DocumentKind,
+  record: Record<string, unknown>,
+  corrections: Record<string, unknown>,
+): Record<string, unknown> {
+  const schema = schemas[type];
+  const fields = Object.fromEntries(
+    Object.entries(corrections).filter(([field]) => field in schema.shape),
+  );
+  const parsed = schema.safeParse({ ...record, ...fields });
+  if (!parsed.success) {
+    throw new NonRetriableError(
+      `The corrections don't fit the ${DOCUMENT_KIND_LABELS[type].toLowerCase()} schema: ${z.prettifyError(parsed.error)}`,
+    );
+  }
+  return parsed.data;
+}
+
+function list(fields: readonly string[]): string {
+  return fields.length > 1
+    ? `${fields.slice(0, -1).join(", ")} and ${fields.at(-1)}`
+    : fields.join("");
+}
+
+// Marks a failed run's document and tells the uploader, so a document never
+// sits at Received for good. A document already filed stays filed.
+export async function markFailed(id: string, error: Error): Promise<void> {
+  const item = await failItem(id, error.message);
+  if (item?.status === "failed") {
+    await notify(
+      uploaderRecipient(item.uploader),
+      `WorkBot couldn't file ${item.name}: ${error.message}`,
+      "/admin/inbox",
+      `${id}:failed`,
+    );
+  }
+}
+
+export const documentApproval = inngest.createFunction(
+  {
+    id: "document-approval",
+    name: "Document approval",
+    retries: 3,
+    triggers: [documentReceived],
+    // One run per document: the engine skips a second event for the same
+    // id, as from a send that was retried, for 24 hours.
+    idempotency: "event.data.id",
+    // When a step has spent its retries, the run fails, and the engine runs
+    // this as a function of its own.
+    onFailure: ({ event, error }) =>
+      markFailed(event.data.event.data.id, error),
+  },
+  async ({ event, step, runId }) => {
+    const { id } = event.data;
+    // Reading a row is no step: its name and uploader never change.
+    const item = await getItem(id);
+    if (!item)
+      throw new NonRetriableError(`Document ${id} is not in the inbox.`);
+    const uploader = uploaderRecipient(item.uploader);
+
+    // An event sent again, past the engine's deduplication, starts a second
+    // run on a document that has its own.
+    const claimed = await step.run("claim", () => claimRun(id, runId));
+    if (!claimed) return { status: "duplicate" as const };
+
+    const type = await step.run("classify", async () => {
+      const kind = await classify(await source(id), model());
+      await updateItem(id, { type: kind });
+      return kind;
+    });
+
+    const extraction = await step.run("extract", async () => {
+      const { data, confidence, review } = await extract(
+        await source(id),
+        schemas[type],
+        model(),
+      );
+      await updateItem(id, { status: "extracted", data, confidence, review });
+      return { data: data as Record<string, unknown>, confidence, review };
+    });
+
+    let record = extraction.data;
+    let review = extraction.review;
+    if (review.length > 0) {
+      await step.run("ask-for-review", async () => {
+        await updateItem(id, { status: "awaiting_review" });
+        await notify(
+          REVIEWERS,
+          `${item.name} needs a review: WorkBot is unsure of ${list(review)}.`,
+          "/admin/inbox",
+          `${id}:review`,
+        );
+      });
+
+      const answer = await step.waitForEvent("review", {
+        event: documentReviewed,
+        match: "data.id",
+        timeout: REVIEW_TIMEOUT,
+      });
+      // The engine drops an event that comes before the run has begun to
+      // wait, as after a crash between asking and waiting. The review
+      // records each answer on the row before it sends the event, so a run
+      // that times out expires the document only if the row has no answer,
+      // and goes on with the answer if it has. (The step's result comes back
+      // as JSON, which loses its type.)
+      const decision: Decision | null =
+        answer?.data ??
+        ((await step.run("expire", async () => {
+          const recorded = await expireUnanswered(id);
+          if (!recorded) {
+            await notify(
+              uploader,
+              `No one reviewed ${item.name} within 3 days, so WorkBot didn't file it.`,
+              "/admin/inbox",
+              `${id}:expired`,
+            );
+          }
+          return recorded;
+        })) as Decision | null);
+      if (!decision) return { status: "expired" as const };
+      if (decision.decision === "reject") {
+        await step.run("reject", async () => {
+          await updateItem(id, { status: "rejected" });
+          await notify(
+            uploader,
+            `A reviewer rejected ${item.name}, so WorkBot didn't file it.`,
+            "/admin/inbox",
+            `${id}:rejected`,
+          );
+        });
+        return { status: "rejected" as const };
+      }
+      // A person has checked the doubtful fields, so none is left to check.
+      record = corrected(type, record, decision.corrections);
+      review = [];
+    }
+
+    const request = await step.run("file", async () => {
+      const filed = await fileRequest(
+        id,
+        documentRequest({ type, data: record } as DocumentRecord, item.name),
+      );
+      if (!filed.ok) {
+        throw new NonRetriableError(
+          `The request didn't pass: ${Object.keys(filed.errors).join(", ")}.`,
+        );
+      }
+      const { id: requestId, title, team } = filed.request;
+      return { id: requestId, title, team };
+    });
+
+    await step.run("attach", async () => {
+      await attachRecord(id, {
+        type,
+        data: record,
+        confidence: extraction.confidence,
+        review,
+      });
+    });
+
+    await step.run("notify", async () => {
+      await notify(
+        uploader,
+        `WorkBot filed ${item.name} as "${request.title}" for ${TEAM_LABELS[request.team]}.`,
+        `/requests/${request.id}`,
+        `${id}:filed`,
+      );
+    });
+
+    return { status: "stored" as const, requestId: request.id };
+  },
+);

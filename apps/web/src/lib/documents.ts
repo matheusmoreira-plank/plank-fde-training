@@ -155,6 +155,18 @@ export function documentName(raw: string): string {
   );
 }
 
+// The request a document becomes, with where it was read from.
+export function documentRequest(
+  document: DocumentRecord,
+  name: string,
+): DocumentRequest {
+  const fields = toRequest(document);
+  return {
+    ...fields,
+    details: cut(`${fields.details}\n\nRead from ${name}.`, MAX_DETAILS),
+  };
+}
+
 export class DocumentFilingError extends Error {}
 
 // Reads a document and files it: names its kind, reads its record with that
@@ -167,12 +179,8 @@ export async function ingest(
 ): Promise<{ request: WorkRequest; document: StoredDocument }> {
   const type = await classify(source, model, options);
   const extraction = await extract(source, schemas[type], model, options);
-  const fields = toRequest({ type, data: extraction.data } as DocumentRecord);
   const filed = await fileDocument(
-    {
-      ...fields,
-      details: cut(`${fields.details}\n\nRead from ${name}.`, MAX_DETAILS),
-    },
+    documentRequest({ type, data: extraction.data } as DocumentRecord, name),
     {
       type,
       name,

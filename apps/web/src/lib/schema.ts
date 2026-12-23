@@ -110,4 +110,53 @@ export const schema: readonly string[] = [
     review jsonb not null,
     created_at timestamptz not null default now()
   )`,
+  // The document inbox (src/lib/inbox.ts): each document given to the
+  // approval workflow (src/inngest/document-approval.ts), with its bytes, so
+  // each step reads the same file, and where its run is. The kind, the
+  // record, the confidence and the fields to review arrive as the steps run,
+  // and the request once it is filed. waiting_since is when it began to wait
+  // for a reviewer, and decision and corrections are the reviewer's answer.
+  // run_id is the run that claimed the document, and document_id the record
+  // it kept on the request, so a second run or a repeated step files nothing
+  // twice.
+  `create table if not exists inbox (
+    id uuid primary key default gen_random_uuid(),
+    seq bigint generated always as identity,
+    name text not null check (length(name) between 1 and 200),
+    media_type text not null check (media_type in
+      ('application/pdf', 'image/png', 'image/jpeg', 'image/webp')),
+    bytes bytea not null,
+    uploader text,
+    status text not null default 'received' check (status in ('received',
+      'extracted', 'awaiting_review', 'stored', 'rejected', 'expired',
+      'failed')),
+    type text check (type in ('invoice', 'email', 'letter', 'job')),
+    data jsonb,
+    confidence jsonb,
+    review jsonb not null default '[]',
+    request_id uuid references requests (id) on delete set null,
+    error text,
+    waiting_since timestamptz,
+    decision text check (decision in ('approve', 'reject')),
+    corrections jsonb,
+    run_id text,
+    document_id uuid references documents (id) on delete set null,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+  )`,
+  `create index if not exists inbox_newest_first
+    on inbox (created_at desc, seq desc)`,
+  // The outbox (src/lib/notify.ts): the messages a mail or chat integration
+  // would send, to the reviewers, a team or the person who uploaded a
+  // document, each with a link to what it is about. A key names a message
+  // that must go once, so a step that runs again sends no second one.
+  `create table if not exists notifications (
+    id uuid primary key default gen_random_uuid(),
+    seq bigint generated always as identity,
+    key text unique,
+    recipient text not null check (length(recipient) between 1 and 200),
+    message text not null check (length(message) between 1 and 2000),
+    link text,
+    created_at timestamptz not null default now()
+  )`,
 ];
