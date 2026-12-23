@@ -177,6 +177,12 @@ export const DOCUMENT_KIND_LABELS: Record<DocumentKind, string> = {
   job: "Job posting",
 };
 
+// A field's name in words: unitPrice becomes "Unit price".
+export function fieldLabel(field: string): string {
+  const words = field.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 // Each kind's schema, by its name.
 export const schemas = {
   invoice: Invoice,
