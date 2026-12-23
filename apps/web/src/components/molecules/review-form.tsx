@@ -100,7 +100,15 @@ export function ReviewForm({ action, id, fields }: ReviewFormProps) {
             className={`flex flex-col gap-1.5 ${field.input === "json" ? "sm:col-span-2" : ""}`}
           >
             <Label htmlFor={`${id}-${field.field}`}>{field.label}</Label>
+            {/* Keyed by what was typed: React puts a mounted select back on
+                the option it mounted with when the form resets, so a select
+                whose returned value changed mounts again with it. */}
             <FieldInput
+              key={
+                state.values?.[correctionName(field.field)] === undefined
+                  ? "read"
+                  : `typed:${state.values[correctionName(field.field)]}`
+              }
               id={id}
               field={field}
               typed={state.values?.[correctionName(field.field)]}
