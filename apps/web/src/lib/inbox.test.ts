@@ -1,0 +1,207 @@
+import { beforeEach, describe, expect, test } from "vitest";
+import { query } from "@/lib/db";
+import { listDocuments } from "@/lib/document-store";
+import {
+  attachRecord,
+  fileOf,
+  fileRequest,
+  getItem,
+  listInbox,
+  receive,
+  updateItem,
+  waitingSince,
+} from "@/lib/inbox";
+import { listNotifications, notify } from "@/lib/notify";
+import { listRequests } from "@/lib/requests";
+
+const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37]);
+const uploader = "0b7c3f7e-5a3b-4f6e-9a51-5d8c2f3b4a10";
+
+const fields = {
+  title: "Pay Acme Supplies Co. invoice INV-4471, USD 1,551.35",
+  details: "Invoice INV-4471 from Acme Supplies Co.",
+  team: "finance",
+  priority: "normal",
+} as const;
+
+beforeEach(async () => {
+  await query("delete from inbox");
+  await query("delete from notifications");
+  await query("delete from requests");
+});
+
+describe("the inbox", () => {
+  test("keeps a batch as received, with each file's bytes", async () => {
+    const items = await receive(
+      [
+        { name: "invoice-1.pdf", mediaType: "application/pdf", bytes: pdf },
+        { name: "form.png", mediaType: "image/png", bytes: pdf.slice(0, 4) },
+      ],
+      uploader,
+    );
+
+    expect(items.map(({ name, status }) => ({ name, status }))).toEqual([
+      { name: "invoice-1.pdf", status: "received" },
+      { name: "form.png", status: "received" },
+    ]);
+    expect(items[0]).toMatchObject({
+      uploader,
+      type: null,
+      data: null,
+      review: [],
+      requestId: null,
+      waitingSince: null,
+    });
+    const file = await fileOf(items[0].id);
+    expect(file?.mediaType).toBe("application/pdf");
+    expect([...(file?.bytes ?? [])]).toEqual([...pdf]);
+    expect((await listInbox()).map((item) => item.name)).toEqual([
+      "form.png",
+      "invoice-1.pdf",
+    ]);
+    expect(await getItem("not-an-id")).toBeUndefined();
+    expect(await fileOf("not-an-id")).toBeUndefined();
+  });
+
+  test("writes each step's outcome and leaves the rest as it was", async () => {
+    const [item] = await receive(
+      [{ name: "invoice-1.pdf", mediaType: "application/pdf", bytes: pdf }],
+      undefined,
+    );
+
+    await updateItem(item.id, { type: "invoice" });
+    await updateItem(item.id, {
+      status: "extracted",
+      data: { vendor: "Acme Supplies Co.", total: 1551.35 },
+      confidence: { vendor: 0.98, total: 0.55 },
+      review: ["total"],
+    });
+    const waiting = await updateItem(item.id, { status: "awaiting_review" });
+
+    expect(waiting).toMatchObject({
+      uploader: null,
+      status: "awaiting_review",
+      type: "invoice",
+      data: { vendor: "Acme Supplies Co.", total: 1551.35 },
+      confidence: { vendor: 0.98, total: 0.55 },
+      review: ["total"],
+    });
+    expect(waiting?.waitingSince).toEqual(expect.any(String));
+  });
+
+  test("finds the documents that have waited for a reviewer that long", async () => {
+    const [old, recent, filed] = await receive(
+      ["old.pdf", "recent.pdf", "filed.pdf"].map((name) => ({
+        name,
+        mediaType: "application/pdf" as const,
+        bytes: pdf,
+      })),
+      uploader,
+    );
+    for (const item of [old, recent]) {
+      await updateItem(item.id, { status: "awaiting_review" });
+    }
+    await query(
+      `update inbox set waiting_since = now() - interval '30 hours',
+         status = case when id = $2 then 'stored' else status end
+       where id in ($1, $2)`,
+      [old.id, filed.id],
+    );
+
+    expect((await waitingSince(24)).map((item) => item.name)).toEqual([
+      "old.pdf",
+    ]);
+    expect((await waitingSince(0)).map((item) => item.name)).toEqual([
+      "old.pdf",
+      "recent.pdf",
+    ]);
+  });
+
+  test("files a document's request once, however often the step runs", async () => {
+    const [item] = await receive(
+      [{ name: "invoice-1.pdf", mediaType: "application/pdf", bytes: pdf }],
+      uploader,
+    );
+
+    const first = await fileRequest(item.id, fields);
+    const again = await fileRequest(item.id, fields);
+
+    expect(first.ok && again.ok).toBe(true);
+    if (!first.ok || !again.ok) return;
+    expect(again.request.id).toBe(first.request.id);
+    expect(first.request).toMatchObject({ ...fields, status: "open" });
+    expect((await listRequests()).map((request) => request.id)).toEqual([
+      first.request.id,
+    ]);
+    expect((await getItem(item.id))?.requestId).toBe(first.request.id);
+  });
+
+  test("files nothing for a request that doesn't pass", async () => {
+    const [item] = await receive(
+      [{ name: "invoice-1.pdf", mediaType: "application/pdf", bytes: pdf }],
+      uploader,
+    );
+
+    const filed = await fileRequest(item.id, { ...fields, title: " " });
+
+    expect(filed.ok).toBe(false);
+    expect(await listRequests()).toEqual([]);
+  });
+
+  test("keeps the record on the request once, and marks the document filed", async () => {
+    const [item] = await receive(
+      [{ name: "invoice-1.pdf", mediaType: "application/pdf", bytes: pdf }],
+      uploader,
+    );
+    await expect(
+      attachRecord(item.id, {
+        type: "invoice",
+        data: {},
+        confidence: {},
+        review: [],
+      }),
+    ).rejects.toThrow("has no request");
+    const filed = await fileRequest(item.id, fields);
+    if (!filed.ok) throw new Error("The request was not filed.");
+    const document = {
+      type: "invoice" as const,
+      data: { vendor: "Acme Supplies Co.", total: 1551.35 },
+      confidence: { vendor: 0.98, total: 0.55 },
+      review: [],
+    };
+
+    const stored = await attachRecord(item.id, document);
+    await attachRecord(item.id, document);
+
+    expect(stored).toMatchObject({ status: "stored", ...document });
+    const documents = await listDocuments(filed.request.id);
+    expect(documents).toHaveLength(1);
+    expect(documents[0]).toMatchObject({ name: "invoice-1.pdf", ...document });
+  });
+});
+
+describe("the outbox", () => {
+  test("keeps each message, newest first", async () => {
+    await notify("reviewers", "invoice-1.pdf needs a review.", "/admin/inbox");
+    await notify("team:finance", "Still open after a week.");
+
+    expect(
+      (await listNotifications()).map(({ recipient, message, link }) => ({
+        recipient,
+        message,
+        link,
+      })),
+    ).toEqual([
+      {
+        recipient: "team:finance",
+        message: "Still open after a week.",
+        link: null,
+      },
+      {
+        recipient: "reviewers",
+        message: "invoice-1.pdf needs a review.",
+        link: "/admin/inbox",
+      },
+    ]);
+  });
+});

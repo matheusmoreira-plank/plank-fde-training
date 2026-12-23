@@ -115,13 +115,15 @@ test("schema returns the columns and constraints of each table", async () => {
   expect(tables.map((table: { name: string }) => table.name)).toEqual([
     "chunks",
     "documents",
+    "inbox",
     "memories",
     "notes",
+    "notifications",
     "recordings",
     "reports",
     "requests",
   ]);
-  const requests = tables[6];
+  const requests = tables[8];
   expect(requests.columns[0]).toMatchObject({
     name: "id",
     type: "uuid",
@@ -144,7 +146,7 @@ test("schema returns the columns and constraints of each table", async () => {
     ),
   ).toHaveLength(3);
   // A report's foreign key shows how it relates to its request.
-  expect(tables[5].constraints).toContainEqual({
+  expect(tables[7].constraints).toContainEqual({
     name: "reports_request_id_fkey",
     type: "foreign key",
     definition:
@@ -185,7 +187,7 @@ describe("describe-table", () => {
 
     expect(result.isError).toBe(true);
     expect(result.text).toContain(
-      "Tables: chunks, documents, memories, notes, recordings, reports, requests.",
+      "Tables: chunks, documents, inbox, memories, notes, notifications, recordings, reports, requests.",
     );
     expect(await query("select count(*)::int as count from requests")).toEqual([
       { count: 3 },
@@ -233,6 +235,27 @@ test("the tables resource lists each table with its columns", async () => {
       ],
     },
     {
+      name: "inbox",
+      columns: [
+        "id uuid",
+        "seq bigint",
+        "name text",
+        "media_type text",
+        "bytes bytea",
+        "uploader text",
+        "status text",
+        "type text",
+        "data jsonb",
+        "confidence jsonb",
+        "review jsonb",
+        "request_id uuid",
+        "error text",
+        "waiting_since timestamp with time zone",
+        "created_at timestamp with time zone",
+        "updated_at timestamp with time zone",
+      ],
+    },
+    {
       name: "memories",
       columns: [
         "id uuid",
@@ -249,6 +272,17 @@ test("the tables resource lists each table with its columns", async () => {
         "id bigint",
         "title text",
         "body text",
+        "created_at timestamp with time zone",
+      ],
+    },
+    {
+      name: "notifications",
+      columns: [
+        "id uuid",
+        "seq bigint",
+        "recipient text",
+        "message text",
+        "link text",
         "created_at timestamp with time zone",
       ],
     },

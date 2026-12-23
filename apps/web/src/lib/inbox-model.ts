@@ -1,0 +1,77 @@
+import { z } from "zod";
+import { DOCUMENT_KINDS } from "@/lib/document-model";
+import { TEAM_LABELS, TEAMS, type Team } from "@/lib/request-model";
+
+// The document inbox and its outbox, as components read them. The queries
+// live in src/lib/inbox.ts and src/lib/notify.ts.
+
+// Where a document's run is: received, read (extracted), waiting for a
+// reviewer, and then filed (stored), rejected, expired after 3 days with no
+// answer, or failed once its retries ran out.
+export const INBOX_STATUSES = [
+  "received",
+  "extracted",
+  "awaiting_review",
+  "stored",
+  "rejected",
+  "expired",
+  "failed",
+] as const;
+export type InboxStatus = (typeof INBOX_STATUSES)[number];
+
+export const INBOX_STATUS_LABELS: Record<InboxStatus, string> = {
+  received: "Received",
+  extracted: "Read",
+  awaiting_review: "Needs review",
+  stored: "Filed",
+  rejected: "Rejected",
+  expired: "Expired",
+  failed: "Failed",
+};
+
+export const inboxItem = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  mediaType: z.string(),
+  // The visitor who uploaded it (src/lib/visitor.ts), when known.
+  uploader: z.string().nullable(),
+  status: z.enum(INBOX_STATUSES),
+  type: z.enum(DOCUMENT_KINDS).nullable(),
+  data: z.record(z.string(), z.unknown()).nullable(),
+  confidence: z.record(z.string(), z.number()).nullable(),
+  review: z.array(z.string()),
+  requestId: z.uuid().nullable(),
+  error: z.string().nullable(),
+  waitingSince: z.iso.datetime().nullable(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+export type InboxItem = z.infer<typeof inboxItem>;
+
+export const notification = z.object({
+  id: z.uuid(),
+  recipient: z.string(),
+  message: z.string(),
+  link: z.string().nullable(),
+  createdAt: z.iso.datetime(),
+});
+export type Notification = z.infer<typeof notification>;
+
+// Who a notification is for, as a mail or chat integration would look it up:
+// the reviewers, a team, or the visitor who uploaded a document.
+export const REVIEWERS = "reviewers";
+
+export function teamRecipient(team: Team): string {
+  return `team:${team}`;
+}
+
+export function uploaderRecipient(uploader: string | null): string {
+  return uploader ? `visitor:${uploader}` : "uploader";
+}
+
+export function recipientLabel(recipient: string): string {
+  if (recipient === REVIEWERS) return "Reviewers";
+  const team = TEAMS.find((name) => recipient === teamRecipient(name));
+  if (team) return `${TEAM_LABELS[team]} team`;
+  return "The uploader";
+}

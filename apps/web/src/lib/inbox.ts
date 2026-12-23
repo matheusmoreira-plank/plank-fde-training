@@ -1,0 +1,244 @@
+import { io } from "next/cache";
+import { z } from "zod";
+import { query } from "@/lib/db";
+import type { DocumentKind } from "@/lib/document-model";
+import type { FileType } from "@/lib/extract";
+import { type InboxItem, type InboxStatus, inboxItem } from "@/lib/inbox-model";
+import {
+  type RequestInput,
+  requestInput,
+  type WorkRequest,
+  workRequest,
+} from "@/lib/request-model";
+
+// The document inbox: each document given to the approval workflow
+// (src/inngest/document-approval.ts) and where its run is. The engine keeps
+// the run's state, and each step writes its outcome here, so the inbox page
+// reads the database, not the engine. The model lives in
+// src/lib/inbox-model.ts.
+
+const at = (column: string) =>
+  `to_char(${column} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
+
+// Every column but the bytes, in the shape InboxItem expects.
+const COLUMNS = `id, name, media_type as "mediaType", uploader, status, type,
+  data, confidence, review, request_id as "requestId", error,
+  ${at("waiting_since")} as "waitingSince", ${at("created_at")} as "createdAt",
+  ${at("updated_at")} as "updatedAt"`;
+
+function isItemId(id: string): boolean {
+  return inboxItem.shape.id.safeParse(id).success;
+}
+
+export type ReceivedFile = {
+  name: string;
+  mediaType: FileType;
+  bytes: Uint8Array;
+};
+
+// Keeps a batch of documents, in one statement, so a batch is kept whole or
+// not at all. Each starts as received.
+export async function receive(
+  files: readonly ReceivedFile[],
+  uploader: string | undefined,
+): Promise<InboxItem[]> {
+  if (files.length === 0) return [];
+  const params: unknown[] = [uploader ?? null];
+  const values = files.map((file) => {
+    params.push(file.name, file.mediaType, file.bytes);
+    const n = params.length;
+    return `($${n - 2}, $${n - 1}, $${n}::bytea, $1)`;
+  });
+  const rows = await query(
+    `insert into inbox (name, media_type, bytes, uploader)
+     values ${values.join(", ")}
+     returning ${COLUMNS}`,
+    params,
+  );
+  return rows.map((row) => inboxItem.parse(row));
+}
+
+const fileRow = z.object({
+  name: z.string(),
+  mediaType: z.enum([
+    "application/pdf",
+    "image/png",
+    "image/jpeg",
+    "image/webp",
+  ]),
+  bytes: z.instanceof(Uint8Array),
+});
+
+// A document's file, as each step reads it. postgres.js returns a Buffer and
+// PGlite a Uint8Array; both are bytes.
+export async function fileOf(
+  id: string,
+): Promise<z.infer<typeof fileRow> | undefined> {
+  if (!isItemId(id)) return undefined;
+  const [row] = await query(
+    `select name, media_type as "mediaType", bytes from inbox where id = $1`,
+    [id],
+  );
+  return row ? fileRow.parse(row) : undefined;
+}
+
+export async function getItem(id: string): Promise<InboxItem | undefined> {
+  if (!isItemId(id)) return undefined;
+  const [row] = await query(`select ${COLUMNS} from inbox where id = $1`, [id]);
+  return row ? inboxItem.parse(row) : undefined;
+}
+
+export type InboxUpdate = {
+  status?: InboxStatus;
+  type?: DocumentKind;
+  data?: object;
+  confidence?: Record<string, number>;
+  review?: readonly string[];
+  error?: string;
+};
+
+// Writes a step's outcome to its row; what the update leaves out stays as it
+// was. A row that starts to wait for a reviewer records when.
+export async function updateItem(
+  id: string,
+  update: InboxUpdate,
+): Promise<InboxItem | undefined> {
+  if (!isItemId(id)) return undefined;
+  const json = (value: unknown) =>
+    value === undefined ? null : JSON.stringify(value);
+  const [row] = await query(
+    `update inbox set
+       status = coalesce($2, status),
+       type = coalesce($3, type),
+       data = coalesce($4::text::jsonb, data),
+       confidence = coalesce($5::text::jsonb, confidence),
+       review = coalesce($6::text::jsonb, review),
+       error = coalesce($7, error),
+       waiting_since = case when $2 = 'awaiting_review' then now()
+         else waiting_since end,
+       updated_at = now()
+     where id = $1
+     returning ${COLUMNS}`,
+    [
+      id,
+      update.status ?? null,
+      update.type ?? null,
+      json(update.data),
+      json(update.confidence),
+      json(update.review),
+      update.error ?? null,
+    ],
+  );
+  return row ? inboxItem.parse(row) : undefined;
+}
+
+// The newest documents first, for the inbox page.
+export async function listInbox(limit = 50): Promise<InboxItem[]> {
+  // Runs move rows between requests, so the page reads them at request time.
+  await io();
+  const rows = await query(
+    `select ${COLUMNS} from inbox order by created_at desc, seq desc
+     limit $1`,
+    [limit],
+  );
+  return rows.map((row) => inboxItem.parse(row));
+}
+
+// The documents that have waited for a reviewer for at least this many
+// hours, the longest-waiting first.
+export async function waitingSince(hours: number): Promise<InboxItem[]> {
+  const rows = await query(
+    `select ${COLUMNS} from inbox
+     where status = 'awaiting_review'
+       and waiting_since <= now() - make_interval(hours => $1)
+     order by waiting_since, seq`,
+    [hours],
+  );
+  return rows.map((row) => inboxItem.parse(row));
+}
+
+const REQUEST_COLUMNS = `id, title, details, team, priority, status,
+  ${at("created_at")} as "createdAt"`;
+
+export type FiledRequest =
+  | { ok: true; request: WorkRequest }
+  | { ok: false; errors: Record<string, string[] | undefined> };
+
+// Files a document's request once. The engine runs a step again when it
+// didn't record the step's result, as after a crash between the write and
+// the answer, so the request and the row's link to it are written in one
+// statement, and a document that has its request already gets that one
+// back.
+export async function fileRequest(
+  id: string,
+  fields: RequestInput,
+): Promise<FiledRequest> {
+  const parsed = requestInput.safeParse(fields);
+  if (!parsed.success) {
+    return { ok: false, errors: z.flattenError(parsed.error).fieldErrors };
+  }
+  const { title, details, team, priority } = parsed.data;
+  const [row] = await query(
+    `with item as (
+       select request_id from inbox where id = $1
+     ), existing as (
+       select ${REQUEST_COLUMNS} from requests
+       where id = (select request_id from item)
+     ), created as (
+       insert into requests (title, details, team, priority)
+       select $2, $3, $4, $5
+       where exists (select 1 from item where request_id is null)
+       returning ${REQUEST_COLUMNS}
+     ), linked as (
+       update inbox set request_id = (select id from created),
+         updated_at = now()
+       where id = $1 and exists (select 1 from created)
+     )
+     select * from existing union all select * from created`,
+    [id, title, details, team, priority],
+  );
+  if (!row) throw new Error(`Document ${id} is not in the inbox.`);
+  return { ok: true, request: workRequest.parse(row) };
+}
+
+// Keeps a document's record on its request, once, and marks the document
+// filed. Like fileRequest, it can run twice and save one record.
+export async function attachRecord(
+  id: string,
+  document: {
+    type: DocumentKind;
+    data: object;
+    confidence: Record<string, number>;
+    review: readonly string[];
+  },
+): Promise<InboxItem> {
+  const [row] = await query(
+    `with item as (
+       select request_id, name from inbox
+       where id = $1 and request_id is not null
+     ), saved as (
+       insert into documents (request_id, type, name, data, confidence, review)
+       select request_id, $2, name, $3::text::jsonb, $4::text::jsonb,
+         $5::text::jsonb
+       from item
+       where not exists (
+         select 1 from documents where request_id = (select request_id from item)
+       )
+       returning id
+     )
+     update inbox set status = 'stored', type = $2, data = $3::text::jsonb,
+       confidence = $4::text::jsonb, review = $5::text::jsonb,
+       updated_at = now()
+     where id = $1 and request_id is not null
+     returning ${COLUMNS}`,
+    [
+      id,
+      document.type,
+      JSON.stringify(document.data),
+      JSON.stringify(document.confidence),
+      JSON.stringify(document.review),
+    ],
+  );
+  if (!row) throw new Error(`Document ${id} has no request to attach to.`);
+  return inboxItem.parse(row);
+}
