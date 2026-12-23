@@ -7,6 +7,7 @@ import {
   DOCUMENT_KIND_LABELS,
   type DocumentKind,
   type DocumentRecord,
+  fieldLabel,
   schemas,
 } from "@/lib/document-model";
 import { classify, documentRequest } from "@/lib/documents";
@@ -152,7 +153,7 @@ export const documentApproval = inngest.createFunction(
         await updateItem(id, { status: "awaiting_review" });
         await notify(
           REVIEWERS,
-          `${item.name} needs a review: WorkBot is unsure of ${list(review)}.`,
+          `${item.name} needs a review of ${review.length} ${review.length === 1 ? "field" : "fields"}: ${list(review.map(fieldLabel))}.`,
           "/admin/inbox",
           `${id}:review`,
         );

@@ -196,8 +196,7 @@ describe("the document approval workflow", () => {
     expect(await outbox()).toEqual([
       {
         recipient: "reviewers",
-        message:
-          "invoice-1.pdf needs a review: WorkBot is unsure of total and due.",
+        message: "invoice-1.pdf needs a review of 2 fields: Total and Due.",
         link: "/admin/inbox",
       },
     ]);
@@ -260,9 +259,9 @@ describe("the document approval workflow", () => {
     expect((await getItem(rejected.id))?.status).toBe("rejected");
     expect((await getItem(expired.id))?.status).toBe("expired");
     expect((await outbox()).map(({ message }) => message)).toEqual([
-      "invoice-1.pdf needs a review: WorkBot is unsure of total.",
+      "invoice-1.pdf needs a review of 1 field: Total.",
       "A reviewer rejected invoice-1.pdf, so WorkBot didn't file it.",
-      "invoice-1.pdf needs a review: WorkBot is unsure of total.",
+      "invoice-1.pdf needs a review of 1 field: Total.",
       "No one reviewed invoice-1.pdf within 3 days, so WorkBot didn't file it.",
     ]);
   });
