@@ -202,9 +202,18 @@ describe("review", () => {
     expect(
       await review(
         {},
-        answer({ id: item.id, decision: "approve", "field.total": "lots" }),
+        answer({
+          id: item.id,
+          decision: "approve",
+          "field.due": "2027-01-15",
+          "field.total": "lots",
+        }),
       ),
-    ).toEqual({ error: "Total must be a number, such as 1,551.35." });
+    ).toEqual({
+      error: "Total must be a number, such as 1,551.35.",
+      // What was typed comes back, the valid correction too.
+      values: { "field.due": "2027-01-15", "field.total": "lots" },
+    });
     expect(
       await review({}, answer({ id: item.id, decision: "maybe" })),
     ).toEqual({ error: "That review didn't name a document and a decision." });

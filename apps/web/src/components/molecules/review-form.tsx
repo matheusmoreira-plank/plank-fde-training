@@ -11,7 +11,12 @@ import { Textarea } from "@/components/atoms/textarea";
 import { PendingButton } from "@/components/molecules/pending-button";
 import { correctionName, type ReviewField } from "@/lib/corrections";
 
-export type ReviewFormState = { error?: string };
+// After a review that didn't pass, the error and what was typed: React
+// resets a form once its action ends, so the inputs refill from these.
+export type ReviewFormState = {
+  error?: string;
+  values?: Record<string, string>;
+};
 
 export type ReviewFormProps = {
   action: (
@@ -24,16 +29,25 @@ export type ReviewFormProps = {
   fields: readonly ReviewField[];
 };
 
-function FieldInput({ id, field }: { id: string; field: ReviewField }) {
+function FieldInput({
+  id,
+  field,
+  typed,
+}: {
+  id: string;
+  field: ReviewField;
+  typed: string | undefined;
+}) {
   const name = correctionName(field.field);
   const inputId = `${id}-${field.field}`;
+  const value = typed ?? field.value;
   if (field.input === "json") {
     return (
       <Textarea
         id={inputId}
         name={name}
-        defaultValue={field.value}
-        rows={Math.min(12, field.value.split("\n").length)}
+        defaultValue={value}
+        rows={Math.min(12, value.split("\n").length)}
         spellCheck={false}
         className="font-mono text-xs"
       />
@@ -48,7 +62,7 @@ function FieldInput({ id, field }: { id: string; field: ReviewField }) {
           ]
         : field.options.map((option) => ({ value: option, label: option }));
     return (
-      <NativeSelect id={inputId} name={name} defaultValue={field.value}>
+      <NativeSelect id={inputId} name={name} defaultValue={value}>
         {field.optional && (
           <NativeSelectOption value="">Not stated</NativeSelectOption>
         )}
@@ -64,7 +78,7 @@ function FieldInput({ id, field }: { id: string; field: ReviewField }) {
     <Input
       id={inputId}
       name={name}
-      defaultValue={field.value}
+      defaultValue={value}
       inputMode={field.input === "number" ? "decimal" : undefined}
       placeholder={field.optional ? "Not stated" : undefined}
     />
@@ -86,7 +100,11 @@ export function ReviewForm({ action, id, fields }: ReviewFormProps) {
             className={`flex flex-col gap-1.5 ${field.input === "json" ? "sm:col-span-2" : ""}`}
           >
             <Label htmlFor={`${id}-${field.field}`}>{field.label}</Label>
-            <FieldInput id={id} field={field} />
+            <FieldInput
+              id={id}
+              field={field}
+              typed={state.values?.[correctionName(field.field)]}
+            />
           </div>
         ))}
       </div>

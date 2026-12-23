@@ -7,7 +7,7 @@ import type { ReviewFormState } from "@/components/molecules/review-form";
 import { inngest } from "@/inngest/client";
 import { documentReceived, documentReviewed } from "@/inngest/events";
 import { config } from "@/lib/config";
-import { readCorrections } from "@/lib/corrections";
+import { correctionName, readCorrections } from "@/lib/corrections";
 import { documentName } from "@/lib/documents";
 import { type FileType, isFileType } from "@/lib/extract";
 import { discard, getItem, receive, recordDecision } from "@/lib/inbox";
@@ -113,7 +113,19 @@ export async function review(
       const value = formData.get(name);
       return typeof value === "string" ? value : null;
     });
-    if (!read.ok) return { error: read.error };
+    if (!read.ok) {
+      // What was typed goes back, so the reviewer fixes one field rather
+      // than typing every correction again.
+      const values = Object.fromEntries(
+        item.review.flatMap((field) => {
+          const value = formData.get(correctionName(field));
+          return typeof value === "string"
+            ? [[correctionName(field), value]]
+            : [];
+        }),
+      );
+      return { error: read.error, values };
+    }
     corrections = read.corrections;
   }
   if (!(await recordDecision(id, { decision, corrections }))) {
