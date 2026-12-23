@@ -86,6 +86,24 @@ describe("the inbox", () => {
     ]);
   });
 
+  test("lists the newest documents, and every one that waits for a reviewer", async () => {
+    const [waiting, older, newest] = await receive(
+      ["waiting.pdf", "older.pdf", "newest.pdf"].map((name) => ({
+        name,
+        mediaType: "application/pdf" as const,
+        bytes: pdf,
+      })),
+      uploader,
+    );
+    await updateItem(waiting.id, { status: "awaiting_review" });
+
+    expect((await listInbox(1)).map((item) => item.id)).toEqual([
+      newest.id,
+      waiting.id,
+    ]);
+    expect(older.status).toBe("received");
+  });
+
   test("writes each step's outcome and leaves the rest as it was", async () => {
     const [item] = await receive(
       [{ name: "invoice-1.pdf", mediaType: "application/pdf", bytes: pdf }],

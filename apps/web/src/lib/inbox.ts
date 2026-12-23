@@ -182,13 +182,18 @@ export async function updateItem(
   return row ? inboxItem.parse(row) : undefined;
 }
 
-// The newest documents first, for the inbox page.
+// The newest documents first, for the inbox page, and every document that
+// waits for a reviewer however old, so none drops out of sight and expires
+// unanswered.
 export async function listInbox(limit = 50): Promise<InboxItem[]> {
   // Runs move rows between requests, so the page reads them at request time.
   await io();
   const rows = await query(
-    `select ${COLUMNS} from inbox order by created_at desc, seq desc
-     limit $1`,
+    `select ${COLUMNS} from inbox
+     where status = 'awaiting_review'
+       or id in (select id from inbox order by created_at desc, seq desc
+                 limit $1)
+     order by created_at desc, seq desc`,
     [limit],
   );
   return rows.map((row) => inboxItem.parse(row));
