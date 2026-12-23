@@ -68,15 +68,19 @@ export async function receive(
 }
 
 // Removes documents the engine never heard of, as when sending their
-// events failed, so none waits at Received for a run that won't come.
-export async function discard(ids: readonly string[]): Promise<void> {
+// events failed, so none waits at Received for a run that won't come. A
+// document a run has claimed stays: the engine had the event after all. It
+// returns the ids it removed.
+export async function discard(ids: readonly string[]): Promise<string[]> {
   const valid = ids.filter(isItemId);
-  if (valid.length === 0) return;
-  await query(
+  if (valid.length === 0) return [];
+  const rows = await query(
     `delete from inbox where status = 'received' and run_id is null
-       and id in (${valid.map((_, index) => `$${index + 1}`).join(", ")})`,
+       and id in (${valid.map((_, index) => `$${index + 1}`).join(", ")})
+     returning id`,
     valid,
   );
+  return rows.map((row) => String(row.id));
 }
 
 const fileRow = z.object({

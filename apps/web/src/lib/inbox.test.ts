@@ -80,7 +80,9 @@ describe("the inbox", () => {
     );
     await claimRun(running.id, "run-1");
 
-    await discard([unsent.id, running.id, "not-an-id"]);
+    expect(await discard([unsent.id, running.id, "not-an-id"])).toEqual([
+      unsent.id,
+    ]);
 
     expect((await listInbox()).map((item) => item.name)).toEqual([
       "running.pdf",

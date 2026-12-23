@@ -77,9 +77,18 @@ export async function uploadDocuments(
       ),
     );
   } catch (cause) {
-    await discard(items.map((item) => item.id));
+    // The engine may have taken some events anyway, as when its answer was
+    // lost on the way, and a run that has claimed its document keeps it.
+    const removed = new Set(await discard(items.map((item) => item.id)));
+    const kept = items.filter((item) => !removed.has(item.id));
+    if (kept.length === 0) {
+      return {
+        error: `WorkBot couldn't start reading ${items.length === 1 ? "it" : "them"}, so nothing was kept: ${message(cause)}`,
+      };
+    }
+    refresh();
     return {
-      error: `WorkBot couldn't start reading ${items.length === 1 ? "it" : "them"}, so nothing was kept: ${message(cause)}`,
+      error: `WorkBot couldn't confirm it started reading them (${message(cause)}). It is reading ${kept.map((item) => item.name).join(", ")}, shown below, so upload only the others again.`,
     };
   }
   refresh();

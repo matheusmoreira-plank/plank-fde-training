@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { review, uploadDocuments } from "@/app/admin/inbox/actions";
 import { inngest } from "@/inngest/client";
 import { query } from "@/lib/db";
-import { getItem, listInbox, receive, updateItem } from "@/lib/inbox";
+import { claimRun, getItem, listInbox, receive, updateItem } from "@/lib/inbox";
 
 // refresh() only works inside a Server Action that Next.js runs. The
 // queries still need the real io().
@@ -108,6 +108,32 @@ describe("uploadDocuments", () => {
         "WorkBot couldn't start reading it, so nothing was kept: connect ECONNREFUSED 127.0.0.1:8288",
     });
     expect(await listInbox()).toEqual([]);
+  });
+});
+
+describe("uploadDocuments, when the send fails after a run began", () => {
+  test("keeps and names the documents a run claimed", async () => {
+    // The engine took the first event and its run claimed the document
+    // before the send's answer was lost.
+    send.mockImplementation(async (events) => {
+      const [first] = events as { data: { id: string } }[];
+      await claimRun(first.data.id, "run-1");
+      throw new Error("socket hang up");
+    });
+
+    const state = await uploadDocuments(
+      {},
+      upload(pdf("invoice-1.pdf"), pdf("invoice-2.pdf")),
+    );
+
+    expect(state).toEqual({
+      error:
+        "WorkBot couldn't confirm it started reading them (socket hang up). It is reading invoice-1.pdf, shown below, so upload only the others again.",
+    });
+    expect((await listInbox()).map((item) => item.name)).toEqual([
+      "invoice-1.pdf",
+    ]);
+    expect(refresh).toHaveBeenCalledOnce();
   });
 });
 
