@@ -34,6 +34,28 @@ function inputFor(schema: z.ZodType): ReviewField["input"] {
   return "json";
 }
 
+// A stored value with its keys in the schema's order, nested ones too:
+// Postgres keeps a jsonb object's keys in its own order.
+function ordered(value: unknown, schema: z.ZodType | undefined): unknown {
+  const inner = schema && unwrap(schema).inner;
+  if (Array.isArray(value)) {
+    const element =
+      inner instanceof z.ZodArray ? (inner.element as z.ZodType) : undefined;
+    return value.map((item) => ordered(item, element));
+  }
+  if (value === null || typeof value !== "object") return value;
+  const shape: Record<string, z.ZodType> =
+    inner instanceof z.ZodObject ? inner.shape : {};
+  const record = value as Record<string, unknown>;
+  const keys = [
+    ...Object.keys(shape).filter((key) => key in record),
+    ...Object.keys(record).filter((key) => !(key in shape)),
+  ];
+  return Object.fromEntries(
+    keys.map((key) => [key, ordered(record[key], shape[key])]),
+  );
+}
+
 function text(value: unknown): string {
   if (value === null || value === undefined) return "";
   return typeof value === "object"
@@ -57,7 +79,7 @@ export function reviewFields(
         field,
         label: fieldLabel(field),
         input,
-        value: text(data[field]),
+        value: text(ordered(data[field], shape[field])),
         options: inner instanceof z.ZodEnum ? inner.options.map(String) : [],
         optional,
       };
@@ -67,6 +89,17 @@ export function reviewFields(
 // The form's name for a field's input.
 export function correctionName(field: string): string {
   return `field.${field}`;
+}
+
+// A value as JSON with every object's keys sorted, to compare two values.
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_, inner: unknown) =>
+    inner && typeof inner === "object" && !Array.isArray(inner)
+      ? Object.fromEntries(
+          Object.entries(inner).sort(([a], [b]) => a.localeCompare(b)),
+        )
+      : inner,
+  );
 }
 
 // A field's input as its schema's value, or why it can't be one.
@@ -121,11 +154,10 @@ export function readCorrections(
     if (raw === null) continue;
     const read = valueOf(field, raw);
     if (!read.ok) return read;
-    // A browser sends a text box's lines with CRLF, so a field counts as
-    // changed by its value, not its text.
-    if (
-      JSON.stringify(read.value) === JSON.stringify(data[field.field] ?? null)
-    ) {
+    // A browser sends a text box's lines with CRLF, and the stored record's
+    // keys come in Postgres's order, so a field counts as changed by its
+    // value, not its text or its keys' order.
+    if (canonical(read.value) === canonical(data[field.field] ?? null)) {
       continue;
     }
     corrections[field.field] = read.value;

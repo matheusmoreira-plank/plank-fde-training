@@ -76,6 +76,27 @@ describe("reviewFields", () => {
     ]);
   });
 
+  test("writes a stored list in the schema's order", () => {
+    // Postgres returns a jsonb object's keys in its own order.
+    const [lines] = reviewFields(
+      "invoice",
+      {
+        ...invoice,
+        lines: [
+          { amount: 850, quantity: 20, unitPrice: 42.5, description: "Paper" },
+        ],
+      },
+      ["lines"],
+    );
+
+    expect(Object.keys(JSON.parse(lines.value)[0])).toEqual([
+      "description",
+      "quantity",
+      "unitPrice",
+      "amount",
+    ]);
+  });
+
   test("offers an enum's options", () => {
     const [urgency] = reviewFields(
       "email",
@@ -154,11 +175,23 @@ describe("readCorrections", () => {
         form({ lines: JSON.stringify(lines, null, 2).replace(/\n/g, "\r\n") }),
       ),
     ).toEqual({ ok: true, corrections: { lines } });
-    // The same lines with a browser's CRLF breaks are no correction.
+    // The same lines with a browser's CRLF breaks, against a record whose
+    // keys came back from Postgres in its own order, are no correction.
+    const stored = {
+      ...invoice,
+      lines: invoice.lines.map(
+        ({ amount, quantity, unitPrice, description }) => ({
+          amount,
+          quantity,
+          unitPrice,
+          description,
+        }),
+      ),
+    };
     expect(
       readCorrections(
         "invoice",
-        invoice,
+        stored,
         ["lines"],
         form({
           lines: JSON.stringify(invoice.lines, null, 2).replace(/\n/g, "\r\n"),
