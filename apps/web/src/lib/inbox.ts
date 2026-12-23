@@ -63,6 +63,18 @@ export async function receive(
   return rows.map((row) => inboxItem.parse(row));
 }
 
+// Removes documents the engine never heard of, as when sending their
+// events failed, so none waits at Received for a run that won't come.
+export async function discard(ids: readonly string[]): Promise<void> {
+  const valid = ids.filter(isItemId);
+  if (valid.length === 0) return;
+  await query(
+    `delete from inbox where status = 'received' and run_id is null
+       and id in (${valid.map((_, index) => `$${index + 1}`).join(", ")})`,
+    valid,
+  );
+}
+
 const fileRow = z.object({
   name: z.string(),
   mediaType: z.enum([

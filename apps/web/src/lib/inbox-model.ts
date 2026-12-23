@@ -19,6 +19,12 @@ export const INBOX_STATUSES = [
 ] as const;
 export type InboxStatus = (typeof INBOX_STATUSES)[number];
 
+// The most documents the inbox takes in one upload.
+export const INBOX_BATCH = 10;
+
+// The runs still under way, which the inbox page refreshes to follow.
+export const INBOX_RUNNING: readonly InboxStatus[] = ["received", "extracted"];
+
 export const INBOX_STATUS_LABELS: Record<InboxStatus, string> = {
   received: "Received",
   extracted: "Read",
@@ -76,9 +82,10 @@ export function uploaderRecipient(uploader: string | null): string {
   return uploader ? `visitor:${uploader}` : "uploader";
 }
 
+// Who a message is for, as "To the reviewers" puts it.
 export function recipientLabel(recipient: string): string {
-  if (recipient === REVIEWERS) return "Reviewers";
+  if (recipient === REVIEWERS) return "the reviewers";
   const team = TEAMS.find((name) => recipient === teamRecipient(name));
-  if (team) return `${TEAM_LABELS[team]} team`;
-  return "The uploader";
+  if (team) return `the ${TEAM_LABELS[team]} team`;
+  return "the uploader";
 }

@@ -4,6 +4,7 @@ import { listDocuments } from "@/lib/document-store";
 import {
   attachRecord,
   claimRun,
+  discard,
   expireUnanswered,
   failItem,
   fileOf,
@@ -65,6 +66,24 @@ describe("the inbox", () => {
     ]);
     expect(await getItem("not-an-id")).toBeUndefined();
     expect(await fileOf("not-an-id")).toBeUndefined();
+  });
+
+  test("discards documents the engine never heard of, and no others", async () => {
+    const [unsent, running] = await receive(
+      ["unsent.pdf", "running.pdf"].map((name) => ({
+        name,
+        mediaType: "application/pdf" as const,
+        bytes: pdf,
+      })),
+      uploader,
+    );
+    await claimRun(running.id, "run-1");
+
+    await discard([unsent.id, running.id, "not-an-id"]);
+
+    expect((await listInbox()).map((item) => item.name)).toEqual([
+      "running.pdf",
+    ]);
   });
 
   test("writes each step's outcome and leaves the rest as it was", async () => {
