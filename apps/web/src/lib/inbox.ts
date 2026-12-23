@@ -28,7 +28,8 @@ const at = (column: string) =>
 // Every column but the bytes, in the shape InboxItem expects.
 const COLUMNS = `id, name, media_type as "mediaType", uploader, status, type,
   data, confidence, review, request_id as "requestId", error,
-  ${at("waiting_since")} as "waitingSince", decision, corrections, ${at("created_at")} as "createdAt",
+  ${at("waiting_since")} as "waitingSince", decision, corrections,
+  ${at("review_sent_at")} as "reviewSentAt", ${at("created_at")} as "createdAt",
   ${at("updated_at")} as "updatedAt"`;
 
 function isItemId(id: string): boolean {
@@ -235,6 +236,12 @@ export async function recordDecision(
     [id, decision, JSON.stringify(corrections)],
   );
   return row ? inboxItem.parse(row) : undefined;
+}
+
+// Records that a reviewer's answer reached the engine.
+export async function markReviewSent(id: string): Promise<void> {
+  if (!isItemId(id)) return;
+  await query(`update inbox set review_sent_at = now() where id = $1`, [id]);
 }
 
 const answerRow = inboxItem.pick({ decision: true, corrections: true });

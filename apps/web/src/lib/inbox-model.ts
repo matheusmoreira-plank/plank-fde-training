@@ -19,6 +19,9 @@ export const INBOX_STATUSES = [
 ] as const;
 export type InboxStatus = (typeof INBOX_STATUSES)[number];
 
+// How long a document waits for a reviewer before it expires.
+export const REVIEW_DAYS = 3;
+
 // The most documents the inbox takes in one upload.
 export const INBOX_BATCH = 10;
 
@@ -56,6 +59,8 @@ export const inboxItem = z.object({
   // A reviewer's answer, recorded before the run hears of it.
   decision: z.enum(REVIEW_DECISIONS).nullable(),
   corrections: z.record(z.string(), z.unknown()).nullable(),
+  // When the answer's event went out; null while it waits on the row.
+  reviewSentAt: z.iso.datetime().nullable(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 });

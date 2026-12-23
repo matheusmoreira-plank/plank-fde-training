@@ -257,6 +257,7 @@ test("the tables resource lists each table with its columns", async () => {
         "document_id uuid",
         "created_at timestamp with time zone",
         "updated_at timestamp with time zone",
+        "review_sent_at timestamp with time zone",
       ],
     },
     {

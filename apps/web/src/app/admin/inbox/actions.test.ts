@@ -167,6 +167,7 @@ describe("review", () => {
     expect(await getItem(item.id)).toMatchObject({
       decision: "approve",
       corrections: { due: "2027-01-15" },
+      reviewSentAt: expect.any(String),
     });
     expect(send).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
@@ -235,7 +236,13 @@ describe("review", () => {
 
     const state = await review({}, answer({ id: item.id, decision: "reject" }));
 
-    expect(state.error).toMatch(/^Your answer is saved/);
-    expect((await getItem(item.id))?.decision).toBe("reject");
+    // The row says the answer didn't go out, which the inbox shows after
+    // the refresh.
+    expect(state).toEqual({});
+    expect(await getItem(item.id)).toMatchObject({
+      decision: "reject",
+      reviewSentAt: null,
+    });
+    expect(refresh).toHaveBeenCalledOnce();
   });
 });

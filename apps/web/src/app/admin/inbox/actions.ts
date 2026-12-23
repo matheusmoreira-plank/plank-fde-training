@@ -10,7 +10,13 @@ import { config } from "@/lib/config";
 import { correctionName, readCorrections } from "@/lib/corrections";
 import { documentName } from "@/lib/documents";
 import { type FileType, isFileType } from "@/lib/extract";
-import { discard, getItem, receive, recordDecision } from "@/lib/inbox";
+import {
+  discard,
+  getItem,
+  markReviewSent,
+  receive,
+  recordDecision,
+} from "@/lib/inbox";
 import { INBOX_BATCH, REVIEW_DECISIONS } from "@/lib/inbox-model";
 import { visitorId } from "@/lib/visitor";
 
@@ -89,7 +95,8 @@ const reviewInput = z.object({
 // corrected fields, or reject it. The id and the decision are checked with
 // Zod, since an event is an input like any other, and the corrections against
 // the document's schema. The answer is recorded on the row before the event
-// goes, so a run that missed the event still finds it.
+// goes, so a run that missed the event still finds it, and the row records
+// whether the event went out.
 export async function review(
   _state: ReviewFormState,
   formData: FormData,
@@ -140,13 +147,13 @@ export async function review(
     );
   } catch (cause) {
     // The answer is on the row, and the run reads it there when its wait
-    // ends, so the review stands.
+    // ends, so the review stands. The row says it hasn't gone out, so the
+    // inbox says when it will be acted on, after the refresh too.
     console.error("The review's event wasn't sent.", cause);
     refresh();
-    return {
-      error: `Your answer is saved, but WorkBot couldn't tell the run now (${message(cause)}), so it acts on it when the 3 days' wait ends.`,
-    };
+    return {};
   }
+  await markReviewSent(id);
   refresh();
   return {};
 }

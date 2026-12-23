@@ -15,7 +15,7 @@ import {
 } from "@/components/molecules/review-form";
 import { reviewFields } from "@/lib/corrections";
 import { DOCUMENT_KIND_LABELS, fieldLabel } from "@/lib/document-model";
-import type { InboxItem } from "@/lib/inbox-model";
+import { type InboxItem, REVIEW_DAYS } from "@/lib/inbox-model";
 
 export type InboxTableProps = {
   items: readonly InboxItem[];
@@ -30,11 +30,26 @@ function Answer({
   review: ReviewFormProps["action"];
 }) {
   if (item.decision) {
+    const answered = item.decision === "approve" ? "Approved" : "Rejected";
+    if (item.reviewSentAt) {
+      return (
+        <p className="text-sm text-muted-foreground">
+          {item.decision === "approve"
+            ? "Approved; WorkBot is filing it."
+            : "Rejected; WorkBot is closing it."}
+        </p>
+      );
+    }
+    // The answer is on the row, but the run hasn't heard of it, so it acts
+    // on it when its wait ends.
+    const ends = new Date(
+      new Date(item.waitingSince ?? item.updatedAt).getTime() +
+        REVIEW_DAYS * 24 * 60 * 60 * 1_000,
+    ).toISOString();
     return (
-      <p className="text-sm text-muted-foreground">
-        {item.decision === "approve"
-          ? "Approved; WorkBot is filing it."
-          : "Rejected; WorkBot is closing it."}
+      <p role="status" className="text-sm text-destructive">
+        {answered}, but WorkBot couldn&apos;t tell the run, so it acts on the
+        answer when the wait ends, by <FiledAt createdAt={ends} /> UTC.
       </p>
     );
   }

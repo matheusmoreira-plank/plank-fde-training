@@ -23,7 +23,7 @@ import {
   getItem,
   updateItem,
 } from "@/lib/inbox";
-import { REVIEWERS, uploaderRecipient } from "@/lib/inbox-model";
+import { REVIEW_DAYS, REVIEWERS, uploaderRecipient } from "@/lib/inbox-model";
 import { notify } from "@/lib/notify";
 import { TEAM_LABELS } from "@/lib/request-model";
 
@@ -41,7 +41,7 @@ import { TEAM_LABELS } from "@/lib/request-model";
 // step before, and writes its outcome to the inbox row, which is what the
 // inbox page shows.
 
-export const REVIEW_TIMEOUT = "3d";
+export const REVIEW_TIMEOUT = `${REVIEW_DAYS}d` as const;
 
 async function source(id: string): Promise<Source> {
   const file = await fileOf(id);
@@ -177,7 +177,7 @@ export const documentApproval = inngest.createFunction(
           if (!recorded) {
             await notify(
               uploader,
-              `No one reviewed ${item.name} within 3 days, so WorkBot didn't file it.`,
+              `No one reviewed ${item.name} within ${REVIEW_DAYS} days, so WorkBot didn't file it.`,
               "/admin/inbox",
               `${id}:expired`,
             );
