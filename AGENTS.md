@@ -170,7 +170,10 @@ there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
   drops an event that arrives before a run waits for it, so an answer a run
   waits for is also recorded in the database, for the run to check. Throw
   `NonRetriableError` for a failure a retry can't fix. Test with
-  `@inngest/test`, on a new `InngestTestEngine` for each run.
+  `@inngest/test`, on a new `InngestTestEngine` for each run. The document
+  inbox (`/admin/inbox`) keeps a batch and sends one `document/received` per
+  document, so the runs go in parallel, and its review records the answer
+  before it sends `document/reviewed`.
 - **Tools in one registry.** A tool the model can call lives in
   `src/lib/tools.ts`, with a Zod input schema and a description that says when
   to call it, since the model chooses from those words. Its implementation gets
