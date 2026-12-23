@@ -143,10 +143,12 @@ export const schema: readonly string[] = [
     on inbox (created_at desc, seq desc)`,
   // The outbox (src/lib/notify.ts): the messages a mail or chat integration
   // would send, to the reviewers, a team or the person who uploaded a
-  // document, each with a link to what it is about.
+  // document, each with a link to what it is about. A key names a message
+  // that must go once, so a step that runs again sends no second one.
   `create table if not exists notifications (
     id uuid primary key default gen_random_uuid(),
     seq bigint generated always as identity,
+    key text unique,
     recipient text not null check (length(recipient) between 1 and 200),
     message text not null check (length(message) between 1 and 2000),
     link text,

@@ -211,6 +211,24 @@ describe("the inbox", () => {
 });
 
 describe("the outbox", () => {
+  test("sends a keyed message once, however often its step runs", async () => {
+    const first = await notify(
+      "reviewers",
+      "invoice-1.pdf needs a review.",
+      "/admin/inbox",
+      "inbox-1:review",
+    );
+    const again = await notify(
+      "reviewers",
+      "invoice-1.pdf needs a review.",
+      "/admin/inbox",
+      "inbox-1:review",
+    );
+
+    expect(again.id).toBe(first.id);
+    expect(await listNotifications()).toHaveLength(1);
+  });
+
   test("keeps each message, newest first", async () => {
     await notify("reviewers", "invoice-1.pdf needs a review.", "/admin/inbox");
     await notify("team:finance", "Still open after a week.");

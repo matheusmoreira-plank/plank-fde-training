@@ -95,6 +95,7 @@ export async function markFailed(id: string, error: Error): Promise<void> {
       uploaderRecipient(item.uploader),
       `WorkBot couldn't file ${item.name}: ${error.message}`,
       "/admin/inbox",
+      `${id}:failed`,
     );
   }
 }
@@ -146,6 +147,7 @@ export const documentApproval = inngest.createFunction(
           REVIEWERS,
           `${item.name} needs a review: WorkBot is unsure of ${list(review)}.`,
           "/admin/inbox",
+          `${id}:review`,
         );
       });
 
@@ -171,6 +173,7 @@ export const documentApproval = inngest.createFunction(
             uploader,
             `No one reviewed ${item.name} within 3 days, so WorkBot didn't file it.`,
             "/admin/inbox",
+            `${id}:expired`,
           );
         });
         return { status: "expired" as const };
@@ -182,6 +185,7 @@ export const documentApproval = inngest.createFunction(
             uploader,
             `A reviewer rejected ${item.name}, so WorkBot didn't file it.`,
             "/admin/inbox",
+            `${id}:rejected`,
           );
         });
         return { status: "rejected" as const };
@@ -219,6 +223,7 @@ export const documentApproval = inngest.createFunction(
         uploader,
         `WorkBot filed ${item.name} as "${request.title}" for ${TEAM_LABELS[request.team]}.`,
         `/requests/${request.id}`,
+        `${id}:filed`,
       );
     });
 

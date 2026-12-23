@@ -282,6 +282,7 @@ test("the tables resource lists each table with its columns", async () => {
       columns: [
         "id uuid",
         "seq bigint",
+        "key text",
         "recipient text",
         "message text",
         "link text",
