@@ -13,6 +13,7 @@ import { classify, documentRequest } from "@/lib/documents";
 import { extract, type Source } from "@/lib/extract";
 import {
   attachRecord,
+  claimRun,
   type Decision,
   decisionOf,
   fileOf,
@@ -114,13 +115,18 @@ export const documentApproval = inngest.createFunction(
     onFailure: ({ event, error }) =>
       markFailed(event.data.event.data.id, error),
   },
-  async ({ event, step }) => {
+  async ({ event, step, runId }) => {
     const { id } = event.data;
     // Reading a row is no step: its name and uploader never change.
     const item = await getItem(id);
     if (!item)
       throw new NonRetriableError(`Document ${id} is not in the inbox.`);
     const uploader = uploaderRecipient(item.uploader);
+
+    // An event sent again, past the engine's deduplication, starts a second
+    // run on a document that has its own.
+    const claimed = await step.run("claim", () => claimRun(id, runId));
+    if (!claimed) return { status: "duplicate" as const };
 
     const type = await step.run("classify", async () => {
       const kind = await classify(await source(id), model());

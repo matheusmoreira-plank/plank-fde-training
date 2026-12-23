@@ -116,6 +116,9 @@ export const schema: readonly string[] = [
   // record, the confidence and the fields to review arrive as the steps run,
   // and the request once it is filed. waiting_since is when it began to wait
   // for a reviewer, and decision and corrections are the reviewer's answer.
+  // run_id is the run that claimed the document, and document_id the record
+  // it kept on the request, so a second run or a repeated step files nothing
+  // twice.
   `create table if not exists inbox (
     id uuid primary key default gen_random_uuid(),
     seq bigint generated always as identity,
@@ -136,6 +139,8 @@ export const schema: readonly string[] = [
     waiting_since timestamptz,
     decision text check (decision in ('approve', 'reject')),
     corrections jsonb,
+    run_id text,
+    document_id uuid references documents (id) on delete set null,
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now()
   )`,

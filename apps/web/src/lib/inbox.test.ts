@@ -3,10 +3,11 @@ import { query } from "@/lib/db";
 import { listDocuments } from "@/lib/document-store";
 import {
   attachRecord,
+  claimRun,
+  decisionOf,
   fileOf,
   fileRequest,
   getItem,
-  decisionOf,
   listInbox,
   receive,
   recordDecision,
@@ -139,6 +140,24 @@ describe("the inbox", () => {
     expect(await decisionOf("not-an-id")).toBeNull();
   });
 
+  test("lets one run claim a document, or a rerun take over a failed one", async () => {
+    const [item] = await receive(
+      [{ name: "invoice-1.pdf", mediaType: "application/pdf", bytes: pdf }],
+      uploader,
+    );
+
+    expect(await claimRun(item.id, "run-1")).toBe(true);
+    expect(await claimRun(item.id, "run-1")).toBe(true);
+    expect(await claimRun(item.id, "run-2")).toBe(false);
+    await updateItem(item.id, { status: "failed", error: "Overloaded." });
+    expect(await claimRun(item.id, "run-3")).toBe(true);
+    expect(await getItem(item.id)).toMatchObject({
+      status: "received",
+      error: null,
+    });
+    expect(await claimRun("not-an-id", "run-4")).toBe(false);
+  });
+
   test("files a document's request once, however often the step runs", async () => {
     const [item] = await receive(
       [{ name: "invoice-1.pdf", mediaType: "application/pdf", bytes: pdf }],
@@ -201,6 +220,8 @@ describe("the inbox", () => {
       attachRecord(item.id, document),
       attachRecord(item.id, document),
     ]);
+    // Whatever the status says later, the record is there.
+    await updateItem(item.id, { status: "extracted" });
     await attachRecord(item.id, document);
 
     expect(stored).toMatchObject({ status: "stored", ...document });

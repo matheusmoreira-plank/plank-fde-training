@@ -93,6 +93,24 @@ export async function getItem(id: string): Promise<InboxItem | undefined> {
   return row ? inboxItem.parse(row) : undefined;
 }
 
+// Claims a document for one run. A document is read by one run: an event
+// sent again, past the engine's 24 hours of deduplication, starts a run that
+// finds the document claimed and stops. A failed document can be taken over,
+// as by a rerun from the dashboard, and starts again as received.
+export async function claimRun(id: string, runId: string): Promise<boolean> {
+  if (!isItemId(id)) return false;
+  const rows = await query(
+    `update inbox set run_id = $2,
+       status = case when status = 'failed' then 'received' else status end,
+       error = case when status = 'failed' then null else error end,
+       updated_at = now()
+     where id = $1 and (run_id is null or run_id = $2 or status = 'failed')
+     returning id`,
+    [id, runId],
+  );
+  return rows.length > 0;
+}
+
 export type InboxUpdate = {
   status?: InboxStatus;
   type?: DocumentKind;
@@ -242,8 +260,9 @@ export async function fileRequest(
 }
 
 // Keeps a document's record on its request, once, and marks the document
-// filed. As in fileRequest, marking the row claims it, so a second run, or
-// the same step again, saves no second record.
+// filed. Like fileRequest, the statement claims the row first, setting the id
+// the record will get, so a second run or the same step again saves no
+// second record, whatever the row's status says by then.
 export async function attachRecord(
   id: string,
   document: {
@@ -255,15 +274,16 @@ export async function attachRecord(
 ): Promise<InboxItem> {
   await query(
     `with claimed as (
-       update inbox set status = 'stored', type = $2, data = $3::text::jsonb,
-         confidence = $4::text::jsonb, review = $5::text::jsonb,
-         updated_at = now()
-       where id = $1 and request_id is not null and status <> 'stored'
-       returning request_id, name
+       update inbox set document_id = gen_random_uuid(), status = 'stored',
+         type = $2, data = $3::text::jsonb, confidence = $4::text::jsonb,
+         review = $5::text::jsonb, updated_at = now()
+       where id = $1 and request_id is not null and document_id is null
+       returning document_id, request_id, name
      )
-     insert into documents (request_id, type, name, data, confidence, review)
-     select request_id, $2, name, $3::text::jsonb, $4::text::jsonb,
-       $5::text::jsonb
+     insert into documents (id, request_id, type, name, data, confidence,
+       review)
+     select document_id, request_id, $2, name, $3::text::jsonb,
+       $4::text::jsonb, $5::text::jsonb
      from claimed`,
     [
       id,

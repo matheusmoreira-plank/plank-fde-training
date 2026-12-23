@@ -202,10 +202,12 @@ describe("the document approval workflow", () => {
       },
     ]);
 
-    // The reviewer approves, correcting the total.
+    // The reviewer approves, correcting the total. The engine replays the
+    // same run, with its claim and its request for a review recorded.
     const { result } = await engine().execute({
       events: event(item.id),
       steps: [
+        { id: "claim", handler: () => true },
         ...modelSteps(["total", "due"]),
         { id: "ask-for-review", handler: () => undefined },
       ],
@@ -263,6 +265,23 @@ describe("the document approval workflow", () => {
       "invoice-1.pdf needs a review: WorkBot is unsure of total.",
       "No one reviewed invoice-1.pdf within 3 days, so WorkBot didn't file it.",
     ]);
+  });
+
+  test("stops a second run on a document that has its own", async () => {
+    const item = await received();
+    await engine().execute({ events: event(item.id), steps: modelSteps() });
+
+    // The same event again, as after the engine's 24 hours of deduplication.
+    const { result } = await engine().execute({
+      events: event(item.id),
+      steps: modelSteps(),
+    });
+
+    expect(result).toEqual({ status: "duplicate" });
+    const requests = await listRequests();
+    expect(requests).toHaveLength(1);
+    expect(await listDocuments(requests[0].id)).toHaveLength(1);
+    expect((await getItem(item.id))?.status).toBe("stored");
   });
 
   test("files a decision that came before the run began to wait", async () => {
