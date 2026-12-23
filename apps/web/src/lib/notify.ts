@@ -10,7 +10,17 @@ const COLUMNS = `id, recipient, message, link,
   to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
     as "createdAt"`;
 
-// Sends a message to the outbox. With a key, such as a document's id and
+// The longest message the table keeps.
+export const MAX_MESSAGE = 2_000;
+
+function fit(message: string): string {
+  return message.length > MAX_MESSAGE
+    ? `${message.slice(0, MAX_MESSAGE - 1)}…`
+    : message;
+}
+
+// Sends a message to the outbox, cut to MAX_MESSAGE, so a long error in a
+// message can't fail the step that sends it. With a key, such as a document's id and
 // what happened to it, the message goes once: a workflow step that runs
 // again, because the engine didn't record its result, gets the first one
 // back.
@@ -25,7 +35,7 @@ export async function notify(
      values ($1, $2, $3, $4)
      on conflict (key) do nothing
      returning ${COLUMNS}`,
-    [key ?? null, recipient, message, link ?? null],
+    [key ?? null, recipient, fit(message), link ?? null],
   );
   if (row) return notification.parse(row);
   const [sent] = await query(

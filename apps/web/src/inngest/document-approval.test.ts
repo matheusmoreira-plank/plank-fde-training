@@ -361,6 +361,17 @@ describe("the document approval workflow", () => {
     });
   });
 
+  test("keeps a long error whole on the row, and short in the notice", async () => {
+    const item = await received();
+    const error = new Error(`Overloaded. ${"x".repeat(3_000)}`);
+
+    await markFailed(item.id, error);
+
+    expect((await getItem(item.id))?.error).toBe(error.message);
+    const [notice] = await outbox();
+    expect(notice.message.length).toBeLessThanOrEqual(2_000);
+  });
+
   test("marks a failed run's document and tells the uploader", async () => {
     const item = await received();
 

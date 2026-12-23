@@ -14,7 +14,7 @@ import {
   updateItem,
   waitingSince,
 } from "@/lib/inbox";
-import { listNotifications, notify } from "@/lib/notify";
+import { listNotifications, MAX_MESSAGE, notify } from "@/lib/notify";
 import { listRequests } from "@/lib/requests";
 
 const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37]);
@@ -248,6 +248,13 @@ describe("the outbox", () => {
 
     expect(again.id).toBe(first.id);
     expect(await listNotifications()).toHaveLength(1);
+  });
+
+  test("cuts a message to what the table keeps", async () => {
+    const sent = await notify("uploader", `Failed: ${"x".repeat(5_000)}`);
+
+    expect(sent.message).toHaveLength(MAX_MESSAGE);
+    expect(sent.message.endsWith("…")).toBe(true);
   });
 
   test("keeps each message, newest first", async () => {
