@@ -14,6 +14,8 @@ import { openSince } from "@/lib/requests";
 // checks in with the team on each request still open after a week. Each
 // message is a step of its own, so a retry never sends one twice, and its
 // key holds the run's id, for a step whose result the engine didn't record.
+// Every late document and request gets its message, so a run takes a step
+// for each: Inngest allows 1,000 steps a run, far past an inbox's day.
 
 export const REMIND_AFTER_HOURS = 24;
 export const CHECK_IN_AFTER_DAYS = 7;

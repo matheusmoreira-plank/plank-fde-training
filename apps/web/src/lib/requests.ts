@@ -75,16 +75,12 @@ export async function getRequest(id: string): Promise<WorkRequest | undefined> {
 
 // The requests still open after this many days, the oldest first, for the
 // reminders' check-ins (src/inngest/reminders.ts).
-export async function openSince(
-  days: number,
-  limit = 50,
-): Promise<WorkRequest[]> {
+export async function openSince(days: number): Promise<WorkRequest[]> {
   const rows = await query(
     `select ${COLUMNS} from requests
      where status = 'open' and created_at <= now() - make_interval(days => $1)
-     order by created_at, seq
-     limit $2`,
-    [days, limit],
+     order by created_at, seq`,
+    [days],
   );
   return rows.map(parseRow);
 }

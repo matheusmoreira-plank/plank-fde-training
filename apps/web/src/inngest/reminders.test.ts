@@ -79,6 +79,39 @@ describe("the reminders", () => {
     );
   });
 
+  test("sends every late document and request its message, past 50 of each", async () => {
+    const items = await receive(
+      Array.from({ length: 60 }, (_, index) => ({
+        name: `late-${index}.pdf`,
+        mediaType: "application/pdf" as const,
+        bytes: pdf,
+      })),
+      undefined,
+    );
+    await query(
+      `update inbox set status = 'awaiting_review',
+         waiting_since = now() - interval '30 hours'`,
+    );
+    for (let index = 0; index < 55; index++) {
+      await filed(`Old request ${index}`, 8);
+    }
+
+    const { result } = await new InngestTestEngine({
+      function: reminders,
+    }).execute({ events: [{ name: "reminders/requested", data: {} }] });
+
+    expect(result).toEqual({ reminded: 60, checkedIn: 55 });
+    const messages = await listNotifications(200);
+    expect(messages).toHaveLength(115);
+    expect(
+      new Set(
+        messages
+          .filter((message) => message.recipient === "reviewers")
+          .map((message) => message.message.split(" ")[0]),
+      ),
+    ).toEqual(new Set(items.map((item) => item.name)));
+  });
+
   test("sends nothing when nothing is late", async () => {
     await waiting("recent.pdf", 2);
     await filed("A new request", 2);

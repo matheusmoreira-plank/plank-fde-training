@@ -210,17 +210,13 @@ export async function listInbox(limit = 50): Promise<InboxItem[]> {
 // The documents that have waited for a reviewer for at least this many
 // hours, the longest-waiting first, for the reminders. A document with its
 // answer on the row has had its review, so it isn't one.
-export async function waitingSince(
-  hours: number,
-  limit = 50,
-): Promise<InboxItem[]> {
+export async function waitingSince(hours: number): Promise<InboxItem[]> {
   const rows = await query(
     `select ${COLUMNS} from inbox
      where status = 'awaiting_review' and decision is null
        and waiting_since <= now() - make_interval(hours => $1)
-     order by waiting_since, seq
-     limit $2`,
-    [hours, limit],
+     order by waiting_since, seq`,
+    [hours],
   );
   return rows.map((row) => inboxItem.parse(row));
 }
