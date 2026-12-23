@@ -7,7 +7,7 @@ import { Outbox } from "@/components/organisms/outbox";
 import { review, uploadDocuments } from "@/app/admin/inbox/actions";
 import { config } from "@/lib/config";
 import { listInbox } from "@/lib/inbox";
-import { INBOX_BATCH, INBOX_RUNNING } from "@/lib/inbox-model";
+import { INBOX_BATCH, isUnderWay } from "@/lib/inbox-model";
 import { listNotifications } from "@/lib/notify";
 
 export const metadata: Metadata = { title: "Inbox" };
@@ -53,15 +53,7 @@ async function Inbox() {
   ]);
   return (
     <>
-      {/* Follows the runs under way, and the answered documents a run is
-          filing. */}
-      <AutoRefresh
-        active={items.some(
-          (item) =>
-            INBOX_RUNNING.includes(item.status) ||
-            (item.status === "awaiting_review" && item.decision !== null),
-        )}
-      />
+      <AutoRefresh active={items.some((item) => isUnderWay(item))} />
       <InboxTable items={items} review={review} />
       <Outbox notifications={notifications} />
     </>

@@ -66,6 +66,17 @@ export const inboxItem = z.object({
 });
 export type InboxItem = z.infer<typeof inboxItem>;
 
+// Whether the inbox page should keep following a document: its run is
+// reading it, or an answer is on its way to the run.
+export function isUnderWay(item: InboxItem): boolean {
+  return (
+    INBOX_RUNNING.includes(item.status) ||
+    (item.status === "awaiting_review" &&
+      item.decision !== null &&
+      item.reviewSentAt !== null)
+  );
+}
+
 export const notification = z.object({
   id: z.uuid(),
   recipient: z.string(),
