@@ -18,7 +18,8 @@
     "browse": "node --env-file-if-exists=.env.local --import tsx cli/browse.ts",
     "video": "node --env-file-if-exists=.env.local --import tsx cli/video.ts",
     "extract": "node --env-file-if-exists=.env.local --import tsx cli/extract.ts",
-    "extract:eval": "node --env-file-if-exists=.env.local --import tsx cli/extract-eval.ts"
+    "extract:eval": "node --env-file-if-exists=.env.local --import tsx cli/extract-eval.ts",
+    "inngest": "inngest-cli dev --no-discovery -u http://localhost:${PORT:-3000}/api/inngest"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.125",
@@ -36,6 +37,7 @@
     "cn": "^0.5.2",
     "ffmpeg-static": "^5.3.0",
     "gray-matter": "^4.0.3",
+    "inngest": "^4.28.1",
     "lucide-react": "^1.91.0",
     "next": "16.5.1",
     "openai": "^7.77.0",
@@ -51,6 +53,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@inngest/test": "^1.0.0",
     "@tailwindcss/turbopack": "4.3.3",
     "@tailwindcss/typography": "^0.5.20",
     "@types/node": "^20",
@@ -58,6 +61,7 @@
     "@types/react-dom": "^19",
     "eslint": "^10",
     "eslint-config-next": "16.5.1",
+    "inngest-cli": "^1.59.0",
     "shadcn": "^4.24.1",
     "tailwindcss": "4.3.3",
     "tw-animate-css": "^1.4.0",
