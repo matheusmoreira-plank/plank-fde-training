@@ -29,6 +29,7 @@ const layerBoundaries = layers.map((layer, index) => {
             {
               group: [
                 "@/app",
+                "@/inngest",
                 "@/lib/config",
                 "@/lib/db",
                 "@/lib/document-store",

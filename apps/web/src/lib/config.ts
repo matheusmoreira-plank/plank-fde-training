@@ -41,6 +41,13 @@ export const config = {
     contextBudget:
       Number.parseInt(process.env.CHAT_CONTEXT_BUDGET ?? "", 10) || undefined,
   },
+  // Inngest, the workflow engine (src/inngest/client.ts). Without the signing
+  // key the client is in dev mode, against the dev server that pnpm inngest
+  // starts. On Vercel, Inngest's integration sets both keys.
+  inngest: {
+    eventKey: process.env.INNGEST_EVENT_KEY || undefined,
+    signingKey: process.env.INNGEST_SIGNING_KEY || undefined,
+  },
   // The largest file WorkBot takes, a recording or a document. Vercel's
   // functions take a request body of at most 4.5 MB, whatever Next.js
   // allows, so a deployment takes 4 MB; elsewhere the Server Actions limit
