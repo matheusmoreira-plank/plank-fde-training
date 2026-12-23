@@ -1,6 +1,7 @@
 import { serve } from "inngest/next";
 import { inngest } from "@/inngest/client";
 import { documentApproval } from "@/inngest/document-approval";
+import { reminders } from "@/inngest/reminders";
 
 // Inngest's serve route, the one route the SDK writes rather than this
 // repository (see ../CLAUDE.md). The engine calls it: GET describes the app,
@@ -8,5 +9,5 @@ import { documentApproval } from "@/inngest/document-approval";
 // learns of a function only from this list.
 export const { GET, POST, PUT } = serve({
   client: inngest,
-  functions: [documentApproval],
+  functions: [documentApproval, reminders],
 });
