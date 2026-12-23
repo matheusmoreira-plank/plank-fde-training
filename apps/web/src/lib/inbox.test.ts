@@ -5,6 +5,7 @@ import {
   attachRecord,
   claimRun,
   decisionOf,
+  failItem,
   fileOf,
   fileRequest,
   getItem,
@@ -140,7 +141,7 @@ describe("the inbox", () => {
     expect(await decisionOf("not-an-id")).toBeNull();
   });
 
-  test("lets one run claim a document, or a rerun take over a failed one", async () => {
+  test("lets one run claim a document", async () => {
     const [item] = await receive(
       [{ name: "invoice-1.pdf", mediaType: "application/pdf", bytes: pdf }],
       uploader,
@@ -149,13 +150,38 @@ describe("the inbox", () => {
     expect(await claimRun(item.id, "run-1")).toBe(true);
     expect(await claimRun(item.id, "run-1")).toBe(true);
     expect(await claimRun(item.id, "run-2")).toBe(false);
-    await updateItem(item.id, { status: "failed", error: "Overloaded." });
-    expect(await claimRun(item.id, "run-3")).toBe(true);
-    expect(await getItem(item.id)).toMatchObject({
-      status: "received",
-      error: null,
-    });
+    // A failed document is uploaded again, not rerun.
+    await failItem(item.id, "Overloaded.");
+    expect(await claimRun(item.id, "run-3")).toBe(false);
     expect(await claimRun("not-an-id", "run-4")).toBe(false);
+  });
+
+  test("records a failure, and keeps a filed document filed", async () => {
+    const [unfiled, filed] = await receive(
+      ["unfiled.pdf", "filed.pdf"].map((name) => ({
+        name,
+        mediaType: "application/pdf" as const,
+        bytes: pdf,
+      })),
+      uploader,
+    );
+    const request = await fileRequest(filed.id, fields);
+    if (!request.ok) throw new Error("The request was not filed.");
+    await attachRecord(filed.id, {
+      type: "invoice",
+      data: {},
+      confidence: {},
+      review: [],
+    });
+
+    expect(await failItem(unfiled.id, "Overloaded.")).toMatchObject({
+      status: "failed",
+      error: "Overloaded.",
+    });
+    expect(await failItem(filed.id, "The notice failed.")).toMatchObject({
+      status: "stored",
+      error: "The notice failed.",
+    });
   });
 
   test("files a document's request once, however often the step runs", async () => {

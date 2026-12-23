@@ -16,6 +16,7 @@ import {
   claimRun,
   type Decision,
   decisionOf,
+  failItem,
   fileOf,
   fileRequest,
   getItem,
@@ -87,11 +88,11 @@ function list(fields: readonly string[]): string {
     : fields.join("");
 }
 
-// Marks a failed run's document, and tells the uploader, so a document never
-// sits at Received for good.
+// Marks a failed run's document and tells the uploader, so a document never
+// sits at Received for good. A document already filed stays filed.
 export async function markFailed(id: string, error: Error): Promise<void> {
-  const item = await updateItem(id, { status: "failed", error: error.message });
-  if (item) {
+  const item = await failItem(id, error.message);
+  if (item?.status === "failed") {
     await notify(
       uploaderRecipient(item.uploader),
       `WorkBot couldn't file ${item.name}: ${error.message}`,

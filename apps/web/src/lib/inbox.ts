@@ -94,21 +94,36 @@ export async function getItem(id: string): Promise<InboxItem | undefined> {
 }
 
 // Claims a document for one run. A document is read by one run: an event
-// sent again, past the engine's 24 hours of deduplication, starts a run that
-// finds the document claimed and stops. A failed document can be taken over,
-// as by a rerun from the dashboard, and starts again as received.
+// sent again, past the engine's 24 hours of deduplication, or a rerun from
+// the dashboard, starts a run that finds the document claimed and stops. A
+// document whose run failed is uploaded again, so no answer or record from
+// the first run carries into another.
 export async function claimRun(id: string, runId: string): Promise<boolean> {
   if (!isItemId(id)) return false;
   const rows = await query(
-    `update inbox set run_id = $2,
-       status = case when status = 'failed' then 'received' else status end,
-       error = case when status = 'failed' then null else error end,
-       updated_at = now()
-     where id = $1 and (run_id is null or run_id = $2 or status = 'failed')
+    `update inbox set run_id = $2, updated_at = now()
+     where id = $1 and (run_id is null or run_id = $2)
      returning id`,
     [id, runId],
   );
   return rows.length > 0;
+}
+
+// Records why a run failed. A document whose record is on its request stays
+// filed, as when only the last notice failed, since the request is there.
+export async function failItem(
+  id: string,
+  error: string,
+): Promise<InboxItem | undefined> {
+  if (!isItemId(id)) return undefined;
+  const [row] = await query(
+    `update inbox set error = $2, updated_at = now(),
+       status = case when document_id is null then 'failed' else status end
+     where id = $1
+     returning ${COLUMNS}`,
+    [id, error],
+  );
+  return row ? inboxItem.parse(row) : undefined;
 }
 
 export type InboxUpdate = {
