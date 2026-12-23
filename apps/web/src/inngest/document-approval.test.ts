@@ -303,10 +303,7 @@ describe("the document approval workflow", () => {
     });
 
     const [request] = await listRequests();
-    expect(ctx.step.run).toHaveBeenCalledWith(
-      "check-decision",
-      expect.any(Function),
-    );
+    expect(ctx.step.run).toHaveBeenCalledWith("expire", expect.any(Function));
     expect(result).toEqual({ status: "stored", requestId: request.id });
     const [document] = await listDocuments(request.id);
     expect(document.data).toEqual({ ...invoice, total: 1009.5 });

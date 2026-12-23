@@ -220,11 +220,23 @@ export async function recordDecision(
   return row ? inboxItem.parse(row) : undefined;
 }
 
-// The answer recorded on a document, if any.
-export async function decisionOf(id: string): Promise<Decision | null> {
-  const item = await getItem(id);
-  return item?.decision
-    ? { decision: item.decision, corrections: item.corrections ?? {} }
+const answerRow = inboxItem.pick({ decision: true, corrections: true });
+
+// Expires a document no one answered in time, in one statement with the
+// check, so an answer recorded a moment before still counts: the answer comes
+// back instead, and the document is left for the run to file or reject. A
+// review that comes after finds the document no longer waiting.
+export async function expireUnanswered(id: string): Promise<Decision | null> {
+  const [row] = await query(
+    `update inbox set updated_at = now(),
+       status = case when decision is null then 'expired' else status end
+     where id = $1 and status = 'awaiting_review'
+     returning decision, corrections`,
+    [id],
+  );
+  const answer = row && answerRow.parse(row);
+  return answer?.decision
+    ? { decision: answer.decision, corrections: answer.corrections ?? {} }
     : null;
 }
 

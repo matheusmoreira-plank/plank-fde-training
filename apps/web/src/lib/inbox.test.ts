@@ -4,7 +4,7 @@ import { listDocuments } from "@/lib/document-store";
 import {
   attachRecord,
   claimRun,
-  decisionOf,
+  expireUnanswered,
   failItem,
   fileOf,
   fileRequest,
@@ -137,8 +137,32 @@ describe("the inbox", () => {
     expect(
       await recordDecision(item.id, { decision: "reject", corrections: {} }),
     ).toBeUndefined();
-    expect(await decisionOf(item.id)).toEqual(approve);
-    expect(await decisionOf("not-an-id")).toBeNull();
+  });
+
+  test("expires a document only if no one answered it", async () => {
+    const [answered, unanswered] = await receive(
+      ["answered.pdf", "unanswered.pdf"].map((name) => ({
+        name,
+        mediaType: "application/pdf" as const,
+        bytes: pdf,
+      })),
+      uploader,
+    );
+    for (const item of [answered, unanswered]) {
+      await updateItem(item.id, { status: "awaiting_review" });
+    }
+    const approve = {
+      decision: "approve",
+      corrections: { total: 1600 },
+    } as const;
+    await recordDecision(answered.id, approve);
+
+    expect(await expireUnanswered(answered.id)).toEqual(approve);
+    expect((await getItem(answered.id))?.status).toBe("awaiting_review");
+    expect(await expireUnanswered(unanswered.id)).toBeNull();
+    expect((await getItem(unanswered.id))?.status).toBe("expired");
+    // A review after the expiry finds the document no longer waiting.
+    expect(await recordDecision(unanswered.id, approve)).toBeUndefined();
   });
 
   test("lets one run claim a document", async () => {

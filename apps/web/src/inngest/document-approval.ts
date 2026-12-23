@@ -15,7 +15,7 @@ import {
   attachRecord,
   claimRun,
   type Decision,
-  decisionOf,
+  expireUnanswered,
   failItem,
   fileOf,
   fileRequest,
@@ -166,25 +166,24 @@ export const documentApproval = inngest.createFunction(
       // The engine drops an event that comes before the run has begun to
       // wait, as after a crash between asking and waiting. The review
       // records each answer on the row before it sends the event, so a run
-      // that times out looks there before it gives up. (The step's result
-      // comes back as JSON, which loses its type.)
+      // that times out expires the document only if the row has no answer,
+      // and goes on with the answer if it has. (The step's result comes back
+      // as JSON, which loses its type.)
       const decision: Decision | null =
         answer?.data ??
-        ((await step.run("check-decision", () =>
-          decisionOf(id),
-        )) as Decision | null);
-      if (!decision) {
-        await step.run("expire", async () => {
-          await updateItem(id, { status: "expired" });
-          await notify(
-            uploader,
-            `No one reviewed ${item.name} within 3 days, so WorkBot didn't file it.`,
-            "/admin/inbox",
-            `${id}:expired`,
-          );
-        });
-        return { status: "expired" as const };
-      }
+        ((await step.run("expire", async () => {
+          const recorded = await expireUnanswered(id);
+          if (!recorded) {
+            await notify(
+              uploader,
+              `No one reviewed ${item.name} within 3 days, so WorkBot didn't file it.`,
+              "/admin/inbox",
+              `${id}:expired`,
+            );
+          }
+          return recorded;
+        })) as Decision | null);
+      if (!decision) return { status: "expired" as const };
       if (decision.decision === "reject") {
         await step.run("reject", async () => {
           await updateItem(id, { status: "rejected" });
