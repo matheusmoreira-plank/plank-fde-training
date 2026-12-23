@@ -1,0 +1,212 @@
+import { NonRetriableError } from "inngest";
+import { z } from "zod";
+import { inngest } from "@/inngest/client";
+import { documentReceived, documentReviewed } from "@/inngest/events";
+import { ChatSetupError, chatModel } from "@/lib/chat";
+import {
+  DOCUMENT_KIND_LABELS,
+  type DocumentKind,
+  type DocumentRecord,
+  schemas,
+} from "@/lib/document-model";
+import { classify, documentRequest } from "@/lib/documents";
+import { extract, type Source } from "@/lib/extract";
+import {
+  attachRecord,
+  fileOf,
+  fileRequest,
+  getItem,
+  updateItem,
+} from "@/lib/inbox";
+import { REVIEWERS, uploaderRecipient } from "@/lib/inbox-model";
+import { notify } from "@/lib/notify";
+import { TEAM_LABELS } from "@/lib/request-model";
+
+// The document approval workflow: Day 17's pipeline as durable steps. It
+// classifies a document and extracts its record. When a field is doubtful,
+// it asks the reviewers and pauses until one answers, for up to 3 days,
+// without holding a server. Then it files the request, keeps the record on
+// it and tells the uploader.
+//
+// The engine runs the function from the top after every step and every
+// pause, and a step it has recorded returns its saved result instead of
+// running again. So the model calls and each write are steps, and a step's
+// result is small JSON: the record and its scores, or the request's id, title
+// and team. Each step reads the file from the database rather than from the
+// step before, and writes its outcome to the inbox row, which is what the
+// inbox page shows.
+
+export const REVIEW_TIMEOUT = "3d";
+
+async function source(id: string): Promise<Source> {
+  const file = await fileOf(id);
+  // A retry can't bring back a document that isn't there.
+  if (!file) throw new NonRetriableError(`Document ${id} is not in the inbox.`);
+  return { kind: "file", data: file.bytes, mediaType: file.mediaType };
+}
+
+// The small model, as Day 17's upload uses. A missing key fails the run at
+// once rather than after 3 retries.
+function model() {
+  try {
+    return chatModel({ size: "small" });
+  } catch (error) {
+    if (error instanceof ChatSetupError) {
+      throw new NonRetriableError(error.message, { cause: error });
+    }
+    throw error;
+  }
+}
+
+// The record with a reviewer's corrections, checked against its kind's
+// schema. A correction to a field the schema doesn't have is dropped.
+function corrected(
+  type: DocumentKind,
+  record: Record<string, unknown>,
+  corrections: Record<string, unknown>,
+): Record<string, unknown> {
+  const schema = schemas[type];
+  const fields = Object.fromEntries(
+    Object.entries(corrections).filter(([field]) => field in schema.shape),
+  );
+  const parsed = schema.safeParse({ ...record, ...fields });
+  if (!parsed.success) {
+    throw new NonRetriableError(
+      `The corrections don't fit the ${DOCUMENT_KIND_LABELS[type].toLowerCase()} schema: ${z.prettifyError(parsed.error)}`,
+    );
+  }
+  return parsed.data;
+}
+
+function list(fields: readonly string[]): string {
+  return fields.length > 1
+    ? `${fields.slice(0, -1).join(", ")} and ${fields.at(-1)}`
+    : fields.join("");
+}
+
+// Marks a failed run's document, and tells the uploader, so a document never
+// sits at Received for good.
+export async function markFailed(id: string, error: Error): Promise<void> {
+  const item = await updateItem(id, { status: "failed", error: error.message });
+  if (item) {
+    await notify(
+      uploaderRecipient(item.uploader),
+      `WorkBot couldn't file ${item.name}: ${error.message}`,
+      "/admin/inbox",
+    );
+  }
+}
+
+export const documentApproval = inngest.createFunction(
+  {
+    id: "document-approval",
+    name: "Document approval",
+    retries: 3,
+    triggers: [documentReceived],
+    // When a step has spent its retries, the run fails, and the engine runs
+    // this as a function of its own.
+    onFailure: ({ event, error }) =>
+      markFailed(event.data.event.data.id, error),
+  },
+  async ({ event, step }) => {
+    const { id } = event.data;
+    // Reading a row is no step: its name and uploader never change.
+    const item = await getItem(id);
+    if (!item)
+      throw new NonRetriableError(`Document ${id} is not in the inbox.`);
+    const uploader = uploaderRecipient(item.uploader);
+
+    const type = await step.run("classify", async () => {
+      const kind = await classify(await source(id), model());
+      await updateItem(id, { type: kind });
+      return kind;
+    });
+
+    const extraction = await step.run("extract", async () => {
+      const { data, confidence, review } = await extract(
+        await source(id),
+        schemas[type],
+        model(),
+      );
+      await updateItem(id, { status: "extracted", data, confidence, review });
+      return { data: data as Record<string, unknown>, confidence, review };
+    });
+
+    let record = extraction.data;
+    let review = extraction.review;
+    if (review.length > 0) {
+      await step.run("ask-for-review", async () => {
+        await updateItem(id, { status: "awaiting_review" });
+        await notify(
+          REVIEWERS,
+          `${item.name} needs a review: WorkBot is unsure of ${list(review)}.`,
+          "/admin/inbox",
+        );
+      });
+
+      const answer = await step.waitForEvent("review", {
+        event: documentReviewed,
+        match: "data.id",
+        timeout: REVIEW_TIMEOUT,
+      });
+      if (!answer) {
+        await step.run("expire", async () => {
+          await updateItem(id, { status: "expired" });
+          await notify(
+            uploader,
+            `No one reviewed ${item.name} within 3 days, so WorkBot didn't file it.`,
+            "/admin/inbox",
+          );
+        });
+        return { status: "expired" as const };
+      }
+      if (answer.data.decision === "reject") {
+        await step.run("reject", async () => {
+          await updateItem(id, { status: "rejected" });
+          await notify(
+            uploader,
+            `A reviewer rejected ${item.name}, so WorkBot didn't file it.`,
+            "/admin/inbox",
+          );
+        });
+        return { status: "rejected" as const };
+      }
+      // A person has checked the doubtful fields, so none is left to check.
+      record = corrected(type, record, answer.data.corrections);
+      review = [];
+    }
+
+    const request = await step.run("file", async () => {
+      const filed = await fileRequest(
+        id,
+        documentRequest({ type, data: record } as DocumentRecord, item.name),
+      );
+      if (!filed.ok) {
+        throw new NonRetriableError(
+          `The request didn't pass: ${Object.keys(filed.errors).join(", ")}.`,
+        );
+      }
+      const { id: requestId, title, team } = filed.request;
+      return { id: requestId, title, team };
+    });
+
+    await step.run("attach", async () => {
+      await attachRecord(id, {
+        type,
+        data: record,
+        confidence: extraction.confidence,
+        review,
+      });
+    });
+
+    await step.run("notify", async () => {
+      await notify(
+        uploader,
+        `WorkBot filed ${item.name} as "${request.title}" for ${TEAM_LABELS[request.team]}.`,
+        `/requests/${request.id}`,
+      );
+    });
+
+    return { status: "stored" as const, requestId: request.id };
+  },
+);
