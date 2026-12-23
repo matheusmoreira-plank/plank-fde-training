@@ -43,3 +43,6 @@ next-env.d.ts
 
 # embedded database for local runs without DATABASE_URL (src/lib/db.ts)
 /.data/
+
+# the Inngest dev server's runs, which pnpm inngest keeps between restarts
+/.inngest/

@@ -25,7 +25,9 @@ Run from the repo root (pnpm workspace, pnpm only):
 - `pnpm inngest`: start Inngest's dev server, the workflow engine, at
   http://localhost:8288, pointed at the app's serve route
   (`/api/inngest`), with a dashboard of the runs. Run it beside `pnpm dev`;
-  with `PORT` set for `pnpm dev`, set the same for `pnpm inngest`
+  with `PORT` set for `pnpm dev`, set the same for `pnpm inngest`. It keeps
+  its runs in `apps/web/.inngest` between restarts, so a run that waits for a
+  reviewer still waits after one
 - `pnpm chat`: talk to WorkBot in the terminal (`apps/web/cli/chat.ts`), with
   the model keys from `apps/web/.env.local`; `/help` lists its commands
 - `pnpm explain "<question>"`: run the reply pipeline on a customer's
