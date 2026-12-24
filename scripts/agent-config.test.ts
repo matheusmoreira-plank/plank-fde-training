@@ -199,11 +199,16 @@ describe("skills", () => {
       ".opencode/commands/",
       ".opencode/agents/",
     ];
+    // A linked folder is one path in git's list, with no slash after it, so
+    // the folder's own name counts too; the root's .agents/skills is the one
+    // link that is meant to be there.
     const elsewhere = repositoryFiles().filter(
       (file) =>
-        /(^|\/)\.(agents|claude|opencode)\/(skills?|commands?|agents?)\//.test(
+        /(^|\/)\.(agents|claude|opencode)\/(skills?|commands?|agents?)(\/|$)/.test(
           file,
-        ) && !shared.some((folder) => file.startsWith(folder)),
+        ) &&
+        file !== ".agents/skills" &&
+        !shared.some((folder) => file.startsWith(folder)),
     );
     expect(elsewhere).toEqual([]);
   });
