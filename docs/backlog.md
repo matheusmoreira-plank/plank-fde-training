@@ -90,7 +90,7 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-79 | Golden cases and a judge               | M    |        | 19  | Done   |
 | WB-80 | Alerts, a rate limit and the deploy    | M    |        | 19  | Done   |
 | WB-81 | The architecture document              | M    |        | 20  | Done   |
-| WB-82 | A design for a startup brief           | M    |        | 20  | Todo   |
+| WB-82 | A design for a startup brief           | M    |        | 20  | Done   |
 | WB-83 | The feature proposal and the pitch     | S    |        | 20  | Todo   |
 
 ## Acceptance criteria
