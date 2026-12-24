@@ -23,6 +23,7 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
@@ -42,6 +43,14 @@ const FLEET_DIR = path.join(ROOT, "..", "workbot-fleet");
 const LOGS = path.join(FLEET_DIR, "logs");
 const TASKS_FILE = path.join(ROOT, "docs", "fleet-tasks.md");
 const MODEL = "sonnet";
+// The Claude Code that runs every session, for the pull requests' Session lines.
+const CLAUDE_VERSION = (() => {
+  try {
+    return execFileSync("claude", ["--version"], { encoding: "utf8" }).trim();
+  } catch {
+    return "(version unknown)";
+  }
+})();
 // A cloud session with no branch after this long has failed.
 const CLOUD_TIMEOUT_MINUTES = 90;
 // The smoke eval's bar: it catches an assistant that stopped answering, not
@@ -95,6 +104,8 @@ const REVIEW_TOOLS = [
  * @property {number} [pr]
  * @property {string} [reviewedHead]
  * @property {string} [approvedHead] the head an approving review saw, until it merges
+ * @property {string} [pendingFix] a fix's brief, kept while its session hasn't started
+ * @property {string} [fixSessionId]
  * @property {number} [reviews]
  * @property {number} [fixes]
  * @property {number} [fixPid]
@@ -196,6 +207,32 @@ function alive(pid) {
   }
 }
 
+// One process changes the state at a time: dispatch, merge and run take a
+// lock file, which a process that died leaves for the next to take over.
+const LOCK_FILE = path.join(ROOT, ".fleet.lock");
+let locked = false;
+function holdLock() {
+  if (locked) return;
+  if (existsSync(LOCK_FILE)) {
+    const holder = Number(readFileSync(LOCK_FILE, "utf8"));
+    if (Number.isInteger(holder) && holder !== process.pid && alive(holder)) {
+      throw new Error(
+        `Another fleet process (${holder}) is changing the state.`,
+      );
+    }
+  }
+  writeFileSync(LOCK_FILE, String(process.pid));
+  locked = true;
+  process.once("exit", () => {
+    if (
+      existsSync(LOCK_FILE) &&
+      readFileSync(LOCK_FILE, "utf8") === String(process.pid)
+    ) {
+      rmSync(LOCK_FILE);
+    }
+  });
+}
+
 function now() {
   return new Date().toISOString();
 }
@@ -281,8 +318,11 @@ function spawnSession(args, cwd, logFile) {
 
 // ---- file ---------------------------------------------------------------
 
-/** @param {string} file */
-function fileIssues(file) {
+/**
+ * @param {State} state
+ * @param {string} file
+ */
+function fileIssues(state, file) {
   const tasks = parseTasks(readFileSync(path.resolve(ROOT, file), "utf8"));
   const clashes = overlaps(tasks);
   if (clashes.size > 0) {
@@ -303,7 +343,7 @@ function fileIssues(file) {
     "A task for the agent fleet",
     "--force",
   ]);
-  const state = load();
+  holdLock();
   state.tasksFile = path.relative(ROOT, path.resolve(ROOT, file));
   // An issue filed by an earlier run carries its task's marker, so a rerun
   // files only the missing ones.
@@ -512,12 +552,16 @@ function openPullRequest(state, entry) {
   const session =
     entry.lane === "cloud"
       ? `- Claude Code on the web, ${MODEL}: ${entry.cloudUrl}`
-      : `- Claude Code (local, claude -p), ${MODEL}: session ${entry.sessionId}`;
+      : `- Claude Code ${CLAUDE_VERSION} (local, claude -p), ${MODEL}: session ${entry.sessionId}`;
+  const log =
+    entry.lane === "cloud"
+      ? `the session's page, ${entry.cloudUrl}`
+      : `its log, ../workbot-fleet/logs/${entry.issue}.log`;
   const body = [
     `## Brief\n\nCloses #${entry.issue}`,
     "## Plan\n\nThe agent's commit describes the change; the issue holds the criteria.",
     `## Session\n\n${session}`,
-    "## Checks\n\nThe agent ran the test first, then lint, typecheck, tests and the format check. CI and the fleet's review follow.",
+    `## Checks\n\nUnverified here: the dispatcher opened this pull request when the branch appeared. The brief asked the agent for the test first, then lint, typecheck, tests and the format check; what it ran is in ${log}. CI and the fleet's review check it next.`,
   ].join("\n\n");
   const subject = run("git", [
     "log",
@@ -550,6 +594,7 @@ function openPullRequest(state, entry) {
  * @param {State} state
  */
 function refresh(state) {
+  holdLock();
   run("git", ["fetch", "-q", "origin", "--prune"]);
   const prs = pullRequests(state);
   for (const entry of Object.values(state.tasks)) {
@@ -654,9 +699,14 @@ function ciState(rollup) {
   return "running";
 }
 
-/** @param {State} state */
+/**
+ * Prints the board. It only reads: it saves nothing and opens no pull
+ * request, so it can run beside the queue.
+ *
+ * @param {State} state
+ */
 function status(state) {
-  const prs = refresh(state);
+  const prs = pullRequests(state);
   const byPr = new Map([...prs.values()].map((pr) => [pr.number, pr]));
   const rows = Object.entries(state.tasks).map(([id, entry]) => {
     const pr = entry.pr === undefined ? undefined : byPr.get(entry.pr);
@@ -794,6 +844,7 @@ async function startFix(state, entry, feedback) {
   );
   entry.fixes = (entry.fixes ?? 0) + 1;
   entry.fixPid = pid;
+  entry.fixSessionId = sessionId;
 }
 
 /**
@@ -833,10 +884,40 @@ function ciFeedback(entry) {
 }
 
 /**
+ * Starts a fix, and keeps its brief on the entry when the session can't
+ * start, for the next round to try again.
+ *
+ * @param {State} state
+ * @param {TaskState} entry
+ * @param {string} feedback
+ * @returns {Promise<boolean>} whether it started
+ */
+async function tryFix(state, entry, feedback) {
+  try {
+    await startFix(state, entry, feedback);
+    entry.pendingFix = undefined;
+    try {
+      run("gh", ["pr", "comment", String(entry.pr), "--body-file", "-"], {
+        input: `The fleet started a second session on this branch: Claude Code (local, claude -p) ${CLAUDE_VERSION}, ${MODEL}, session ${entry.fixSessionId}.`,
+      });
+    } catch {
+      // The session runs whether or not the note lands.
+    }
+    return true;
+  } catch (error) {
+    entry.pendingFix = feedback;
+    console.log(
+      `#${entry.pr}: the fix couldn't start: ${error instanceof Error ? error.message : error}`,
+    );
+    return false;
+  }
+}
+
+/**
  * Runs the full check and the eval smoke subset on the base branch.
  *
  * @param {State} state
- * @returns {{ passed: boolean, eval?: number, log: string }}
+ * @returns {{ passed: boolean, inconclusive?: boolean, eval?: number, log: string }}
  */
 function checkBranch(state) {
   run("git", ["pull", "-q", "--ff-only", "origin", state.base]);
@@ -855,6 +936,9 @@ function checkBranch(state) {
   }
   /** @type {number | undefined} */
   let score;
+  // An eval that couldn't run or finish says nothing about the batch: a
+  // provider outage or a missing key isn't a regression to revert.
+  let inconclusive = false;
   if (passed) {
     try {
       // The small model answers, so the smoke run costs cents; another model
@@ -871,7 +955,11 @@ function checkBranch(state) {
           "claude-sonnet-5-5",
         ],
         {
-          env: { ...process.env, CHAT_MODEL: "claude-haiku-5-5" },
+          env: {
+            ...process.env,
+            CHAT_PROVIDER: "anthropic",
+            CHAT_MODEL: "claude-haiku-5-5",
+          },
           timeout: 900_000,
         },
       );
@@ -883,17 +971,21 @@ function checkBranch(state) {
       // It always prints "Failed runs: n", 0 included.
       const failedRuns = Number(/Failed runs: (\d+)/.exec(evalOut)?.[1] ?? 0);
       if (!(scored >= SMOKE_CASES) || failedRuns > 0) {
-        output += `\nThe smoke eval scored ${scored} of ${SMOKE_CASES} answers.\n`;
-        passed = false;
-      }
-      if (!Number.isFinite(score) || score < SMOKE_BAR) passed = false;
+        output += `\nThe smoke eval scored ${scored} of ${SMOKE_CASES} answers: inconclusive.\n`;
+        inconclusive = true;
+      } else if (!Number.isFinite(score) || score < SMOKE_BAR) passed = false;
     } catch (error) {
-      passed = false;
-      output += String(/** @type {{ stdout?: string }} */ (error).stdout ?? "");
+      inconclusive = true;
+      output += `The smoke eval didn't finish: inconclusive.\n${String(/** @type {{ stdout?: string }} */ (error).stdout ?? "")}`;
     }
   }
   writeFileSync(logFile, output);
-  return { passed, eval: score, log: logFile };
+  return {
+    passed: passed && !inconclusive,
+    inconclusive,
+    eval: score,
+    log: logFile,
+  };
 }
 
 /**
@@ -913,14 +1005,25 @@ async function merge(state, batch) {
     const pr = entry.pr === undefined ? undefined : byPr.get(entry.pr);
     return pr?.state === "OPEN" ? pr : undefined;
   };
-  // Approvals an interruption left unmerged, still on the head they approved.
-  const approved = Object.values(state.tasks).filter(
-    (entry) =>
-      !entry.mergedAt &&
-      !entry.needsPerson &&
-      entry.approvedHead !== undefined &&
-      openPr(entry)?.headRefOid === entry.approvedHead,
-  );
+  // A review's fix that couldn't start is tried again first.
+  for (const entry of Object.values(state.tasks)) {
+    if (entry.pendingFix !== undefined && !entry.needsPerson && openPr(entry)) {
+      await tryFix(state, entry, entry.pendingFix);
+    }
+  }
+  // Approvals an interruption left unmerged, still on the head they approved
+  // and with CI still passing there; one whose CI failed since goes back
+  // through the queue.
+  const approved = Object.values(state.tasks).filter((entry) => {
+    if (entry.mergedAt || entry.needsPerson || entry.approvedHead === undefined)
+      return false;
+    const pr = openPr(entry);
+    if (pr?.headRefOid !== entry.approvedHead) return false;
+    if (ciState(pr.statusCheckRollup) === "passed") return true;
+    entry.approvedHead = undefined;
+    entry.reviewedHead = undefined;
+    return false;
+  });
   /** @type {Array<[TaskState, string]>} */
   const ciFixes = [];
   const ready = Object.values(state.tasks)
@@ -938,17 +1041,20 @@ async function merge(state, batch) {
       }
       const ci = ciState(pr.statusCheckRollup);
       if (ci === "failed" && pr.headRefOid !== entry.reviewedHead) {
-        entry.reviewedHead = pr.headRefOid;
-        if ((entry.fixes ?? 0) >= 1)
+        if ((entry.fixes ?? 0) >= 1) {
+          entry.reviewedHead = pr.headRefOid;
           entry.needsPerson = `CI failed again on #${entry.pr}`;
-        else ciFixes.push([entry, ciFeedback(entry)]);
+        } else ciFixes.push([entry, ciFeedback(entry)]);
         return false;
       }
       return ci === "passed" && pr.headRefOid !== entry.reviewedHead;
     })
     .slice(0, Math.max(0, batch - approved.length));
+  // The head counts as seen only once its fix has started, so a fix that
+  // can't start is tried again next round.
   for (const [entry, feedback] of ciFixes) {
-    await startFix(state, entry, feedback);
+    const head = openPr(entry)?.headRefOid;
+    if (await tryFix(state, entry, feedback)) entry.reviewedHead = head;
   }
   save(state);
 
@@ -983,7 +1089,7 @@ async function merge(state, batch) {
     else reviewFixes.push([entry, text]);
   });
   for (const [entry, feedback] of reviewFixes) {
-    await startFix(state, entry, feedback);
+    await tryFix(state, entry, feedback);
   }
   save(state);
   if (approved.length === 0) return;
@@ -1087,6 +1193,13 @@ function verifyBatch(state) {
   });
   save(state);
   while (!check.passed && state.pendingBatch.length > 0) {
+    // The batch stays pending, and the next round checks it again.
+    if (check.inconclusive) {
+      console.log(
+        `The batch's check was inconclusive (${check.log}); it runs again next round.`,
+      );
+      return;
+    }
     const id = /** @type {string} */ (state.pendingBatch.at(-1));
     const last = state.tasks[id];
     run("git", [
@@ -1128,6 +1241,13 @@ function verifyBatch(state) {
     }
     if (state.pendingBatch.length === 0) break;
     check = checkBranch(state);
+    if (check.inconclusive) {
+      save(state);
+      console.log(
+        `The check after a revert was inconclusive (${check.log}); it runs again next round.`,
+      );
+      return;
+    }
     state.checks.push({
       at: now(),
       prs: state.pendingBatch.map(
@@ -1225,7 +1345,10 @@ if (base !== -1) state.base = argv[base + 1];
 
 switch (command) {
   case "file":
-    fileIssues(argv[0] ?? "docs/fleet-tasks.md");
+    fileIssues(
+      state,
+      argv[0] && !argv[0].startsWith("--") ? argv[0] : "docs/fleet-tasks.md",
+    );
     break;
   case "dispatch":
     await dispatch(state, flag(argv, "local", 6), flag(argv, "cloud", 12));
