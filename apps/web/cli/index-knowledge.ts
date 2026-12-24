@@ -7,7 +7,17 @@ import { indexKnowledge } from "../src/lib/knowledge";
 // the web app's env file. A search builds the index by itself on first use;
 // this rewrites every document's chunks.
 
+const USAGE = "Usage: pnpm knowledge:index   (takes no arguments)";
+
 async function main(): Promise<void> {
+  const args = process.argv.slice(2);
+  if (args.length === 1 && (args[0] === "--help" || args[0] === "-h")) {
+    console.log(USAGE);
+    return;
+  }
+  if (args.length > 0) {
+    throw new Error(`Unexpected argument: ${args.join(" ")}\n${USAGE}`);
+  }
   const embedder = voyageEmbedder();
   const started = Date.now();
   const report = await indexKnowledge({ embedder, force: true });
