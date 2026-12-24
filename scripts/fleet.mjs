@@ -47,6 +47,8 @@ const CLOUD_TIMEOUT_MINUTES = 90;
 // The smoke eval's bar: it catches an assistant that stopped answering, not
 // drift, which the full eval (Day 19) measures on a prompt change.
 const SMOKE_BAR = 0.5;
+// The golden set's answer cases, each run once in the smoke eval.
+const SMOKE_CASES = 5;
 
 // What a local agent may run without asking. Edits are allowed by
 // --permission-mode acceptEdits; a force push is never allowed.
@@ -207,6 +209,32 @@ function minutesSince(since) {
 /** @param {number} issue */
 function branchOf(issue) {
   return `fleet/${issue}`;
+}
+
+/**
+ * The root checkout the queue merges and checks in: on the base branch, with
+ * nothing uncommitted, and not ahead of the remote, so a check tests only
+ * what was merged and a revert pushes only itself.
+ *
+ * @param {State} state
+ */
+function assertRoot(state) {
+  const current = run("git", ["branch", "--show-current"]).trim();
+  if (current !== state.base) {
+    throw new Error(`The root checkout is on ${current}, not ${state.base}.`);
+  }
+  if (run("git", ["status", "--porcelain"]).trim() !== "") {
+    throw new Error("The root checkout has uncommitted changes.");
+  }
+  run("git", ["fetch", "-q", "origin", state.base]);
+  try {
+    run("git", ["merge-base", "--is-ancestor", "HEAD", `origin/${state.base}`]);
+  } catch {
+    throw new Error(
+      `The root checkout has commits that origin/${state.base} doesn't.`,
+    );
+  }
+  run("git", ["merge", "-q", "--ff-only", `origin/${state.base}`]);
 }
 
 /** @param {State} state */
@@ -402,12 +430,8 @@ async function startLocal(state, id, task) {
  */
 function startCloud(state, id, task) {
   const entry = state.tasks[id];
-  const current = run("git", ["branch", "--show-current"]).trim();
-  if (current !== state.base) {
-    throw new Error(
-      `The root checkout is on ${current}; a cloud session clones the current branch, so switch to ${state.base}.`,
-    );
-  }
+  // A cloud session clones the remote at the current branch.
+  assertRoot(state);
   // claude --cloud wants a terminal, which script provides.
   const output = run(
     "script",
@@ -852,6 +876,13 @@ function checkBranch(state) {
       );
       output += evalOut;
       score = Number(/: mean (\d+(?:\.\d+)?) \(/.exec(evalOut)?.[1]);
+      // The eval leaves failed runs out of its mean, so a run that scored
+      // fewer than all 5 answer cases didn't check them all.
+      const scored = Number(/ over (\d+) answers/.exec(evalOut)?.[1]);
+      if (scored < SMOKE_CASES || evalOut.includes("Failed runs")) {
+        output += `\nThe smoke eval scored ${scored} of ${SMOKE_CASES} answers.\n`;
+        passed = false;
+      }
       if (!Number.isFinite(score) || score < SMOKE_BAR) passed = false;
     } catch (error) {
       passed = false;
@@ -867,6 +898,12 @@ function checkBranch(state) {
  * @param {number} batch
  */
 async function merge(state, batch) {
+  assertRoot(state);
+  // A batch merged before an interruption is checked before another starts.
+  if ((state.pendingBatch ?? []).length > 0) {
+    verifyBatch(state);
+    return;
+  }
   const prs = refresh(state);
   const byPr = new Map([...prs.values()].map((pr) => [pr.number, pr]));
   /** @type {Array<[TaskState, string]>} */
@@ -924,10 +961,12 @@ async function merge(state, batch) {
   }
   save(state);
 
-  /** @type {TaskState[]} */
-  const merged = [];
+  state.pendingBatch = [];
   for (const entry of approved) {
     const pr = String(entry.pr);
+    const id = /** @type {string} */ (
+      Object.keys(state.tasks).find((key) => state.tasks[key] === entry)
+    );
     const message =
       /** @type {{ commits: Array<{ messageHeadline: string, messageBody: string }> }} */ (
         ghJson(["pr", "view", pr, "--json", "commits"])
@@ -939,6 +978,9 @@ async function merge(state, batch) {
         "merge",
         pr,
         "--squash",
+        // Only the commit that passed CI and the review.
+        "--match-head-commit",
+        /** @type {string} */ (entry.reviewedHead),
         "--subject",
         last?.messageHeadline ?? entry.title,
         "--body",
@@ -952,13 +994,32 @@ async function merge(state, batch) {
         mergedAt: view.mergedAt,
         mergeCommit: view.mergeCommit.oid,
       });
-      merged.push(entry);
+      state.pendingBatch.push(id);
       console.log(`merged #${pr} (${entry.title})`);
     } catch (error) {
-      entry.needsPerson = `the merge of #${pr} failed: ${String(error instanceof Error ? error.message : error).slice(0, 200)}`;
+      const head = /** @type {{ headRefOid: string }} */ (
+        ghJson(["pr", "view", pr, "--json", "headRefOid"])
+      ).headRefOid;
+      // A new push since the review: the next round reviews the new head.
+      if (head !== entry.reviewedHead)
+        console.log(`#${pr} moved; it waits for a new review`);
+      else
+        entry.needsPerson = `the merge of #${pr} failed: ${String(error instanceof Error ? error.message : error).slice(0, 200)}`;
     }
     save(state);
   }
+  verifyBatch(state);
+}
+
+/**
+ * Checks the branch after a batch, and while the check fails, reverts the
+ * batch's last merge and checks again. The batch is kept in .fleet.json
+ * until its check passes, so an interrupted check resumes.
+ *
+ * @param {State} state
+ */
+function verifyBatch(state) {
+  const merged = (state.pendingBatch ?? []).map((id) => state.tasks[id]);
   if (merged.length === 0) return;
 
   // One check per batch; while it fails, revert the batch's last merge.
@@ -997,6 +1058,7 @@ async function merge(state, batch) {
       mergedAt: undefined,
       needsPerson: `reverted after the batch check failed (${check.log})`,
     });
+    state.pendingBatch = (state.pendingBatch ?? []).slice(0, -1);
     check = checkBranch(state);
     state.checks.push({
       at: now(),
@@ -1005,6 +1067,8 @@ async function merge(state, batch) {
     });
     save(state);
   }
+  state.pendingBatch = [];
+  save(state);
 }
 
 // ---- report -------------------------------------------------------------
