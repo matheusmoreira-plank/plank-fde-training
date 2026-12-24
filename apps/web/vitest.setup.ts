@@ -1,9 +1,10 @@
 import { fileURLToPath } from "node:url";
 
-// The app reads its files from its own folder (content/, .data/), as next
-// does. The root's `pnpm test` runs these tests from the repository's root,
-// beside scripts/, so each test file starts in this folder. Run from the app,
-// the folder is already right, and the change is skipped, as a worker thread
-// (--pool=threads) can't make it.
+// The app finds its files from process.cwd() (content/, .data/), since next
+// runs it from its own folder and traces those paths for the deploy. The
+// root's `pnpm test` runs these tests from the repository's root, beside
+// scripts/, so the tests report the app's folder as their working one. A
+// worker thread (--pool=threads) can't change folder, but can be told this;
+// the tests' other files resolve from import.meta.
 const APP_DIR = fileURLToPath(new URL(".", import.meta.url)).replace(/\/$/, "");
-if (process.cwd() !== APP_DIR) process.chdir(APP_DIR);
+process.cwd = () => APP_DIR;
