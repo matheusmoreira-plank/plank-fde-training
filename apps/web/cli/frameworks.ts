@@ -35,6 +35,7 @@ const USAGE =
 // The frameworks wired up so far.
 const RUNNERS: Partial<Record<Framework, true>> = { langgraph: true };
 
+// For the flags, read before anything is opened; main throws instead.
 function fail(message: string): never {
   console.error(`Error: ${message}`);
   process.exit(1);
@@ -72,7 +73,7 @@ async function main() {
       ? topics.filter((topic) => topic.id === flags.topic)
       : topics;
   if (chosen.length === 0) {
-    fail(
+    throw new Error(
       `There is no topic "${flags.topic}". The topics are ${topics.map((topic) => topic.id).join(", ")}.`,
     );
   }
@@ -82,18 +83,19 @@ async function main() {
       : FRAMEWORKS.filter((name) => RUNNERS[name]);
   for (const name of frameworks) {
     if (!(FRAMEWORKS as readonly string[]).includes(name)) {
-      fail(`--only is ${FRAMEWORKS.join(", ")}, not "${name}".`);
+      throw new Error(`--only is ${FRAMEWORKS.join(", ")}, not "${name}".`);
     }
-    if (!RUNNERS[name as Framework]) fail(`${name} isn't wired up yet.`);
+    if (!RUNNERS[name as Framework])
+      throw new Error(`${name} isn't wired up yet.`);
   }
   if (flags.thread !== undefined && chosen.length > 1) {
-    fail("--thread names one run, so it needs --topic.");
+    throw new Error("--thread names one run, so it needs --topic.");
   }
   // The run's report is a file named for it, so its name is one a file can
   // hold as it is, well within a file name's 255 bytes, and 2 runs never
   // share a file, even where a file's name ignores case, as on macOS.
   if (flags.thread !== undefined && !/^[a-z0-9_-]{1,64}$/.test(flags.thread)) {
-    fail(
+    throw new Error(
       `--thread is up to 64 lowercase letters, digits, - and _, not "${flags.thread}".`,
     );
   }
@@ -104,7 +106,7 @@ async function main() {
   // continues nothing, and its report would replace another run's.
   if (flags.thread !== undefined && !durable) {
     await close();
-    fail(
+    throw new Error(
       "--thread continues a run from Postgres's checkpoints, and DATABASE_URL isn't a Postgres address. Leave --thread out to start a new run.",
     );
   }
@@ -181,7 +183,7 @@ async function main() {
         return result;
       }
       default:
-        return fail(`${framework} isn't wired up yet.`);
+        throw new Error(`${framework} isn't wired up yet.`);
     }
   }
 }
@@ -206,8 +208,13 @@ async function keep(result: ResearchResult, runId: string): Promise<void> {
   );
 }
 
+// An error ends the run here, after the database is closed: a check that
+// fails throws rather than exiting.
 main()
-  .catch((error) =>
-    fail(error instanceof Error ? error.message : String(error)),
-  )
+  .catch((error: unknown) => {
+    console.error(
+      `Error: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    process.exitCode = 1;
+  })
   .finally(() => closeDatabase());
