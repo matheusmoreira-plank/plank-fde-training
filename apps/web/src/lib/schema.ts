@@ -186,4 +186,17 @@ export const schema: readonly string[] = [
   )`,
   `create index if not exists traces_newest_first
     on traces (time desc, seq desc)`,
+  // The prompts' versions (src/lib/prompts.ts): each name, such as
+  // workbot/system, has numbered versions, and each version a share of the
+  // traffic. The live shares add up to 100, and a new version starts at 0.
+  `create table if not exists prompts (
+    id uuid primary key default gen_random_uuid(),
+    name text not null check (length(name) between 1 and 100),
+    version integer not null check (version >= 1),
+    text text not null check (length(text) between 1 and 20000),
+    note text not null default '' check (length(note) <= 500),
+    share integer not null default 0 check (share between 0 and 100),
+    created_at timestamptz not null default now(),
+    unique (name, version)
+  )`,
 ];
