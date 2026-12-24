@@ -103,7 +103,8 @@ reads the Postgres in `DATABASE_URL` through a read-only connection
 both from `apps/web/.env.local`. `docs/backlog.md` holds the tickets
 with their acceptance criteria, and `docs/architecture.md` describes the
 system as built: what runs, where the state lives, which model does what, and
-what has no fallback. Folder-level `CLAUDE.md` files hold the
+what has no fallback. `docs/design/` holds designs for other companies' systems,
+built from WorkBot's parts, such as Brief C's sales intelligence tool. Folder-level `CLAUDE.md` files hold the
 rules for one folder, and Claude Code loads each one only when it works
 there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
 `apps/web/content/knowledge/CLAUDE.md` for the knowledge base.
