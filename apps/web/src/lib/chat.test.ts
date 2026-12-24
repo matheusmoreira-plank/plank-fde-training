@@ -149,9 +149,15 @@ describe("streamChat", () => {
     });
     expect(chunks[7]).toMatchObject({ delta: "It's **7,006,652**." });
 
-    // The model gets WorkBot's system prompt, and the result comes back to it.
+    // The model gets WorkBot's system prompt, alone and marked for
+    // Anthropic's cache, and the result comes back to it.
     const [first, second] = model.doStreamCalls;
-    expect(first.prompt[0]).toEqual({ role: "system", content: SYSTEM_PROMPT });
+    expect(first.prompt[0]).toEqual({
+      role: "system",
+      content: SYSTEM_PROMPT,
+      providerOptions: { anthropic: { cacheControl: { type: "ephemeral" } } },
+    });
+    expect(first.prompt[1].role).not.toBe("system");
     expect(second.prompt.at(-1)).toMatchObject({
       role: "tool",
       content: [
@@ -479,13 +485,15 @@ describe("memory", () => {
 
     await reply({ model, smallModel: extractor([]), visitor });
 
-    const system = model.doStreamCalls[0].prompt.find(
-      (message) => message.role === "system",
-    );
-    expect(system?.content).toContain(SYSTEM_PROMPT);
-    expect(system?.content).toContain(
+    // The memories follow in a second system message, after the cached
+    // prompt, so they don't change its prefix.
+    const [prompt, memory] = model.doStreamCalls[0].prompt;
+    expect(prompt).toMatchObject({ role: "system", content: SYSTEM_PROMPT });
+    expect(memory.role).toBe("system");
+    expect(memory.content).toContain(
       "What you remember about the person from earlier conversations:\n- The person wants short answers.",
     );
+    expect(memory).not.toHaveProperty("providerOptions.anthropic");
   });
 
   test("after the reply, extracts the exchange's facts and stores them", async () => {
@@ -600,7 +608,12 @@ describe("long conversations", () => {
   function sent(model: MockLanguageModelV4) {
     const { prompt } = model.doStreamCalls[0];
     return {
-      system: prompt.find((message) => message.role === "system")?.content,
+      // The system messages' text, the prompt's and the notes', together.
+      system: prompt
+        .flatMap((message) =>
+          message.role === "system" ? [message.content] : [],
+        )
+        .join("\n\n"),
       texts: prompt
         .filter((message) => message.role !== "system")
         .map((message) => JSON.stringify(message.content)),

@@ -7,6 +7,7 @@ import {
   type LanguageModel,
   type ModelMessage,
   safeValidateUIMessages,
+  type SystemModelMessage,
   streamText,
   tool,
   type ToolSet,
@@ -30,6 +31,8 @@ import {
   remember,
 } from "@/lib/memory";
 import type { Memory } from "@/lib/memory-model";
+import { SYSTEM_PROMPT_NAME } from "@/lib/prompt-model";
+import { type LivePrompt, promptOf } from "@/lib/prompts";
 import { MAX_ROUNDS, type ProviderName, providers } from "@/lib/providers";
 import { SYSTEM_PROMPT } from "@/lib/system-prompt";
 import { runTool, type Tool } from "@/lib/tool";
@@ -209,7 +212,31 @@ export type ChatOptions = {
   // Who is asking (src/lib/visitor.ts). Without one, WorkBot reads no
   // memories and keeps none.
   visitor?: string;
+  // The system prompt's text, the version chatPrompt picked; the code's
+  // without one.
+  system?: string;
 };
+
+// The system prompt's version for the tenant (src/lib/prompts.ts), seeded
+// from the code on first use. When the prompts can't be read, the chat goes
+// on with the code's own, named workbot/system@code in the traces.
+export async function chatPrompt(tenant: string): Promise<LivePrompt> {
+  try {
+    return await promptOf(SYSTEM_PROMPT_NAME, tenant, SYSTEM_PROMPT);
+  } catch (error) {
+    console.error("WorkBot couldn't read the system prompt's versions:", error);
+    return {
+      name: SYSTEM_PROMPT_NAME,
+      version: 0,
+      text: SYSTEM_PROMPT,
+      label: `${SYSTEM_PROMPT_NAME}@code`,
+    };
+  }
+}
+
+// Anthropic's cache breakpoint. The cached prefix runs from the tool
+// definitions through the block it marks.
+const CACHED = { anthropic: { cacheControl: { type: "ephemeral" } } } as const;
 
 export type ChatResult =
   | { ok: true; response: Response }
@@ -304,13 +331,24 @@ export async function streamChat(
       `Fitted the history to its budget: ${kept.length} messages sent, ${dropped.length} ${summary ? "summarized" : "left out"}.`,
     );
   }
-  const instructions = [
-    SYSTEM_PROMPT,
-    memoryNote(memories),
-    summary ? summaryNote(summary) : "",
-  ]
+  // The system prompt goes first, alone, marked for Anthropic's prompt
+  // cache: with the tools before it, it is the same on every call of a
+  // version, so later calls read it from the cache at a fraction of the
+  // input price. The memories and the summary change from one conversation
+  // to the next, so they follow in a second system message, after the
+  // breakpoint, and only when there is something to say: the API rejects an
+  // empty text block.
+  const context = [memoryNote(memories), summary ? summaryNote(summary) : ""]
     .filter(Boolean)
     .join("\n\n");
+  const instructions: SystemModelMessage[] = [
+    {
+      role: "system",
+      content: options.system ?? SYSTEM_PROMPT,
+      providerOptions: CACHED,
+    },
+    ...(context ? [{ role: "system" as const, content: context }] : []),
+  ];
 
   const result = streamText({
     model,

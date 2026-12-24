@@ -117,8 +117,9 @@ there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
   Components import the request model from `src/lib/request-model.ts`, a
   report's from `src/lib/report-model.ts`, a recording's from
   `src/lib/recording-model.ts`, a document's from `src/lib/document-model.ts`,
-  the inbox's and outbox's from `src/lib/inbox-model.ts` and a trace's from
-  `src/lib/trace-model.ts`. Postgres keeps a
+  the inbox's and outbox's from `src/lib/inbox-model.ts`, a trace's from
+  `src/lib/trace-model.ts` and a prompt version's from
+  `src/lib/prompt-model.ts`. Postgres keeps a
   jsonb object's keys in its own order, so a page that shows a stored record
   takes the order from its schema. `db.ts` has no transactions, so writes that
   belong together go in one statement, with data-modifying CTEs.
@@ -156,7 +157,15 @@ there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
   with its subagents, guardrails as hooks, and the knowledge tools served over
   an in-process MCP server. Prices live on each provider's model list and
   nowhere else, and WorkBot's system prompt lives in `src/lib/system-prompt.ts`,
-  as prose with no logic around it. The page builder's instructions are the
+  as prose with no logic around it. That text is version 1: the chat reads the
+  prompt from the `prompts` table (`src/lib/prompts.ts`), which seeds it on
+  first use and keeps later versions with a share of the traffic each. A
+  tenant's bucket, the FNV-1a hash of its name modulo 100, picks its version
+  (`promptOf`), so a visitor keeps the same one. The chat sends it as the first
+  system message, marked for Anthropic's prompt cache, and the memories and
+  summary as a second one, only when there is something in it. A new version
+  starts with no traffic; `/admin/prompts` adds versions and saves the split,
+  and 100 to the old version rolls back. The page builder's instructions are the
   catalog's own prompt (`src/lib/catalog.ts`) followed by the rules in
   `src/lib/generate.ts`.
 - **Every model call is traced.** `chatModel()` returns a model wrapped by
@@ -165,7 +174,8 @@ there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
   prompt version, the model, its tokens with the cached ones, its dollars from
   the price lists, its time and its error. A route, action or workflow step
   that calls a model wraps the call in `withTrace({ tenant, name })`: the
-  chat's visitor (or `anonymous`), `api` for the other routes, `admin` for the
+  chat's visitor (or `anonymous`), with the prompt version as
+  `workbot/system@2`, `api` for the other routes, `admin` for the
   requests' actions, `workflow` for a step, `terminal` for `pnpm chat`, whose
   `Session` traces its provider calls itself. A call outside any `withTrace`
   isn't recorded, so the terminal programs that read one file open no

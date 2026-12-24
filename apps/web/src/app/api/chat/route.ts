@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { streamChat } from "@/lib/chat";
+import { chatPrompt, streamChat } from "@/lib/chat";
 import { TENANTS } from "@/lib/trace-model";
 import { withTrace } from "@/lib/tracing";
 import { visitorId } from "@/lib/visitor";
@@ -38,17 +38,18 @@ export async function POST(request: Request) {
   // Closing the page aborts the request, which stops the model too.
   // A request without the visitor cookie, such as a curl, gets no memory,
   // and its model calls are charged to anonymous.
+  // The system prompt's version comes from the tenant's bucket, so the same
+  // visitor gets the same one, and the traces name it.
   const visitor = await visitorId();
+  const tenant = visitor ?? TENANTS.anonymous;
+  const prompt = await chatPrompt(tenant);
   const result = await withTrace(
-    {
-      tenant: visitor ?? TENANTS.anonymous,
-      name: "chat",
-      prompt: "workbot/system",
-    },
+    { tenant, name: "chat", prompt: prompt.label },
     () =>
       streamChat(parsed.data.messages, {
         abortSignal: request.signal,
         visitor,
+        system: prompt.text,
       }),
   );
   if (!result.ok) return error(result.status, result.error);
