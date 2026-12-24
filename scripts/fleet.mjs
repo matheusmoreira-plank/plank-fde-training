@@ -879,7 +879,9 @@ function checkBranch(state) {
       // The eval leaves failed runs out of its mean, so a run that scored
       // fewer than all 5 answer cases didn't check them all.
       const scored = Number(/ over (\d+) answers/.exec(evalOut)?.[1]);
-      if (scored < SMOKE_CASES || evalOut.includes("Failed runs")) {
+      // It always prints "Failed runs: n", 0 included.
+      const failedRuns = Number(/Failed runs: (\d+)/.exec(evalOut)?.[1] ?? 0);
+      if (!(scored >= SMOKE_CASES) || failedRuns > 0) {
         output += `\nThe smoke eval scored ${scored} of ${SMOKE_CASES} answers.\n`;
         passed = false;
       }
