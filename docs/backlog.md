@@ -92,10 +92,10 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-81 | The architecture document              | M    |        | 20  | Done   |
 | WB-82 | A design for a startup brief           | M    |        | 20  | Done   |
 | WB-83 | The feature proposal and the pitch     | S    |        | 20  | Done   |
-| WB-84 | One agent policy and the company brain | M    |        | 21  | Todo   |
-| WB-85 | Issue and pull request templates       | S    |        | 21  | Todo   |
-| WB-86 | A test for the 3 CLIs' configurations  | S    |        | 21  | Todo   |
-| WB-87 | The agentic development guide          | S    |        | 21  | Todo   |
+| WB-84 | One agent policy and the company brain | M    |        | 21  | Done   |
+| WB-85 | Issue and pull request templates       | S    |        | 21  | Done   |
+| WB-86 | A test for the 3 CLIs' configurations  | S    |        | 21  | Done   |
+| WB-87 | The agentic development guide          | S    |        | 21  | Done   |
 
 ## Acceptance criteria
 
