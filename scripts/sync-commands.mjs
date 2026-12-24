@@ -6,6 +6,7 @@
 // scripts/agent-config.test.ts fails until the files match.
 import { execFileSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -20,6 +21,10 @@ export const SKILLS_DIR = path.join(ROOT, ".claude", "skills");
 export const AGENTS_DIR = path.join(ROOT, ".claude", "agents");
 export const COMMANDS_DIR = path.join(ROOT, ".opencode", "commands");
 export const OPENCODE_AGENTS_DIR = path.join(ROOT, ".opencode", "agents");
+
+// The first line of every file this script writes, after the front matter's
+// opening. Only files that carry it are this script's to replace or remove.
+export const MARKER = "# Written by scripts/sync-commands.mjs";
 
 /**
  * A Markdown file's front matter fields, one line each, and its body.
@@ -66,7 +71,7 @@ export function commandFor(name, skill) {
   const { field, body } = parse(source, skill);
   return [
     "---",
-    `# Written by scripts/sync-commands.mjs from ${source}.`,
+    `${MARKER} from ${source}.`,
     "# Edit the skill, then run pnpm sync:commands.",
     `description: ${required(source, field("description"))}`,
     "---",
@@ -94,7 +99,7 @@ export function agentFor(name, agent) {
     !tools.includes("Write");
   return [
     "---",
-    `# Written by scripts/sync-commands.mjs from ${source}.`,
+    `${MARKER} from ${source}.`,
     "# Edit the agent, then run pnpm sync:commands.",
     `description: ${required(source, field("description"))}`,
     "mode: subagent",
@@ -164,15 +169,45 @@ export function agents() {
 }
 
 /**
- * Rewrites a folder with these files, so a removed source loses its file too.
+ * The files in a folder that this script wrote, by name.
+ *
+ * @param {string} dir
+ * @returns {string[]}
+ */
+export function generatedFiles(dir) {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true })
+    .filter(
+      (entry) =>
+        entry.isFile() &&
+        readFileSync(path.join(dir, entry.name), "utf8").includes(MARKER),
+    )
+    .map((entry) => entry.name)
+    .sort();
+}
+
+/**
+ * Writes these files into a folder, and removes the ones this script wrote
+ * before that no source makes now. A file without the marker is a person's
+ * own: it stays, and the script stops rather than write over it.
  *
  * @param {string} dir
  * @param {Map<string, string>} files
  * @returns {string[]}
  */
 function rewrite(dir, files) {
-  rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
+  const generated = new Set(generatedFiles(dir));
+  for (const file of files.keys()) {
+    if (existsSync(path.join(dir, file)) && !generated.has(file)) {
+      throw new Error(
+        `${path.relative(ROOT, path.join(dir, file))} is not one this script wrote; rename it or remove it first.`,
+      );
+    }
+  }
+  for (const file of generated) {
+    if (!files.has(file)) rmSync(path.join(dir, file));
+  }
   for (const [file, text] of files) writeFileSync(path.join(dir, file), text);
   return [...files.keys()];
 }

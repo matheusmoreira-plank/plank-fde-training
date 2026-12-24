@@ -2,7 +2,6 @@ import { execFileSync } from "node:child_process";
 import {
   existsSync,
   lstatSync,
-  readdirSync,
   readFileSync,
   readlinkSync,
   realpathSync,
@@ -18,6 +17,7 @@ import {
   SKILLS_DIR,
   agents,
   commands,
+  generatedFiles,
 } from "./sync-commands.mjs";
 
 // The 3 CLIs read their own files, so a server, an instruction file, a skill or
@@ -162,8 +162,7 @@ describe("OpenCode's commands", () => {
   const expected = commands();
 
   it("are one per skill", () => {
-    const files = readdirSync(COMMANDS_DIR).sort();
-    expect(files).toEqual([...expected.keys()].sort());
+    expect(generatedFiles(COMMANDS_DIR)).toEqual([...expected.keys()].sort());
   });
 
   it("each equal what scripts/sync-commands.mjs writes", () => {
@@ -190,7 +189,7 @@ describe("OpenCode's agents", () => {
   });
 
   it("are one per shared agent, each equal to what the script writes", () => {
-    expect(readdirSync(OPENCODE_AGENTS_DIR).sort()).toEqual(
+    expect(generatedFiles(OPENCODE_AGENTS_DIR)).toEqual(
       [...expected.keys()].sort(),
     );
     for (const [file, text] of expected) {
