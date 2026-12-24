@@ -18,6 +18,15 @@ function setup() {
 }
 
 describe("the research tools", () => {
+  test("turn the web search and embeddings off when given as undefined", () => {
+    const tools = researchTools(new Notebook(), {
+      braveKey: undefined,
+      embedder: undefined,
+    });
+    const search = tools.find((entry) => entry.name === "web_search");
+    expect(search?.description).toContain("knowledge base");
+  });
+
   test("search the knowledge base without a key, giving addresses read_url reads", async () => {
     const { call } = setup();
     const search = await call("web_search", {

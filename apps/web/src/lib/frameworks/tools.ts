@@ -44,7 +44,8 @@ export class Notebook {
 
 export type ResearchToolsOptions = {
   // With a Brave Search key, web_search searches the web; without one, it
-  // searches WorkBot's knowledge base.
+  // searches WorkBot's knowledge base. Each falls back to the configured
+  // key when left out, and is off when given as undefined.
   braveKey?: string;
   embedder?: Embedder;
 };
@@ -59,11 +60,16 @@ function cut(text: string): string {
 
 export function researchTools(
   notebook: Notebook,
-  {
-    braveKey = config.braveSearchKey,
-    embedder = voyageEmbedder(),
-  }: ResearchToolsOptions = {},
+  options: ResearchToolsOptions = {},
 ): Tool[] {
+  // An option given as undefined turns that service off, as the offline
+  // tests need; only an option left out falls back to the configured one.
+  const braveKey = Object.hasOwn(options, "braveKey")
+    ? options.braveKey
+    : config.braveSearchKey;
+  const embedder = Object.hasOwn(options, "embedder")
+    ? options.embedder
+    : voyageEmbedder();
   return [
     tool({
       name: "web_search",
