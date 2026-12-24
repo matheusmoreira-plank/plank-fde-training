@@ -196,6 +196,65 @@ describe("the LangGraph research agent", () => {
     expect(result.report).toBe(REPORT);
   });
 
+  test("keeps a thread open when write_report refuses the report", async () => {
+    const script = [
+      step("Search for the refund approval limits."),
+      step("", ["save_finding", FINDING]),
+      step("The findings answer the question."),
+      // Past write_report's 8,000 characters.
+      step("", ["write_report", { report: "x".repeat(8_001) }]),
+      step("", ["write_report", { report: REPORT }]),
+    ];
+    let call = 0;
+    const model = new MockLanguageModelV4({
+      modelId: "claude-haiku-5-5",
+      doGenerate: async () => script[call++],
+    });
+    const checkpointer = new MemorySaver();
+    const options = {
+      model,
+      checkpointer,
+      tools,
+      topic: "refunds",
+      question: "Who can approve a customer refund?",
+      threadId: "thread-7",
+    };
+    await expect(runLangGraph(options)).rejects.toThrow(
+      "The report wasn't written",
+    );
+    const graph = researchGraph({ model, checkpointer, tools });
+    const saved = await graph.getState({
+      configurable: { thread_id: "thread-7" },
+    });
+    expect(saved.next).toEqual(["write"]);
+    expect(saved.values.done).toBeUndefined();
+
+    // Started again, the thread writes the report again.
+    const result = await runLangGraph(options);
+    expect(result.thread).toBe("resumed");
+    expect(model.doGenerateCalls).toHaveLength(5);
+    expect(result.report).toBe(REPORT);
+  });
+
+  test("ends without a report, or a call for one, when nothing was found", async () => {
+    const model = new MockLanguageModelV4({
+      modelId: "claude-haiku-5-5",
+      doGenerate: async () => step("Nothing to search for."),
+    });
+    const result = await runLangGraph({
+      model,
+      checkpointer: new MemorySaver(),
+      tools,
+      topic: "refunds",
+      question: "Who can approve a customer refund?",
+      threadId: "thread-8",
+    });
+    // The plan and one research turn: write had no finding to report.
+    expect(model.doGenerateCalls).toHaveLength(2);
+    expect(result.report).toBeUndefined();
+    expect(result.findings).toEqual([]);
+  });
+
   test("saves each checkpoint before the next node starts", async () => {
     const { model, calls } = scriptedModel();
     // The checkpoints: the input, the start, the plan, then the first

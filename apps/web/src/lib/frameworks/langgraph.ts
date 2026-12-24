@@ -234,14 +234,18 @@ export function researchGraph({
   }
 
   // The report, with only write_report bound and the model made to call it.
+  // With no finding there is nothing to report, so the run ends without a
+  // call. A report write_report refuses ends the run with its error before
+  // done is set, so the thread, started again, writes it again.
   async function write(state: State): Promise<Partial<State>> {
+    if (state.findings.length === 0) return { done: true };
     const notebook = notebookOf(state);
     const writeReport = toolsFor(notebook).filter(
       (entry) => entry.name === "write_report",
     );
     const ask: ModelMessage = {
       role: "user",
-      content: `Write the report now with write_report, from these findings only:\n${state.findings.map((finding, index) => `${index + 1}. ${finding.text} [${finding.source}]`).join("\n") || "(none)"}`,
+      content: `Write the report now with write_report, from these findings only:\n${state.findings.map((finding, index) => `${index + 1}. ${finding.text} [${finding.source}]`).join("\n")}`,
     };
     const result = await generateText({
       model,
@@ -253,14 +257,20 @@ export function researchGraph({
       maxRetries: MAX_RETRIES,
     });
     const call = result.toolCalls[0];
-    if (call !== undefined) {
-      await runTool(writeReport, call.toolName, call.input);
+    const ran =
+      call === undefined
+        ? undefined
+        : await runTool(writeReport, call.toolName, call.input);
+    if (ran === undefined || ran.failed) {
+      throw new Error(
+        `The report wasn't written: ${ran?.result ?? "the model called no tool."}`,
+      );
     }
     return {
       messages: [ask],
       report: notebook.report,
       done: true,
-      toolCalls: call === undefined ? 0 : 1,
+      toolCalls: 1,
       steps: 1,
       ...spend(result, modelId),
     };
