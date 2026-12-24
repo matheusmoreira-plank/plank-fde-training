@@ -402,6 +402,34 @@ describe("the LangGraph research agent", () => {
     expect(saved.next).toEqual(["research"]);
   });
 
+  test("writes nothing to a thread once its hold is lost", async () => {
+    const { model } = scriptedModel();
+    const checkpointer = new MemorySaver();
+    const options = {
+      model,
+      checkpointer,
+      tools,
+      topic: "refunds",
+      question: "Who can approve a customer refund?",
+      threadId: "thread-14",
+    };
+    await expect(runLangGraph(options)).rejects.toThrow("killed");
+    const graph = researchGraph({ model, checkpointer, tools });
+    const config = { configurable: { thread_id: "thread-14" } };
+    const steps = (await graph.getState(config)).values.steps;
+
+    const lost = new AbortController();
+    lost.abort(new Error("The lock was lost."));
+    await expect(
+      runLangGraph({
+        ...options,
+        hold: async () => ({ release: async () => {}, lost: lost.signal }),
+      }),
+    ).rejects.toThrow("The lock was lost.");
+    // The resume's count of the cut-off call wasn't written.
+    expect((await graph.getState(config)).values.steps).toBe(steps);
+  });
+
   test("refuses to continue a thread on another question", async () => {
     const { model } = scriptedModel();
     const checkpointer = new MemorySaver();

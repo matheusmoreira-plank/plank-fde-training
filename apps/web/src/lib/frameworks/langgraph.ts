@@ -600,8 +600,10 @@ async function runThread(
   // gives way to the report at the limit.
   const cutOff = snapshot.next.find((node) => node in ENTERED_FROM);
   if (thread === "resumed" && cutOff !== undefined) {
+    // Never written once the hold is lost: another run may hold the thread.
+    signal.throwIfAborted();
     await graph.updateState(
-      { configurable: runConfig.configurable },
+      { configurable: runConfig.configurable, signal },
       { steps: 1 },
       ENTERED_FROM[cutOff],
     );
