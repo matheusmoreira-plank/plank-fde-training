@@ -372,6 +372,52 @@ export const holdInProcess: Hold = async (threadId) => {
   };
 };
 
+// A lock across processes: a transaction's advisory lock, on a connection
+// of its own, kept open until the release. A pooler in transaction mode,
+// such as Neon's, keeps one session for a transaction, where it wouldn't
+// for a session's lock, and a killed process's transaction ends, lock and
+// all, with its connection. Without wait, it gives back undefined while
+// another process holds the key.
+async function lockOn(
+  pool: pg.Pool,
+  key: string,
+  { wait }: { wait: boolean },
+): Promise<(() => Promise<void>) | undefined> {
+  const client = await pool.connect();
+  try {
+    await client.query("begin");
+    if (wait) {
+      await client.query(
+        "select pg_advisory_xact_lock(hashtextextended($1, 0))",
+        [key],
+      );
+    } else {
+      const { rows } = await client.query<{ held: boolean }>(
+        "select pg_try_advisory_xact_lock(hashtextextended($1, 0)) as held",
+        [key],
+      );
+      if (rows[0]?.held !== true) {
+        await client.query("rollback");
+        client.release();
+        return undefined;
+      }
+    }
+  } catch (error) {
+    // Its state unknown, the connection is closed rather than reused.
+    client.release(true);
+    throw error;
+  }
+  return async () => {
+    try {
+      await client.query("rollback");
+      client.release();
+    } catch (error) {
+      client.release(true);
+      throw error;
+    }
+  };
+}
+
 // A checkpointer that outlives the process (durable): Postgres's, in a
 // schema of its own, when DATABASE_URL is a Postgres address, and memory's
 // otherwise, as in the tests, whose threads end with the process. The
@@ -388,32 +434,13 @@ export async function openCheckpointer(
     const pool = new pg.Pool({ connectionString: databaseUrl });
     const saver = new PostgresSaver(pool, undefined, { schema: "langgraph" });
     await saver.setup();
-    // A thread is held by a session lock on a connection of its own, so 2
-    // processes never run it at once, and a killed one's lock ends with its
-    // connection.
+    // A thread is held for its run, so 2 processes never run it at once.
     const hold: Hold = async (threadId) => {
-      const client = await pool.connect();
-      const key = `langgraph:${threadId}`;
-      try {
-        const { rows } = await client.query<{ held: boolean }>(
-          "select pg_try_advisory_lock(hashtextextended($1, 0)) as held",
-          [key],
-        );
-        if (rows[0]?.held !== true) throw alreadyRunning(threadId);
-      } catch (error) {
-        client.release();
-        throw error;
-      }
-      return async () => {
-        try {
-          await client.query(
-            "select pg_advisory_unlock(hashtextextended($1, 0))",
-            [key],
-          );
-        } finally {
-          client.release();
-        }
-      };
+      const release = await lockOn(pool, `langgraph:${threadId}`, {
+        wait: false,
+      });
+      if (release === undefined) throw alreadyRunning(threadId);
+      return release;
     };
     return {
       checkpointer: saver,
