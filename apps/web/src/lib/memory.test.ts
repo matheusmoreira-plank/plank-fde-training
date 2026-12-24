@@ -224,4 +224,17 @@ describe("extractMemories", () => {
       ).map((entry) => entry.text),
     ).toEqual(["One.", "Two.", "Three."]);
   });
+
+  test("keeps a repeated fact once, the first copy, before keeping 3", async () => {
+    const model = extractor([
+      { kind: "entity", text: "A" },
+      { kind: "entity", text: "A" },
+      { kind: "entity", text: "B" },
+      { kind: "entity", text: "C" },
+    ]);
+
+    expect(
+      (await extractMemories(model, exchange, [])).map((entry) => entry.text),
+    ).toEqual(["A", "B", "C"]);
+  });
 });
