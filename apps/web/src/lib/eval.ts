@@ -40,14 +40,15 @@ export const goldenSet = z.array(goldenCase).min(1);
 export const EVAL_STEPS = 6;
 
 // Answers the case as the chat would, on the prompt version under test, with
-// the chat's tools.
+// the chat's tools. The reply is the text of every step, as the chat shows
+// it: a model can write before it calls a tool, and that counts too.
 export async function answer(
   golden: Golden,
   prompt: string,
   model: LanguageModel,
   tools: ToolSet = chatTools(),
 ): Promise<string> {
-  const { text } = await generateText({
+  const { steps } = await generateText({
     model,
     instructions: [promptMessage(prompt)],
     prompt: golden.question,
@@ -56,7 +57,10 @@ export async function answer(
     prepareStep: ({ stepNumber }) =>
       stepNumber === EVAL_STEPS - 1 ? { toolChoice: "none" } : {},
   });
-  return text;
+  return steps
+    .map((step) => step.text.trim())
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 export type Verdict = {

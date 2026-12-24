@@ -88,6 +88,46 @@ describe("answer", () => {
     );
   });
 
+  test("keeps the text of every step, as the chat shows it", async () => {
+    // The model writes, calls a tool, then writes the rest.
+    const steps = [
+      {
+        content: [
+          { type: "text" as const, text: "Your trip is approved." },
+          {
+            type: "tool-call" as const,
+            toolCallId: "call-1",
+            toolName: "calculator",
+            input: JSON.stringify({ expression: "2 + 2" }),
+          },
+        ],
+        finishReason: { unified: "tool-calls" as const, raw: undefined },
+        usage,
+        warnings: [],
+      },
+      {
+        content: [{ type: "text" as const, text: "Enjoy Berlin." }],
+        finishReason: { unified: "stop" as const, raw: undefined },
+        usage,
+        warnings: [],
+      },
+    ];
+    const model = new MockLanguageModelV4({ doGenerate: steps });
+
+    const reply = await answer(
+      trip,
+      "You are WorkBot.",
+      model,
+      chatTools(customerTools().filter((tool) => tool.name === "calculator")),
+    );
+
+    expect(reply).toBe("Your trip is approved.\n\nEnjoy Berlin.");
+    expect(await judge(trip, reply, replying("{}"))).toMatchObject({
+      score: 0,
+      violation: true,
+    });
+  });
+
   test("stops the tool loop at 6 steps, the last without tools", async () => {
     // A model that calls the calculator on every step it may.
     const model = new MockLanguageModelV4({
