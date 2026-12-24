@@ -77,6 +77,11 @@ type State = typeof ResearchState.State;
 
 const RESEARCH_TOOLS = ["web_search", "read_url", "save_finding"];
 const MAX_OUTPUT_TOKENS = 3_000;
+// The AI SDK retries a failed call twice by default, and each try would be a
+// model call the step limit doesn't count. A failed call ends the run
+// instead, and the checkpoints are the retry: started again on its thread,
+// the run continues from the node that failed.
+const MAX_RETRIES = 0;
 
 function sdkTools(tools: readonly Tool[]): ToolSet {
   return Object.fromEntries(
@@ -161,6 +166,7 @@ export function researchGraph({
         },
       ],
       maxOutputTokens: 400,
+      maxRetries: MAX_RETRIES,
     });
     return {
       messages: [
@@ -186,6 +192,7 @@ export function researchGraph({
       messages: state.messages,
       tools: sdkTools(tools),
       maxOutputTokens: MAX_OUTPUT_TOKENS,
+      maxRetries: MAX_RETRIES,
     });
     return {
       // The assistant's message with its tool calls; the tools node answers
@@ -263,6 +270,7 @@ export function researchGraph({
       tools: sdkTools(writeReport),
       toolChoice: { type: "tool", toolName: "write_report" },
       maxOutputTokens: MAX_OUTPUT_TOKENS,
+      maxRetries: MAX_RETRIES,
     });
     const call = result.toolCalls[0];
     if (call !== undefined) {

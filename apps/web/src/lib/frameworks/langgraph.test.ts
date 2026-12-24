@@ -1,4 +1,5 @@
 import { MemorySaver } from "@langchain/langgraph";
+import { APICallError } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, test } from "vitest";
 import {
@@ -261,6 +262,33 @@ describe("the LangGraph research agent", () => {
     expect(result.toolCalls).toBe(18);
     // No finding was saved, so write_report refuses, and there is no report.
     expect(result.report).toBeUndefined();
+  });
+
+  test("doesn't retry a failed call past the step limit's count", async () => {
+    const model = new MockLanguageModelV4({
+      modelId: "claude-haiku-5-5",
+      doGenerate: async () => {
+        throw new APICallError({
+          message: "Overloaded",
+          url: "https://api.anthropic.com/v1/messages",
+          requestBodyValues: {},
+          statusCode: 529,
+          isRetryable: true,
+        });
+      },
+    });
+    await expect(
+      runLangGraph({
+        model,
+        checkpointer: new MemorySaver(),
+        tools,
+        topic: "refunds",
+        question: "Who can approve a customer refund?",
+        threadId: "thread-6",
+      }),
+    ).rejects.toThrow("Overloaded");
+    // One try: started again, the run continues from its checkpoint.
+    expect(model.doGenerateCalls).toHaveLength(1);
   });
 
   test("keeps checkpoints in memory without a Postgres address", async () => {
