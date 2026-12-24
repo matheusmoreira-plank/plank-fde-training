@@ -145,7 +145,7 @@ export function unsourcedFacts(text: string): string[] {
   return text
     .split("\n")
     .map((line) => line.trim())
-    .filter((line) => /^[-*•]\s+/.test(line))
+    .filter((line) => /^([-*•]|\d+[.)])\s+/.test(line))
     .filter((line) => !/\[[^\]]+\]\s*\.?$/.test(line));
 }
 
