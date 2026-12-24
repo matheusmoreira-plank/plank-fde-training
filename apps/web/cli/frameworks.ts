@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -125,7 +126,12 @@ async function main() {
       for (const topic of chosen) {
         // The run's name, which LangGraph's thread takes too: each run keeps
         // its own report, and a run continued on its thread writes the same.
-        const runId = flags.thread ?? `${topic.id}-${Date.now()}`;
+        // A new one is the topic, the time and 6 random hex digits, so 2
+        // processes starting a topic in the same millisecond name 2 runs, in
+        // at most 61 characters.
+        const runId =
+          flags.thread ??
+          `${topic.id}-${Date.now()}-${randomBytes(3).toString("hex")}`;
         const result = await withTrace(
           { tenant: TENANTS.terminal, name: `frameworks/${framework}` },
           () => run(framework, topic, runId),
