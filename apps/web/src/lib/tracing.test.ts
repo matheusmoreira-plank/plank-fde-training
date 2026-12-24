@@ -435,6 +435,22 @@ describe("traceSummary", () => {
     });
   });
 
+  test("orders the prompts by name, then by version number", async () => {
+    await seed("visitor-1", 100, { prompt: "workbot/system@10" });
+    await seed("visitor-1", 100, { prompt: "workbot/system@2" });
+    await seed("visitor-1", 100, { prompt: "workbot/system@code" });
+    await seed("visitor-1", 100, { prompt: "workbot/other@3" });
+
+    const { byPrompt } = await traceSummary(24);
+
+    expect(byPrompt.map((p) => p.prompt)).toEqual([
+      "workbot/other@3",
+      "workbot/system@2",
+      "workbot/system@10",
+      "workbot/system@code",
+    ]);
+  });
+
   test("has no latency when nothing ran", async () => {
     expect((await traceSummary(24)).totals).toEqual({
       calls: 0,
