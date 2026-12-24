@@ -1,0 +1,39 @@
+name: Task
+description: Write a brief with outcomes a reviewer can check.
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: Describe what should change and who benefits.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance-criteria
+    attributes:
+      label: Acceptance criteria
+      description: List one checkable outcome per checkbox or we'll send the task back before an agent reads it.
+      value: "- [ ] "
+    validations:
+      required: true
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Constraints
+      description: List limits on the work and anything that must stay unchanged.
+    validations:
+      required: false
+  - type: textarea
+    id: related-code-and-docs
+    attributes:
+      label: Related code and docs
+      description: Share file paths or links to code and docs that explain the task.
+    validations:
+      required: false
+  - type: input
+    id: session-link
+    attributes:
+      label: Session link
+      description: Paste a link to the session that produced this brief.
+    validations:
+      required: false
