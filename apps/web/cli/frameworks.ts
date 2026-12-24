@@ -128,6 +128,13 @@ async function main() {
     switch (framework) {
       case "langgraph": {
         const threadId = flags.thread ?? `${topic.id}-${Date.now()}`;
+        // A generated thread is named before it starts, so a run killed
+        // midway can be continued.
+        if (durable && !flags.thread) {
+          console.log(
+            `(${topic.id}: thread ${threadId}; if it stops, continue it with --topic ${topic.id} --thread ${threadId})`,
+          );
+        }
         const result = await runLangGraph({
           model,
           checkpointer,
