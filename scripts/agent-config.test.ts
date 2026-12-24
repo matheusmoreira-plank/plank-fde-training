@@ -53,13 +53,15 @@ function readJsonc(file: string): unknown {
 // list the files of a checkout nested inside, such as a worktree under
 // .claude/worktrees/, so its copies of AGENTS.md don't count. A tracked file
 // deleted from the working tree is still in git's list, so it is left out.
+// With -z, git separates the paths with NUL and doesn't quote the ones with
+// characters outside ASCII.
 function repositoryFiles(): string[] {
   return execFileSync(
     "git",
-    ["ls-files", "--cached", "--others", "--exclude-standard"],
+    ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
     { cwd: ROOT, encoding: "utf8" },
   )
-    .split("\n")
+    .split("\0")
     .filter((file) => file !== "" && existsSync(path.join(ROOT, file)));
 }
 

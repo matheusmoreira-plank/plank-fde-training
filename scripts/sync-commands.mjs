@@ -150,7 +150,8 @@ export function commands() {
 export function agents() {
   const tracked = execFileSync(
     "git",
-    ["ls-files", "--", ".claude/agents/*.md"],
+    // -z: NUL between paths, none of them quoted.
+    ["ls-files", "-z", "--", ".claude/agents/*.md"],
     {
       cwd: ROOT,
       encoding: "utf8",
@@ -158,7 +159,7 @@ export function agents() {
   );
   return new Map(
     tracked
-      .split("\n")
+      .split("\0")
       .filter((file) => file !== "")
       .map((file) => path.basename(file))
       .sort()
