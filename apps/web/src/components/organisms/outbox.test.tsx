@@ -39,6 +39,27 @@ describe("Outbox", () => {
     expect(html.match(/>Open</g)).toHaveLength(2);
   });
 
+  test("points each Open link at its message", () => {
+    const id = "4e63b3d1-027c-4c2b-891a-fd3c1e69ea6c";
+    const html = renderToStaticMarkup(
+      <Outbox
+        notifications={[
+          {
+            id,
+            recipient: "reviewers",
+            message: "invoice-1.pdf needs a review of 1 field: Total.",
+            link: "/admin/inbox",
+            createdAt: "2026-12-23T18:05:35.000Z",
+          },
+        ]}
+      />,
+    );
+
+    expect(html).toMatch(/<a[^>]*aria-describedby="[^"]+"[^>]*>Open/);
+    expect(html).toContain(`aria-describedby="outbox-${id}"`);
+    expect(html).toMatch(new RegExp(`<p[^>]*id="outbox-${id}"`));
+  });
+
   test("says what will show up when there are no messages", () => {
     expect(renderToStaticMarkup(<Outbox notifications={[]} />)).toContain(
       "No messages yet.",
