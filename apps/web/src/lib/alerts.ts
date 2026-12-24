@@ -31,12 +31,14 @@ export async function checkAlerts(
     query<{ calls: number; errors: number }>(
       `select count(*)::int as calls,
          (count(*) filter (where not ok))::int as errors
-       from traces where time > $1::timestamptz - interval '1 hour'`,
+       from traces where time > $1::timestamptz - interval '1 hour'
+         and time <= $1::timestamptz`,
       [now.toISOString()],
     ),
     query<{ dollars: number }>(
       `select coalesce(sum(dollars), 0)::float8 as dollars
-       from traces where time > $1::timestamptz - interval '1 day'`,
+       from traces where time > $1::timestamptz - interval '1 day'
+         and time <= $1::timestamptz`,
       [now.toISOString()],
     ),
   ]);
