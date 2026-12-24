@@ -68,6 +68,10 @@ const ResearchState = Annotation.Root({
   // the kill, and not the time it lay stopped.
   ms: Annotation<number>({ reducer: sum, default: () => 0 }),
   report: Annotation<string | undefined>(),
+  // Set by write, the last node: a thread is finished only when it holds
+  // this, as an empty next can also mean a node's writes were saved and the
+  // checkpoint after them wasn't.
+  done: Annotation<boolean>(),
 });
 type State = typeof ResearchState.State;
 
@@ -267,6 +271,7 @@ export function researchGraph({
     return {
       messages: [...notRun, ask],
       report: notebook.report,
+      done: true,
       toolCalls: call === undefined ? 0 : 1,
       steps: 1,
       ...spend(result, modelId),
@@ -346,21 +351,20 @@ export async function runLangGraph({
     // next node runs.
     durability: "sync" as const,
   };
-  const saved = await graph.getState(runConfig);
-  const resumed = saved.next.length > 0;
-  // A thread continues only the question it was started on, so a report is
-  // never saved under another topic.
-  const savedQuestion = (saved.values as Partial<State>).question;
-  if (resumed && savedQuestion !== question) {
-    throw new Error(
-      `Thread ${threadId} holds a run on another question ("${savedQuestion}"). Resume it with its own --topic, or start ${topic} on a new --thread.`,
-    );
-  }
+  const saved = (await graph.getState(runConfig)).values as Partial<State>;
   // A finished thread isn't run again: its reducers would add the new run's
   // messages, findings, usage and steps to the old ones.
-  if (!resumed && savedQuestion !== undefined) {
+  if (saved.done) {
     throw new Error(
       `Thread ${threadId} has already finished. Start ${topic} on a new --thread.`,
+    );
+  }
+  // A thread continues only the question it was started on, so a report is
+  // never saved under another topic.
+  const resumed = saved.question !== undefined;
+  if (resumed && saved.question !== question) {
+    throw new Error(
+      `Thread ${threadId} holds a run on another question ("${saved.question}"). Resume it with its own --topic, or start ${topic} on a new --thread.`,
     );
   }
   const state = (await graph.invoke(

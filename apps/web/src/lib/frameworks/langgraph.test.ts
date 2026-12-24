@@ -152,6 +152,46 @@ describe("the LangGraph research agent", () => {
     expect(calls()).toBe(5);
   });
 
+  test("resumes a run killed after a node's writes, before its checkpoint", async () => {
+    const script = [
+      step("Search for the refund approval limits."),
+      step("", ["save_finding", FINDING]),
+      step("The findings answer the question."),
+      step("", ["write_report", { report: REPORT }]),
+    ];
+    let call = 0;
+    const model = new MockLanguageModelV4({
+      modelId: "claude-haiku-5-5",
+      doGenerate: async () => script[call++],
+    });
+    // The checkpoints: the input, the start, the plan, then the first
+    // research turn's, which never lands.
+    const checkpointer = new DyingSaver(4);
+    const options = {
+      model,
+      checkpointer,
+      tools,
+      topic: "refunds",
+      question: "Who can approve a customer refund?",
+      threadId: "thread-4",
+    };
+    await expect(runLangGraph(options)).rejects.toThrow("killed");
+    // The research turn's writes were saved, so nothing is left to run at
+    // that checkpoint, though the graph never reached its end.
+    const graph = researchGraph({ model, checkpointer, tools });
+    const saved = await graph.getState({
+      configurable: { thread_id: "thread-4" },
+    });
+    expect(saved.next).toEqual([]);
+
+    const result = await runLangGraph(options);
+    expect(result.resumed).toBe(true);
+    // The research turn didn't run again.
+    expect(model.doGenerateCalls).toHaveLength(4);
+    expect(result.findings).toEqual([FINDING]);
+    expect(result.report).toBe(REPORT);
+  });
+
   test("saves each checkpoint before the next node starts", async () => {
     const { model, calls } = scriptedModel();
     // The checkpoints: the input, the start, the plan, then the first
