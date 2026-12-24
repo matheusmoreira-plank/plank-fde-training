@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { chatModel } from "../src/lib/chat";
 import { scrape } from "../src/lib/scrape";
+import { checkUrl } from "../src/lib/web";
 
 // `pnpm scrape <url> [--pages n]`: reads a supplier's page, or a listing of
 // suppliers, on the provider's small model, and prints a record for each
@@ -38,12 +39,15 @@ const Supplier = z.object({
 
 const USAGE = "Usage: pnpm scrape <url> [--pages n]";
 
-function parse(args: string[]): { url: string; pages: number } {
+// Null means --help was asked for.
+function parse(args: string[]): { url: string; pages: number } | null {
   let url: string | undefined;
   let pages = 1;
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
-    if (arg === "--pages") {
+    if (arg === "--help" || arg === "-h") {
+      return null;
+    } else if (arg === "--pages") {
       pages = Number(args[++index]);
       if (!Number.isInteger(pages) || pages < 1 || pages > 20) {
         throw new Error(`--pages takes a whole number from 1 to 20. ${USAGE}`);
@@ -55,6 +59,7 @@ function parse(args: string[]): { url: string; pages: number } {
     }
   }
   if (!url) throw new Error(USAGE);
+  checkUrl(url);
   return { url, pages };
 }
 
@@ -63,7 +68,12 @@ function count(n: number, noun: string): string {
 }
 
 async function main(): Promise<void> {
-  const { url, pages } = parse(process.argv.slice(2));
+  const parsed = parse(process.argv.slice(2));
+  if (!parsed) {
+    console.log(USAGE);
+    return;
+  }
+  const { url, pages } = parsed;
   const result = await scrape(url, Supplier, chatModel({ size: "small" }), {
     pages,
   });
