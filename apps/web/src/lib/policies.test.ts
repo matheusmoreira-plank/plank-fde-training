@@ -55,7 +55,8 @@ describe("content/knowledge/policies", () => {
     );
   });
 
-  test("skips CLAUDE.md, the instructions for writing a policy", () => {
+  test("skips the agents' instructions for writing a policy", () => {
+    expect(isPolicyFile("AGENTS.md")).toBe(false);
     expect(isPolicyFile("CLAUDE.md")).toBe(false);
     expect(isPolicyFile("remote-work.md")).toBe(true);
     expect(isPolicyFile("notes.txt")).toBe(false);

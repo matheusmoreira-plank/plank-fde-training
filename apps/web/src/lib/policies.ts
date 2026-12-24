@@ -36,10 +36,13 @@ export function isPolicySlug(slug: string): boolean {
   return SLUG.test(slug);
 }
 
-// Only Markdown files are policies; a CLAUDE.md of writing instructions,
-// as the knowledge base has at its root, is not one.
+// Only Markdown files are policies; the coding agents' instruction files, as
+// the knowledge base has at its root (AGENTS.md, and a CLAUDE.md that imports
+// it), are not.
+const INSTRUCTION_FILES = new Set(["AGENTS.md", "CLAUDE.md"]);
+
 export function isPolicyFile(file: string): boolean {
-  return file.endsWith(".md") && file !== "CLAUDE.md";
+  return file.endsWith(".md") && !INSTRUCTION_FILES.has(file);
 }
 
 export function parsePolicy(slug: string, source: string): Policy {

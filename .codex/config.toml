@@ -1,0 +1,59 @@
+# The Codex CLI's share of the repository's agent policy, beside
+# .claude/settings.json and .mcp.json for Claude Code and opencode.jsonc for
+# OpenCode. Codex reads this file only for a project that ~/.codex/config.toml
+# marks as trusted. Keep the 3 in step: pnpm test scripts checks them.
+
+# Codex asks before a command that needs more than the profile below allows.
+approval_policy = "on-request"
+default_permissions = "workbot"
+
+# A permission profile (Codex 0.138 or later, in beta). It applies only when no
+# loaded config sets the older sandbox_mode, and --sandbox on the command line
+# brings the older settings back. Test it alone with
+# codex sandbox --permission-profile workbot -C <repo> -- <command>.
+[permissions.workbot]
+description = "Write inside the repository, never read its env files."
+extends = ":workspace"
+
+# Every env file Next.js reads, by name, since a broader **/.env.* would also
+# deny the example file the setup steps tell you to copy.
+[permissions.workbot.filesystem.":workspace_roots"]
+"**/.env" = "deny"
+"**/.env.local" = "deny"
+"**/.env.*.local" = "deny"
+"**/.env.development" = "deny"
+"**/.env.production" = "deny"
+"**/.env.test" = "deny"
+
+# The 5 servers in .mcp.json. The local ones read their keys from the app's env
+# file themselves, so no secret is written here.
+[mcp_servers.linear]
+url = "https://mcp.linear.app/mcp"
+
+[mcp_servers.github]
+url = "https://api.githubcopilot.com/mcp/"
+
+[mcp_servers.figma]
+url = "https://mcp.figma.com/mcp"
+
+[mcp_servers.database]
+command = "node"
+args = [
+  "--env-file-if-exists=apps/web/.env.local",
+  "--import",
+  "tsx",
+  "apps/web/mcp/database.ts",
+]
+
+[mcp_servers.posthog]
+command = "node"
+args = [
+  "--env-file-if-exists=apps/web/.env.local",
+  "--import",
+  "tsx",
+  "apps/web/mcp/posthog.ts",
+]
+
+# The skills live once, in .claude/skills. Codex scans .agents/skills, which
+# links there. Codex 0.180 ignores [[skills.config]] in a project's config, so
+# turning a skill off for yourself goes in ~/.codex/config.toml.

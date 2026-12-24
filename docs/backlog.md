@@ -1,8 +1,8 @@
 # WorkBot backlog
 
 The copy of the Linear backlog that Claude Code reads by path. The team key is
-`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-83 are the
-features of Days 3 to 20. Sizes: **S** is under an hour, **M** is 2 to 4
+`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-87 are the
+features of Days 3 to 21. Sizes: **S** is under an hour, **M** is 2 to 4
 hours. "Screen" marks a ticket whose Figma frame belongs on the Linear issue.
 
 Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
@@ -92,6 +92,10 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-81 | The architecture document              | M    |        | 20  | Done   |
 | WB-82 | A design for a startup brief           | M    |        | 20  | Done   |
 | WB-83 | The feature proposal and the pitch     | S    |        | 20  | Done   |
+| WB-84 | One agent policy and the company brain | M    |        | 21  | Done   |
+| WB-85 | Issue and pull request templates       | S    |        | 21  | Done   |
+| WB-86 | A test for the 3 CLIs' configurations  | S    |        | 21  | Done   |
+| WB-87 | The agentic development guide          | S    |        | 21  | Done   |
 
 ## Acceptance criteria
 
@@ -1012,3 +1016,38 @@ knowledge:index` rebuilds it.
   with the questions to expect and their answers.
 - The cost per check and per day, with its assumptions, from the prices in
   `src/lib/providers.ts`.
+
+### WB-84 One agent policy and the company brain
+
+- Issue #101, done in Claude Code, interactively, after plan mode.
+- One policy that Claude Code, the Codex CLI and OpenCode each load from
+  their own files: `AGENTS.md` in each folder with a `CLAUDE.md` that
+  imports it, `.claude/settings.json`, `.codex/config.toml` with a
+  permission profile, and `opencode.jsonc`. All 3 name the 5 MCP servers and
+  the 4 skills, and none can read an env file.
+- `brain/`: an index with a Reviewed date per note and a retention rule, and
+  5 notes on the product, the decisions (D1, D2…), the customer and the
+  style. The root `AGENTS.md` says where each CLI reads the policy and to
+  read the brain's index first.
+
+### WB-85 Issue and pull request templates
+
+- Issue #102, done by the Codex CLI, non-interactively.
+- `.github/ISSUE_TEMPLATE/task.yml` requires a goal and acceptance criteria
+  and asks for constraints, related code and a session link; blank issues
+  are off. `.github/pull_request_template.md` has Brief, Plan, Session and
+  Checks.
+
+### WB-86 A test for the 3 CLIs' configurations
+
+- Issue #103, done by OpenCode, non-interactively.
+- `scripts/agent-config.test.ts` fails when the 3 configurations name
+  different servers, when a nested `AGENTS.md` lacks its `CLAUDE.md` or its
+  OpenCode instruction, or when Codex or OpenCode can't reach a skill.
+
+### WB-87 The agentic development guide
+
+- `docs/agentic-development.md`, one page: the policy in files, the brain,
+  the workflow from issue to merged pull request with its session links, a
+  row per task with its time and where each CLI was faster or clearer, how to
+  check that a CLI picks the policy up, and the terminal and editor layout.

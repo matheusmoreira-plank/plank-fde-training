@@ -1,0 +1,199 @@
+# Decisions
+
+The decisions behind WorkBot from Day 5 to Day 21, numbered so a plan or a
+pull request can cite one ("D9"). Each says what was decided, why, what it
+costs, and what reversing it would take. A reversed decision stays here,
+marked superseded, with a link to the one that replaced it; nothing here is
+deleted or archived. [`docs/architecture.md`](../../docs/architecture.md)
+describes the system these decisions produced.
+
+New decisions go at the end with the next number.
+
+## D1. Requests live in Postgres, behind one module
+
+- **Status:** active, since 2026-12-18 (Day 5, #35).
+- **Decided:** requests, and later every table, live in Postgres: Neon in
+  production, an embedded PGlite without `DATABASE_URL`, and an in-memory
+  one in the tests. Only [`src/lib/db.ts`](../../apps/web/src/lib/db.ts) opens
+  it, and every row is parsed through its Zod schema.
+- **Why:** the first store lived in a process's memory. On Vercel the pages
+  and the API ran in separate instances, so requests filed on the form went
+  missing from the list.
+- **Costs:** a database to run, and `db.ts` has no transactions, so writes
+  that belong together are one statement with data-modifying CTEs. The schema
+  only grows, by statements added at the end of `schema.ts`.
+- **To reverse:** replace `query()` in `db.ts`, which every module goes
+  through, and port the statements in `schema.ts`.
+
+## D2. Previews share production's database
+
+- **Status:** active, since 2026-12-18 (Day 5).
+- **Decided:** Vercel's previews and production use the same Neon database.
+- **Why:** one database was one setup on Neon's free plan.
+- **Costs:** a check on a preview writes to production's data, so test
+  requests show up on production.
+- **To reverse:** give the previews a Neon branch of their own and set
+  `DATABASE_URL` for Preview only. `docs/architecture.md` lists it as a
+  proposed backlog item.
+
+## D3. Analytics are recorded from the server, without people
+
+- **Status:** active, since 2026-12-18 (Day 5, #39).
+- **Decided:** events go to PostHog from the server, after the response,
+  through [`src/lib/analytics.tsx`](../../apps/web/src/lib/analytics.tsx). Their
+  properties name records (`requestId`, `team`), never a person.
+- **Why:** no script in the browser to block or to leak personal data, and
+  one list of events (`FUNNEL_EVENTS`).
+- **Costs:** nothing that happens only in the browser, such as scrolling, is
+  recorded.
+- **To reverse:** add PostHog's browser library and keep the event names.
+
+## D4. One model interface, on Anthropic
+
+- **Status:** active, since 2026-12-18 (Day 6, #42).
+- **Decided:** every model call goes through a `Provider` in
+  [`src/lib/providers.ts`](../../apps/web/src/lib/providers.ts), and the prices
+  live on each provider's list of models and nowhere else. The chat and the
+  generated pages stream through the AI SDK on `chatModel()`, which reads the
+  same lists. Only Anthropic has a key; the OpenAI adapter has none.
+- **Why:** a model or a provider changes in one place, and every cost comes
+  from the same prices.
+- **Costs:** when Anthropic is down, every model call fails: nothing switches
+  to OpenAI.
+- **To reverse:** call the SDKs directly, module by module. The cheaper fix
+  for the outage is a fallback chain inside `providers.ts`.
+
+## D5. Tools live in one registry, and outside changes ask first
+
+- **Status:** active, since 2026-12-18 (Day 7, #46).
+- **Decided:** a tool the model can call lives in
+  [`src/lib/tools.ts`](../../apps/web/src/lib/tools.ts), with a Zod input
+  schema and a description that says when to call it. A tool that changes
+  anything outside WorkBot asks for confirmation before it runs.
+- **Why:** the model chooses tools from their descriptions, so they are
+  written and reviewed in one place, and so is what each one may change.
+- **Costs:** even a tool that one agent uses goes through the registry.
+- **To reverse:** declare tools beside each agent, and move the confirmation
+  into each one.
+
+## D6. Conversations stay in the browser
+
+- **Status:** active, since 2026-12-19 (Day 8, #51).
+- **Decided:** the chat's messages live in the visitor's browser. The server
+  keeps only the memories it extracts, which the visitor can see and forget on
+  `/settings`.
+- **Why:** the server then holds no message text.
+- **Costs:** no history across devices, and none for support or an audit.
+- **To reverse:** a transcripts table, kept with consent and erasable.
+  `docs/architecture.md` lists it as a proposed backlog item.
+
+## D7. Generated pages draw only from one catalog
+
+- **Status:** active, since 2026-12-21 (Day 9, #54).
+- **Decided:** a page the model builds (`/dashboards`) uses only the
+  components in [`src/lib/catalog.ts`](../../apps/web/src/lib/catalog.ts), drawn
+  by the registry in `generated-ui.tsx`. Each component checks its props.
+- **Why:** the model's output can only become components that are written
+  and tested, never markup of its own.
+- **Costs:** a new kind of panel needs a component in both files, with a
+  test.
+- **To reverse:** let the model write markup, and sanitize it.
+
+## D8. Agents run on our own loop, except the reply pipeline
+
+- **Status:** active, since 2026-12-21 (Day 11, #62, and Day 12, #68).
+- **Decided:** agents run on the loop in
+  [`src/lib/agent.ts`](../../apps/web/src/lib/agent.ts), which declares the tools
+  to the AI SDK without `execute` and runs each call itself, within limits of
+  steps, dollars and seconds. The reply pipeline in `src/lib/explainer.ts`
+  runs on the Claude Agent SDK instead, for its subagents and its guardrails
+  as hooks.
+- **Why:** the limits and the log of each step stay in our code, where the
+  tests reach them. The reply pipeline needed subagents and hooks that the
+  SDK already has.
+- **Costs:** 2 agent runtimes. The Agent SDK signs in as Claude Code on the
+  machine, so its cost comes out of that sign-in, not the model keys.
+- **To reverse:** move `agent.ts`'s callers onto a framework's agent, keeping
+  the limits as its stop conditions.
+
+## D9. The knowledge base is files, searched by an agent
+
+- **Status:** active, since 2026-12-21 (Day 13, #70 and #73).
+- **Decided:** the company's knowledge is Markdown in
+  `apps/web/content/knowledge/`, 52 documents in 5 sections. Agents search it
+  with `find`, `ls`, `cat` and `grep`, scoped by section, rather than taking
+  the top 5 chunks of a search.
+- **Why:** a policy change is reviewed like code. In
+  [`docs/retrieval-comparison.md`](../../docs/retrieval-comparison.md) the agent
+  answered 10 of 10 questions, against 8 of 10 for the top 5.
+- **Costs:** a deploy for each edit, and about 14 times the tokens of the
+  top 5. Without a Voyage key, `find` matches words, not meaning.
+- **To reverse:** move the documents to a CMS, and answer from the top 5.
+
+## D10. The small model does the fixed-shape work
+
+- **Status:** active, since 2026-12-21 (Day 10, #59, and Day 17, #86).
+- **Decided:** memories, summaries, extraction, the video's frames, the
+  voice line and triage run on the provider's small model,
+  `chatModel({ size: "small" })`. The chat and the analyst run on the default.
+- **Why:** these tasks have a fixed shape and run on every message or file,
+  so they run at a fortieth of the price: $0.10 per million input tokens
+  on Haiku, against $4 on Opus.
+- **Costs:** more doubtful fields, which go to a person for review.
+- **To reverse:** drop `size: "small"` at the call, one call at a time, and
+  compare with `pnpm extract:eval` or `pnpm eval`.
+
+## D11. Durable work runs on Inngest
+
+- **Status:** active, since 2026-12-23 (Day 18, #90).
+- **Decided:** work that must survive a restart or wait for a person is an
+  Inngest function in `src/inngest/`. In production it runs on Inngest Cloud,
+  through its Vercel integration.
+- **Why:** a document waits up to 3 days for a reviewer, and a restart must
+  not lose it or send a reminder twice.
+- **Costs:** a second service with its own keys and a bypass for the
+  previews' protection. Each step must be safe to run twice.
+- **To reverse:** a jobs table that a cron drains, with the steps' writes
+  kept as they are, since each one already checks for itself.
+
+## D12. Traces and prompts live in our own tables
+
+- **Status:** active, since 2026-12-24 (Day 19, #94 and #95).
+- **Decided:** every model call writes a row to `traces`, and the chat's
+  system prompt is versioned in `prompts`, with a share of the traffic each,
+  rather than in Langfuse.
+- **Why:** no account to open, and the data lives beside the requests it
+  explains.
+- **Costs:** the dashboards on `/admin/traces` and `/admin/prompts` are ours
+  to build and keep.
+- **To reverse:** export from the `traced` middleware in
+  [`src/lib/tracing.ts`](../../apps/web/src/lib/tracing.ts) to Langfuse, and
+  move the versions to its prompts.
+
+## D13. The chat's rate limit lives in memory
+
+- **Status:** active, since 2026-12-24 (Day 19, #97).
+- **Decided:** each visitor gets 20 messages in a row, then one every 15
+  seconds, through the token bucket in
+  [`src/lib/rate-limit.ts`](../../apps/web/src/lib/rate-limit.ts), kept in the
+  process's memory.
+- **Why:** the simplest limit that works on one instance.
+- **Costs:** on Vercel the limit applies per instance, so a visitor spread
+  over several gets more.
+- **To reverse:** keep the buckets in Postgres or a cache; `allow()` keeps its
+  signature.
+
+## D14. One agent policy, with AGENTS.md as its source
+
+- **Status:** active, since 2026-12-24 (Day 21).
+- **Decided:** Claude Code, the Codex CLI and OpenCode follow one policy.
+  The instructions live in `AGENTS.md`, which `CLAUDE.md` imports, and each
+  CLI's permissions, servers and skills live in its own files. This brain
+  holds the context that lasts.
+- **Why:** each CLI reads its policy from different files, and a team that
+  uses all 3 needs them to agree.
+- **Costs:** 3 configurations to change together, which
+  `scripts/agent-config.test.ts` checks.
+- **To reverse:** delete `.codex/config.toml`, the generated
+  `.codex/agents`, `opencode.jsonc`, `.agents/skills` and `.opencode/`, and
+  move the folders' rules back into `CLAUDE.md`.
