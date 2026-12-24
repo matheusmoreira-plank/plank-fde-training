@@ -200,6 +200,9 @@ function sharedAgents() {
       // The pathspec's * also crosses folders, and an agent is a file directly
       // in .claude/agents, as OpenCode and Codex read their agents' folders.
       .filter((file) => path.posix.dirname(file) === ".claude/agents")
+      // A tracked agent deleted from the working tree is still in git's list
+      // until the deletion is staged, and its generated files should go.
+      .filter((file) => existsSync(path.join(ROOT, file)))
       .map((file) => path.posix.basename(file))
       .sort()
       .map((file) => [
