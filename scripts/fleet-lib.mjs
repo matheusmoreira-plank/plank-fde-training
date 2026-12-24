@@ -127,7 +127,7 @@ export function brief({ task, issue, branch, base, lane, sessionId }) {
   ];
   return [
     `You are one agent in a fleet, working on GitHub issue #${issue} (${task.id}): ${task.title}.`,
-    "Other agents are changing other files at the same time, so change only the files this task names. Never change .claude/, .codex/, .opencode/, AGENTS.md, CLAUDE.md, package.json or pnpm-lock.yaml.",
+    "Other agents are changing other files at the same time, so change only the files this task names under Changes. Never change .claude/, .codex/, .opencode/, AGENTS.md, CLAUDE.md, package.json or pnpm-lock.yaml unless Changes names that file.",
     ...FIELDS.map((field) => `## ${field}\n\n${task.fields[field]}`),
     `## Steps\n\n${steps.map((step, index) => `${index + 1}. ${step}`).join("\n")}`,
     "If the brief is wrong about the code, don't guess: stop, and say what you found in the pull request body, or in your last message.",
