@@ -1,7 +1,7 @@
 ---
 # Written by scripts/sync-commands.mjs from .claude/skills/component/SKILL.md.
 # Edit the skill, then run pnpm sync:commands.
-description: Scaffold a React component and a render test beside it in the WorkBot web app, following its atomic layers. Use when asked to create a new component.
+description: "Scaffold a React component and a render test beside it in the WorkBot web app, following its atomic layers. Use when asked to create a new component."
 ---
 
 Create a component from these arguments: `$ARGUMENTS`

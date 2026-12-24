@@ -1,7 +1,7 @@
 ---
 # Written by scripts/sync-commands.mjs from .claude/agents/bug-hunter.md.
 # Edit the agent, then run pnpm sync:commands.
-description: Reviews a diff for logic errors, unhandled edge cases, null or undefined values, unawaited promises and race conditions. Use when reviewing a pull request or branch.
+description: "Reviews a diff for logic errors, unhandled edge cases, null or undefined values, unawaited promises and race conditions. Use when reviewing a pull request or branch."
 mode: subagent
 permissions:
   - action: edit

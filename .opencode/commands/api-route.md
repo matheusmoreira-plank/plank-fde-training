@@ -1,7 +1,7 @@
 ---
 # Written by scripts/sync-commands.mjs from .claude/skills/api-route/SKILL.md.
 # Edit the skill, then run pnpm sync:commands.
-description: Scaffold a Next.js API route handler in the WorkBot web app, with Zod schemas, error statuses and a test per method. Use when asked to create a new API route.
+description: "Scaffold a Next.js API route handler in the WorkBot web app, with Zod schemas, error statuses and a test per method. Use when asked to create a new API route."
 ---
 
 Create an API route from these arguments: `$ARGUMENTS`

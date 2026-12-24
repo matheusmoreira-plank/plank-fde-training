@@ -1,7 +1,7 @@
 ---
 # Written by scripts/sync-commands.mjs from .claude/skills/pr-review/SKILL.md.
 # Edit the skill, then run pnpm sync:commands.
-description: Review a pull request or the current branch with 3 parallel reviewers (bug hunter, performance, security) and merge their findings into one review with a verdict.
+description: "Review a pull request or the current branch with 3 parallel reviewers (bug hunter, performance, security) and merge their findings into one review with a verdict."
 ---
 
 Review the changes named by these arguments: `$ARGUMENTS`

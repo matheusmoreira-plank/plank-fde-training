@@ -1,7 +1,7 @@
 ---
 # Written by scripts/sync-commands.mjs from .claude/agents/security-reviewer.md.
 # Edit the agent, then run pnpm sync:commands.
-description: Reviews a diff for security problems such as injection, missing authorization, exposed secrets, unsafe data handling and prompt injection. Use when reviewing a pull request or branch.
+description: "Reviews a diff for security problems such as injection, missing authorization, exposed secrets, unsafe data handling and prompt injection. Use when reviewing a pull request or branch."
 mode: subagent
 permissions:
   - action: edit

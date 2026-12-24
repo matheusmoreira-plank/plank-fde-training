@@ -17,6 +17,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { parse as parseYaml } from "yaml";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 export const SKILLS_DIR = path.join(ROOT, ".claude", "skills");
@@ -35,18 +36,28 @@ const HEADER = new RegExp(
 const TOML_LITERAL_END = "'''";
 
 /**
- * A Markdown file's front matter fields, one line each, and its body.
+ * A Markdown file's front matter, parsed as YAML, and its body. A field is a
+ * string, or a list joined with ", ", as Claude Code reads an agent's tools.
  *
  * @param {string} source the file's path, for the errors
  * @param {string} text the file's text
  * @returns {{ field: (name: string) => string | undefined, body: string }}
  */
-function parse(source, text) {
+export function parse(source, text) {
   const match = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text);
   if (match === null) throw new Error(`${source} has no front matter.`);
   const [, frontMatter, body] = match;
+  const data = parseYaml(frontMatter);
+  if (typeof data !== "object" || data === null || Array.isArray(data)) {
+    throw new Error(`${source}'s front matter is not a map.`);
+  }
   return {
-    field: (name) => new RegExp(`^${name}: (.+)$`, "m").exec(frontMatter)?.[1],
+    field: (name) => {
+      const value = data[name];
+      if (typeof value === "string") return value;
+      if (Array.isArray(value)) return value.map(String).join(", ");
+      return undefined;
+    },
     body,
   };
 }
@@ -57,7 +68,7 @@ function parse(source, text) {
  * @returns {string}
  */
 function required(source, description) {
-  if (description === undefined) {
+  if (description === undefined || description.trim() === "") {
     throw new Error(`${source} has no description.`);
   }
   return description;
@@ -91,7 +102,7 @@ export function commandFor(name, skill) {
     "---",
     `${MARKER} from ${source}.`,
     "# Edit the skill, then run pnpm sync:commands.",
-    `description: ${required(source, field("description"))}`,
+    `description: ${JSON.stringify(required(source, field("description")))}`,
     "---",
     "",
     body.trimStart(),
@@ -114,7 +125,7 @@ export function agentFor(name, agent) {
     "---",
     `${MARKER} from ${source}.`,
     "# Edit the agent, then run pnpm sync:commands.",
-    `description: ${required(source, field("description"))}`,
+    `description: ${JSON.stringify(required(source, field("description")))}`,
     "mode: subagent",
     ...(isReadOnly(field("tools"))
       ? [

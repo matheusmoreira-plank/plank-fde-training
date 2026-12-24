@@ -1,7 +1,7 @@
 ---
 # Written by scripts/sync-commands.mjs from .claude/agents/performance-reviewer.md.
 # Edit the agent, then run pnpm sync:commands.
-description: Reviews a diff for performance problems such as queries in loops, sequential awaits, wasted renders, missing memoization, bundle size and needless Client Components. Use when reviewing a pull request or branch.
+description: "Reviews a diff for performance problems such as queries in loops, sequential awaits, wasted renders, missing memoization, bundle size and needless Client Components. Use when reviewing a pull request or branch."
 mode: subagent
 permissions:
   - action: edit

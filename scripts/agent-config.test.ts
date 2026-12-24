@@ -20,6 +20,7 @@ import {
   codexAgents,
   commands,
   generatedFiles,
+  parse,
   skillNames,
 } from "./sync-commands.mjs";
 
@@ -171,12 +172,12 @@ describe("skills", () => {
   it.each(skills)(
     "have a name matching the folder, and a description: %s",
     (name) => {
-      const frontMatter = /^---\n([\s\S]*?)\n---\n/.exec(
+      const { field } = parse(
+        `.claude/skills/${name}/SKILL.md`,
         read(`.claude/skills/${name}/SKILL.md`),
-      )?.[1];
-      expect(frontMatter, `${name} has no front matter`).toBeDefined();
-      expect(frontMatter).toMatch(new RegExp(`^name: ${name}$`, "m"));
-      expect(frontMatter).toMatch(/^description: \S/m);
+      );
+      expect(field("name")).toBe(name);
+      expect(field("description")?.trim()).toBeTruthy();
     },
   );
 

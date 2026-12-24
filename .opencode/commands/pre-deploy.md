@@ -1,7 +1,7 @@
 ---
 # Written by scripts/sync-commands.mjs from .claude/skills/pre-deploy/SKILL.md.
 # Edit the skill, then run pnpm sync:commands.
-description: Run the WorkBot checks before a deploy (type check, tests, console.log search, required environment variables) and report pass or fail.
+description: "Run the WorkBot checks before a deploy (type check, tests, console.log search, required environment variables) and report pass or fail."
 ---
 
 Each check finds the repository's root with `git rev-parse --show-toplevel`,
