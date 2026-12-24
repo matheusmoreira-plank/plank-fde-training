@@ -90,9 +90,12 @@ async function main() {
     fail("--thread names one run, so it needs --topic.");
   }
   // The run's report is a file named for it, so its name is one a file can
-  // hold as it is, and 2 runs never share a file.
-  if (flags.thread !== undefined && !/^[A-Za-z0-9_-]+$/.test(flags.thread)) {
-    fail(`--thread is letters, digits, - and _ only, not "${flags.thread}".`);
+  // hold as it is, and 2 runs never share a file, even where a file's name
+  // ignores case, as on macOS.
+  if (flags.thread !== undefined && !/^[a-z0-9_-]+$/.test(flags.thread)) {
+    fail(
+      `--thread is lowercase letters, digits, - and _ only, not "${flags.thread}".`,
+    );
   }
 
   const model = chatModel({ provider: "anthropic", model: RESEARCH_MODEL });
