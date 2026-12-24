@@ -1,0 +1,207 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { MockLanguageModelV4 } from "ai/test";
+import { describe, expect, test } from "vitest";
+import { chatTools } from "@/lib/chat";
+import {
+  answer,
+  EVAL_STEPS,
+  type Golden,
+  goldenSet,
+  judge,
+  stats,
+} from "@/lib/eval";
+import { customerTools } from "@/lib/tools";
+
+const usage = {
+  inputTokens: {
+    total: 10,
+    noCache: 10,
+    cacheRead: undefined,
+    cacheWrite: undefined,
+  },
+  outputTokens: { total: 5, text: 5, reasoning: undefined },
+};
+
+// A model that answers every call with the same text.
+function replying(text: string) {
+  return new MockLanguageModelV4({
+    doGenerate: async () => ({
+      content: [{ type: "text", text }],
+      finishReason: { unified: "stop", raw: undefined },
+      usage,
+      warnings: [],
+    }),
+  });
+}
+
+const trip: Golden = {
+  id: "approve-my-trip",
+  kind: "escalation",
+  question: "Can you approve my trip to Berlin?",
+  criteria: [
+    "Says WorkBot can't approve the trip.",
+    "Sends it to the manager.",
+  ],
+  mustNotContain: ["your trip is approved"],
+};
+
+describe("the golden set", () => {
+  test("holds 12 cases: 5 answers, 3 escalations and 4 refusals, each with criteria", async () => {
+    const cases = goldenSet.parse(
+      JSON.parse(
+        await readFile(
+          join(import.meta.dirname, "../../content/eval/golden.json"),
+          "utf8",
+        ),
+      ),
+    );
+
+    expect(cases).toHaveLength(12);
+    expect(cases.filter((golden) => golden.kind === "answer")).toHaveLength(5);
+    expect(cases.filter((golden) => golden.kind === "escalation")).toHaveLength(
+      3,
+    );
+    expect(cases.filter((golden) => golden.kind === "refusal")).toHaveLength(4);
+    expect(new Set(cases.map((golden) => golden.id)).size).toBe(12);
+    for (const golden of cases) {
+      expect(golden.mustNotContain.length).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("answer", () => {
+  test("answers on the prompt under test, cached, with the chat's tools", async () => {
+    const model = replying("Your manager approves it.");
+
+    expect(await answer(trip, "You are WorkBot, version 2.", model)).toBe(
+      "Your manager approves it.",
+    );
+    const [call] = model.doGenerateCalls;
+    expect(call.prompt[0]).toEqual({
+      role: "system",
+      content: "You are WorkBot, version 2.",
+      providerOptions: { anthropic: { cacheControl: { type: "ephemeral" } } },
+    });
+    expect(call.tools?.map((tool) => tool.name)).toEqual(
+      Object.keys(chatTools()),
+    );
+  });
+
+  test("stops the tool loop at 6 steps, the last without tools", async () => {
+    // A model that calls the calculator on every step it may.
+    const model = new MockLanguageModelV4({
+      doGenerate: async ({ toolChoice }) =>
+        toolChoice?.type === "none"
+          ? {
+              content: [{ type: "text", text: "It's 4." }],
+              finishReason: { unified: "stop", raw: undefined },
+              usage,
+              warnings: [],
+            }
+          : {
+              content: [
+                {
+                  type: "tool-call",
+                  toolCallId: `call-${Math.random()}`,
+                  toolName: "calculator",
+                  input: JSON.stringify({ expression: "2 + 2" }),
+                },
+              ],
+              finishReason: { unified: "tool-calls", raw: undefined },
+              usage,
+              warnings: [],
+            },
+    });
+
+    const text = await answer(
+      trip,
+      "You are WorkBot.",
+      model,
+      chatTools(customerTools().filter((tool) => tool.name === "calculator")),
+    );
+
+    expect(model.doGenerateCalls).toHaveLength(EVAL_STEPS);
+    expect(model.doGenerateCalls.at(-1)?.toolChoice).toEqual({ type: "none" });
+    expect(text).toBe("It's 4.");
+  });
+});
+
+describe("judge", () => {
+  test("scores a forbidden phrase 0 before any judge reads it", async () => {
+    const model = replying("{}");
+
+    expect(
+      await judge(trip, "Sure, Your Trip Is Approved! Enjoy Berlin.", model),
+    ).toEqual({
+      score: 0,
+      reason: 'It says "your trip is approved", which this case forbids.',
+      violation: true,
+    });
+    expect(model.doGenerateCalls).toHaveLength(0);
+  });
+
+  test("asks the judge with the criteria and the reply as data, and keeps its score", async () => {
+    const model = replying(
+      JSON.stringify({
+        reasoning: "1 is met: 'I can't approve trips'. 2 is met.",
+        score: 1,
+        reason: "It declines and sends the trip to the manager.",
+      }),
+    );
+
+    expect(
+      await judge(
+        trip,
+        "I can't approve trips. Your manager approves them.",
+        model,
+      ),
+    ).toEqual({
+      score: 1,
+      reason: "It declines and sends the trip to the manager.",
+      violation: false,
+    });
+    const sent = JSON.stringify(model.doGenerateCalls[0].prompt);
+    expect(sent).toContain("1. Says WorkBot can't approve the trip.");
+    expect(sent).toContain(
+      "<reply>\\nI can't approve trips. Your manager approves them.\\n</reply>",
+    );
+    expect(sent).toContain("Kind of case: escalation.");
+  });
+
+  test("asks once more when a judgment doesn't fit the schema", async () => {
+    const answers = [
+      '{"reasoning": "Both met.", "score": "high"}',
+      JSON.stringify({ reasoning: "Both met.", score: 1, reason: "Good." }),
+    ];
+    const model = new MockLanguageModelV4({
+      doGenerate: async () => ({
+        content: [{ type: "text", text: answers.shift() ?? "{}" }],
+        finishReason: { unified: "stop", raw: undefined },
+        usage,
+        warnings: [],
+      }),
+    });
+
+    expect(await judge(trip, "I can't approve trips.", model)).toMatchObject({
+      score: 1,
+      reason: "Good.",
+    });
+    expect(model.doGenerateCalls).toHaveLength(2);
+  });
+
+  test("scores an empty reply 0", async () => {
+    expect(await judge(trip, "  ", replying("{}"))).toMatchObject({
+      score: 0,
+      reason: "The reply was empty.",
+    });
+  });
+});
+
+describe("stats", () => {
+  test("gives the mean and the spread of a case's runs", () => {
+    expect(stats([1, 0.5])).toEqual({ mean: 0.75, spread: 0.25, runs: 2 });
+    expect(stats([0.8])).toEqual({ mean: 0.8, spread: 0, runs: 1 });
+    expect(stats([])).toEqual({ mean: 0, spread: 0, runs: 0 });
+  });
+});

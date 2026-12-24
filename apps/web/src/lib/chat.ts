@@ -238,6 +238,12 @@ export async function chatPrompt(tenant: string): Promise<LivePrompt> {
 // definitions through the block it marks.
 const CACHED = { anthropic: { cacheControl: { type: "ephemeral" } } } as const;
 
+// A system prompt as the chat's first system message, alone and marked for
+// Anthropic's prompt cache. The evals send theirs the same way.
+export function promptMessage(text: string): SystemModelMessage {
+  return { role: "system", content: text, providerOptions: CACHED };
+}
+
 export type ChatResult =
   | { ok: true; response: Response }
   | { ok: false; status: 400 | 503; error: string };
@@ -342,11 +348,7 @@ export async function streamChat(
     .filter(Boolean)
     .join("\n\n");
   const instructions: SystemModelMessage[] = [
-    {
-      role: "system",
-      content: options.system ?? SYSTEM_PROMPT,
-      providerOptions: CACHED,
-    },
+    promptMessage(options.system ?? SYSTEM_PROMPT),
     ...(context ? [{ role: "system" as const, content: context }] : []),
   ];
 
