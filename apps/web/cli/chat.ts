@@ -258,8 +258,12 @@ async function runResearch(question: string): Promise<void> {
       step: (message) =>
         write(`${atLineStart ? "" : "\n"}${dim(`… ${message}`)}\n`),
       text: write,
-      spend: (model, usage) => {
-        session.record(usage, model, { name: "research" });
+      spend: (model, usage, error) => {
+        if (error === undefined) {
+          session.record(usage, model, { name: "research" });
+        } else {
+          session.recordFailure(error, model, { name: "research" });
+        }
         spent.push(...usage);
         const price = priceOf(session.provider, model);
         if (price) {

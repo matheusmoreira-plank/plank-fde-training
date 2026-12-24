@@ -421,4 +421,32 @@ describe("Session's traces", () => {
     // Both count in /cost.
     expect(chat.cost().inputTokens).toBe(2_000);
   });
+
+  test("traces a command's failed calls, billed or not", () => {
+    const { chat, calls } = tracedSession(claude.provider);
+    const declined = new UnansweredError("Claude declined to answer.", usage);
+    const down = new Error("Overloaded.");
+
+    chat.recordFailure(declined, "small", { name: "research" });
+    chat.recordFailure(down, "small", { name: "research" });
+
+    expect(calls).toEqual([
+      {
+        name: "research",
+        model: "small",
+        usage: usage[0],
+        ms: null,
+        error: declined,
+      },
+      {
+        name: "research",
+        model: "small",
+        usage: { inputTokens: 0, outputTokens: 0 },
+        ms: null,
+        error: down,
+      },
+    ]);
+    // The declined call was billed, and counts.
+    expect(chat.cost().inputTokens).toBe(1_000);
+  });
 });

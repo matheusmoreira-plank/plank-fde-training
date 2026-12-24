@@ -116,22 +116,9 @@ export class Session {
         },
       );
     } catch (error) {
-      const ms = performance.now() - started;
-      if (!(error instanceof UnansweredError)) {
-        // No request was billed, and the one that failed is traced.
-        this.traceCalls([], this.model, { ms, error });
-      } else if (error.cause === undefined) {
-        // A declined reply: its request is the last billed one, and the
-        // cost counts it.
-        this.record(error.usage, this.model, { ms, error });
-      } else {
-        // A later request failed after earlier rounds were billed, which
-        // the provider passes on with its error as the cause. The billed
-        // ones succeeded, and the failed one is a trace of its own. Neither
-        // was timed alone.
-        this.record(error.usage, this.model);
-        this.traceCalls([], this.model, { error: error.cause });
-      }
+      this.recordFailure(error, this.model, {
+        ms: performance.now() - started,
+      });
       throw error;
     }
     // The call was billed even if it brought no text.
@@ -161,6 +148,27 @@ export class Session {
       usage,
     });
     if (!options.traced) this.traceCalls(usage, model, options);
+  }
+
+  // Counts and traces what a failed turn or command left. A declined reply's
+  // request is the last billed one, and the cost counts it. A request that
+  // failed after earlier rounds were billed comes wrapped, with its error as
+  // the cause: the billed ones succeeded, untimed, and the failed one is a
+  // trace of its own. Without any billed request, the failed one is traced
+  // alone.
+  recordFailure(
+    error: unknown,
+    model: string = this.model,
+    options: Pick<RecordOptions, "name" | "ms"> = {},
+  ): void {
+    if (!(error instanceof UnansweredError)) {
+      this.traceCalls([], model, { ...options, error });
+    } else if (error.cause === undefined) {
+      this.record(error.usage, model, { ...options, error });
+    } else {
+      this.record(error.usage, model, { name: options.name });
+      this.traceCalls([], model, { name: options.name, error: error.cause });
+    }
   }
 
   // One trace per request, since each is priced on its own. The time belongs
