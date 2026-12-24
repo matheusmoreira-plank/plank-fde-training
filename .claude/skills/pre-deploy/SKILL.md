@@ -25,10 +25,11 @@ so it reads the same from any folder, in Claude Code, Codex and OpenCode.
 
 The names come from the uncommented `NAME=` lines in `apps/web/.env.example`.
 Values come from the shell and `apps/web/.env.local`. Only names are printed.
-Codex's sandbox denies the local env file by design, so there the check says
-it is not verified.
+Codex's sandbox denies the local env file by design, and Node then carries on
+as if the file were missing, so the check first tries to read it: denied, it
+says not verified, and any other error fails the check.
 
-!`node --env-file-if-exists="$(git rev-parse --show-toplevel)/apps/web/.env.local" -e 'const fs = require("fs"); const file = process.argv[1]; if (!fs.existsSync(file)) { console.log("missing file: apps/web/.env.example"); process.exit(0); } const names = fs.readFileSync(file, "utf8").split("\n").map((l) => l.trim()).filter((l) => /^[A-Z_][A-Z0-9_]*=/.test(l)).map((l) => l.split("=")[0]); const missing = names.filter((n) => !process.env[n]); console.log(names.length === 0 ? "no required variables" : missing.length ? "missing: " + missing.join(", ") : "all set: " + names.join(", "));' "$(git rev-parse --show-toplevel)/apps/web/.env.example" 2>/dev/null || echo "not verified: the local env file could not be read"`
+!`node --env-file-if-exists="$(git rev-parse --show-toplevel)/apps/web/.env.local" -e 'const fs = require("fs"); const [file, local] = process.argv.slice(1); try { fs.accessSync(local, fs.constants.R_OK); } catch (error) { if (error.code === "EPERM" || error.code === "EACCES") { console.log("not verified: the local env file is denied (" + error.code + ")"); process.exit(0); } if (error.code !== "ENOENT") { console.log("check failed: " + error.code); process.exit(0); } } if (!fs.existsSync(file)) { console.log("missing file: apps/web/.env.example"); process.exit(0); } const names = fs.readFileSync(file, "utf8").split("\n").map((l) => l.trim()).filter((l) => /^[A-Z_][A-Z0-9_]*=/.test(l)).map((l) => l.split("=")[0]); const missing = names.filter((n) => !process.env[n]); console.log(names.length === 0 ? "no required variables" : missing.length ? "missing: " + missing.join(", ") : "all set: " + names.join(", "));' "$(git rev-parse --show-toplevel)/apps/web/.env.example" "$(git rev-parse --show-toplevel)/apps/web/.env.local" 2>&1 || echo "check failed: node exited with an error"`
 
 ## Your reply
 
@@ -42,8 +43,8 @@ Reply with only a table and a verdict, nothing else:
 - console.log passes when the search printed `none found`. Otherwise list
   each file and line, or say the search failed.
 - Environment variables pass with `no required variables` or `all set`.
-  They fail with `missing` or `missing file`, so name them, and are not
-  verified with `not verified`, which isn't a failure.
+  They fail with `missing`, `missing file` or `check failed`, so name what
+  failed, and are not verified with `not verified`, which isn't a failure.
 
 Then one line: `Verdict: PASS` when every check passes, or
 `Verdict: FAIL (<failing checks>)`.
