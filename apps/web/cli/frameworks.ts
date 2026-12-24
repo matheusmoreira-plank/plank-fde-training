@@ -84,6 +84,11 @@ async function main() {
   if (flags.thread && chosen.length > 1) {
     fail("--thread names one run, so it needs --topic.");
   }
+  // The run's report is a file named for it, so its name is one a file can
+  // hold as it is, and 2 runs never share a file.
+  if (flags.thread !== undefined && !/^[A-Za-z0-9_-]+$/.test(flags.thread)) {
+    fail(`--thread is letters, digits, - and _ only, not "${flags.thread}".`);
+  }
 
   const model = chatModel({ provider: "anthropic", model: RESEARCH_MODEL });
   const { checkpointer, durable, close } = await openCheckpointer();
@@ -169,7 +174,7 @@ function row(result: ResearchResult): string {
 }
 
 // The report and its findings, for reading after the run, in a file named
-// for the run, with any character a file name can't safely hold replaced.
+// for the run.
 async function keep(result: ResearchResult, runId: string): Promise<void> {
   const folder = join(import.meta.dirname, "..", ".data", "frameworks");
   await mkdir(folder, { recursive: true });
@@ -179,10 +184,7 @@ async function keep(result: ResearchResult, runId: string): Promise<void> {
     )
     .join("\n");
   await writeFile(
-    join(
-      folder,
-      `${result.framework}-${runId.replace(/[^A-Za-z0-9_-]/g, "_")}.md`,
-    ),
+    join(folder, `${result.framework}-${runId}.md`),
     `# ${result.framework}: ${result.topic} (${runId})\n\n${result.report ?? "(no report)"}\n\n## Findings\n\n${findings || "(none)"}\n`,
   );
 }
