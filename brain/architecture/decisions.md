@@ -194,6 +194,6 @@ New decisions go at the end with the next number.
   uses all 3 needs them to agree.
 - **Costs:** 3 configurations to change together, which
   `scripts/agent-config.test.ts` checks.
-- **To reverse:** delete `.codex/config.toml`, `opencode.jsonc`,
-  `.agents/skills` and `.opencode/commands`, and move the folders' rules
-  back into `CLAUDE.md`.
+- **To reverse:** delete `.codex/config.toml`, the generated
+  `.codex/agents`, `opencode.jsonc`, `.agents/skills` and `.opencode/`, and
+  move the folders' rules back into `CLAUDE.md`.

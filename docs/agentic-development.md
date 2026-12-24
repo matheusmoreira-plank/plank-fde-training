@@ -52,11 +52,17 @@ and decisions are never archived, only marked superseded.
 
 ## Day 21's tasks
 
-| Task                                  | CLI and model                        | Run                                 | Time   | What happened                                                                                                                |
-| ------------------------------------- | ------------------------------------ | ----------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| #101, the policy and the brain (open) | Claude Code 2.1.285, Claude Opus 5.5 | Interactive, plan mode first        | 50 min | 9 commits. Testing each claim found the 4 differences above, and that the web tests needed a setup file to run from the root |
-| #102, the templates (closed)          | Codex CLI 0.180.0, gpt-6.3-astra     | `codex exec --approve-for-me`       | 35 s   | The 3 files right the first time, plus one line the brief didn't ask for: a placeholder for the time to merge                |
-| #103, the configuration test (closed) | OpenCode 2.5.1, Claude Sonnet 5.5    | `opencode run --auto` in a worktree | 55 s   | 9 tests and the 4 checks passing, for $0.19. Its first command was refused by the allowlist, so it read the files instead    |
+| Task                                  | CLI and model                        | Run                                 | Time   | What happened                                                                                                                 |
+| ------------------------------------- | ------------------------------------ | ----------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| #101, the policy and the brain (open) | Claude Code 2.1.285, Claude Opus 5.5 | Interactive, plan mode first        | 50 min | 9 commits. Testing each claim found the 4 differences above, and that the web tests needed a setup file to run from the root. |
+| #102, the templates (closed)          | Codex CLI 0.180.0, gpt-6.3-astra     | `codex exec --approve-for-me`       | 35 s   | The 3 files right the first time, plus one line the brief didn't ask for: a placeholder for the time to merge                 |
+| #103, the configuration test (closed) | OpenCode 2.5.1, Claude Sonnet 5.5    | `opencode run --auto` in a worktree | 55 s   | 9 tests and the 4 checks passing, for $0.19. Its first command was refused by the allowlist, so it read the files instead     |
+
+Codex then reviewed the branch 16 times. The first 15 reviews each found
+something new, 37 findings in all, fixed in their own commits: most were
+gaps in the configuration test, and the rest were places where one CLI's
+files said something the others didn't. Two from the last review are left as
+follow-ups. The 3 tasks took 52 minutes; the reviews took most of the day.
 
 ## Where each CLI was faster or clearer
 
