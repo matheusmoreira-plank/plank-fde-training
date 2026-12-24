@@ -160,8 +160,10 @@ export function agents() {
   return new Map(
     tracked
       .split("\0")
-      .filter((file) => file !== "")
-      .map((file) => path.basename(file))
+      // The pathspec's * also crosses folders, and an agent is a file directly
+      // in .claude/agents, as OpenCode reads its own agents' folder.
+      .filter((file) => path.posix.dirname(file) === ".claude/agents")
+      .map((file) => path.posix.basename(file))
       .sort()
       .map((file) => [
         file,
