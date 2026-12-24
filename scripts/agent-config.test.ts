@@ -16,8 +16,10 @@ import {
   COMMANDS_DIR,
   OPENCODE_AGENTS_DIR,
   SKILLS_DIR,
+  agentFor,
   agents,
   codexAgents,
+  commandFor,
   commands,
   generatedFiles,
   parse,
@@ -259,6 +261,35 @@ describe("OpenCode's own folder", () => {
     expect(
       committed(".opencode").filter((file) => !generated.has(file)),
     ).toEqual([]);
+  });
+});
+
+describe("front matter fields", () => {
+  it("join a list only for tools", () => {
+    const { field } = parse(
+      "x.md",
+      "---\nname: [component]\ndescription: [a, b]\ntools: Read, Grep\n---\n\nBody.",
+    );
+    expect(field("name")).toBeUndefined();
+    expect(field("description")).toBeUndefined();
+    const listed = parse("x.md", "---\ntools: [Read, Grep]\n---\n\nBody.");
+    expect(listed.field("tools")).toBe("Read, Grep");
+    const number = parse("x.md", "---\nname: 5\n---\n\nBody.");
+    expect(number.field("name")).toBeUndefined();
+  });
+
+  it("make a list description an error for a command and an agent", () => {
+    const text = "---\nname: x\ndescription: [a, b]\n---\n\nBody.";
+    expect(() => commandFor("x", text)).toThrow("has no description.");
+    expect(() => agentFor("x", text)).toThrow("has no description.");
+  });
+
+  it("fail a skill whose name is a list, naming the skill", () => {
+    const { field } = parse(
+      ".claude/skills/x/SKILL.md",
+      "---\nname: [x]\ndescription: Does x.\n---\n\nBody.",
+    );
+    expect(field("name")).not.toBe("x");
   });
 });
 

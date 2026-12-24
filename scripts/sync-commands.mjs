@@ -37,7 +37,8 @@ const TOML_LITERAL_END = "'''";
 
 /**
  * A Markdown file's front matter, parsed as YAML, and its body. A field is a
- * string, or a list joined with ", ", as Claude Code reads an agent's tools.
+ * string; only `tools` may be a list, joined with ", ", as Claude Code reads
+ * an agent's tools. Any other value comes back undefined.
  *
  * @param {string} source the file's path, for the errors
  * @param {string} text the file's text
@@ -55,7 +56,8 @@ export function parse(source, text) {
     field: (name) => {
       const value = data[name];
       if (typeof value === "string") return value;
-      if (Array.isArray(value)) return value.map(String).join(", ");
+      if (name === "tools" && Array.isArray(value))
+        return value.map(String).join(", ");
       return undefined;
     },
     body,
