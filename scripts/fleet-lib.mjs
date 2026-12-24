@@ -135,22 +135,25 @@ export function brief({ task, issue, branch, base, lane, sessionId }) {
 }
 
 /**
- * The verdict a review ends with: "Verdict: approve" or "Verdict: request
- * changes", on its last line that names one.
+ * The verdict a review ends with: its last line that isn't empty must be
+ * exactly "Verdict: approve" or "Verdict: request changes", in any case and
+ * formatting. Anything else, such as a review cut short, has no verdict, so a
+ * person decides.
  *
  * @param {string} review
  * @returns {"approve" | "request changes" | undefined}
  */
 export function verdictOf(review) {
-  const lines = review
+  const last = review
     .split("\n")
     .map((line) => line.replace(/[*_`]/g, "").trim())
-    .filter((line) => /^Verdict:/i.test(line));
-  const last = lines.at(-1)?.toLowerCase();
-  if (last === undefined) return undefined;
-  if (/^verdict:\s*approve\b/.test(last)) return "approve";
-  if (/^verdict:\s*request changes\b/.test(last)) return "request changes";
-  return undefined;
+    .filter((line) => line !== "")
+    .at(-1)
+    ?.toLowerCase();
+  const match = /^verdict:\s*(approve|request changes)\.?$/.exec(last ?? "");
+  return match === null
+    ? undefined
+    : /** @type {"approve" | "request changes"} */ (match[1]);
 }
 
 /**

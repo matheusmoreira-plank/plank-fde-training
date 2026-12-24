@@ -146,10 +146,12 @@ describe("verdictOf", () => {
     expect(verdictOf("**Verdict: Request changes**")).toBe("request changes");
   });
 
-  it("takes the last verdict line, and none without one", () => {
+  it("reads only the last line, and only an exact verdict there", () => {
     expect(
       verdictOf("Verdict: approve was wrong.\nVerdict: request changes"),
     ).toBe("request changes");
+    expect(verdictOf("Verdict: approve was wrong.")).toBeUndefined();
+    expect(verdictOf("Verdict: approve\n\nOne more finding.")).toBeUndefined();
     expect(verdictOf("No verdict here.")).toBeUndefined();
     expect(verdictOf("Verdict: maybe")).toBeUndefined();
   });
