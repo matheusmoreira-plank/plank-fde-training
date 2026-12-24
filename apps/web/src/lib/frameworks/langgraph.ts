@@ -441,9 +441,10 @@ export async function openCheckpointer(
     } finally {
       await unlock?.();
     }
-    // A thread is held for its run, so 2 processes never run it at once.
+    // A thread is held for its run, so 2 processes never run it at once,
+    // under keys of their own, so no thread's name is setup's key.
     const hold: Hold = async (threadId) => {
-      const release = await lockOn(pool, `langgraph:${threadId}`, {
+      const release = await lockOn(pool, `langgraph:thread:${threadId}`, {
         wait: false,
       });
       if (release === undefined) throw alreadyRunning(threadId);
