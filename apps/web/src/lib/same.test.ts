@@ -11,6 +11,21 @@ describe("same", () => {
     expect(same("2026-12-31", null)).toBe(false);
   });
 
+  test("wants an empty string to match only an empty one", () => {
+    expect(same("", "Order 58214")).toBe(false);
+    expect(same("", "")).toBe(true);
+    expect(same("", "  ")).toBe(true);
+    expect(same("", null)).toBe(false);
+  });
+
+  test("wants a boolean equal", () => {
+    expect(same(true, true)).toBe(true);
+    expect(same(false, false)).toBe(true);
+    expect(same(true, false)).toBe(false);
+    expect(same(false, null)).toBe(false);
+    expect(same(true, "true")).toBe(false);
+  });
+
   test("wants a number equal to the cent", () => {
     expect(same(1551.35, 1551.35)).toBe(true);
     expect(same(2880, 2880.004)).toBe(true);

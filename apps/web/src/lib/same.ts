@@ -5,8 +5,10 @@
 //
 // - A string is right when the expected text appears in the extracted one,
 //   ignoring case and spacing, so "Dana Ortiz" matches "Dana Ortiz
-//   <dana@…>".
+//   <dana@…>". An expected empty string wants an empty one, since every text
+//   contains it.
 // - A number is right when it is equal, to the cent.
+// - A boolean is right when it is the same boolean, as an invoice's `paid`.
 // - A list is right when every expected item matches one extracted item, and
 //   an expected empty list wants an empty one.
 // - An object is right when every expected field is.
@@ -18,9 +20,10 @@ function plain(text: string): string {
 export function same(expected: unknown, actual: unknown): boolean {
   if (expected === null) return actual === null;
   if (typeof expected === "string") {
-    return (
-      typeof actual === "string" && plain(actual).includes(plain(expected))
-    );
+    if (typeof actual !== "string") return false;
+    const wanted = plain(expected);
+    if (wanted === "") return plain(actual) === "";
+    return plain(actual).includes(wanted);
   }
   if (typeof expected === "number") {
     return typeof actual === "number" && Math.abs(actual - expected) < 0.005;
