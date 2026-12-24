@@ -335,7 +335,12 @@ export async function traceSummary(
       `select prompt, count(*)::int as calls,
          coalesce(sum(dollars), 0)::float8 as dollars, ${LATENCY}
        from traces where ${window} and prompt is not null
-       group by prompt order by prompt`,
+       group by prompt
+       order by split_part(prompt, '@', 1),
+         (split_part(prompt, '@', 2) !~ '^[0-9]{1,9}$'),
+         case when split_part(prompt, '@', 2) ~ '^[0-9]{1,9}$'
+           then split_part(prompt, '@', 2)::int end,
+         prompt`,
       [hours],
     ),
     query(
