@@ -196,7 +196,7 @@ describe("the LangGraph research agent", () => {
     expect(result.report).toBe(REPORT);
   });
 
-  test("keeps a thread open when write_report refuses the report", async () => {
+  test("asks again when write_report refuses the report", async () => {
     const script = [
       step("Search for the refund approval limits."),
       step("", ["save_finding", FINDING]),
@@ -210,30 +210,58 @@ describe("the LangGraph research agent", () => {
       modelId: "claude-haiku-5-5",
       doGenerate: async () => script[call++],
     });
-    const checkpointer = new MemorySaver();
-    const options = {
+    const result = await runLangGraph({
       model,
-      checkpointer,
+      checkpointer: new MemorySaver(),
       tools,
       topic: "refunds",
       question: "Who can approve a customer refund?",
       threadId: "thread-7",
-    };
-    await expect(runLangGraph(options)).rejects.toThrow(
-      "The report wasn't written",
-    );
-    const graph = researchGraph({ model, checkpointer, tools });
-    const saved = await graph.getState({
-      configurable: { thread_id: "thread-7" },
     });
-    expect(saved.next).toEqual(["write"]);
-    expect(saved.values.done).toBeUndefined();
-
-    // Started again, the thread writes the report again.
-    const result = await runLangGraph(options);
-    expect(result.thread).toBe("resumed");
     expect(model.doGenerateCalls).toHaveLength(5);
     expect(result.report).toBe(REPORT);
+    // The second try read the tool's error.
+    const retry = JSON.stringify(model.doGenerateCalls[4].prompt);
+    expect(retry).toContain("8000");
+    // Both tries are counted and priced.
+    expect(result.toolCalls).toBe(3);
+    expect(result.usage.inputTokens).toBe(5_000);
+  });
+
+  test("ends without a report when write_report refuses it at the limit", async () => {
+    // One research turn saves a finding, the next stops, and every try at
+    // the report is refused.
+    let researched = false;
+    const model = new MockLanguageModelV4({
+      modelId: "claude-haiku-5-5",
+      doGenerate: async (options) => {
+        const tools = options.tools ?? [];
+        if (tools.length === 0) return step("Plan.");
+        if (tools.length === 1) {
+          return step("", ["write_report", { report: " " }]);
+        }
+        if (researched) return step("The findings answer the question.");
+        researched = true;
+        return step("", ["save_finding", FINDING]);
+      },
+    });
+    const options = {
+      model,
+      checkpointer: new MemorySaver(),
+      tools,
+      topic: "refunds",
+      question: "Who can approve a customer refund?",
+      threadId: "thread-9",
+    };
+    const result = await runLangGraph(options);
+    // The plan, 2 research turns and 17 tries at the report.
+    expect(model.doGenerateCalls).toHaveLength(20);
+    expect(result.report).toBeUndefined();
+    expect(result.findings).toEqual([FINDING]);
+    // Finished: the thread gives back its state without another call.
+    const again = await runLangGraph(options);
+    expect(again.thread).toBe("finished");
+    expect(model.doGenerateCalls).toHaveLength(20);
   });
 
   test("ends without a report, or a call for one, when nothing was found", async () => {

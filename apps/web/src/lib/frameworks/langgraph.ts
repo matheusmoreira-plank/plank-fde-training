@@ -42,7 +42,9 @@ import { runTool, type Tool } from "@/lib/tool";
 //
 //   START → plan → research ⇄ tools
 //                     ↓ (no tool calls, or from tools at the step limit)
-//                   write → END
+//                   write ↺ (a refused report, within the limit)
+//                     ↓
+//                    END
 
 const sum = (a: number, b: number) => a + b;
 
@@ -235,8 +237,9 @@ export function researchGraph({
 
   // The report, with only write_report bound and the model made to call it.
   // With no finding there is nothing to report, so the run ends without a
-  // call. A report write_report refuses ends the run with its error before
-  // done is set, so the thread, started again, writes it again.
+  // call. A report write_report refuses goes back to the model with the
+  // tool's error while the step limit allows another call, and at the limit
+  // the run ends without one; each try is counted and priced either way.
   async function write(state: State): Promise<Partial<State>> {
     if (state.findings.length === 0) return { done: true };
     const notebook = notebookOf(state);
@@ -256,23 +259,42 @@ export function researchGraph({
       maxOutputTokens: MAX_OUTPUT_TOKENS,
       maxRetries: MAX_RETRIES,
     });
+    const tried = { steps: 1, ...spend(result, modelId) };
+    // The AI SDK raises an error itself when the model calls no tool.
     const call = result.toolCalls[0];
-    const ran =
-      call === undefined
-        ? undefined
-        : await runTool(writeReport, call.toolName, call.input);
-    if (ran === undefined || ran.failed) {
-      throw new Error(
-        `The report wasn't written: ${ran?.result ?? "the model called no tool."}`,
-      );
+    if (call === undefined) return { ...tried, messages: [ask] };
+    const ran = await runTool(writeReport, call.toolName, call.input);
+    if (!ran.failed) {
+      return {
+        ...tried,
+        messages: [ask],
+        report: notebook.report,
+        done: true,
+        toolCalls: 1,
+      };
     }
+    // The refused call and the tool's error, for the next try to read.
     return {
-      messages: [ask],
-      report: notebook.report,
-      done: true,
+      ...tried,
+      messages: [
+        ask,
+        ...result.response.messages.filter(
+          (message) => message.role !== "tool",
+        ),
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: call.toolCallId,
+              toolName: call.toolName,
+              output: { type: "error-text", value: ran.result },
+            },
+          ],
+        },
+      ],
       toolCalls: 1,
-      steps: 1,
-      ...spend(result, modelId),
+      done: state.steps + 1 >= MAX_STEPS,
     };
   }
 
@@ -288,6 +310,12 @@ export function researchGraph({
   // and its findings reach the report.
   function afterTools(state: State): "research" | "write" {
     return state.steps < MAX_STEPS - 1 ? "research" : "write";
+  }
+
+  // Done once the report is written, or nothing is left to write it with;
+  // a refused report is tried again.
+  function afterWrite(state: State): "write" | typeof END {
+    return state.done ? END : "write";
   }
 
   // A node's update, with the time it took.
@@ -308,7 +336,7 @@ export function researchGraph({
     .addEdge("plan", "research")
     .addConditionalEdges("research", afterResearch, ["tools", "write"])
     .addConditionalEdges("tools", afterTools, ["research", "write"])
-    .addEdge("write", END)
+    .addConditionalEdges("write", afterWrite, ["write", END])
     .compile({ checkpointer });
 }
 
@@ -357,7 +385,8 @@ export async function runLangGraph({
   const graph = researchGraph(options);
   const runConfig = {
     configurable: { thread_id: threadId },
-    // Each step is a research node and a tools node, plus plan and write.
+    // A model call is at most 2 nodes, a research turn and its tools, or a
+    // try at the report, with a few to spare.
     recursionLimit: MAX_STEPS * 2 + 5,
     // Each checkpoint is saved before the next node starts, so a kill never
     // loses a node that finished: by default LangGraph saves it while the
