@@ -217,13 +217,22 @@ const ENV_FILES = [
 ];
 const EXAMPLE_FILE = ".env.example";
 
-// A file-name glob, where * stands for any characters but "/".
-function matchesName(pattern: string, name: string): boolean {
+// Where an env file sits: at the root, and in the app.
+const ENV_FOLDERS = ["", "apps/web/"];
+
+// A path glob from the repository's root, where **/ stands for any folders,
+// none included, and * for any characters but "/".
+function matchesPath(pattern: string, file: string): boolean {
   const source = pattern
-    .split("*")
-    .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
-    .join("[^/]*");
-  return new RegExp(`^${source}$`).test(name);
+    .split("**/")
+    .map((part) =>
+      part
+        .split("*")
+        .map((piece) => piece.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
+        .join("[^/]*"),
+    )
+    .join("(?:[^/]+/)*");
+  return new RegExp(`^${source}$`).test(file);
 }
 
 describe("env files", () => {
@@ -233,7 +242,7 @@ describe("env files", () => {
       "settings.json permissions",
     ).deny as string[]
   )
-    .map((rule) => /^Read\(\.\/\*\*\/(.+)\)$/.exec(rule)?.[1])
+    .map((rule) => /^Read\(\.\/(.+)\)$/.exec(rule)?.[1])
     .filter((pattern): pattern is string => pattern !== undefined);
 
   // The profile Codex selects, so a deny in a profile it doesn't use counts
@@ -257,7 +266,7 @@ describe("env files", () => {
     recordAt(codexFilesystem[":workspace_roots"], ":workspace_roots"),
   )
     .filter(([, access]) => access === "deny")
-    .map(([pattern]) => pattern.replace(/^\*\*\//, ""));
+    .map(([pattern]) => pattern);
 
   // OpenCode's rules are ordered, the last match wins, and its * also
   // stands for "/".
@@ -281,23 +290,34 @@ describe("env files", () => {
     return matching.at(-1)?.effect;
   }
 
-  it.each(ENV_FILES)("are denied to every CLI: %s", (name) => {
-    expect(claudeDenied.some((pattern) => matchesName(pattern, name))).toBe(
-      true,
-    );
-    expect(codexDenied.some((pattern) => matchesName(pattern, name))).toBe(
-      true,
-    );
-    expect(opencodeRead(`apps/web/${name}`)).toBe("deny");
-  });
+  it.each(ENV_FILES)(
+    "are denied to every CLI, at the root and in the app: %s",
+    (name) => {
+      for (const file of ENV_FOLDERS.map((folder) => `${folder}${name}`)) {
+        expect(
+          claudeDenied.some((pattern) => matchesPath(pattern, file)),
+          `Claude Code can read ${file}`,
+        ).toBe(true);
+        expect(
+          codexDenied.some((pattern) => matchesPath(pattern, file)),
+          `Codex can read ${file}`,
+        ).toBe(true);
+        expect(opencodeRead(file), `OpenCode can read ${file}`).toBe("deny");
+      }
+    },
+  );
 
   it("leave the example file readable", () => {
-    expect(
-      claudeDenied.some((pattern) => matchesName(pattern, EXAMPLE_FILE)),
-    ).toBe(false);
-    expect(
-      codexDenied.some((pattern) => matchesName(pattern, EXAMPLE_FILE)),
-    ).toBe(false);
-    expect(opencodeRead(`apps/web/${EXAMPLE_FILE}`)).not.toBe("deny");
+    for (const file of ENV_FOLDERS.map(
+      (folder) => `${folder}${EXAMPLE_FILE}`,
+    )) {
+      expect(claudeDenied.some((pattern) => matchesPath(pattern, file))).toBe(
+        false,
+      );
+      expect(codexDenied.some((pattern) => matchesPath(pattern, file))).toBe(
+        false,
+      );
+      expect(opencodeRead(file)).not.toBe("deny");
+    }
   });
 });
