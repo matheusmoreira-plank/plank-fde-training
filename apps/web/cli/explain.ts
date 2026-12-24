@@ -25,12 +25,23 @@ function describe(entry: TraceEntry): string {
   return `${(entry.at / 1000).toFixed(1).padStart(5)}s  ${entry.agent.padEnd(12)} ${MARKS[entry.event]} ${entry.tool}  ${entry.detail}`;
 }
 
-async function main(): Promise<void> {
-  const question = process.argv.slice(2).join(" ").trim();
+const USAGE = 'Usage: pnpm explain "<question>"';
+
+// The CLI's entry, as a function of its arguments so a test can call it. It
+// returns the exit code.
+export async function run(args: string[]): Promise<number> {
+  if (args[0] === "--help" || args[0] === "-h") {
+    console.log(USAGE);
+    return 0;
+  }
+  if (args[0]?.startsWith("--")) {
+    console.error(`Unknown option ${args[0]}\n${USAGE}`);
+    return 1;
+  }
+  const question = args.join(" ").trim();
   if (!question) {
     console.error('Ask a customer\'s question: pnpm explain "<question>"');
-    process.exitCode = 1;
-    return;
+    return 1;
   }
 
   const { approved, reply, turns, cost } = await explain(question, {
@@ -40,12 +51,20 @@ async function main(): Promise<void> {
     `\n${approved ? "Approved reply" : "Not approved, for a person to finish"}:\n\n${reply}\n`,
   );
   console.log(dim(`${turns} turns, $${cost.toFixed(4)}`));
+  return 0;
 }
 
-// tsx runs this file as CommonJS, which has no top-level await.
-main().catch((error: unknown) => {
-  console.error(
-    `Error: ${error instanceof Error ? error.message : String(error)}`,
-  );
-  process.exitCode = 1;
-});
+// tsx runs this file as CommonJS, which has no top-level await; a test imports
+// it as a module and starts nothing.
+if (typeof require !== "undefined" && require.main === module) {
+  run(process.argv.slice(2))
+    .then((code) => {
+      process.exitCode = code;
+    })
+    .catch((error: unknown) => {
+      console.error(
+        `Error: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      process.exitCode = 1;
+    });
+}
