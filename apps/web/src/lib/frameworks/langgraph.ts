@@ -9,6 +9,7 @@ import {
 } from "@langchain/langgraph";
 import { PostgresSaver } from "@langchain/langgraph-checkpoint-postgres";
 import pg from "pg";
+import { z } from "zod";
 import {
   generateText,
   type LanguageModel,
@@ -402,6 +403,9 @@ export const holdInProcess: Hold = async (threadId) => {
   };
 };
 
+// pg_try_advisory_xact_lock's answer.
+const lockRow = z.object({ held: z.boolean() });
+
 // How often a held lock's connection runs a statement.
 const KEEP_ALIVE_MS = 10_000;
 
@@ -428,11 +432,13 @@ async function lockOn(
         [key],
       );
     } else {
-      const { rows } = await client.query<{ held: boolean }>(
+      const { rows } = await client.query(
         "select pg_try_advisory_xact_lock(hashtextextended($1, 0)) as held",
         [key],
       );
-      if (rows[0]?.held !== true) {
+      // A row that isn't the answer is an error, not a lock held elsewhere.
+      const { held } = lockRow.parse(rows[0]);
+      if (!held) {
         await client.query("rollback");
         client.release();
         return undefined;
