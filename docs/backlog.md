@@ -96,10 +96,10 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-85 | Issue and pull request templates       | S    |        | 21  | Done   |
 | WB-86 | A test for the 3 CLIs' configurations  | S    |        | 21  | Done   |
 | WB-87 | The agentic development guide          | S    |        | 21  | Done   |
-| WB-88 | Fifty tasks for the fleet              | M    |        | 22  | Todo   |
-| WB-89 | Dispatch to worktrees and the cloud    | M    |        | 22  | Todo   |
-| WB-90 | Review and merge in batches            | M    |        | 22  | Todo   |
-| WB-91 | The fleet's numbers and retrospective  | S    |        | 22  | Todo   |
+| WB-88 | Fifty tasks for the fleet              | M    |        | 22  | Done   |
+| WB-89 | Dispatch to worktrees and the cloud    | M    |        | 22  | Done   |
+| WB-90 | Review and merge in batches            | M    |        | 22  | Done   |
+| WB-91 | The fleet's numbers and retrospective  | S    |        | 22  | Done   |
 
 ## Acceptance criteria
 
