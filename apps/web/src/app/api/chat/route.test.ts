@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 import { query } from "@/lib/db";
+import { addVersion, seedPrompt, setShares } from "@/lib/prompts";
 import { maxDuration, POST } from "./route";
 import { errorResponse } from "./types";
 
@@ -84,6 +85,7 @@ describe("/api/chat", () => {
 
   test("POST traces the reply's call, charged to anonymous without a visitor", async () => {
     await query("delete from traces");
+    await query("delete from prompts");
 
     const response = await post(
       JSON.stringify({ id: "conversation-1", messages: [hello] }),
@@ -96,11 +98,29 @@ describe("/api/chat", () => {
       {
         tenant: "anonymous",
         name: "chat",
-        prompt: "workbot/system",
+        // Version 1, seeded from the code on the first request.
+        prompt: "workbot/system@1",
         input: 3,
         output: 2,
         ok: true,
       },
+    ]);
+  });
+
+  test("POST answers on the version the tenant's bucket picks, and traces it", async () => {
+    await query("delete from traces");
+    await query("delete from prompts");
+    await seedPrompt("workbot/system", "You are WorkBot.");
+    await addVersion("workbot/system", "You are WorkBot, briefly.", "Shorter");
+    await setShares("workbot/system", { 2: 100 });
+
+    const response = await post(
+      JSON.stringify({ id: "conversation-1", messages: [hello] }),
+    );
+    await response.text();
+
+    expect(await query("select prompt from traces")).toEqual([
+      { prompt: "workbot/system@2" },
     ]);
   });
 
