@@ -1,6 +1,7 @@
 # scripts/sync-commands.mjs parses the skills and agents and writes OpenCode's
-# files with LF line endings, and its test compares them byte for byte, so
-# these stay LF in every checkout, whatever core.autocrlf says.
+# and Codex's files with LF line endings, and its test compares them byte for
+# byte, so these stay LF in every checkout, whatever core.autocrlf says.
 .claude/skills/**/*.md text eol=lf
 .claude/agents/*.md text eol=lf
 .opencode/** text eol=lf
+.codex/agents/*.toml text eol=lf

@@ -82,9 +82,10 @@ Run from the repo root (pnpm workspace, pnpm only):
 - `pnpm typecheck`: generate Next.js route types, then `tsc --noEmit`, then
   the same for `scripts/`
 - `pnpm sync:commands`: write OpenCode's commands in `.opencode/commands/`
-  from the skills in `.claude/skills/`, and its subagents in
-  `.opencode/agents/` from the agents git tracks in `.claude/agents/`
-  (`scripts/sync-commands.mjs`); run it after changing a skill or an agent
+  from the skills in `.claude/skills/`, and the agents git tracks in
+  `.claude/agents/` as OpenCode's `.opencode/agents/` and Codex's
+  `.codex/agents/` (`scripts/sync-commands.mjs`); run it after changing a
+  skill or an agent
 - `pnpm build`: production build
 - `pnpm --filter web add <pkg>`: add a dependency to the web app
 - `pnpm dlx shadcn@latest add <component>`: add a shadcn/ui component (run
@@ -125,12 +126,12 @@ Codex load one only when they work in its folder; OpenCode loads them all.
 Claude Code, the Codex CLI and OpenCode follow one policy, which each reads
 from its own files:
 
-|                     | Claude Code                            | Codex CLI                                                    | OpenCode                                                                                                     |
-| ------------------- | -------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| Instructions        | `CLAUDE.md`, which imports `AGENTS.md` | `AGENTS.md`                                                  | `AGENTS.md`, and `instructions` in `opencode.jsonc`                                                          |
-| Permissions         | `.claude/settings.json`                | `.codex/config.toml`: `on-request` and the `workbot` profile | `permissions` in `opencode.jsonc`                                                                            |
-| MCP servers         | `.mcp.json`                            | `[mcp_servers]` in `.codex/config.toml`                      | `mcp.servers` in `opencode.jsonc`                                                                            |
-| Skills and commands | `.claude/skills/`                      | `.agents/skills/`, a link to `.claude/skills/`               | `.claude/skills/` by itself, `/` commands in `.opencode/commands/`, and the reviewers in `.opencode/agents/` |
+|                     | Claude Code                            | Codex CLI                                                                             | OpenCode                                                                                                     |
+| ------------------- | -------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Instructions        | `CLAUDE.md`, which imports `AGENTS.md` | `AGENTS.md`                                                                           | `AGENTS.md`, and `instructions` in `opencode.jsonc`                                                          |
+| Permissions         | `.claude/settings.json`                | `.codex/config.toml`: `on-request` and the `workbot` profile                          | `permissions` in `opencode.jsonc`                                                                            |
+| MCP servers         | `.mcp.json`                            | `[mcp_servers]` in `.codex/config.toml`                                               | `mcp.servers` in `opencode.jsonc`                                                                            |
+| Skills and commands | `.claude/skills/`                      | `.agents/skills/`, a link to `.claude/skills/`, and the reviewers in `.codex/agents/` | `.claude/skills/` by itself, `/` commands in `.opencode/commands/`, and the reviewers in `.opencode/agents/` |
 
 - **The policy.** Edits inside the repository go ahead. Claude Code and
   OpenCode ask before a shell command, except that Claude Code runs the

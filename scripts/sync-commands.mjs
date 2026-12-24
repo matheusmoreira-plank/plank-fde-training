@@ -1,8 +1,9 @@
 // Writes OpenCode's commands from Claude Code's skills, and the agents they
-// call: one .opencode/commands/<skill>.md per .claude/skills/<skill>/SKILL.md,
-// so a person can run /<skill> in either CLI, and one .opencode/agents/<name>.md
-// per agent in .claude/agents/, so /pr-review finds its 3 reviewers. Run pnpm
-// sync:commands whenever a skill or an agent changes;
+// call for OpenCode and Codex: one .opencode/commands/<skill>.md per
+// .claude/skills/<skill>/SKILL.md, so a person can run /<skill> in either CLI,
+// and one .opencode/agents/<name>.md and .codex/agents/<name>.toml per agent
+// in .claude/agents/, so pr-review finds its 3 reviewers in every CLI. Run
+// pnpm sync:commands whenever a skill or an agent changes;
 // scripts/agent-config.test.ts fails until the files match.
 import { execFileSync } from "node:child_process";
 import {
@@ -21,14 +22,16 @@ export const SKILLS_DIR = path.join(ROOT, ".claude", "skills");
 export const AGENTS_DIR = path.join(ROOT, ".claude", "agents");
 export const COMMANDS_DIR = path.join(ROOT, ".opencode", "commands");
 export const OPENCODE_AGENTS_DIR = path.join(ROOT, ".opencode", "agents");
+export const CODEX_AGENTS_DIR = path.join(ROOT, ".codex", "agents");
 
-// The line after the front matter's opening in every file this script writes.
-// Only a Markdown file that starts with it is this script's to replace or
-// remove, so a person's file that quotes it elsewhere stays.
+// The first line of every file this script writes, after a Markdown file's
+// front matter opening. Only a file that starts with it is this script's to
+// replace or remove, so a person's file that quotes it elsewhere stays.
 export const MARKER = "# Written by scripts/sync-commands.mjs";
 const HEADER = new RegExp(
-  `^---\\n${MARKER.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} from \\.claude/(skills|agents)/[^\\n]+\\.md\\.\\n`,
+  `^(?:---\\n)?${MARKER.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} from \\.claude/(skills|agents)/[^\\n]+\\.md\\.\\n`,
 );
+const TOML_LITERAL_END = "'''";
 
 /**
  * A Markdown file's front matter fields, one line each, and its body.
@@ -57,6 +60,18 @@ function required(source, description) {
     throw new Error(`${source} has no description.`);
   }
   return description;
+}
+
+/**
+ * Whether a Claude Code agent's tools leave it unable to change files.
+ *
+ * @param {string | undefined} tools its tools line, such as "Read, Grep"
+ * @returns {boolean}
+ */
+function isReadOnly(tools) {
+  if (tools === undefined) return false;
+  const names = tools.split(",").map((tool) => tool.trim());
+  return !names.includes("Edit") && !names.includes("Write");
 }
 
 /**
@@ -94,18 +109,13 @@ export function commandFor(name, skill) {
 export function agentFor(name, agent) {
   const source = `.claude/agents/${name}.md`;
   const { field, body } = parse(source, agent);
-  const tools = (field("tools") ?? "").split(",").map((tool) => tool.trim());
-  const readOnly =
-    field("tools") !== undefined &&
-    !tools.includes("Edit") &&
-    !tools.includes("Write");
   return [
     "---",
     `${MARKER} from ${source}.`,
     "# Edit the agent, then run pnpm sync:commands.",
     `description: ${required(source, field("description"))}`,
     "mode: subagent",
-    ...(readOnly
+    ...(isReadOnly(field("tools"))
       ? [
           "permissions:",
           "  - action: edit",
@@ -116,6 +126,39 @@ export function agentFor(name, agent) {
     "---",
     "",
     body.trimStart(),
+  ].join("\n");
+}
+
+/**
+ * The Codex agent for one Claude Code agent: its name, its description, and
+ * its body as the developer instructions, in a TOML literal string, so
+ * nothing in it is escaped. A Codex agent can't narrow its parent's sandbox,
+ * so a read-only agent is told not to edit instead.
+ *
+ * @param {string} name the agent's file name, without .md
+ * @param {string} agent the text of its .claude/agents file
+ * @returns {string}
+ */
+export function codexAgentFor(name, agent) {
+  const source = `.claude/agents/${name}.md`;
+  const { field, body } = parse(source, agent);
+  if (body.includes(TOML_LITERAL_END)) {
+    throw new Error(
+      `${source} holds ${TOML_LITERAL_END}, which ends a TOML literal string.`,
+    );
+  }
+  return [
+    `${MARKER} from ${source}.`,
+    "# Edit the agent, then run pnpm sync:commands.",
+    `name = ${JSON.stringify(name)}`,
+    `description = ${JSON.stringify(required(source, field("description")))}`,
+    `developer_instructions = ${TOML_LITERAL_END}`,
+    ...(isReadOnly(field("tools"))
+      ? ["Don't edit any file: you only read and report.", ""]
+      : []),
+    body.trim(),
+    TOML_LITERAL_END,
+    "",
   ].join("\n");
 }
 
@@ -139,37 +182,55 @@ export function commands() {
 }
 
 /**
- * Every shared agent's subagent, by its file name in .opencode/agents. The
- * folder can also hold a person's own agents, which git doesn't track, so
- * only the tracked ones are shared.
+ * The shared agents' names and texts. .claude/agents can also hold a person's
+ * own agents, which git doesn't track, so only the tracked ones are shared.
  *
- * @returns {Map<string, string>}
+ * @returns {Array<[string, string]>}
  */
-export function agents() {
+function sharedAgents() {
   const tracked = execFileSync(
     "git",
     // -z: NUL between paths, none of them quoted.
     ["ls-files", "-z", "--", ".claude/agents/*.md"],
-    {
-      cwd: ROOT,
-      encoding: "utf8",
-    },
+    { cwd: ROOT, encoding: "utf8" },
   );
-  return new Map(
+  return (
     tracked
       .split("\0")
       // The pathspec's * also crosses folders, and an agent is a file directly
-      // in .claude/agents, as OpenCode reads its own agents' folder.
+      // in .claude/agents, as OpenCode and Codex read their agents' folders.
       .filter((file) => path.posix.dirname(file) === ".claude/agents")
       .map((file) => path.posix.basename(file))
       .sort()
       .map((file) => [
-        file,
-        agentFor(
-          file.slice(0, -".md".length),
-          readFileSync(path.join(AGENTS_DIR, file), "utf8"),
-        ),
-      ]),
+        file.slice(0, -".md".length),
+        readFileSync(path.join(AGENTS_DIR, file), "utf8"),
+      ])
+  );
+}
+
+/**
+ * Every shared agent's OpenCode subagent, by its file name in .opencode/agents.
+ *
+ * @returns {Map<string, string>}
+ */
+export function agents() {
+  return new Map(
+    sharedAgents().map(([name, text]) => [`${name}.md`, agentFor(name, text)]),
+  );
+}
+
+/**
+ * Every shared agent's Codex agent, by its file name in .codex/agents.
+ *
+ * @returns {Map<string, string>}
+ */
+export function codexAgents() {
+  return new Map(
+    sharedAgents().map(([name, text]) => [
+      `${name}.toml`,
+      codexAgentFor(name, text),
+    ]),
   );
 }
 
@@ -185,7 +246,7 @@ export function generatedFiles(dir) {
     .filter(
       (entry) =>
         entry.isFile() &&
-        entry.name.endsWith(".md") &&
+        (entry.name.endsWith(".md") || entry.name.endsWith(".toml")) &&
         HEADER.test(readFileSync(path.join(dir, entry.name), "utf8")),
     )
     .map((entry) => entry.name)
@@ -222,6 +283,7 @@ export function syncCommands() {
   return {
     commands: rewrite(COMMANDS_DIR, commands()),
     agents: rewrite(OPENCODE_AGENTS_DIR, agents()),
+    codexAgents: rewrite(CODEX_AGENTS_DIR, codexAgents()),
   };
 }
 
@@ -235,5 +297,8 @@ if (
   );
   console.log(
     `Wrote ${written.agents.length} agents: ${written.agents.join(", ")}`,
+  );
+  console.log(
+    `Wrote ${written.codexAgents.length} Codex agents: ${written.codexAgents.join(", ")}`,
   );
 }

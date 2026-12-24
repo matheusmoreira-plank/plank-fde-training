@@ -13,10 +13,12 @@ import { parse as parseJsonc, type ParseError } from "jsonc-parser";
 import { parse as parseToml } from "smol-toml";
 import { describe, expect, it } from "vitest";
 import {
+  CODEX_AGENTS_DIR,
   COMMANDS_DIR,
   OPENCODE_AGENTS_DIR,
   SKILLS_DIR,
   agents,
+  codexAgents,
   commands,
   generatedFiles,
 } from "./sync-commands.mjs";
@@ -366,5 +368,51 @@ describe("env files", () => {
       );
       expect(opencodeRead(file)).not.toBe("deny");
     }
+  });
+});
+
+describe("Codex's agents", () => {
+  const expected = codexAgents();
+
+  it("include the reviewers pr-review starts", () => {
+    expect([...expected.keys()]).toEqual(
+      expect.arrayContaining([
+        "bug-hunter.toml",
+        "performance-reviewer.toml",
+        "security-reviewer.toml",
+      ]),
+    );
+  });
+
+  it("are one per shared agent, each equal to what the script writes", () => {
+    expect(generatedFiles(CODEX_AGENTS_DIR)).toEqual(
+      [...expected.keys()].sort(),
+    );
+    for (const [file, text] of expected) {
+      expect(
+        readFileSync(path.join(CODEX_AGENTS_DIR, file), "utf8"),
+        `${file} is stale: run pnpm sync:commands`,
+      ).toBe(text);
+    }
+  });
+
+  // .codex/ also holds a person's local files, which git doesn't track; what
+  // is committed there is the config and the generated agents.
+  it("are, with config.toml, all that .codex/ commits", () => {
+    const tracked = execFileSync("git", ["ls-files", "-z", "--", ".codex"], {
+      cwd: ROOT,
+      encoding: "utf8",
+    })
+      .split("\0")
+      .filter((file) => file !== "")
+      .sort();
+    expect(tracked).toEqual(
+      [
+        ".codex/config.toml",
+        ...generatedFiles(CODEX_AGENTS_DIR).map(
+          (file) => `.codex/agents/${file}`,
+        ),
+      ].sort(),
+    );
   });
 });
