@@ -1,10 +1,15 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { ActionButton } from "@/components/molecules/action-button";
 import { AutoRefresh } from "@/components/molecules/auto-refresh";
 import { FileUpload } from "@/components/molecules/file-upload";
 import { InboxTable } from "@/components/organisms/inbox-table";
 import { Outbox } from "@/components/organisms/outbox";
-import { review, uploadDocuments } from "@/app/admin/inbox/actions";
+import {
+  review,
+  runReminders,
+  uploadDocuments,
+} from "@/app/admin/inbox/actions";
 import { config } from "@/lib/config";
 import { listInbox } from "@/lib/inbox";
 import { INBOX_BATCH, isUnderWay } from "@/lib/inbox-model";
@@ -55,7 +60,16 @@ async function Inbox() {
     <>
       <AutoRefresh active={items.some((item) => isUnderWay(item))} />
       <InboxTable items={items} review={review} />
-      <Outbox notifications={notifications} />
+      <Outbox
+        notifications={notifications}
+        actions={
+          <ActionButton
+            action={runReminders}
+            label="Run the reminders now"
+            busy="Starting…"
+          />
+        }
+      />
     </>
   );
 }

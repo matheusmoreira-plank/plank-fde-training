@@ -175,7 +175,12 @@ there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
   `@inngest/test`, on a new `InngestTestEngine` for each run. The document
   inbox (`/admin/inbox`) keeps a batch and sends one `document/received` per
   document, so the runs go in parallel, and its review records the answer
-  before it sends `document/reviewed`.
+  before it sends `document/reviewed`. The reminders
+  (`src/inngest/reminders.ts`) run at 09:00 UTC on `cron("0 9 * * *")` and on
+  `reminders/requested`, which the inbox's Run the reminders now sends, with
+  one step per message. On Vercel the functions run on Inngest Cloud, whose
+  Vercel integration sets `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY` and
+  syncs the functions on each deploy.
 - **Tools in one registry.** A tool the model can call lives in
   `src/lib/tools.ts`, with a Zod input schema and a description that says when
   to call it, since the model chooses from those words. Its implementation gets
