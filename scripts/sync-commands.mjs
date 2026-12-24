@@ -12,6 +12,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
@@ -163,21 +164,31 @@ export function codexAgentFor(name, agent) {
 }
 
 /**
+ * The skills' folder names. A folder linked into .claude/skills counts as
+ * one, as every CLI follows the link.
+ *
+ * @returns {string[]}
+ */
+export function skillNames() {
+  return readdirSync(SKILLS_DIR)
+    .filter((name) => statSync(path.join(SKILLS_DIR, name)).isDirectory())
+    .sort();
+}
+
+/**
  * Every skill's command, by its file name in .opencode/commands.
  *
  * @returns {Map<string, string>}
  */
 export function commands() {
   return new Map(
-    readdirSync(SKILLS_DIR, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => [
-        `${entry.name}.md`,
-        commandFor(
-          entry.name,
-          readFileSync(path.join(SKILLS_DIR, entry.name, "SKILL.md"), "utf8"),
-        ),
-      ]),
+    skillNames().map((name) => [
+      `${name}.md`,
+      commandFor(
+        name,
+        readFileSync(path.join(SKILLS_DIR, name, "SKILL.md"), "utf8"),
+      ),
+    ]),
   );
 }
 

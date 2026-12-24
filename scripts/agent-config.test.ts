@@ -2,7 +2,6 @@ import { execFileSync } from "node:child_process";
 import {
   existsSync,
   lstatSync,
-  readdirSync,
   readFileSync,
   readlinkSync,
   realpathSync,
@@ -21,6 +20,7 @@ import {
   codexAgents,
   commands,
   generatedFiles,
+  skillNames,
 } from "./sync-commands.mjs";
 
 // The 3 CLIs read their own files, so a server, an instruction file, a skill or
@@ -163,14 +163,12 @@ describe("instruction files", () => {
 
 describe("skills", () => {
   const link = path.join(ROOT, ".agents", "skills");
-  const skills = readdirSync(SKILLS_DIR, { withFileTypes: true }).filter(
-    (entry) => entry.isDirectory(),
-  );
+  const skills = skillNames();
 
   // Every CLI finds a skill by the name in its front matter, and chooses it
   // from its description, so both must be there, and the name must be its
   // folder's.
-  it.each(skills.map((entry) => entry.name))(
+  it.each(skills)(
     "have a name matching the folder, and a description: %s",
     (name) => {
       const frontMatter = /^---\n([\s\S]*?)\n---\n/.exec(
@@ -184,14 +182,9 @@ describe("skills", () => {
 
   // Codex and OpenCode read the same SKILL.md files, and set none of Claude
   // Code's variables, so a skill names its paths from the repository's root.
-  it.each(skills.map((entry) => entry.name))(
-    "name no Claude Code variable: %s",
-    (name) => {
-      expect(read(`.claude/skills/${name}/SKILL.md`)).not.toMatch(
-        /\$\{?CLAUDE_/,
-      );
-    },
-  );
+  it.each(skills)("name no Claude Code variable: %s", (name) => {
+    expect(read(`.claude/skills/${name}/SKILL.md`)).not.toMatch(/\$\{?CLAUDE_/);
+  });
 
   // Each CLI also finds skills, commands and agents in other folders: Claude
   // Code in .claude/commands and a nested .claude/skills, Codex in any
