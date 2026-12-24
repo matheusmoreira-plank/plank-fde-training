@@ -339,6 +339,33 @@ describe("the LangGraph research agent", () => {
     expect(calls()).toBe(2);
   });
 
+  test("runs a thread once at a time", async () => {
+    const model = new MockLanguageModelV4({
+      modelId: "claude-haiku-5-5",
+      doGenerate: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return step("Nothing to search for.");
+      },
+    });
+    const options = {
+      model,
+      checkpointer: new MemorySaver(),
+      tools,
+      topic: "refunds",
+      question: "Who can approve a customer refund?",
+      threadId: "thread-11",
+    };
+    const first = runLangGraph(options);
+    await expect(runLangGraph(options)).rejects.toThrow(
+      "Thread thread-11 is already running",
+    );
+    expect((await first).thread).toBe("new");
+    // Only the first run called the model: the plan and one research turn.
+    expect(model.doGenerateCalls).toHaveLength(2);
+    // Released at its end, the thread can be read again.
+    expect((await runLangGraph(options)).thread).toBe("finished");
+  });
+
   test("refuses to continue a thread on another question", async () => {
     const { model } = scriptedModel();
     const checkpointer = new MemorySaver();

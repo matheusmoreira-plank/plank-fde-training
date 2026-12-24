@@ -99,7 +99,7 @@ async function main() {
   }
 
   const model = chatModel({ provider: "anthropic", model: RESEARCH_MODEL });
-  const { checkpointer, durable, close } = await openCheckpointer();
+  const { checkpointer, durable, hold, close } = await openCheckpointer();
   // A thread outlives its run only in Postgres: in memory, a --thread
   // continues nothing, and its report would replace another run's.
   if (flags.thread !== undefined && !durable) {
@@ -163,6 +163,7 @@ async function main() {
         const result = await runLangGraph({
           model,
           checkpointer,
+          hold,
           topic: topic.id,
           question: topic.question,
           threadId,

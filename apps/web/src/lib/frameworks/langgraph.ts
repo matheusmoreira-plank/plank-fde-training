@@ -7,6 +7,7 @@ import {
   StateGraph,
 } from "@langchain/langgraph";
 import { PostgresSaver } from "@langchain/langgraph-checkpoint-postgres";
+import pg from "pg";
 import {
   generateText,
   type LanguageModel,
@@ -351,6 +352,26 @@ export function researchGraph({
     .compile({ checkpointer });
 }
 
+// Holds a thread for one run, so 2 runs never advance it at once, and
+// gives back the release, or throws while another run holds it.
+export type Hold = (threadId: string) => Promise<() => Promise<void>>;
+
+function alreadyRunning(threadId: string): Error {
+  return new Error(
+    `Thread ${threadId} is already running. Wait for that run to end, or start a new --thread.`,
+  );
+}
+
+// The threads this process is running, as a hold for memory's checkpoints.
+const running = new Set<string>();
+export const holdInProcess: Hold = async (threadId) => {
+  if (running.has(threadId)) throw alreadyRunning(threadId);
+  running.add(threadId);
+  return async () => {
+    running.delete(threadId);
+  };
+};
+
 // A checkpointer that outlives the process (durable): Postgres's, in a
 // schema of its own, when DATABASE_URL is a Postgres address, and memory's
 // otherwise, as in the tests, whose threads end with the process. The
@@ -360,18 +381,51 @@ export async function openCheckpointer(
 ): Promise<{
   checkpointer: BaseCheckpointSaver;
   durable: boolean;
+  hold: Hold;
   close: () => Promise<void>;
 }> {
   if (databaseUrl && /^postgres(ql)?:\/\//.test(databaseUrl)) {
-    const saver = PostgresSaver.fromConnString(databaseUrl, {
-      schema: "langgraph",
-    });
+    const pool = new pg.Pool({ connectionString: databaseUrl });
+    const saver = new PostgresSaver(pool, undefined, { schema: "langgraph" });
     await saver.setup();
-    return { checkpointer: saver, durable: true, close: () => saver.end() };
+    // A thread is held by a session lock on a connection of its own, so 2
+    // processes never run it at once, and a killed one's lock ends with its
+    // connection.
+    const hold: Hold = async (threadId) => {
+      const client = await pool.connect();
+      const key = `langgraph:${threadId}`;
+      try {
+        const { rows } = await client.query<{ held: boolean }>(
+          "select pg_try_advisory_lock(hashtextextended($1, 0)) as held",
+          [key],
+        );
+        if (rows[0]?.held !== true) throw alreadyRunning(threadId);
+      } catch (error) {
+        client.release();
+        throw error;
+      }
+      return async () => {
+        try {
+          await client.query(
+            "select pg_advisory_unlock(hashtextextended($1, 0))",
+            [key],
+          );
+        } finally {
+          client.release();
+        }
+      };
+    };
+    return {
+      checkpointer: saver,
+      durable: true,
+      hold,
+      close: () => saver.end(),
+    };
   }
   return {
     checkpointer: new MemorySaver(),
     durable: false,
+    hold: holdInProcess,
     close: async () => {},
   };
 }
@@ -380,6 +434,9 @@ export type RunOptions = ResearchGraphOptions & {
   topic: string;
   question: string;
   threadId: string;
+  // The checkpointer's hold from openCheckpointer; this process's own by
+  // default.
+  hold?: Hold;
 };
 
 // How a run found its thread: new, stopped midway, or finished already.
@@ -387,12 +444,28 @@ export type ThreadStart = "new" | "resumed" | "finished";
 
 // Runs a topic on its thread. A thread whose last run stopped midway
 // continues from its last checkpoint; a new one starts from the question.
+// The thread is held from reading its state to the run's end, so no other
+// run reads it in between.
 export async function runLangGraph({
+  hold = holdInProcess,
+  ...options
+}: RunOptions): Promise<ResearchResult & { thread: ThreadStart }> {
+  const release = await hold(options.threadId);
+  try {
+    return await runThread(options);
+  } finally {
+    await release();
+  }
+}
+
+async function runThread({
   topic,
   question,
   threadId,
   ...options
-}: RunOptions): Promise<ResearchResult & { thread: ThreadStart }> {
+}: Omit<RunOptions, "hold">): Promise<
+  ResearchResult & { thread: ThreadStart }
+> {
   const graph = researchGraph(options);
   const runConfig = {
     configurable: { thread_id: threadId },
