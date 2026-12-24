@@ -8,7 +8,7 @@ import {
   UnansweredError,
   type Usage,
 } from "@/lib/providers";
-import { Session } from "@/lib/session";
+import { Session, type SessionCall } from "@/lib/session";
 import { tool } from "@/lib/tool";
 
 // A provider that answers from a script and records every completion it
@@ -289,5 +289,79 @@ describe("Session", () => {
       { role: "user", content: "Refund limit?" },
       { role: "assistant", content: "Up to $500 [1]." },
     ]);
+  });
+});
+
+describe("Session's traces", () => {
+  function tracedSession(provider: Provider) {
+    const calls: SessionCall[] = [];
+    const chat = new Session({
+      provider,
+      system: "You are WorkBot.",
+      settings: { maxTokens: 512 },
+      trace: (call) => calls.push(call),
+    });
+    return { chat, calls };
+  }
+
+  test("traces each request of a turn, timed when it was the only one", async () => {
+    const one = tracedSession(claude.provider);
+    await one.chat.send("Who approves refunds?", quiet);
+    expect(one.calls).toEqual([
+      {
+        name: "chat",
+        model: "big",
+        usage: usage[0],
+        ms: expect.any(Number),
+        error: undefined,
+      },
+    ]);
+
+    // 2 rounds of tool calls: each request is its own trace, untimed.
+    const { provider } = fakeProvider(
+      "anthropic",
+      [{ id: "big", price: { input: 4, output: 20 } }],
+      () => ({ text: ["Done."], usage: [usage[0], usage[0]] }),
+    );
+    const two = tracedSession(provider);
+    await two.chat.send("Multiply twice.", quiet);
+    expect(two.calls.map((call) => call.ms)).toEqual([null, null]);
+  });
+
+  test("traces a failed turn, billed or not", async () => {
+    const { provider } = fakeProvider(
+      "anthropic",
+      [{ id: "big", price: { input: 4, output: 20 } }],
+      () => {
+        throw new Error("Connection reset");
+      },
+    );
+    const { chat, calls } = tracedSession(provider);
+
+    await expect(chat.send("Hello?", quiet)).rejects.toThrow();
+
+    expect(calls).toEqual([
+      {
+        name: "chat",
+        model: "big",
+        usage: { inputTokens: 0, outputTokens: 0 },
+        ms: expect.any(Number),
+        error: "Connection reset",
+      },
+    ]);
+    expect(chat.cost().dollars).toBe(0);
+  });
+
+  test("traces a command's calls under its name, and not calls traced already", () => {
+    const { chat, calls } = tracedSession(claude.provider);
+
+    chat.record([usage[0]], "small", { name: "research" });
+    chat.record([usage[0]], "small", { traced: true });
+
+    expect(calls).toEqual([
+      expect.objectContaining({ name: "research", model: "small", ms: null }),
+    ]);
+    // Both count in /cost.
+    expect(chat.cost().inputTokens).toBe(2_000);
   });
 });

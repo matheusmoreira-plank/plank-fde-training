@@ -33,6 +33,29 @@ export type Turn = {
   usage: Usage[];
 };
 
+// One billed request as the traces take it (src/lib/tracing.ts): what it was
+// for, the model, its tokens, how long it took when it was timed alone, and
+// the error of a failed one.
+export type SessionCall = {
+  name: string;
+  model: string;
+  usage: Usage;
+  ms: number | null;
+  error?: string;
+};
+
+export type RecordOptions = {
+  // What the requests were for, chat unless a command says otherwise.
+  name?: string;
+  // How long they took together.
+  ms?: number;
+  // Why the last one failed.
+  error?: string;
+  // Already traced where they were made, as the calls through chatModel are,
+  // so they count in /cost only.
+  traced?: boolean;
+};
+
 export type Cost = {
   inputTokens: number;
   outputTokens: number;
@@ -49,17 +72,21 @@ export class Session {
   readonly settings: Settings;
   readonly messages: Message[] = [];
   readonly turns: Turn[] = [];
+  // Where each billed request goes besides /cost, such as WorkBot's traces.
+  private readonly trace?: (call: SessionCall) => void;
 
   constructor(options: {
     provider: Provider;
     model?: string;
     system: string;
     settings: Settings;
+    trace?: (call: SessionCall) => void;
   }) {
     this.provider = options.provider;
     this.model = options.model ?? options.provider.models[0].id;
     this.system = options.system;
     this.settings = options.settings;
+    this.trace = options.trace;
   }
 
   // Sends one message and streams the reply to events, tool calls included.
@@ -70,6 +97,7 @@ export class Session {
     const question: Message = { role: "user", content: text };
     let reply = "";
     let usage: Usage[];
+    const started = performance.now();
     try {
       usage = await this.provider.stream(
         {
@@ -87,12 +115,21 @@ export class Session {
         },
       );
     } catch (error) {
-      // A declined reply was still billed, so the cost counts it.
-      if (error instanceof UnansweredError) this.record(error.usage);
+      const failed = {
+        ms: performance.now() - started,
+        error: error instanceof Error ? error.message : String(error),
+      };
+      // A declined reply was still billed, so the cost counts it. A request
+      // that failed before any was billed is traced as failed all the same.
+      if (error instanceof UnansweredError) {
+        this.record(error.usage, this.model, failed);
+      } else {
+        this.traceCalls([], this.model, failed);
+      }
       throw error;
     }
     // The call was billed even if it brought no text.
-    this.record(usage);
+    this.record(usage, this.model, { ms: performance.now() - started });
     if (!reply) {
       // The APIs reject an empty assistant message on the next turn.
       throw new Error(
@@ -103,14 +140,41 @@ export class Session {
     return usage;
   }
 
-  // Counts billed requests in the cost. A turn records its own; the research
-  // chain records each of its calls, made on other models.
-  record(usage: Usage[], model: string = this.model): void {
+  // Counts billed requests in the cost, and traces each one. A turn records
+  // its own; the research chain records each of its calls, made on other
+  // models.
+  record(
+    usage: Usage[],
+    model: string = this.model,
+    options: RecordOptions = {},
+  ): void {
     this.turns.push({
       provider: this.provider.name,
       model,
       price: priceOf(this.provider, model),
       usage,
+    });
+    if (!options.traced) this.traceCalls(usage, model, options);
+  }
+
+  // One trace per request, since each is priced on its own. The time belongs
+  // to a request only when it was the only one, and the error to the last.
+  private traceCalls(
+    usage: Usage[],
+    model: string,
+    options: RecordOptions,
+  ): void {
+    if (!this.trace) return;
+    const requests =
+      usage.length > 0 ? usage : [{ inputTokens: 0, outputTokens: 0 }];
+    requests.forEach((request, index) => {
+      this.trace?.({
+        name: options.name ?? "chat",
+        model,
+        usage: request,
+        ms: requests.length === 1 ? (options.ms ?? null) : null,
+        error: index === requests.length - 1 ? options.error : undefined,
+      });
     });
   }
 
