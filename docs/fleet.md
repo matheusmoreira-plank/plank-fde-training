@@ -72,6 +72,9 @@ test` in the background and ended, as a print-mode session ends with its last
   before it reverts anything.
 - **Cloud sessions without the GitHub app**, above: 12 sessions of work lost,
   which a one-session probe before dispatch would have caught.
+- **7 squash subjects end in "…".** The queue took the subject from GitHub's
+  commit headline, which cuts at about 72 characters and moves the rest into
+  the body. It now reads the approved head's whole message with git.
 
 ## Follow-ups from the reviews
 

@@ -1152,11 +1152,17 @@ async function merge(state, batch) {
     state.pendingBatch.push(id);
     save(state);
     try {
-      const message =
-        /** @type {{ commits: Array<{ messageHeadline: string, messageBody: string }> }} */ (
-          ghJson(["pr", "view", pr, "--json", "commits"])
-        );
-      const last = message.commits.at(-1);
+      // The approved head's whole message, from git: GitHub's headline cuts
+      // a subject at about 72 characters and moves the rest into the body.
+      run("git", ["fetch", "-q", "origin", branchOf(entry.issue)]);
+      const [subject, ...body] = run("git", [
+        "log",
+        "-1",
+        "--format=%B",
+        /** @type {string} */ (entry.approvedHead),
+      ])
+        .trim()
+        .split("\n");
       run("gh", [
         "pr",
         "merge",
@@ -1166,9 +1172,9 @@ async function merge(state, batch) {
         "--match-head-commit",
         /** @type {string} */ (entry.approvedHead),
         "--subject",
-        last?.messageHeadline ?? entry.title,
+        subject || entry.title,
         "--body",
-        last?.messageBody ?? `Closes #${entry.issue}`,
+        body.join("\n").trim() || `Closes #${entry.issue}`,
       ]);
       console.log(`merged #${pr} (${entry.title})`);
     } catch (error) {
