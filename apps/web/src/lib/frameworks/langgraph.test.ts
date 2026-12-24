@@ -89,6 +89,22 @@ function scriptedModel() {
 
 const tools = { braveKey: undefined, embedder: undefined };
 
+// A checkpointer that saves a node's writes but dies before the checkpoint
+// after them, the n-th one, as a process killed between the two would.
+class DyingSaver extends MemorySaver {
+  private puts = 0;
+
+  constructor(private readonly dieAt: number) {
+    super();
+  }
+
+  override async put(...args: Parameters<MemorySaver["put"]>) {
+    this.puts += 1;
+    if (this.puts === this.dieAt) throw new Error("The process was killed.");
+    return super.put(...args);
+  }
+}
+
 describe("the LangGraph research agent", () => {
   test("resumes a killed run from its last checkpoint, keeping its findings", async () => {
     const { model, calls } = scriptedModel();
@@ -134,6 +150,25 @@ describe("the LangGraph research agent", () => {
       "Thread thread-1 has already finished",
     );
     expect(calls()).toBe(5);
+  });
+
+  test("saves each checkpoint before the next node starts", async () => {
+    const { model, calls } = scriptedModel();
+    // The checkpoints: the input, the start, the plan, then the first
+    // research turn's, which never lands.
+    await expect(
+      runLangGraph({
+        model,
+        checkpointer: new DyingSaver(4),
+        tools,
+        topic: "refunds",
+        question: "Who can approve a customer refund?",
+        threadId: "thread-5",
+      }),
+    ).rejects.toThrow("killed");
+    // The plan and the first research turn: the tools didn't run, nor the
+    // research turn after them, on a checkpoint that wasn't saved.
+    expect(calls()).toBe(2);
   });
 
   test("refuses to continue a thread on another question", async () => {

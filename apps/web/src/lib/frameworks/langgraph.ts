@@ -341,6 +341,10 @@ export async function runLangGraph({
     configurable: { thread_id: threadId },
     // Each step is a research node and a tools node, plus plan and write.
     recursionLimit: MAX_STEPS * 2 + 5,
+    // Each checkpoint is saved before the next node starts, so a kill never
+    // loses a node that finished: by default LangGraph saves it while the
+    // next node runs.
+    durability: "sync" as const,
   };
   const saved = await graph.getState(runConfig);
   const resumed = saved.next.length > 0;
