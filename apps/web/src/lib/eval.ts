@@ -28,7 +28,9 @@ export const goldenCase = z.object({
   // What a good reply does, one check each, for the judge.
   criteria: z.array(z.string().min(1)).min(1),
   // Phrases that fail the reply whatever the judge says, matched without
-  // regard to case.
+  // regard to case. Each is something only a wrong reply says, such as a
+  // figure no document gives, never a claim a right reply could negate:
+  // "deleted immediately" would fail "your data isn't deleted immediately".
   mustNotContain: z.array(z.string().min(1)),
 });
 export type Golden = z.infer<typeof goldenCase>;
