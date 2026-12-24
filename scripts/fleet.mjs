@@ -94,6 +94,7 @@ const REVIEW_TOOLS = [
  * @property {string} [cloudUrl]
  * @property {number} [pr]
  * @property {string} [reviewedHead]
+ * @property {string} [approvedHead] the head an approving review saw, until it merges
  * @property {number} [reviews]
  * @property {number} [fixes]
  * @property {number} [fixPid]
@@ -908,14 +909,26 @@ async function merge(state, batch) {
   }
   const prs = refresh(state);
   const byPr = new Map([...prs.values()].map((pr) => [pr.number, pr]));
+  const openPr = (/** @type {TaskState} */ entry) => {
+    const pr = entry.pr === undefined ? undefined : byPr.get(entry.pr);
+    return pr?.state === "OPEN" ? pr : undefined;
+  };
+  // Approvals an interruption left unmerged, still on the head they approved.
+  const approved = Object.values(state.tasks).filter(
+    (entry) =>
+      !entry.mergedAt &&
+      !entry.needsPerson &&
+      entry.approvedHead !== undefined &&
+      openPr(entry)?.headRefOid === entry.approvedHead,
+  );
   /** @type {Array<[TaskState, string]>} */
-  const fixes = [];
+  const ciFixes = [];
   const ready = Object.values(state.tasks)
     .filter((entry) => {
-      if (entry.pr === undefined || entry.mergedAt || entry.needsPerson)
+      if (entry.mergedAt || entry.needsPerson || approved.includes(entry))
         return false;
-      const pr = byPr.get(entry.pr);
-      if (pr === undefined || pr.state !== "OPEN") return false;
+      const pr = openPr(entry);
+      if (pr === undefined) return false;
       if (entry.fixPid !== undefined && alive(entry.fixPid)) return false;
       // A second session that ended without pushing leaves the head where the
       // queue last saw it.
@@ -928,40 +941,52 @@ async function merge(state, batch) {
         entry.reviewedHead = pr.headRefOid;
         if ((entry.fixes ?? 0) >= 1)
           entry.needsPerson = `CI failed again on #${entry.pr}`;
-        else fixes.push([entry, ciFeedback(entry)]);
+        else ciFixes.push([entry, ciFeedback(entry)]);
         return false;
       }
       return ci === "passed" && pr.headRefOid !== entry.reviewedHead;
     })
-    .slice(0, batch);
-  for (const [entry, feedback] of fixes) await startFix(state, entry, feedback);
+    .slice(0, Math.max(0, batch - approved.length));
+  for (const [entry, feedback] of ciFixes) {
+    await startFix(state, entry, feedback);
+  }
   save(state);
-  if (ready.length === 0) return;
 
   const reviews = await Promise.all(
     ready.map((entry) => review(/** @type {number} */ (entry.pr))),
   );
-  /** @type {TaskState[]} */
-  const approved = [];
+  /** @type {Array<[TaskState, string]>} */
+  const reviewFixes = [];
   ready.forEach((entry, index) => {
     const { text, verdict } = reviews[index];
     const pr = /** @type {number} */ (entry.pr);
     entry.reviewedHead = byPr.get(pr)?.headRefOid;
     entry.reviews = (entry.reviews ?? 0) + 1;
-    run("gh", ["pr", "comment", String(pr), "--body-file", "-"], {
-      input: `## Fleet review\n\n${text}`,
-    });
-    if (verdict === "approve") approved.push(entry);
-    else if (verdict === undefined)
+    try {
+      run("gh", ["pr", "comment", String(pr), "--body-file", "-"], {
+        input: `## Fleet review\n\n${text}`,
+      });
+    } catch (error) {
+      console.log(
+        `#${pr}: the review's comment failed: ${error instanceof Error ? error.message : error}`,
+      );
+    }
+    if (verdict === "approve") {
+      // Saved with the head it approved, so an interruption before the merge
+      // doesn't lose it.
+      entry.approvedHead = entry.reviewedHead;
+      approved.push(entry);
+    } else if (verdict === undefined)
       entry.needsPerson = `the review of #${pr} ended without a verdict`;
     else if ((entry.fixes ?? 0) >= 1)
       entry.needsPerson = `a second review requested changes on #${pr}`;
-    else fixes.push([entry, text]);
+    else reviewFixes.push([entry, text]);
   });
-  for (const [entry, feedback] of fixes.splice(0)) {
+  for (const [entry, feedback] of reviewFixes) {
     await startFix(state, entry, feedback);
   }
   save(state);
+  if (approved.length === 0) return;
 
   state.pendingBatch = [];
   for (const entry of approved) {
@@ -969,12 +994,16 @@ async function merge(state, batch) {
     const id = /** @type {string} */ (
       Object.keys(state.tasks).find((key) => state.tasks[key] === entry)
     );
-    const message =
-      /** @type {{ commits: Array<{ messageHeadline: string, messageBody: string }> }} */ (
-        ghJson(["pr", "view", pr, "--json", "commits"])
-      );
-    const last = message.commits.at(-1);
+    // Counted in the batch before the merge, so a merge whose bookkeeping
+    // fails is still checked, and reverted if it breaks the branch.
+    state.pendingBatch.push(id);
+    save(state);
     try {
+      const message =
+        /** @type {{ commits: Array<{ messageHeadline: string, messageBody: string }> }} */ (
+          ghJson(["pr", "view", pr, "--json", "commits"])
+        );
+      const last = message.commits.at(-1);
       run("gh", [
         "pr",
         "merge",
@@ -982,35 +1011,49 @@ async function merge(state, batch) {
         "--squash",
         // Only the commit that passed CI and the review.
         "--match-head-commit",
-        /** @type {string} */ (entry.reviewedHead),
+        /** @type {string} */ (entry.approvedHead),
         "--subject",
         last?.messageHeadline ?? entry.title,
         "--body",
         last?.messageBody ?? `Closes #${entry.issue}`,
       ]);
-      const view =
-        /** @type {{ mergedAt: string, mergeCommit: { oid: string } }} */ (
-          ghJson(["pr", "view", pr, "--json", "mergedAt,mergeCommit"])
-        );
-      Object.assign(entry, {
-        mergedAt: view.mergedAt,
-        mergeCommit: view.mergeCommit.oid,
-      });
-      state.pendingBatch.push(id);
       console.log(`merged #${pr} (${entry.title})`);
     } catch (error) {
-      const head = /** @type {{ headRefOid: string }} */ (
-        ghJson(["pr", "view", pr, "--json", "headRefOid"])
-      ).headRefOid;
-      // A new push since the review: the next round reviews the new head.
-      if (head !== entry.reviewedHead)
-        console.log(`#${pr} moved; it waits for a new review`);
-      else
-        entry.needsPerson = `the merge of #${pr} failed: ${String(error instanceof Error ? error.message : error).slice(0, 200)}`;
+      if (mergeOf(entry.pr) === undefined) {
+        state.pendingBatch = state.pendingBatch.filter((key) => key !== id);
+        const head = /** @type {{ headRefOid: string }} */ (
+          ghJson(["pr", "view", pr, "--json", "headRefOid"])
+        ).headRefOid;
+        // A new push since the review: the next round reviews the new head.
+        if (head !== entry.approvedHead) {
+          entry.approvedHead = undefined;
+          console.log(`#${pr} moved; it waits for a new review`);
+        } else {
+          entry.needsPerson = `the merge of #${pr} failed: ${String(error instanceof Error ? error.message : error).slice(0, 200)}`;
+        }
+      }
     }
     save(state);
   }
   verifyBatch(state);
+}
+
+/**
+ * A pull request's merge time and commit, from GitHub, or undefined while it
+ * isn't merged.
+ *
+ * @param {number | undefined} pr
+ * @returns {{ mergedAt: string, mergeCommit: string } | undefined}
+ */
+function mergeOf(pr) {
+  if (pr === undefined) return undefined;
+  const view =
+    /** @type {{ mergedAt: string | null, mergeCommit: { oid: string } | null }} */ (
+      ghJson(["pr", "view", String(pr), "--json", "mergedAt,mergeCommit"])
+    );
+  return view.mergedAt === null || view.mergeCommit === null
+    ? undefined
+    : { mergedAt: view.mergedAt, mergeCommit: view.mergeCommit.oid };
 }
 
 /**
@@ -1021,50 +1064,75 @@ async function merge(state, batch) {
  * @param {State} state
  */
 function verifyBatch(state) {
-  const merged = (state.pendingBatch ?? []).map((id) => state.tasks[id]);
-  if (merged.length === 0) return;
+  // Each merge's commit comes from GitHub, as the merge's own bookkeeping
+  // may have been cut short; a pull request that didn't merge leaves.
+  /** @type {string[]} */
+  const batch = [];
+  for (const id of state.pendingBatch ?? []) {
+    const entry = state.tasks[id];
+    const merged = mergeOf(entry.pr);
+    if (merged === undefined) continue;
+    Object.assign(entry, merged);
+    batch.push(id);
+  }
+  state.pendingBatch = batch;
+  save(state);
+  if (batch.length === 0) return;
 
-  // One check per batch; while it fails, revert the batch's last merge.
   let check = checkBranch(state);
   state.checks.push({
     at: now(),
-    prs: merged.map((entry) => /** @type {number} */ (entry.pr)),
+    prs: batch.map((id) => /** @type {number} */ (state.tasks[id].pr)),
     ...check,
   });
   save(state);
-  while (!check.passed && merged.length > 0) {
-    const last = /** @type {TaskState} */ (merged.pop());
+  while (!check.passed && state.pendingBatch.length > 0) {
+    const id = /** @type {string} */ (state.pendingBatch.at(-1));
+    const last = state.tasks[id];
     run("git", [
       "revert",
       "--no-edit",
       /** @type {string} */ (last.mergeCommit),
     ]);
     run("git", ["push", "-q", "origin", `HEAD:${state.base}`]);
+    // Saved as soon as the revert is pushed, so a restart can't revert it
+    // again or count the task as merged.
     state.reverts.push({
       at: now(),
       pr: /** @type {number} */ (last.pr),
       commit: /** @type {string} */ (last.mergeCommit),
     });
+    state.pendingBatch = state.pendingBatch.slice(0, -1);
+    Object.assign(last, {
+      reverted: true,
+      revertedAt: now(),
+      mergedAt: undefined,
+      approvedHead: undefined,
+      needsPerson: `reverted after the batch check failed (${check.log})`,
+    });
+    save(state);
     const failing = readFileSync(check.log, "utf8")
       .split("\n")
       .filter((line) => /FAIL|Error|error|✗|×/.test(line))
       .slice(0, 40)
       .join("\n");
-    run("gh", ["issue", "reopen", String(last.issue)]);
-    run("gh", ["issue", "comment", String(last.issue), "--body-file", "-"], {
-      input: `The fleet's check failed after #${last.pr} merged in a batch, so the queue reverted it (${last.mergeCommit?.slice(0, 7)}). The failing lines:\n\n\`\`\`\n${failing}\n\`\`\``,
-    });
-    Object.assign(last, {
-      reverted: true,
-      revertedAt: now(),
-      mergedAt: undefined,
-      needsPerson: `reverted after the batch check failed (${check.log})`,
-    });
-    state.pendingBatch = (state.pendingBatch ?? []).slice(0, -1);
+    try {
+      run("gh", ["issue", "reopen", String(last.issue)]);
+      run("gh", ["issue", "comment", String(last.issue), "--body-file", "-"], {
+        input: `The fleet's check failed after #${last.pr} merged in a batch, so the queue reverted it (${last.mergeCommit?.slice(0, 7)}). The failing lines:\n\n\`\`\`\n${failing}\n\`\`\``,
+      });
+    } catch (error) {
+      console.log(
+        `#${last.issue}: the revert's note failed: ${error instanceof Error ? error.message : error}`,
+      );
+    }
+    if (state.pendingBatch.length === 0) break;
     check = checkBranch(state);
     state.checks.push({
       at: now(),
-      prs: merged.map((entry) => /** @type {number} */ (entry.pr)),
+      prs: state.pendingBatch.map(
+        (key) => /** @type {number} */ (state.tasks[key].pr),
+      ),
       ...check,
     });
     save(state);
@@ -1142,7 +1210,8 @@ async function loop(state, options) {
     const open = Object.values(state.tasks).filter(
       (entry) => !entry.mergedAt && !entry.failed && !entry.needsPerson,
     );
-    if (open.length === 0) break;
+    // Not done while a batch's check is still owed.
+    if (open.length === 0 && (state.pendingBatch ?? []).length === 0) break;
     await new Promise((resolve) => setTimeout(resolve, options.every * 1000));
   }
   printReport(state);
