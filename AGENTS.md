@@ -82,7 +82,9 @@ Run from the repo root (pnpm workspace, pnpm only):
   on Haiku 5.5, printing a row per run (seconds, tool calls, tokens, dollars,
   findings) and keeping each report in `apps/web/.data/frameworks/`. On
   LangGraph.js, a run killed midway continues from its last checkpoint when
-  started again with the same `--topic` and `--thread`
+  started again with the same `--topic` and `--thread`, if `DATABASE_URL` is
+  a Postgres address. Without one, the checkpoints live in memory and end
+  with the run, and it warns so
 - `pnpm lint`: ESLint, zero warnings; also enforces the atomic layers and
   the config module, then lints `scripts/`
 - `pnpm format`: format everything with Prettier

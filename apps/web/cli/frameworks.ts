@@ -23,7 +23,9 @@ import { withTrace } from "../src/lib/tracing";
 // content/eval/topics.json, prints a row per run and the totals per
 // framework, and keeps each report in .data/frameworks/. --thread names a
 // LangGraph thread, so a run killed midway continues from its last
-// checkpoint when it is started again with the same --topic and --thread.
+// checkpoint when it is started again with the same --topic and --thread,
+// if DATABASE_URL is a Postgres address; without one, the checkpoints live
+// in memory and end with the run.
 
 const USAGE =
   "Usage: pnpm frameworks [--only langgraph] [--topic id] [--thread id]";
@@ -83,7 +85,12 @@ async function main() {
   }
 
   const model = chatModel({ provider: "anthropic", model: RESEARCH_MODEL });
-  const { checkpointer, close } = await openCheckpointer();
+  const { checkpointer, durable, close } = await openCheckpointer();
+  if (flags.thread && !durable && frameworks.includes("langgraph")) {
+    console.warn(
+      `Warning: without a Postgres DATABASE_URL, LangGraph keeps its checkpoints in memory, so thread ${flags.thread} can't continue after this run ends.`,
+    );
+  }
   const results: ResearchResult[] = [];
   try {
     console.log(

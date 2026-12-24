@@ -264,8 +264,11 @@ describe("the LangGraph research agent", () => {
   });
 
   test("keeps checkpoints in memory without a Postgres address", async () => {
-    const { checkpointer, close } = await openCheckpointer("memory://");
+    const { checkpointer, durable, close } =
+      await openCheckpointer("memory://");
     expect(checkpointer).toBeInstanceOf(MemorySaver);
+    // So the terminal warns that a --thread ends with the process.
+    expect(durable).toBe(false);
     await close();
   });
 });

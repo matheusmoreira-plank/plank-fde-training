@@ -311,20 +311,29 @@ export function researchGraph({
     .compile({ checkpointer });
 }
 
-// A checkpointer that outlives the process: Postgres's, in a schema of its
-// own, when DATABASE_URL is a Postgres address, and memory's otherwise, as in
-// the tests. The Postgres one opens its own pool, so close it when done.
+// A checkpointer that outlives the process (durable): Postgres's, in a
+// schema of its own, when DATABASE_URL is a Postgres address, and memory's
+// otherwise, as in the tests, whose threads end with the process. The
+// Postgres one opens its own pool, so close it when done.
 export async function openCheckpointer(
   databaseUrl = config.databaseUrl,
-): Promise<{ checkpointer: BaseCheckpointSaver; close: () => Promise<void> }> {
+): Promise<{
+  checkpointer: BaseCheckpointSaver;
+  durable: boolean;
+  close: () => Promise<void>;
+}> {
   if (databaseUrl && /^postgres(ql)?:\/\//.test(databaseUrl)) {
     const saver = PostgresSaver.fromConnString(databaseUrl, {
       schema: "langgraph",
     });
     await saver.setup();
-    return { checkpointer: saver, close: () => saver.end() };
+    return { checkpointer: saver, durable: true, close: () => saver.end() };
   }
-  return { checkpointer: new MemorySaver(), close: async () => {} };
+  return {
+    checkpointer: new MemorySaver(),
+    durable: false,
+    close: async () => {},
+  };
 }
 
 export type RunOptions = ResearchGraphOptions & {
