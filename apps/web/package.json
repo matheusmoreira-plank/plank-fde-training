@@ -19,6 +19,7 @@
     "video": "node --env-file-if-exists=.env.local --import tsx cli/video.ts",
     "extract": "node --env-file-if-exists=.env.local --import tsx cli/extract.ts",
     "extract:eval": "node --env-file-if-exists=.env.local --import tsx cli/extract-eval.ts",
+    "eval": "node --env-file-if-exists=.env.local --import tsx cli/eval.ts",
     "inngest": "inngest-cli dev --no-discovery --persist -u http://localhost:${PORT:-3000}/api/inngest"
   },
   "dependencies": {
