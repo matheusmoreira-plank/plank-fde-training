@@ -346,7 +346,7 @@ describe("Session's traces", () => {
         model: "big",
         usage: { inputTokens: 0, outputTokens: 0 },
         ms: expect.any(Number),
-        error: "Connection reset",
+        error: new Error("Connection reset"),
       },
     ]);
     expect(chat.cost().dollars).toBe(0);

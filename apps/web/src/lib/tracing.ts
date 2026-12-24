@@ -1,5 +1,10 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { type LanguageModelMiddleware, wrapLanguageModel } from "ai";
+import {
+  AISDKError,
+  APICallError,
+  type LanguageModelMiddleware,
+  wrapLanguageModel,
+} from "ai";
 import { io } from "next/cache";
 import { query } from "@/lib/db";
 import { costOf, type Usage } from "@/lib/providers";
@@ -54,12 +59,40 @@ export type TraceInput = {
   usage: Usage;
   // Null for a call timed only with others.
   ms: number | null;
-  // What went wrong, for a failed call.
-  error?: string;
+  // What went wrong, for a failed call: what it threw, which traceError
+  // reduces to a message that holds no content.
+  error?: unknown;
 };
 
 // The longest error kept, as the table's check allows.
 const MAX_ERROR = 1000;
+
+// A failed call's error as its trace keeps it. A provider's API error keeps
+// its status and message, which describe the request, not its content. The
+// AI SDK's other errors keep their name only, because some quote the reply:
+// a JSONParseError holds the text that wasn't JSON, and a TypeValidationError
+// the value that didn't fit. A stream's error part, such as Anthropic's
+// overloaded_error, is an object with a type and a message.
+export function traceError(error: unknown): string {
+  if (APICallError.isInstance(error)) {
+    return `${error.statusCode ?? "No status"}: ${error.message}`;
+  }
+  if (AISDKError.isInstance(error)) {
+    return `${error.name}, its message left out since it can quote the reply.`;
+  }
+  if (error instanceof Error) {
+    if (error.name === "AbortError") return "Stopped before it ended.";
+    return error.message || error.name;
+  }
+  if (typeof error === "string" && error) return error;
+  if (typeof error === "object" && error !== null) {
+    const { type, message } = error as { type?: unknown; message?: unknown };
+    if (typeof message === "string" && message) {
+      return typeof type === "string" ? `${type}: ${message}` : message;
+    }
+  }
+  return "The call failed without a message.";
+}
 
 // Writes one trace. It never throws: a trace that can't be written is logged,
 // and the call it describes goes on.
@@ -80,7 +113,9 @@ export async function recordTrace(input: TraceInput): Promise<void> {
         costOf(input.model, input.usage),
         input.ms === null ? null : Math.round(input.ms),
         input.error === undefined,
-        input.error === undefined ? null : input.error.slice(0, MAX_ERROR),
+        input.error === undefined
+          ? null
+          : traceError(input.error).slice(0, MAX_ERROR),
       ],
     );
   } catch (error) {
@@ -109,11 +144,6 @@ function tokensOf(usage: ModelUsage | undefined): Usage {
   };
 }
 
-function messageOf(error: unknown): string {
-  const text = error instanceof Error ? error.message : String(error);
-  return text || "The call failed without a message.";
-}
-
 type Model = Parameters<typeof wrapLanguageModel>[0]["model"];
 
 // The model, recording each call and stream it makes. The context is read
@@ -136,7 +166,7 @@ export function traced(model: Model): ReturnType<typeof wrapLanguageModel> {
       model: model.modelId,
       usage: tokensOf(usage),
       ms: performance.now() - started,
-      error: failure === undefined ? undefined : messageOf(failure),
+      error: failure,
     });
   };
 

@@ -1,8 +1,20 @@
-import { generateText, streamText } from "ai";
+import {
+  APICallError,
+  generateText,
+  JSONParseError,
+  streamText,
+  TypeValidationError,
+} from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { query } from "@/lib/db";
-import { recordTrace, traced, traceSummary, withTrace } from "@/lib/tracing";
+import {
+  recordTrace,
+  traced,
+  traceError,
+  traceSummary,
+  withTrace,
+} from "@/lib/tracing";
 
 // The traces on a mock model priced as Haiku 5.5: $0.10 per million input
 // tokens, $0.01 for a cache read and $0.125 for a cache write, $0.50 output.
@@ -182,6 +194,71 @@ describe("traced", () => {
     await generateText({ model: traced(generating()), prompt: "Hi" });
 
     expect(await traces()).toEqual([]);
+  });
+});
+
+describe("traceError", () => {
+  test("keeps an API error's status and message", () => {
+    const error = new APICallError({
+      message: "Overloaded",
+      url: "https://api.anthropic.com/v1/messages",
+      requestBodyValues: { messages: [{ role: "user", content: "secret" }] },
+      statusCode: 529,
+      responseBody: '{"type":"error"}',
+    });
+
+    expect(traceError(error)).toBe("529: Overloaded");
+  });
+
+  test("leaves out a message that can quote the reply", () => {
+    const parse = new JSONParseError({
+      text: "Rita's salary is $90,000",
+      cause: new SyntaxError("Unexpected token"),
+    });
+    const invalid = new TypeValidationError({
+      value: { reply: "Rita's salary is $90,000" },
+      cause: new Error("Expected a number"),
+    });
+
+    for (const error of [parse, invalid]) {
+      expect(traceError(error)).not.toContain("salary");
+      expect(traceError(error)).toMatch(/^AI_\w+Error, its message left out/);
+    }
+  });
+
+  test("names an abort, a plain error and a stream's error part", () => {
+    expect(traceError(new DOMException("aborted", "AbortError"))).toBe(
+      "Stopped before it ended.",
+    );
+    expect(traceError(new TypeError("fetch failed"))).toBe("fetch failed");
+    expect(
+      traceError({ type: "overloaded_error", message: "Overloaded" }),
+    ).toBe("overloaded_error: Overloaded");
+    expect(traceError(undefined)).toBe("The call failed without a message.");
+  });
+
+  test("keeps a stream's JSON parse failure out of the table", async () => {
+    const model = traced(
+      streaming([
+        { type: "stream-start", warnings: [] },
+        {
+          type: "error",
+          error: new JSONParseError({
+            text: '{"reply": "Rita lives at 12 Elm Street"',
+            cause: new SyntaxError("Unexpected end of JSON input"),
+          }),
+        },
+      ]),
+    );
+
+    const result = withTrace({ tenant: "api", name: "generate" }, () =>
+      streamText({ model, prompt: "Hi", onError: () => {} }),
+    );
+    await result.consumeStream();
+
+    const [trace] = await traces();
+    expect(trace.ok).toBe(false);
+    expect(trace.error).not.toContain("Elm Street");
   });
 });
 

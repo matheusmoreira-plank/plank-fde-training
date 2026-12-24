@@ -41,7 +41,8 @@ export type SessionCall = {
   model: string;
   usage: Usage;
   ms: number | null;
-  error?: string;
+  // What the failed one threw.
+  error?: unknown;
 };
 
 export type RecordOptions = {
@@ -49,8 +50,8 @@ export type RecordOptions = {
   name?: string;
   // How long they took together.
   ms?: number;
-  // Why the last one failed.
-  error?: string;
+  // What the last one threw, when it failed.
+  error?: unknown;
   // Already traced where they were made, as the calls through chatModel are,
   // so they count in /cost only.
   traced?: boolean;
@@ -115,10 +116,7 @@ export class Session {
         },
       );
     } catch (error) {
-      const failed = {
-        ms: performance.now() - started,
-        error: error instanceof Error ? error.message : String(error),
-      };
+      const failed = { ms: performance.now() - started, error };
       // A declined reply was still billed, so the cost counts it. A request
       // that failed before any was billed is traced as failed all the same.
       if (error instanceof UnansweredError) {
