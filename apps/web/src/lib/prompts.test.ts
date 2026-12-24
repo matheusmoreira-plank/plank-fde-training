@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import * as db from "@/lib/db";
 import { query } from "@/lib/db";
 import {
   addVersion,
@@ -91,6 +92,36 @@ describe("addVersion", () => {
     for (const tenant of ["a", "b", "c", "d", "e"]) {
       expect((await promptOf(NAME, tenant, SEED)).version).toBe(1);
     }
+  });
+
+  test("tries the next number when another add took this one", async () => {
+    await promptOf(NAME, "visitor-1", SEED);
+    // Another add wins the race for version 2 between this one's read of
+    // the last version and its insert: the insert hits the unique (name,
+    // version), as on Postgres.
+    const real = db.query;
+    let raced = false;
+    vi.spyOn(db, "query").mockImplementation(async (text, params) => {
+      if (!raced && text.trimStart().startsWith("insert into prompts")) {
+        raced = true;
+        await real(
+          "insert into prompts (name, version, text) values ($1, 2, 'Theirs.')",
+          [NAME],
+        );
+        throw Object.assign(new Error("duplicate key value"), {
+          code: "23505",
+        });
+      }
+      return real(text, params);
+    });
+
+    const added = await addVersion(NAME, "Mine.", "Mine");
+
+    expect(added).toMatchObject({ version: 3, text: "Mine." });
+    expect((await versions(NAME)).map((entry) => entry.version)).toEqual([
+      1, 2, 3,
+    ]);
+    vi.restoreAllMocks();
   });
 
   test("gives a prompt's first version all the traffic", async () => {

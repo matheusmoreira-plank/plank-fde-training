@@ -43,22 +43,37 @@ export async function seedPrompt(name: string, seed: string): Promise<void> {
   );
 }
 
+// Postgres's code for a unique violation.
+const UNIQUE_VIOLATION = "23505";
+
+// The times addVersion tries when another version takes its number.
+const ADD_ATTEMPTS = 3;
+
 // Adds the next version, with no traffic: the split gives it some once it
-// has passed the evals. The first version of a prompt gets all of it.
+// has passed the evals. The first version of a prompt gets all of it. Two
+// adds at once can read the same last version, and the unique (name,
+// version) turns one down; that one tries again with the next number.
 export async function addVersion(
   name: string,
   text: string,
   note: string,
 ): Promise<PromptVersion> {
-  const [row] = await query(
-    `insert into prompts (name, version, text, note, share)
-     select $1, coalesce(max(version), 0) + 1, $2, $3,
-       case when max(version) is null then 100 else 0 end
-     from prompts where name = $1
-     returning ${COLUMNS}`,
-    [name, text, note],
-  );
-  return promptVersion.parse(row);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const [row] = await query(
+        `insert into prompts (name, version, text, note, share)
+         select $1, coalesce(max(version), 0) + 1, $2, $3,
+           case when max(version) is null then 100 else 0 end
+         from prompts where name = $1
+         returning ${COLUMNS}`,
+        [name, text, note],
+      );
+      return promptVersion.parse(row);
+    } catch (error) {
+      const code = (error as { code?: unknown } | null)?.code;
+      if (code !== UNIQUE_VIOLATION || attempt === ADD_ATTEMPTS) throw error;
+    }
+  }
 }
 
 export type SetSharesResult = { ok: true } | { ok: false; error: string };
