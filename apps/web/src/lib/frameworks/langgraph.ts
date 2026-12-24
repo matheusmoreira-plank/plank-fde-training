@@ -433,7 +433,14 @@ export async function openCheckpointer(
   if (databaseUrl && /^postgres(ql)?:\/\//.test(databaseUrl)) {
     const pool = new pg.Pool({ connectionString: databaseUrl });
     const saver = new PostgresSaver(pool, undefined, { schema: "langgraph" });
-    await saver.setup();
+    // One process at a time runs the checkpointer's migrations, which
+    // would otherwise both insert the same version on a new database.
+    const unlock = await lockOn(pool, "langgraph:setup", { wait: true });
+    try {
+      await saver.setup();
+    } finally {
+      await unlock?.();
+    }
     // A thread is held for its run, so 2 processes never run it at once.
     const hold: Hold = async (threadId) => {
       const release = await lockOn(pool, `langgraph:${threadId}`, {
