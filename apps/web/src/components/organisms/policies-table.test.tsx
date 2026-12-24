@@ -2,6 +2,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import { PoliciesTable } from "@/components/organisms/policies-table";
 
+test("says there are no policies yet, with no table, for an empty list", () => {
+  const html = renderToStaticMarkup(<PoliciesTable policies={[]} />);
+
+  expect(html).toContain("No policies yet");
+  expect(html).not.toContain("<table");
+});
+
 test("links each policy to its page, with its owner and update date", () => {
   const html = renderToStaticMarkup(
     <PoliciesTable
