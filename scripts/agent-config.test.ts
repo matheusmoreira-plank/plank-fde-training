@@ -213,6 +213,18 @@ describe("skills", () => {
     expect(elsewhere).toEqual([]);
   });
 
+  // The sync reads each skill folder's own SKILL.md, so a SKILL.md deeper in
+  // a skill's folder would be a skill without a command.
+  it("each sit directly in .claude/skills", () => {
+    const nested = repositoryFiles().filter(
+      (file) =>
+        file.startsWith(".claude/skills/") &&
+        path.posix.basename(file) === "SKILL.md" &&
+        !/^\.claude\/skills\/[^/]+\/SKILL\.md$/.test(file),
+    );
+    expect(nested).toEqual([]);
+  });
+
   it("reach Codex through .agents/skills, a link to .claude/skills", () => {
     expect(lstatSync(link).isSymbolicLink()).toBe(true);
     expect(readlinkSync(link)).toBe("../.claude/skills");
