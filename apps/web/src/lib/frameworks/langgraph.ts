@@ -1,0 +1,347 @@
+import {
+  Annotation,
+  type BaseCheckpointSaver,
+  END,
+  MemorySaver,
+  START,
+  StateGraph,
+} from "@langchain/langgraph";
+import { PostgresSaver } from "@langchain/langgraph-checkpoint-postgres";
+import {
+  generateText,
+  type LanguageModel,
+  type ModelMessage,
+  tool as sdkTool,
+  type ToolResultPart,
+  type ToolSet,
+} from "ai";
+import { config } from "@/lib/config";
+import { costOf } from "@/lib/providers";
+import {
+  addUsage,
+  MAX_STEPS,
+  NO_USAGE,
+  RESEARCH_INSTRUCTIONS,
+  type ResearchResult,
+  type Usage,
+} from "@/lib/frameworks/researcher";
+import {
+  type Finding,
+  Notebook,
+  researchTools,
+  type ResearchToolsOptions,
+} from "@/lib/frameworks/tools";
+import { runTool, type Tool } from "@/lib/tool";
+
+// The research agent as a LangGraph.js graph: nodes are functions over a
+// typed state, edges are static or conditional, and a checkpointer saves the
+// state after every node, so a run killed midway continues from the last
+// node it finished. The nodes call the model through the AI SDK, as the rest
+// of WorkBot does, so their calls are traced and priced like any other; the
+// graph supplies the state, the control flow and the checkpoints.
+//
+//   START → plan → research ⇄ tools
+//                     ↓ (no tool calls, or the step limit)
+//                   write → END
+
+const sum = (a: number, b: number) => a + b;
+
+// Each field has a default and a reducer, which merges a node's update into
+// the state, so a node returns only what it changed. A field can't share a
+// node's name, so the plan is folded into the question's message rather than
+// kept in a field called plan.
+const ResearchState = Annotation.Root({
+  question: Annotation<string>(),
+  messages: Annotation<ModelMessage[]>({
+    reducer: (a, b) => a.concat(b),
+    default: () => [],
+  }),
+  findings: Annotation<Finding[]>({
+    reducer: (a, b) => a.concat(b),
+    default: () => [],
+  }),
+  usage: Annotation<Usage>({ reducer: addUsage, default: () => NO_USAGE }),
+  dollars: Annotation<number>({ reducer: sum, default: () => 0 }),
+  toolCalls: Annotation<number>({ reducer: sum, default: () => 0 }),
+  steps: Annotation<number>({ reducer: sum, default: () => 0 }),
+  report: Annotation<string | undefined>(),
+});
+type State = typeof ResearchState.State;
+
+const RESEARCH_TOOLS = ["web_search", "read_url", "save_finding"];
+const MAX_OUTPUT_TOKENS = 3_000;
+
+function sdkTools(tools: readonly Tool[]): ToolSet {
+  return Object.fromEntries(
+    tools.map((entry) => [
+      entry.name,
+      sdkTool({ description: entry.description, inputSchema: entry.input }),
+    ]),
+  );
+}
+
+// One model call's usage and price, as the state's reducers add them up: a
+// call is priced at its own prompt's rates, as the Meter does.
+function spend(
+  result: Awaited<ReturnType<typeof generateText>>,
+  modelId: string,
+): Pick<State, "usage" | "dollars"> {
+  const usage: Usage = {
+    inputTokens: result.usage.inputTokens ?? 0,
+    outputTokens: result.usage.outputTokens ?? 0,
+    cacheReadTokens: result.usage.inputTokenDetails.cacheReadTokens ?? 0,
+    cacheWriteTokens: result.usage.inputTokenDetails.cacheWriteTokens ?? 0,
+  };
+  return { usage, dollars: costOf(modelId, usage) };
+}
+
+// A notebook that starts with the findings the state already holds, so a
+// repeat is caught, and a node returns only the findings it added.
+function notebookOf(state: State): Notebook {
+  const notebook = new Notebook();
+  for (const finding of state.findings) notebook.save(finding);
+  return notebook;
+}
+
+// The history without the model's thinking. Anthropic signs a thinking block
+// to the tools of the call that made it, and refuses it in a call with other
+// tools ("The `tools` list differs from the one this block was created
+// with"), so the write node, which binds only write_report, sends none: it
+// continues no tool turn, so it needs none.
+function withoutReasoning(messages: ModelMessage[]): ModelMessage[] {
+  return messages.map((message) =>
+    message.role === "assistant" && typeof message.content !== "string"
+      ? {
+          ...message,
+          content: message.content.filter((part) => part.type !== "reasoning"),
+        }
+      : message,
+  );
+}
+
+function toolCallsOf(message: ModelMessage | undefined) {
+  if (message?.role !== "assistant" || typeof message.content === "string") {
+    return [];
+  }
+  return message.content.filter((part) => part.type === "tool-call");
+}
+
+export type ResearchGraphOptions = {
+  model: LanguageModel;
+  checkpointer: BaseCheckpointSaver;
+  tools?: ResearchToolsOptions;
+};
+
+export function researchGraph({
+  model,
+  checkpointer,
+  tools: toolOptions,
+}: ResearchGraphOptions) {
+  const modelId = typeof model === "string" ? model : model.modelId;
+  const toolsFor = (notebook: Notebook) => researchTools(notebook, toolOptions);
+
+  // Once: a short plan, folded into the question. It ends with a user
+  // message, as a conversation that ends on the assistant's turn reads as a
+  // prefill, which Haiku 5.5 refuses.
+  async function plan(state: State): Promise<Partial<State>> {
+    const result = await generateText({
+      model,
+      instructions: RESEARCH_INSTRUCTIONS,
+      messages: [
+        {
+          role: "user",
+          content: `${state.question}\n\nBefore you start, plan the research in 2 to 4 short lines: the searches you will run. Don't call a tool yet.`,
+        },
+      ],
+      maxOutputTokens: 400,
+    });
+    return {
+      messages: [
+        {
+          role: "user",
+          content: `${state.question}\n\nYour plan:\n${result.text.trim()}\n\nNow carry it out with the tools.`,
+        },
+      ],
+      ...spend(result, modelId),
+    };
+  }
+
+  // A turn with the research tools bound: the model reads and saves, and
+  // asks for the tools to run.
+  async function research(state: State): Promise<Partial<State>> {
+    const tools = toolsFor(notebookOf(state)).filter((entry) =>
+      RESEARCH_TOOLS.includes(entry.name),
+    );
+    const result = await generateText({
+      model,
+      instructions: RESEARCH_INSTRUCTIONS,
+      messages: state.messages,
+      tools: sdkTools(tools),
+      maxOutputTokens: MAX_OUTPUT_TOKENS,
+    });
+    return {
+      // The assistant's message with its tool calls; the tools node answers
+      // each call itself.
+      messages: result.response.messages.filter(
+        (message) => message.role !== "tool",
+      ),
+      steps: 1,
+      ...spend(result, modelId),
+    };
+  }
+
+  // Runs the shared tools against a notebook of the node's own, and returns
+  // what they saved as state, so a resumed run still has its findings.
+  async function runTools(state: State): Promise<Partial<State>> {
+    const notebook = notebookOf(state);
+    const saved = notebook.findings.length;
+    const tools = toolsFor(notebook).filter((entry) =>
+      RESEARCH_TOOLS.includes(entry.name),
+    );
+    const calls = toolCallsOf(state.messages.at(-1));
+    const results: ToolResultPart[] = [];
+    for (const call of calls) {
+      const ran = await runTool(tools, call.toolName, call.input);
+      results.push({
+        type: "tool-result",
+        toolCallId: call.toolCallId,
+        toolName: call.toolName,
+        output: ran.failed
+          ? { type: "error-text", value: ran.result }
+          : { type: "text", value: ran.result },
+      });
+    }
+    return {
+      messages: [{ role: "tool", content: results }],
+      findings: notebook.findings.slice(saved),
+      toolCalls: calls.length,
+    };
+  }
+
+  // The report, with only write_report bound and the model made to call it.
+  async function write(state: State): Promise<Partial<State>> {
+    const notebook = notebookOf(state);
+    const writeReport = toolsFor(notebook).filter(
+      (entry) => entry.name === "write_report",
+    );
+    // A turn the step limit cut off still asked for tools: each call gets a
+    // result saying it didn't run, as the API refuses a call without one.
+    const unanswered = toolCallsOf(state.messages.at(-1));
+    const notRun: ModelMessage[] =
+      unanswered.length === 0
+        ? []
+        : [
+            {
+              role: "tool",
+              content: unanswered.map((call) => ({
+                type: "tool-result" as const,
+                toolCallId: call.toolCallId,
+                toolName: call.toolName,
+                output: {
+                  type: "error-text" as const,
+                  value: `Not run: the research reached its limit of ${MAX_STEPS} steps.`,
+                },
+              })),
+            },
+          ];
+    const ask: ModelMessage = {
+      role: "user",
+      content: `Write the report now with write_report, from these findings only:\n${state.findings.map((finding, index) => `${index + 1}. ${finding.text} [${finding.source}]`).join("\n") || "(none)"}`,
+    };
+    const result = await generateText({
+      model,
+      instructions: RESEARCH_INSTRUCTIONS,
+      messages: [...withoutReasoning(state.messages), ...notRun, ask],
+      tools: sdkTools(writeReport),
+      toolChoice: { type: "tool", toolName: "write_report" },
+      maxOutputTokens: MAX_OUTPUT_TOKENS,
+    });
+    const call = result.toolCalls[0];
+    if (call !== undefined) {
+      await runTool(writeReport, call.toolName, call.input);
+    }
+    return {
+      messages: [...notRun, ask],
+      report: notebook.report,
+      toolCalls: call === undefined ? 0 : 1,
+      ...spend(result, modelId),
+    };
+  }
+
+  // To the tools while the model calls them, within the step limit, and to
+  // the report when it stops.
+  function afterResearch(state: State): "tools" | "write" {
+    return toolCallsOf(state.messages.at(-1)).length > 0 &&
+      state.steps < MAX_STEPS
+      ? "tools"
+      : "write";
+  }
+
+  return new StateGraph(ResearchState)
+    .addNode("plan", plan)
+    .addNode("research", research)
+    .addNode("tools", runTools)
+    .addNode("write", write)
+    .addEdge(START, "plan")
+    .addEdge("plan", "research")
+    .addConditionalEdges("research", afterResearch, ["tools", "write"])
+    .addEdge("tools", "research")
+    .addEdge("write", END)
+    .compile({ checkpointer });
+}
+
+// A checkpointer that outlives the process: Postgres's, in a schema of its
+// own, when DATABASE_URL is a Postgres address, and memory's otherwise, as in
+// the tests. The Postgres one opens its own pool, so close it when done.
+export async function openCheckpointer(
+  databaseUrl = config.databaseUrl,
+): Promise<{ checkpointer: BaseCheckpointSaver; close: () => Promise<void> }> {
+  if (databaseUrl && /^postgres(ql)?:\/\//.test(databaseUrl)) {
+    const saver = PostgresSaver.fromConnString(databaseUrl, {
+      schema: "langgraph",
+    });
+    await saver.setup();
+    return { checkpointer: saver, close: () => saver.end() };
+  }
+  return { checkpointer: new MemorySaver(), close: async () => {} };
+}
+
+export type RunOptions = ResearchGraphOptions & {
+  topic: string;
+  question: string;
+  threadId: string;
+};
+
+// Runs a topic on its thread. A thread whose last run stopped midway
+// continues from its last checkpoint; a new one starts from the question.
+export async function runLangGraph({
+  topic,
+  question,
+  threadId,
+  ...options
+}: RunOptions): Promise<ResearchResult & { resumed: boolean }> {
+  const graph = researchGraph(options);
+  const runConfig = {
+    configurable: { thread_id: threadId },
+    // Each step is a research node and a tools node, plus plan and write.
+    recursionLimit: MAX_STEPS * 2 + 5,
+  };
+  const started = Date.now();
+  const saved = await graph.getState(runConfig);
+  const resumed = saved.next.length > 0;
+  const state = (await graph.invoke(
+    resumed ? null : { question },
+    runConfig,
+  )) as State;
+  return {
+    framework: "langgraph",
+    topic,
+    report: state.report,
+    findings: state.findings,
+    toolCalls: state.toolCalls,
+    usage: state.usage,
+    dollars: state.dollars,
+    ms: Date.now() - started,
+    resumed,
+  };
+}

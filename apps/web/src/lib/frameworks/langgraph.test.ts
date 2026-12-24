@@ -1,0 +1,158 @@
+import { MemorySaver } from "@langchain/langgraph";
+import { MockLanguageModelV4 } from "ai/test";
+import { describe, expect, test } from "vitest";
+import {
+  openCheckpointer,
+  researchGraph,
+  runLangGraph,
+} from "@/lib/frameworks/langgraph";
+
+type GenerateResult = Awaited<ReturnType<MockLanguageModelV4["doGenerate"]>>;
+type Content = GenerateResult["content"][number];
+
+const usage = {
+  inputTokens: {
+    total: 1_000,
+    noCache: 1_000,
+    cacheRead: undefined,
+    cacheWrite: undefined,
+  },
+  outputTokens: { total: 100, text: 100, reasoning: undefined },
+};
+
+function step(text: string, ...calls: [string, object][]): GenerateResult {
+  const content: Content[] = [];
+  if (text) content.push({ type: "text", text });
+  calls.forEach(([toolName, input], index) =>
+    content.push({
+      type: "tool-call",
+      toolCallId: `call-${toolName}-${index}`,
+      toolName,
+      input: JSON.stringify(input),
+    }),
+  );
+  return {
+    content,
+    finishReason: {
+      unified: calls.length > 0 ? "tool-calls" : "stop",
+      raw: undefined,
+    },
+    usage,
+    warnings: [],
+  };
+}
+
+const FINDING = {
+  text: "Any support agent can approve a refund of up to $500.",
+  source: "Customer refunds",
+};
+const REPORT = "Any support agent can approve up to $500. [Customer refunds]";
+
+// The plan, a research turn that searches and saves, a second research turn
+// that dies the first time (as a killed process would) and stops calling
+// tools the second, and the report.
+function scriptedModel() {
+  const script = [
+    step("Search for the refund approval limits."),
+    step(
+      "",
+      ["web_search", { query: "refund approval limits" }],
+      ["save_finding", FINDING],
+    ),
+    "kill",
+    step("The findings answer the question."),
+    step("", ["write_report", { report: REPORT }]),
+  ] as const;
+  let call = 0;
+  let killed = false;
+  const model = new MockLanguageModelV4({
+    modelId: "claude-haiku-5-5",
+    doGenerate: async () => {
+      const next = script[call];
+      if (next === "kill" && !killed) {
+        killed = true;
+        throw new Error("The process was killed.");
+      }
+      call += 1;
+      const result = script[call - 1];
+      if (result === "kill") {
+        call += 1;
+        return script[call - 1] as GenerateResult;
+      }
+      return result;
+    },
+  });
+  return { model, calls: () => model.doGenerateCalls.length };
+}
+
+const tools = { braveKey: undefined, embedder: undefined };
+
+describe("the LangGraph research agent", () => {
+  test("resumes a killed run from its last checkpoint, keeping its findings", async () => {
+    const { model, calls } = scriptedModel();
+    const checkpointer = new MemorySaver();
+    const options = {
+      model,
+      checkpointer,
+      tools,
+      topic: "refunds",
+      question: "Who can approve a customer refund?",
+      threadId: "thread-1",
+    };
+
+    await expect(runLangGraph(options)).rejects.toThrow(
+      "The process was killed.",
+    );
+    // The checkpoint holds the finding the tools saved before the kill, and
+    // the run stopped before its second research turn.
+    const graph = researchGraph({ model, checkpointer, tools });
+    const saved = await graph.getState({
+      configurable: { thread_id: "thread-1" },
+    });
+    expect(saved.values.findings).toEqual([FINDING]);
+    expect(saved.next).toEqual(["research"]);
+    expect(calls()).toBe(3);
+
+    const result = await runLangGraph(options);
+    expect(result.resumed).toBe(true);
+    // Neither the plan nor the first research turn ran again: 2 more calls,
+    // the second research turn and the report.
+    expect(calls()).toBe(5);
+    expect(result.findings).toEqual([FINDING]);
+    expect(result.report).toBe(REPORT);
+    expect(result.toolCalls).toBe(3);
+    expect(result.usage.inputTokens).toBe(4_000);
+    expect(result.dollars).toBeGreaterThan(0);
+  });
+
+  test("stops researching at the step limit and still writes", async () => {
+    let call = 0;
+    const model = new MockLanguageModelV4({
+      modelId: "claude-haiku-5-5",
+      doGenerate: async () => {
+        call += 1;
+        if (call === 1) return step("Plan.");
+        // Every research turn asks for a search, so only the limit stops it.
+        if (call <= 21) return step("", ["web_search", { query: "refund" }]);
+        return step("", ["write_report", { report: "None found." }]);
+      },
+    });
+    const result = await runLangGraph({
+      model,
+      checkpointer: new MemorySaver(),
+      tools,
+      topic: "refunds",
+      question: "Who can approve a customer refund?",
+      threadId: "thread-2",
+    });
+    expect(result.toolCalls).toBe(20);
+    // No finding was saved, so write_report refuses, and there is no report.
+    expect(result.report).toBeUndefined();
+  });
+
+  test("keeps checkpoints in memory without a Postgres address", async () => {
+    const { checkpointer, close } = await openCheckpointer("memory://");
+    expect(checkpointer).toBeInstanceOf(MemorySaver);
+    await close();
+  });
+});
