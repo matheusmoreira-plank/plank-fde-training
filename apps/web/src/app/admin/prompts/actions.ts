@@ -29,7 +29,7 @@ export async function saveSplit(
   for (const { version } of all) {
     const typed = values[shareField(version)];
     const share = typed === "" ? 0 : Number(typed);
-    if (!Number.isInteger(share)) {
+    if (!/^\d*$/.test(typed) || !Number.isInteger(share)) {
       return {
         error: `Version ${version}'s share is a whole number from 0 to 100.`,
         values,

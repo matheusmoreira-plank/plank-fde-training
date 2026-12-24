@@ -81,6 +81,23 @@ describe("saveSplit", () => {
     ]);
     expect(refresh).not.toHaveBeenCalled();
   });
+
+  test.each(["1e2", "0x32", "50.0", "-5", "+5", "5 0"])(
+    "turns down %j, which isn't plain digits, and changes nothing",
+    async (typed) => {
+      expect(
+        await saveSplit({}, form({ "share.1": typed, "share.2": "0" })),
+      ).toEqual({
+        error: "Version 1's share is a whole number from 0 to 100.",
+        values: { "share.1": typed, "share.2": "0" },
+      });
+      expect(await shares()).toEqual([
+        [1, 100],
+        [2, 0],
+      ]);
+      expect(refresh).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("addPromptVersion", () => {
