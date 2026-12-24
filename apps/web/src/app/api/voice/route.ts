@@ -2,6 +2,8 @@ import { NoObjectGeneratedError } from "ai";
 import { z } from "zod";
 import { track } from "@/lib/analytics";
 import { ChatSetupError, chatModel } from "@/lib/chat";
+import { TENANTS } from "@/lib/trace-model";
+import { withTrace } from "@/lib/tracing";
 import { VoiceFilingError, type VoiceTurnResult, voiceTurn } from "@/lib/voice";
 import { errorResponse, voiceBody, voiceResponse } from "./types";
 
@@ -26,7 +28,9 @@ export async function POST(request: Request) {
 
   let result: VoiceTurnResult;
   try {
-    result = await voiceTurn(parsed.data.turns, chatModel({ size: "small" }));
+    result = await withTrace({ tenant: TENANTS.api, name: "voice" }, () =>
+      voiceTurn(parsed.data.turns, chatModel({ size: "small" })),
+    );
   } catch (cause) {
     if (cause instanceof ChatSetupError) return error(503, cause.message);
     // The model's line or triage wasn't readable, or its triage didn't make

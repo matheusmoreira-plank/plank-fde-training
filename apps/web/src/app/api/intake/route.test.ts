@@ -68,6 +68,7 @@ function post(body: string) {
 
 beforeEach(async () => {
   await query("delete from requests");
+  await query("delete from traces");
   triaged = printer;
   vi.mocked(track).mockClear();
 });
@@ -97,6 +98,9 @@ describe("/api/intake", () => {
       priority: "high",
       channel: "api",
     });
+    expect(await query("select tenant, name, ok from traces")).toEqual([
+      { tenant: "api", name: "intake", ok: true },
+    ]);
   });
 
   test("POST answers 400 to a body that isn't JSON", async () => {

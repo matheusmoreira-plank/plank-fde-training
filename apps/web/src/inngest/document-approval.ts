@@ -26,6 +26,8 @@ import {
 import { REVIEW_DAYS, REVIEWERS, uploaderRecipient } from "@/lib/inbox-model";
 import { notify } from "@/lib/notify";
 import { TEAM_LABELS } from "@/lib/request-model";
+import { TENANTS } from "@/lib/trace-model";
+import { withTrace } from "@/lib/tracing";
 
 // The document approval workflow: Day 17's pipeline as durable steps. It
 // classifies a document and extracts its record. When a field is doubtful,
@@ -48,6 +50,11 @@ async function source(id: string): Promise<Source> {
   // A retry can't bring back a document that isn't there.
   if (!file) throw new NonRetriableError(`Document ${id} is not in the inbox.`);
   return { kind: "file", data: file.bytes, mediaType: file.mediaType };
+}
+
+// A model step's trace: charged to the workflow, named by its step.
+function traceOf(name: string) {
+  return { tenant: TENANTS.workflow, name: `document-approval/${name}` };
 }
 
 // The small model, as Day 17's upload uses. A missing key fails the run at
@@ -134,16 +141,19 @@ export const documentApproval = inngest.createFunction(
     if (!claimed) return { status: "duplicate" as const };
 
     const type = await step.run("classify", async () => {
-      const kind = await classify(await source(id), model());
+      const file = await source(id);
+      const kind = await withTrace(traceOf("classify"), () =>
+        classify(file, model()),
+      );
       await updateItem(id, { type: kind });
       return kind;
     });
 
     const extraction = await step.run("extract", async () => {
-      const { data, confidence, review } = await extract(
-        await source(id),
-        schemas[type],
-        model(),
+      const file = await source(id);
+      const { data, confidence, review } = await withTrace(
+        traceOf("extract"),
+        () => extract(file, schemas[type], model()),
       );
       await updateItem(id, { status: "extracted", data, confidence, review });
       return { data: data as Record<string, unknown>, confidence, review };

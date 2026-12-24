@@ -12,6 +12,8 @@ import { customerSections } from "@/lib/knowledge-tools";
 import { getRecording, saveRecording } from "@/lib/recordings";
 import { saveReport } from "@/lib/reports";
 import { getRequest, updateRequestStatus } from "@/lib/requests";
+import { TENANTS } from "@/lib/trace-model";
+import { withTrace } from "@/lib/tracing";
 import {
   askRecording,
   describeFrames,
@@ -53,13 +55,17 @@ export async function investigateRequest(id: string): Promise<void> {
   const question = request.details
     ? `${request.title}\n\n${request.details}`
     : request.title;
-  const result = await investigate(
-    question,
-    { analyst: chatModel(), specialist: chatModel({ size: "small" }) },
-    {
-      sections: customerSections,
-      limits: { analyst: { seconds: ANALYST_SECONDS } },
-    },
+  const result = await withTrace(
+    { tenant: TENANTS.admin, name: "requests/investigate" },
+    () =>
+      investigate(
+        question,
+        { analyst: chatModel(), specialist: chatModel({ size: "small" }) },
+        {
+          sections: customerSections,
+          limits: { analyst: { seconds: ANALYST_SECONDS } },
+        },
+      ),
   );
   await saveReport({
     requestId: request.id,
@@ -130,8 +136,13 @@ export async function attachRecording(
     const model = chatModel({ size: "small" });
     seconds = await duration(path);
     const frames = await extractFrames(path, { every: frameInterval(seconds) });
-    const scenes = await describeFrames(frames, model);
-    const summary = await summarize(scenes, model, { seconds });
+    const { scenes, summary } = await withTrace(
+      { tenant: TENANTS.admin, name: "requests/recording" },
+      async () => {
+        const scenes = await describeFrames(frames, model);
+        return { scenes, summary: await summarize(scenes, model, { seconds }) };
+      },
+    );
     await saveRecording({
       requestId: request.id,
       name,
@@ -177,10 +188,10 @@ export async function askAboutRecording(
   const recording = await getRecording(recordingId);
   if (!recording) return { question, error: "This recording is gone." };
   try {
-    const answer = await askRecording(
-      recording.scenes,
-      question,
-      chatModel({ size: "small" }),
+    const answer = await withTrace(
+      { tenant: TENANTS.admin, name: "requests/recording-question" },
+      () =>
+        askRecording(recording.scenes, question, chatModel({ size: "small" })),
     );
     return { question, answer };
   } catch (cause) {

@@ -4,6 +4,8 @@ import { track } from "@/lib/analytics";
 import { ChatSetupError, chatModel } from "@/lib/chat";
 import { intake } from "@/lib/intake";
 import type { CreateRequestResult } from "@/lib/request-model";
+import { TENANTS } from "@/lib/trace-model";
+import { withTrace } from "@/lib/tracing";
 import { errorResponse, intakeBody, intakeResponse } from "./types";
 
 function error(status: number, message: string, errors = {}) {
@@ -32,7 +34,9 @@ export async function POST(request: Request) {
   // The small model triages; the reply's large model isn't needed here.
   let result: CreateRequestResult;
   try {
-    result = await intake(parsed.data.message, chatModel({ size: "small" }));
+    result = await withTrace({ tenant: TENANTS.api, name: "intake" }, () =>
+      intake(parsed.data.message, chatModel({ size: "small" })),
+    );
   } catch (cause) {
     if (cause instanceof ChatSetupError) return error(503, cause.message);
     // The model's reply wasn't a whole triage, such as malformed or cut-off
