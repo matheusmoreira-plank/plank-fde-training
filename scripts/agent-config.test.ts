@@ -1,0 +1,147 @@
+import {
+  lstatSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+} from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parse as parseJsonc, type ParseError } from "jsonc-parser";
+import { parse as parseToml } from "smol-toml";
+import { describe, expect, it } from "vitest";
+import { COMMANDS_DIR, SKILLS_DIR, commands } from "./sync-commands.mjs";
+
+// The 3 CLIs read their own files, so a server, an instruction file, a skill or
+// a command added to one must be added to the others. These tests read the
+// files and change nothing.
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const SKIPPED_FOLDERS = new Set(["node_modules", ".git", ".next"]);
+
+function read(file: string): string {
+  return readFileSync(path.join(ROOT, file), "utf8");
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function recordAt(value: unknown, where: string): Record<string, unknown> {
+  if (!isRecord(value)) throw new Error(`${where} is not an object.`);
+  return value;
+}
+
+function readJsonc(file: string): unknown {
+  const errors: ParseError[] = [];
+  const value: unknown = parseJsonc(read(file), errors, {
+    allowTrailingComma: true,
+  });
+  if (errors.length > 0) throw new Error(`${file} does not parse.`);
+  return value;
+}
+
+function nestedAgentFiles(directory = ROOT): string[] {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(directory, entry.name);
+    if (entry.isDirectory()) {
+      return SKIPPED_FOLDERS.has(entry.name) ? [] : nestedAgentFiles(full);
+    }
+    const relative = path.relative(ROOT, full).split(path.sep).join("/");
+    return entry.name === "AGENTS.md" && relative !== "AGENTS.md"
+      ? [relative]
+      : [];
+  });
+}
+
+describe("MCP servers", () => {
+  const claude = Object.keys(
+    recordAt(
+      recordAt(readJsonc(".mcp.json"), ".mcp.json").mcpServers,
+      ".mcp.json mcpServers",
+    ),
+  ).sort();
+  const codex = Object.keys(
+    recordAt(
+      recordAt(parseToml(read(".codex/config.toml")), "config.toml")
+        .mcp_servers,
+      "config.toml mcp_servers",
+    ),
+  ).sort();
+  const opencode = Object.keys(
+    recordAt(
+      recordAt(
+        recordAt(readJsonc("opencode.jsonc"), "opencode.jsonc").mcp,
+        "opencode.jsonc mcp",
+      ).servers,
+      "opencode.jsonc mcp.servers",
+    ),
+  ).sort();
+
+  it("are named in .mcp.json", () => {
+    expect(claude.length).toBeGreaterThan(0);
+  });
+
+  it("are the same in .codex/config.toml", () => {
+    expect(codex).toEqual(claude);
+  });
+
+  it("are the same in opencode.jsonc", () => {
+    expect(opencode).toEqual(claude);
+  });
+});
+
+describe("instruction files", () => {
+  const nested = nestedAgentFiles().sort();
+  const instructions = recordAt(
+    readJsonc("opencode.jsonc"),
+    "opencode.jsonc",
+  ).instructions;
+
+  it("include the nested AGENTS.md files", () => {
+    expect(nested.length).toBeGreaterThan(0);
+  });
+
+  it("are all listed in opencode.jsonc", () => {
+    expect(Array.isArray(instructions)).toBe(true);
+    for (const file of nested) {
+      expect(instructions, `${file} is not in instructions`).toContain(file);
+    }
+  });
+
+  it("each have a CLAUDE.md beside them that reads @AGENTS.md", () => {
+    for (const file of nested) {
+      const claude = path.join(path.dirname(file), "CLAUDE.md");
+      expect(read(claude).trim(), `${claude} must read @AGENTS.md`).toBe(
+        "@AGENTS.md",
+      );
+    }
+  });
+});
+
+describe("skills", () => {
+  const link = path.join(ROOT, ".agents", "skills");
+
+  it("reach Codex through .agents/skills, a link to .claude/skills", () => {
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(readlinkSync(link)).toBe("../.claude/skills");
+    expect(realpathSync(link)).toBe(realpathSync(SKILLS_DIR));
+  });
+});
+
+describe("OpenCode's commands", () => {
+  const expected = commands();
+
+  it("are one per skill", () => {
+    const files = readdirSync(COMMANDS_DIR).sort();
+    expect(files).toEqual([...expected.keys()].sort());
+  });
+
+  it("each equal what scripts/sync-commands.mjs writes", () => {
+    for (const [file, text] of expected) {
+      expect(
+        readFileSync(path.join(COMMANDS_DIR, file), "utf8"),
+        `${file} is stale: run pnpm sync:commands`,
+      ).toBe(text);
+    }
+  });
+});
