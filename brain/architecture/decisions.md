@@ -99,7 +99,7 @@ New decisions go at the end with the next number.
   test.
 - **To reverse:** let the model write markup, and sanitize it.
 
-## D8. Agents run on our own loop, except the reply pipeline
+## D8. Agents run on our own loop, except the reply pipeline and the browser agent
 
 - **Status:** active, since 2026-12-21 (Day 11, #62, and Day 12, #68).
 - **Decided:** agents run on the loop in
@@ -107,11 +107,16 @@ New decisions go at the end with the next number.
   to the AI SDK without `execute` and runs each call itself, within limits of
   steps, dollars and seconds. The reply pipeline in `src/lib/explainer.ts`
   runs on the Claude Agent SDK instead, for its subagents and its guardrails
-  as hooks.
+  as hooks. The browser agent in
+  [`src/lib/browser-agent.ts`](../../apps/web/src/lib/browser-agent.ts) runs its
+  own loop of one `generateText` call per screenshot, with its own step limit
+  (`--steps` in `pnpm browse`, 15 by default).
 - **Why:** the limits and the log of each step stay in our code, where the
   tests reach them. The reply pipeline needed subagents and hooks that the
-  SDK already has.
-- **Costs:** 2 agent runtimes. The Agent SDK signs in as Claude Code on the
+  SDK already has. The browser agent's unit of work is a screenshot sent as an
+  image, with one action back, so it budgets steps rather than tool calls and
+  has no tools for `runTool` to run.
+- **Costs:** 3 agent runtimes. The Agent SDK signs in as Claude Code on the
   machine, so its cost comes out of that sign-in, not the model keys.
 - **To reverse:** move `agent.ts`'s callers onto a framework's agent, keeping
   the limits as its stop conditions.
