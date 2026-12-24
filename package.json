@@ -22,6 +22,7 @@
     "video": "pnpm --silent --filter web video",
     "extract": "pnpm --silent --filter web extract",
     "extract:eval": "pnpm --silent --filter web extract:eval",
+    "eval": "pnpm --silent --filter web eval",
     "inngest": "pnpm --filter web inngest"
   },
   "packageManager": "pnpm@12.5.1",
