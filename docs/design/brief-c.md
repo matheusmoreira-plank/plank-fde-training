@@ -200,7 +200,9 @@ learning need weeks of replies before they say anything, so they follow.
   per account, and a golden set from 50 won deals' first emails, labeled with
   a rep lead. Nothing reaches a rep.
 - **Week 2:** the watch on 200 accounts and 3 signal types, audited daily
-  with the rep lead, 30 minutes a day.
+  with the rep lead, 30 minutes a day. This is the gate: a signal type that
+  scores under 8 in 10 at the end of the week stays in audit, and week 3 ships
+  the types that pass.
 - **Week 3:** the digest for all 8 reps and 2,000 accounts. Hiring comes
   from the companies' own careers pages; funding and new leaders come from
   their newsrooms and a news search at first, and from the data feed once
@@ -214,11 +216,15 @@ learning need weeks of replies before they say anything, so they follow.
 
 - A digest by 08:00 in every rep's time zone, every signal with its quote and
   a link to the page it came from.
-- At least 8 in 10 signals that a rep agrees are real, on a weekly audit of
-  50, shown on a page, beside the misses: the signals the rep lead found
-  elsewhere on 20 accounts sampled each week, which the tool didn't raise.
-- Each signal's brief and draft ready when the digest arrives, and a brief
-  asked for on demand within 2 minutes.
+- From week 3, at least 8 in 10 signals that a rep agrees are real, on a
+  weekly audit of 50, and at least 7 in 10 of the signals the rep lead finds
+  by hand on 20 accounts sampled each week, so the first number can't be met
+  by raising the bar. Both are shown on a page.
+- The research time measured, not assumed: each rep logs a week of research
+  time before week 1 and again in week 5.
+- From week 5, each signal's brief and draft ready when the digest arrives
+  (the brief alone in week 4), and a brief asked for on demand within 2
+  minutes.
 - No message sent without a rep's approval, and none to a contact who opted
   out.
 - A model cost under $15 a day at 2,000 accounts, on the traces page.
@@ -286,9 +292,9 @@ Five minutes, as if to the founder, in 6 parts.
      prospects: no message leaves unchecked, and none goes out alone.
    - **Learn** ties every reply to the signal behind it: you'll know which
      signals sell, and stop writing to the ones that don't.
-4. **What you get, and when (45 seconds).** Week 3, the digest for every rep.
-   Week 5, briefs and drafts in the queue, sent through the sequencer you
-   already use. Week 7, which signals turn into replies, measured against
+4. **What you get, and when (45 seconds).** Week 3, the digest for every rep,
+   for the signal types that passed week 2's audit. Week 4, briefs. Week 5,
+   drafts in the queue, sent through the sequencer you already use. Week 7, which signals turn into replies, measured against
    accounts held out.
 5. **Cost, and what it won't do alone (45 seconds).** About $6.40 a day in
    model cost, under $15 budgeted, shown on a page. The data feed comes on top,
