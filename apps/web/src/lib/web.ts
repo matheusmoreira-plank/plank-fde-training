@@ -34,8 +34,8 @@ for (const [network, prefix] of [
   blocked.addSubnet(network, prefix, "ipv4");
 }
 for (const [network, prefix] of [
-  ["::", 128], // unspecified
-  ["::1", 128], // loopback
+  ["::", 96], // unspecified, loopback and IPv4-compatible (::a00:1)
+  ["64:ff9b::", 96], // NAT64, which embeds an IPv4 address
   ["fc00::", 7], // unique local
   ["fe80::", 10], // link-local
   ["ff00::", 8], // multicast
@@ -68,7 +68,11 @@ export function checkUrl(raw: string): URL {
       `Only http and https pages can be read, not ${url.protocol}`,
     );
   }
-  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  // A trailing dot names the same host, so "localhost." is localhost.
+  const host = url.hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.+$/, "");
   if (
     host === "localhost" ||
     host.endsWith(".localhost") ||
