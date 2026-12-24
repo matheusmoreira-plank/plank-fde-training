@@ -21,12 +21,12 @@ import { withTrace } from "../src/lib/tracing";
 // `pnpm frameworks [--only name] [--topic id] [--thread id]`: runs the
 // research agent on each framework (src/lib/frameworks/) and each topic in
 // content/eval/topics.json, prints a row per run and the totals per
-// framework, and keeps each report in .data/frameworks/. --thread names a
-// LangGraph thread, so a run killed midway continues from its last
-// checkpoint when it is started again with the same --topic and --thread,
-// if DATABASE_URL is a Postgres address; without one, the checkpoints live
-// in memory and end with the run. A finished thread isn't run again: its
-// saved report is kept again.
+// framework, and keeps each run's report in .data/frameworks/, named for the
+// framework and the run. --thread names the run and its LangGraph thread, so
+// a run killed midway continues from its last checkpoint when it is started
+// again with the same --topic and --thread, if DATABASE_URL is a Postgres
+// address; without one, the checkpoints live in memory and end with the
+// run. A finished thread isn't run again: its saved report is kept again.
 
 const USAGE =
   "Usage: pnpm frameworks [--only langgraph] [--topic id] [--thread id]";
@@ -100,13 +100,16 @@ async function main() {
     console.log("| --- | --- | --- | --- | --- | --- | --- | --- | --- |");
     for (const framework of frameworks as Framework[]) {
       for (const topic of chosen) {
+        // The run's name, which LangGraph's thread takes too: each run keeps
+        // its own report, and a run continued on its thread writes the same.
+        const runId = flags.thread ?? `${topic.id}-${Date.now()}`;
         const result = await withTrace(
           { tenant: TENANTS.terminal, name: `frameworks/${framework}` },
-          () => run(framework, topic),
+          () => run(framework, topic, runId),
         );
         results.push(result);
         console.log(row(result));
-        await keep(result);
+        await keep(result, runId);
       }
     }
   } finally {
@@ -125,10 +128,10 @@ async function main() {
   async function run(
     framework: Framework,
     topic: Topic,
+    threadId: string,
   ): Promise<ResearchResult> {
     switch (framework) {
       case "langgraph": {
-        const threadId = flags.thread ?? `${topic.id}-${Date.now()}`;
         // A generated thread is named before it starts, so a run killed
         // midway can be continued.
         if (durable && !flags.thread) {
@@ -165,8 +168,9 @@ function row(result: ResearchResult): string {
   return `| ${result.framework} | ${result.topic} | ${(result.ms / 1000).toFixed(1)} | ${result.toolCalls} | ${result.usage.inputTokens} | ${result.usage.outputTokens} | ${result.dollars.toFixed(4)} | ${result.findings.length} | ${result.report ? "yes" : "no"} |`;
 }
 
-// The report and its findings, for reading after the run.
-async function keep(result: ResearchResult): Promise<void> {
+// The report and its findings, for reading after the run, in a file named
+// for the run, with any character a file name can't safely hold replaced.
+async function keep(result: ResearchResult, runId: string): Promise<void> {
   const folder = join(import.meta.dirname, "..", ".data", "frameworks");
   await mkdir(folder, { recursive: true });
   const findings = result.findings
@@ -175,8 +179,11 @@ async function keep(result: ResearchResult): Promise<void> {
     )
     .join("\n");
   await writeFile(
-    join(folder, `${result.framework}-${result.topic}.md`),
-    `# ${result.framework}: ${result.topic}\n\n${result.report ?? "(no report)"}\n\n## Findings\n\n${findings || "(none)"}\n`,
+    join(
+      folder,
+      `${result.framework}-${runId.replace(/[^A-Za-z0-9_-]/g, "_")}.md`,
+    ),
+    `# ${result.framework}: ${result.topic} (${runId})\n\n${result.report ?? "(no report)"}\n\n## Findings\n\n${findings || "(none)"}\n`,
   );
 }
 
