@@ -36,6 +36,42 @@ describe("voyageEmbedder", () => {
     });
   });
 
+  test("fails when Voyage AI returns fewer embeddings than texts", async () => {
+    const embedder = voyageEmbedder(
+      "voyage-key",
+      vi.fn<typeof fetch>(async () =>
+        Response.json({ data: [{ index: 0, embedding: [1, 0] }] }),
+      ),
+    )!;
+
+    await expect(embedder.embed(["a", "b"], "document")).rejects.toThrow(
+      "Voyage AI returned 1 embeddings for 2 texts.",
+    );
+  });
+
+  test("posts 128 texts at a time and keeps them in order", async () => {
+    const post = vi.fn<typeof fetch>(async (_url, init) => {
+      const { input } = JSON.parse(String(init?.body)) as { input: string[] };
+      return Response.json({
+        data: input.map((text, index) => ({
+          index,
+          embedding: [Number(text)],
+        })),
+      });
+    });
+    const embedder = voyageEmbedder("voyage-key", post)!;
+    const texts = Array.from({ length: 130 }, (_, i) => String(i));
+
+    const vectors = await embedder.embed(texts, "document");
+
+    expect(post).toHaveBeenCalledTimes(2);
+    const sizes = post.mock.calls.map(
+      ([, init]) => JSON.parse(String(init?.body)).input.length,
+    );
+    expect(sizes).toEqual([128, 2]);
+    expect(vectors.map(([n]) => n)).toEqual(texts.map(Number));
+  });
+
   test("fails on an error from Voyage AI", async () => {
     const embedder = voyageEmbedder(
       "voyage-key",
