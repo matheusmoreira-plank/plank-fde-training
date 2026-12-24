@@ -37,6 +37,7 @@ export function voyageEmbedder(
     async embed(texts, kind) {
       const vectors: number[][] = [];
       for (let start = 0; start < texts.length; start += BATCH) {
+        const batch = texts.slice(start, start + BATCH);
         const response = await post(VOYAGE_URL, {
           method: "POST",
           headers: {
@@ -44,7 +45,7 @@ export function voyageEmbedder(
             Authorization: `Bearer ${apiKey}`,
           },
           body: JSON.stringify({
-            input: texts.slice(start, start + BATCH),
+            input: batch,
             model: "voyage-3.5",
             input_type: kind,
           }),
@@ -53,6 +54,11 @@ export function voyageEmbedder(
           throw new Error(`Voyage AI answered ${response.status}.`);
         }
         const { data } = voyageResponse.parse(await response.json());
+        if (data.length !== batch.length) {
+          throw new Error(
+            `Voyage AI returned ${data.length} embeddings for ${batch.length} texts.`,
+          );
+        }
         vectors.push(
           ...data
             .toSorted((a, b) => a.index - b.index)
