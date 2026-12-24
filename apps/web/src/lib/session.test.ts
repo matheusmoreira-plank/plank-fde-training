@@ -352,6 +352,63 @@ describe("Session's traces", () => {
     expect(chat.cost().dollars).toBe(0);
   });
 
+  test("traces a declined reply as its billed request, failed", async () => {
+    const { provider } = fakeProvider(
+      "anthropic",
+      [{ id: "big", price: { input: 4, output: 20 } }],
+      () => {
+        throw new UnansweredError("Claude declined to answer.", usage);
+      },
+    );
+    const { chat, calls } = tracedSession(provider);
+
+    await expect(chat.send("Hello?", quiet)).rejects.toThrow();
+
+    expect(calls).toEqual([
+      {
+        name: "chat",
+        model: "big",
+        usage: usage[0],
+        ms: expect.any(Number),
+        error: expect.objectContaining({ name: "UnansweredError" }),
+      },
+    ]);
+  });
+
+  test("traces a round that failed after a billed one as a call of its own", async () => {
+    // The first round called a tool and was billed; the second request
+    // failed before it returned any usage.
+    const reset = new Error("Connection reset");
+    const { provider } = fakeProvider(
+      "anthropic",
+      [{ id: "big", price: { input: 4, output: 20 } }],
+      () => {
+        throw new UnansweredError(reset.message, usage, { cause: reset });
+      },
+    );
+    const { chat, calls } = tracedSession(provider);
+
+    await expect(chat.send("Multiply twice.", quiet)).rejects.toThrow();
+
+    expect(calls).toEqual([
+      {
+        name: "chat",
+        model: "big",
+        usage: usage[0],
+        ms: null,
+        error: undefined,
+      },
+      {
+        name: "chat",
+        model: "big",
+        usage: { inputTokens: 0, outputTokens: 0 },
+        ms: null,
+        error: reset,
+      },
+    ]);
+    expect(chat.cost().inputTokens).toBe(1_000);
+  });
+
   test("traces a command's calls under its name, and not calls traced already", () => {
     const { chat, calls } = tracedSession(claude.provider);
 

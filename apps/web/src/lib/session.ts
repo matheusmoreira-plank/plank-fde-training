@@ -116,13 +116,21 @@ export class Session {
         },
       );
     } catch (error) {
-      const failed = { ms: performance.now() - started, error };
-      // A declined reply was still billed, so the cost counts it. A request
-      // that failed before any was billed is traced as failed all the same.
-      if (error instanceof UnansweredError) {
-        this.record(error.usage, this.model, failed);
+      const ms = performance.now() - started;
+      if (!(error instanceof UnansweredError)) {
+        // No request was billed, and the one that failed is traced.
+        this.traceCalls([], this.model, { ms, error });
+      } else if (error.cause === undefined) {
+        // A declined reply: its request is the last billed one, and the
+        // cost counts it.
+        this.record(error.usage, this.model, { ms, error });
       } else {
-        this.traceCalls([], this.model, failed);
+        // A later request failed after earlier rounds were billed, which
+        // the provider passes on with its error as the cause. The billed
+        // ones succeeded, and the failed one is a trace of its own. Neither
+        // was timed alone.
+        this.record(error.usage, this.model);
+        this.traceCalls([], this.model, { error: error.cause });
       }
       throw error;
     }
