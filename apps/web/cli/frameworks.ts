@@ -26,7 +26,8 @@ import { withTrace } from "../src/lib/tracing";
 // a run killed midway continues from its last checkpoint when it is started
 // again with the same --topic and --thread, if DATABASE_URL is a Postgres
 // address; without one, the checkpoints live in memory and end with the
-// run. A finished thread isn't run again: its saved report is kept again.
+// run, so --thread is refused. A finished thread isn't run again: its saved
+// report is kept again.
 
 const USAGE =
   "Usage: pnpm frameworks [--only langgraph] [--topic id] [--thread id]";
@@ -96,6 +97,14 @@ async function main() {
 
   const model = chatModel({ provider: "anthropic", model: RESEARCH_MODEL });
   const { checkpointer, durable, close } = await openCheckpointer();
+  // A thread outlives its run only in Postgres: in memory, a --thread
+  // continues nothing, and its report would replace another run's.
+  if (flags.thread !== undefined && !durable) {
+    await close();
+    fail(
+      "--thread continues a run from Postgres's checkpoints, and DATABASE_URL isn't a Postgres address. Leave --thread out to start a new run.",
+    );
+  }
   if (!durable && frameworks.includes("langgraph")) {
     console.warn(
       "Warning: without a Postgres DATABASE_URL, LangGraph keeps its checkpoints in memory, so a run that stops can't be continued.",

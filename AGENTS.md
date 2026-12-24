@@ -86,7 +86,7 @@ Run from the repo root (pnpm workspace, pnpm only):
   `--thread`, if `DATABASE_URL` is a Postgres address; it prints each new
   thread's name before its run. A finished thread isn't run again, but its
   saved report is kept again. Without Postgres, the checkpoints live in
-  memory and end with the run, and it warns so
+  memory and end with the run: it warns so, and refuses `--thread`
 - `pnpm lint`: ESLint, zero warnings; also enforces the atomic layers and
   the config module, then lints `scripts/`
 - `pnpm format`: format everything with Prettier
