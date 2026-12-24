@@ -337,6 +337,13 @@ export async function runLangGraph({
       `Thread ${threadId} holds a run on another question ("${savedQuestion}"). Resume it with its own --topic, or start ${topic} on a new --thread.`,
     );
   }
+  // A finished thread isn't run again: its reducers would add the new run's
+  // messages, findings, usage and steps to the old ones.
+  if (!resumed && savedQuestion !== undefined) {
+    throw new Error(
+      `Thread ${threadId} has already finished. Start ${topic} on a new --thread.`,
+    );
+  }
   const state = (await graph.invoke(
     resumed ? null : { question },
     runConfig,

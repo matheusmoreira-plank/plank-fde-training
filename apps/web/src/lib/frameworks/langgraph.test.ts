@@ -123,6 +123,12 @@ describe("the LangGraph research agent", () => {
     expect(result.toolCalls).toBe(3);
     expect(result.usage.inputTokens).toBe(4_000);
     expect(result.dollars).toBeGreaterThan(0);
+
+    // Finished, the thread isn't run again on top of its state.
+    await expect(runLangGraph(options)).rejects.toThrow(
+      "Thread thread-1 has already finished",
+    );
+    expect(calls()).toBe(5);
   });
 
   test("refuses to continue a thread on another question", async () => {
