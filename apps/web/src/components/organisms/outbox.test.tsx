@@ -44,4 +44,15 @@ describe("Outbox", () => {
       "No messages yet.",
     );
   });
+
+  test("takes a title and an empty message of its own, as the traces' alerts", () => {
+    const html = renderToStaticMarkup(
+      <Outbox title="Alerts" notifications={[]} empty="No alerts." />,
+    );
+
+    expect(html).toMatch(
+      /aria-labelledby="alerts"[\s\S]*?id="alerts"[^>]*>Alerts</,
+    );
+    expect(html).toContain("No alerts.");
+  });
 });

@@ -22,6 +22,45 @@ Yours to decide. From Week 6 the course moves WorkBot into a config-first
 monorepo, so a layout with room for several apps and shared packages saves a
 move later.
 
+## Deploy
+
+WorkBot runs on 3 hosted services, each set up once:
+
+- **Vercel** hosts the web app, from the `apps/web` folder, with `pnpm` and
+  the Next.js preset. A push to a pull request deploys a preview, and a merge
+  to `main` deploys production.
+- **Inngest Cloud** runs the durable workflows in `apps/web/src/inngest`.
+  Install Inngest's Vercel integration on the project: it sets
+  `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY` for production and preview,
+  and syncs the functions from `/api/inngest` on each deploy, a preview into
+  a branch environment of its own. Previews sit behind Vercel's Deployment
+  Protection, so create a Protection Bypass for Automation secret in the
+  project's settings and paste it into the integration's settings in Inngest,
+  or a preview's sync fails and its inbox can't start a run.
+- **Postgres with pgvector**, such as Neon, holds the data. The app runs its
+  schema when it first connects, so a new database needs no step of its own.
+
+Give each environment its own keys and its own database:
+
+| Environment | Where it runs                 | Its keys and database                                               |
+| ----------- | ----------------------------- | ------------------------------------------------------------------- |
+| Development | `pnpm dev` and `pnpm inngest` | `apps/web/.env.local`, and a local Postgres or the embedded one     |
+| Staging     | Vercel's preview deployments  | Vercel's Preview variables, and Inngest's branch environments       |
+| Production  | The `main` branch on Vercel   | Vercel's Production variables, and Inngest's production environment |
+
+`apps/web/.env.example` lists every variable, with what needs it. Secrets stay
+on the server: only variables named `NEXT_PUBLIC_*` reach the browser, and
+WorkBot has none. This project's previews still share production's database;
+to make staging its own, give Vercel's Preview environment a `DATABASE_URL`
+of its own, such as a Neon branch.
+
+Before a release, run `/pre-deploy`, the Claude Code skill in
+`.claude/skills/pre-deploy`: it runs the type check and the tests, looks for
+a stray `console.log`, and checks that the variables the example file marks
+as required are set. After the deploy, check `/api/health`, which reports
+the commit and whether the database answers, and Inngest's dashboard, which
+lists the functions synced from it.
+
 ## Your profile
 
 Every verified day appears on your public profile at

@@ -194,7 +194,12 @@ there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
   `Session` traces its provider calls itself. A call outside any `withTrace`
   isn't recorded, so the terminal programs that read one file open no
   database. Traces keep no prompt or reply text. `/admin/traces` sums the last
-  24 hours (`traceSummary`).
+  24 hours (`traceSummary`), with the alerts the watch sent ops. The chat
+  allows each visitor 20 messages in 5 minutes (`CHAT_RATE_LIMIT`), through
+  the token bucket in `src/lib/rate-limit.ts`, and answers 429 with
+  `Retry-After` past it. Its buckets live in the process's memory, so on
+  several instances the limit is per instance; a global one would keep them
+  in the database or a cache.
 - **Durable workflows on Inngest.** Work that must survive a restart or wait
   for a person is an Inngest function in `src/inngest/`, listed in the serve
   route (`src/app/api/inngest/route.ts`), with its events in
@@ -215,9 +220,16 @@ there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
   before it sends `document/reviewed`. The reminders
   (`src/inngest/reminders.ts`) run at 09:00 UTC on `cron("0 9 * * *")` and on
   `reminders/requested`, which the inbox's Run the reminders now sends, with
-  one step per message. On Vercel the functions run on Inngest Cloud, whose
-  Vercel integration sets `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY` and
-  syncs the functions on each deploy.
+  one step per message. The watch (`src/inngest/watch.ts`) runs every hour on
+  `cron("0 * * * *")` and on `watch/requested`, which Check now on
+  `/admin/traces` sends. Its check step reads the traces (`checkAlerts` in
+  `src/lib/alerts.ts`): over 10% of the last hour's calls failing, across at
+  least 10, or a day's spend over `ALERT_DAILY_DOLLARS` (5 by default), and
+  each alert is an `alert-<n>` step that writes to the outbox for `ops`, keyed
+  by its hour or day so it goes once. On Vercel the functions run on Inngest
+  Cloud, whose Vercel integration sets `INNGEST_EVENT_KEY` and
+  `INNGEST_SIGNING_KEY` and syncs the functions on each deploy; the README's
+  Deploy section has the steps.
 - **Tools in one registry.** A tool the model can call lives in
   `src/lib/tools.ts`, with a Zod input schema and a description that says when
   to call it, since the model chooses from those words. Its implementation gets

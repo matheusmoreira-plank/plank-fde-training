@@ -88,7 +88,7 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-77 | Trace every model call                 | M    | Yes    | 19  | Done   |
 | WB-78 | Versioned prompts and an A/B split     | M    | Yes    | 19  | Done   |
 | WB-79 | Golden cases and a judge               | M    |        | 19  | Done   |
-| WB-80 | Alerts, a rate limit and the deploy    | M    |        | 19  | Todo   |
+| WB-80 | Alerts, a rate limit and the deploy    | M    |        | 19  | Done   |
 
 ## Acceptance criteria
 

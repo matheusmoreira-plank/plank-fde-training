@@ -196,6 +196,11 @@ function unknownTools(messages: UIMessage[], tools: ToolSet): string[] {
   return [...new Set(names)].filter((name) => !Object.hasOwn(tools, name));
 }
 
+// The messages a visitor may send the chat (src/lib/rate-limit.ts): 20 in
+// any 5 minutes, refilled evenly, so a burst of 20 and then one every 15
+// seconds.
+export const CHAT_RATE_LIMIT = { limit: 20, per: 5 * 60_000 };
+
 // The longest reply a step may write, as in the terminal.
 const MAX_OUTPUT_TOKENS = 16_000;
 

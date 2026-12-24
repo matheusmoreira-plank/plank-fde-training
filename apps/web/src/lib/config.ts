@@ -48,6 +48,10 @@ export const config = {
     eventKey: process.env.INNGEST_EVENT_KEY || undefined,
     signingKey: process.env.INNGEST_SIGNING_KEY || undefined,
   },
+  // The model spend over a day, in dollars, past which the hourly watch
+  // (src/inngest/watch.ts) alerts ops.
+  alertDailyDollars:
+    Number.parseFloat(process.env.ALERT_DAILY_DOLLARS ?? "") || 5,
   // The largest file WorkBot takes, a recording or a document. Vercel's
   // functions take a request body of at most 4.5 MB, whatever Next.js
   // allows, so a deployment takes 4 MB; elsewhere the Server Actions limit

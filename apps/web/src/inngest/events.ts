@@ -27,3 +27,8 @@ export const documentReviewed = eventType("document/reviewed", {
 export const remindersRequested = eventType("reminders/requested", {
   schema: z.object({}),
 });
+
+// Someone asked for the traces' check now, rather than at the hour.
+export const watchRequested = eventType("watch/requested", {
+  schema: z.object({}),
+});
