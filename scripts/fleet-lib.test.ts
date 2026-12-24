@@ -164,6 +164,14 @@ describe("percentile and report", () => {
     expect(percentile([], 50)).toBeUndefined();
   });
 
+  it("counts a reverted merge in the revert rate's merges", () => {
+    const one = [
+      { createdAt: "2026-12-24T10:00:00Z", mergedAt: "2026-12-24T11:00:00Z" },
+    ];
+    expect(report({ merged: one, reverts: 2, total: 3 }).revertRate).toBe(66.7);
+    expect(report({ merged: [], reverts: 1, total: 1 }).revertRate).toBe(100);
+  });
+
   it("measures merges per hour, reverts and brief to merge", () => {
     const merged = [
       { createdAt: "2026-12-24T10:00:00Z", mergedAt: "2026-12-24T11:00:00Z" },
@@ -175,7 +183,7 @@ describe("percentile and report", () => {
       total: 4,
       perHour: 3,
       reverts: 1,
-      revertRate: 33.3,
+      revertRate: 25,
       medianMinutes: 90,
       p90Minutes: 120,
       spanMinutes: 60,

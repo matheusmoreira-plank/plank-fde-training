@@ -197,10 +197,12 @@ export function report({ merged, reverts, total }) {
         ? undefined
         : Math.round((merged.length / (span / 60)) * 10) / 10,
     reverts,
+    // Every merge counts, reverted ones too: a reverted task's merge is no
+    // longer in `merged`, and one merged again counts once more.
     revertRate:
-      merged.length === 0
+      merged.length + reverts === 0
         ? undefined
-        : Math.round((reverts / merged.length) * 1000) / 10,
+        : Math.round((reverts / (merged.length + reverts)) * 1000) / 10,
     medianMinutes: round(percentile(minutes, 50)),
     p90Minutes: round(percentile(minutes, 90)),
     spanMinutes: round(span),
