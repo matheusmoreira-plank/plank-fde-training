@@ -234,17 +234,23 @@ describe("env files", () => {
     .map((rule) => /^Read\(\.\/\*\*\/(.+)\)$/.exec(rule)?.[1])
     .filter((pattern): pattern is string => pattern !== undefined);
 
-  const codexFilesystem = recordAt(
-    recordAt(
-      recordAt(
-        recordAt(parseToml(read(".codex/config.toml")), "config.toml")
-          .permissions,
-        "config.toml permissions",
-      ).workbot,
-      "config.toml permissions.workbot",
-    ).filesystem,
-    "config.toml permissions.workbot.filesystem",
+  // The profile Codex selects, so a deny in a profile it doesn't use counts
+  // for nothing.
+  const codex = recordAt(parseToml(read(".codex/config.toml")), "config.toml");
+  const profileName = String(codex.default_permissions);
+  const profile = recordAt(
+    recordAt(codex.permissions, "config.toml permissions")[profileName],
+    `config.toml permissions.${profileName}`,
   );
+  const codexFilesystem = recordAt(
+    profile.filesystem,
+    `config.toml permissions.${profileName}.filesystem`,
+  );
+
+  it("are covered by the profile Codex selects, which extends :workspace", () => {
+    expect(codex.default_permissions).toBe("workbot");
+    expect(profile.extends).toBe(":workspace");
+  });
   const codexDenied = Object.entries(
     recordAt(codexFilesystem[":workspace_roots"], ":workspace_roots"),
   )
