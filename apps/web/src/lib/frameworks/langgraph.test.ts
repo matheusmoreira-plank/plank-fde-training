@@ -430,6 +430,39 @@ describe("the LangGraph research agent", () => {
     expect((await graph.getState(config)).values.steps).toBe(steps);
   });
 
+  test("writes no checkpoint once the hold is lost midway", async () => {
+    const lost = new AbortController();
+    // Whether the hold was lost, at each write that reached the saver.
+    const reached: boolean[] = [];
+    class Watching extends MemorySaver {
+      override async put(...args: Parameters<MemorySaver["put"]>) {
+        reached.push(lost.signal.aborted);
+        return super.put(...args);
+      }
+
+      override async putWrites(...args: Parameters<MemorySaver["putWrites"]>) {
+        reached.push(lost.signal.aborted);
+        // The lock's connection fails while the plan's writes are saved.
+        if (reached.length === 4) lost.abort(new Error("The lock was lost."));
+        return super.putWrites(...args);
+      }
+    }
+    const { model } = scriptedModel();
+    await expect(
+      runLangGraph({
+        model,
+        checkpointer: new Watching(),
+        tools,
+        topic: "refunds",
+        question: "Who can approve a customer refund?",
+        threadId: "thread-15",
+        hold: async () => ({ release: async () => {}, lost: lost.signal }),
+      }),
+    ).rejects.toThrow("The lock was lost.");
+    expect(reached).toHaveLength(4);
+    expect(reached).not.toContain(true);
+  });
+
   test("refuses to continue a thread on another question", async () => {
     const { model } = scriptedModel();
     const checkpointer = new MemorySaver();

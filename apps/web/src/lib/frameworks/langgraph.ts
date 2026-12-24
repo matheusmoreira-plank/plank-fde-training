@@ -1,6 +1,6 @@
 import {
   Annotation,
-  type BaseCheckpointSaver,
+  BaseCheckpointSaver,
   END,
   type LangGraphRunnableConfig,
   MemorySaver,
@@ -390,6 +390,52 @@ function alreadyRunning(threadId: string): Error {
   );
 }
 
+// The checkpointer as a held run sees it: each write checks the hold
+// first, at the moment it writes, so a run whose hold was lost midway
+// never writes beside the run that holds the thread by then. Reads go
+// through as they are.
+class HeldCheckpointer extends BaseCheckpointSaver {
+  constructor(
+    private readonly inner: BaseCheckpointSaver,
+    private readonly lost: AbortSignal,
+  ) {
+    super(inner.serde);
+  }
+
+  getTuple(...args: Parameters<BaseCheckpointSaver["getTuple"]>) {
+    return this.inner.getTuple(...args);
+  }
+
+  list(...args: Parameters<BaseCheckpointSaver["list"]>) {
+    return this.inner.list(...args);
+  }
+
+  getNextVersion(...args: Parameters<BaseCheckpointSaver["getNextVersion"]>) {
+    return this.inner.getNextVersion(...args);
+  }
+
+  getDeltaChannelHistory(
+    ...args: Parameters<BaseCheckpointSaver["getDeltaChannelHistory"]>
+  ) {
+    return this.inner.getDeltaChannelHistory(...args);
+  }
+
+  async put(...args: Parameters<BaseCheckpointSaver["put"]>) {
+    this.lost.throwIfAborted();
+    return this.inner.put(...args);
+  }
+
+  async putWrites(...args: Parameters<BaseCheckpointSaver["putWrites"]>) {
+    this.lost.throwIfAborted();
+    return this.inner.putWrites(...args);
+  }
+
+  async deleteThread(...args: Parameters<BaseCheckpointSaver["deleteThread"]>) {
+    this.lost.throwIfAborted();
+    return this.inner.deleteThread(...args);
+  }
+}
+
 // The threads this process is running, as a hold for memory's checkpoints.
 const running = new Set<string>();
 export const holdInProcess: Hold = async (threadId) => {
@@ -573,7 +619,10 @@ async function runThread(
   { topic, question, threadId, ...options }: Omit<RunOptions, "hold">,
   signal: AbortSignal,
 ): Promise<ResearchResult & { thread: ThreadStart }> {
-  const graph = researchGraph(options);
+  const graph = researchGraph({
+    ...options,
+    checkpointer: new HeldCheckpointer(options.checkpointer, signal),
+  });
   const runConfig = {
     configurable: { thread_id: threadId },
     // A model call is at most 2 nodes, a research turn and its tools, or a
