@@ -147,6 +147,51 @@ describe("research", () => {
     expect(calls.map((call) => call.step)).toEqual(["plan", "plan"]);
   });
 
+  test("reads a page once when two searches lead to it, and keeps the numbers consecutive", async () => {
+    const { provider, calls } = scripted({
+      plan: [
+        '{"policies": ["customer-refunds"], "searches": ["refund law", "refund rules", "chargebacks"]}',
+      ],
+      extract: ["- Policy fact.", "- Law fact.", "- Chargeback fact."],
+      write: ["Facts [2][3]."],
+    });
+    const search = vi.fn(async (query: string) => [
+      {
+        title: `${query} result`,
+        url:
+          query === "chargebacks"
+            ? "https://example.com/chargebacks"
+            : "https://example.com/shared",
+        snippet: `Snippet about ${query}.`,
+      },
+    ]);
+    const read = vi.fn(async (url: string) => ({
+      url,
+      title: "A page",
+      text: "The page's text.",
+    }));
+
+    const { sources } = await research("Refunds?", provider, recorder().on, {
+      models,
+      search,
+      read,
+    });
+
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(read).toHaveBeenCalledWith("https://example.com/shared");
+    expect(
+      sources.map(({ number, location }) => ({ number, location })),
+    ).toEqual([
+      {
+        number: 1,
+        location: "content/knowledge/policies/customer-refunds.md",
+      },
+      { number: 2, location: "https://example.com/shared" },
+      { number: 3, location: "https://example.com/chargebacks" },
+    ]);
+    expect(calls.filter((call) => call.step === "extract")).toHaveLength(3);
+  });
+
   test("with a search key, reads the top result of each search, or its snippet", async () => {
     const { provider, calls } = scripted({
       plan: [
