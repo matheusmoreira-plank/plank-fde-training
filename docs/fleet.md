@@ -15,7 +15,7 @@ are #156 to #205.
 | -------------------------- | -------------------------------------------------- |
 | Merged                     | 50 of 50: 48 from worktrees, 2 from cloud sessions |
 | Merges per hour            | 33.4, from 17:44 to 19:14 UTC                      |
-| Reverts                    | 2 of 52 merges (3.8%), both reinstated             |
+| Reverts                    | 2 of the 50 merges (4%), both reinstated           |
 | Brief to merge             | median 71 minutes, p90 91 minutes                  |
 | Reviews                    | 50, every one approving on the first review        |
 | Second sessions            | 0                                                  |
@@ -24,23 +24,27 @@ are #156 to #205.
 
 The review approving all 50 at once isn't the reviewers waving work through:
 25 reviews found nothing, 19 found only Low issues, 6 found a Medium one
-(below), and none found a High or Critical one. They marked 27 criteria
-"met but untested", mostly the doc tasks', which no test reads, and none "not
-met". The pull requests were small: 26 lines added at the median, 84 at most.
+(below), and none found a High or Critical one. They marked 27 criteria "met
+but untested", 4 of them in doc tasks, which no test reads, and none "not met".
+The pull requests were small: 26 lines added at the median, 84 at most. The
+report itself shows the reverts as 3.8%, as it counts the 2 reinstatements as
+merges too.
 
 ## How the run went
 
 - **The specification came first.** 3 read-only agents surveyed the code by
-  area and cited 75 gaps; 50 were kept, no 2 changing the same file. A second
+  area and cited 75 gaps; 48 were kept, no 2 changing the same file, and the
+  2 follow-ups from #104's review were added as F-49 and F-50. A second
   model, Codex, reviewed them before any agent started and fixed 20: wrong
   claims about the code, fixtures that would fail for the wrong reason (F-12's
   span had no `text`), and doc tasks with no concrete assertion.
 - **The local lane did nearly everything**: 6 worktrees at a time, each a
-  `claude -p` session on Sonnet, finishing a task in 10 to 18 minutes.
+  `claude -p` session on Sonnet. From its start to its pull request, a task
+  took a median of 6 minutes: 40 of the 48 within 10, the slowest 23.
 - **The cloud lane lost its first 12 sessions.** Claude Code on the web had no
   GitHub connection, so each session worked on a copy with no remote, branched
   from `main` instead of `day-22`, and couldn't push. They were requeued to
-  the local lane after 25 minutes. With the Claude GitHub App installed on this
+  the local lane about 33 minutes after they started. With the Claude GitHub App installed on this
   one repository, the last 2 tasks, F-49 and F-50, ran in the cloud and pushed.
 - **A person stepped in 3 times**: finishing F-14, reinstating 2 reverts, and
   connecting GitHub. Everything else, from dispatch to merge, ran unattended.
@@ -50,14 +54,19 @@ met". The pull requests were small: 26 lines added at the median, 84 at most.
 - **A single module and its test, with the failing assertion named.** All 20
   library and route fixes (F-01 to F-20), such as F-01's trailing-dot hosts
   (#156) and F-06's clock that steps back (#159), merged on the first review.
-- **A component's empty state or accessible name** (F-36 to F-48), such as
-  PoliciesTable's empty state (#198) and the chat's speaker labels (#199).
+- **A small fix to a component or a page's action** (F-36 to F-48): a date
+  that doesn't parse, a Markdown heading, an empty state, an accessible name, a
+  form value checked, such as PoliciesTable's empty state (#198) and the chat's
+  speaker labels (#199).
 - **A doc fixed against the code, with the sentence it must contain**
-  (F-29 to F-34), such as D8's browser agent (#189). Reviewers mark these
-  "met but untested", which is expected.
-- **A CLI's argument checks, tested by spawning the program** (F-21 to F-28).
-  They merged, but #164's review notes that the spawn works from the root only
-  because the web tests' setup reports `apps/web` as the working folder.
+  (F-29 to F-34), such as D8's browser agent (#189). Reviewers passed most on
+  the sentence itself; 2 (#171, #172) were marked "met but untested", which
+  is expected for a doc.
+- **A CLI's argument checks, tested by spawning the program** (F-21 to F-24
+  and F-26). They merged, though #164's review couldn't confirm the spawn's
+  working folder from the root: it works because
+  [`apps/web/vitest.setup.ts`](../apps/web/vitest.setup.ts) reports `apps/web`
+  as the working folder.
 
 ## What didn't work
 
@@ -93,7 +102,8 @@ The 6 Medium findings, which the reviews allowed to merge:
 
 - Keep the shape: one module and its test, a named failing assertion, and a
   `Changes:` line no other task shares.
-- Seed it from the 6 follow-ups above and the reviews' 19 Low findings, which
+- Seed it from the 6 follow-ups above and the reviews' 39 Low findings, in 24
+  reviews, which
   are briefs already.
 - Give doc tasks a check a test can run, such as `scripts/doc-links.test.ts`
   from F-35, or keep them out of the fleet.
