@@ -135,4 +135,26 @@ describe("voiceTurn", () => {
     expect(say.length).toBeLessThanOrEqual(MAX_LINE);
     expect(say).toMatch(/^Sorry to hear that\..*\.$/);
   });
+
+  test("cuts a line of exclamations at its last one that fits", async () => {
+    const model = new MockLanguageModelV4({
+      doGenerate: [reply({ say: "Got it! ".repeat(40), done: false })],
+    });
+
+    const { say } = await voiceTurn([report], model);
+
+    expect(say.length).toBeLessThanOrEqual(MAX_LINE);
+    expect(say).toMatch(/!$/);
+  });
+
+  test("keeps a sentence that ends exactly at the limit", async () => {
+    const first = `${"a".repeat(MAX_LINE - 1)}.`;
+    const model = new MockLanguageModelV4({
+      doGenerate: [reply({ say: `${first} Next one.`, done: false })],
+    });
+
+    const { say } = await voiceTurn([report], model);
+
+    expect(say).toBe(first);
+  });
 });
