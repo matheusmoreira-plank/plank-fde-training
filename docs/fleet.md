@@ -25,7 +25,7 @@ are #156 to #205.
 The review approving all 50 at once isn't the reviewers waving work through:
 25 reviews found nothing, 19 found only Low issues, 6 found a Medium one
 (below), and none found a High or Critical one. They marked 27 criteria "met
-but untested", 4 of them in doc tasks, which no test reads, and none "not met".
+but untested", 4 of them in doc tasks, whose corrected claims no test checks, and none "not met".
 The pull requests were small: 26 lines added at the median, 84 at most. The
 report itself shows the reverts as 3.8%, as it counts the 2 reinstatements as
 merges too.
@@ -75,9 +75,10 @@ test` in the background and ended, as a print-mode session ends with its last
   message; its correct fix was committed by hand (#185). The brief now says to
   run every command in the foreground.
 - **Batch checks under load.** With 6 agents running their own tests, PGlite
-  tests that take under a second timed out at 40 to 120 seconds, and the queue
+  tests that take under a second ran 30 to 115 seconds and hit Vitest's 30- and
+  60-second limits, and the queue
   reverted F-10 (#162) and F-32 (#171), a doc-only change. Both were
-  reinstated (`d2a3980`, `30cfeea`), and a failed check now runs once more
+  reinstated (`d2a3980`, `30cfeea`), and a failed `pnpm check` now runs once more
   before it reverts anything.
 - **Cloud sessions without the GitHub app**, above: 12 sessions of work lost,
   which a one-session probe before dispatch would have caught.
@@ -91,12 +92,14 @@ The 6 Medium findings, which the reviews allowed to merge:
 
 1. #159: rate-limit eviction lets a client-chosen visitor id reset its bucket.
 2. #186: `POST /api/documents` needs no sign-in and has no rate limit, though
-   each call makes 2 model calls.
+   a successful upload normally makes 2 model calls, more when extraction
+   retries.
 3. #164: the CLI tests' spawns rely on the setup file's working folder.
 4. #173: one `pnpm test` run failed in the agent's session, and it didn't say
    which test.
 5. #193: CodeBlock's 2-second reset timer is never cleared.
-6. #204: F-49's test that a list-valued skill name fails can't fail.
+6. #204: F-49's test shows a list-valued name is no longer read as a name,
+   but not that the skill is rejected with a message naming it.
 
 ## The next 50
 
