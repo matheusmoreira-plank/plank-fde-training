@@ -62,9 +62,7 @@ function required(source, description) {
 /**
  * The OpenCode command for one skill. It keeps only the front matter OpenCode
  * documents, the description, and the skill's body as the prompt, whose
- * $ARGUMENTS and !`command` lines both CLIs read alike. Claude Code's
- * ${CLAUDE_PROJECT_DIR} becomes ".", since OpenCode runs a command's shell
- * lines in the project's folder.
+ * $ARGUMENTS and !`command` lines both CLIs read alike.
  *
  * @param {string} name the skill's folder name
  * @param {string} skill the text of its SKILL.md
@@ -80,7 +78,7 @@ export function commandFor(name, skill) {
     `description: ${required(source, field("description"))}`,
     "---",
     "",
-    body.trimStart().replaceAll("${CLAUDE_PROJECT_DIR}", "."),
+    body.trimStart(),
   ].join("\n");
 }
 

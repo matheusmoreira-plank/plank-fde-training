@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import {
   existsSync,
   lstatSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
   realpathSync,
@@ -160,6 +161,20 @@ describe("instruction files", () => {
 
 describe("skills", () => {
   const link = path.join(ROOT, ".agents", "skills");
+  const skills = readdirSync(SKILLS_DIR, { withFileTypes: true }).filter(
+    (entry) => entry.isDirectory(),
+  );
+
+  // Codex and OpenCode read the same SKILL.md files, and set none of Claude
+  // Code's variables, so a skill names its paths from the repository's root.
+  it.each(skills.map((entry) => entry.name))(
+    "name no Claude Code variable: %s",
+    (name) => {
+      expect(read(`.claude/skills/${name}/SKILL.md`)).not.toMatch(
+        /\$\{?CLAUDE_/,
+      );
+    },
+  );
 
   it("reach Codex through .agents/skills, a link to .claude/skills", () => {
     expect(lstatSync(link).isSymbolicLink()).toBe(true);
