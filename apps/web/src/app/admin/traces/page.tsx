@@ -1,8 +1,15 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { ActionButton } from "@/components/molecules/action-button";
+import { Outbox } from "@/components/organisms/outbox";
 import { TraceSpend } from "@/components/organisms/trace-spend";
 import { TraceTotals } from "@/components/organisms/trace-totals";
 import { TracesTable } from "@/components/organisms/traces-table";
+import { runWatch } from "@/app/admin/traces/actions";
+import { formatDollars } from "@/lib/trace-model";
+import { config } from "@/lib/config";
+import { OPS } from "@/lib/inbox-model";
+import { listNotifications } from "@/lib/notify";
 import { traceSummary } from "@/lib/tracing";
 
 export const metadata: Metadata = { title: "Traces" };
@@ -33,10 +40,21 @@ export default function TracesPage() {
 }
 
 async function Traces() {
-  const summary = await traceSummary(HOURS);
+  const [summary, alerts] = await Promise.all([
+    traceSummary(HOURS),
+    listNotifications(10, OPS),
+  ]);
   return (
     <>
       <TraceTotals totals={summary.totals} />
+      <Outbox
+        title="Alerts"
+        notifications={alerts}
+        empty={`No alerts. Every hour WorkBot checks for over 10% of the last hour's model calls failing, across at least 10, and for a day's spend over ${formatDollars(config.alertDailyDollars)}.`}
+        actions={
+          <ActionButton action={runWatch} label="Check now" busy="Checking…" />
+        }
+      />
       <TraceSpend byTenant={summary.byTenant} byPrompt={summary.byPrompt} />
       <section aria-labelledby="latest-calls" className="flex flex-col gap-3">
         <h2 id="latest-calls" className="font-medium">
