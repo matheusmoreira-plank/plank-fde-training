@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { track } from "@/lib/analytics";
+import { config } from "@/lib/config";
 import { query } from "@/lib/db";
 import { listDocuments } from "@/lib/document-store";
 import { listRequests } from "@/lib/requests";
@@ -205,6 +206,73 @@ describe("POST /api/documents", () => {
     errorResponse.parse(await response.json());
     expect(prompts).toEqual([]);
     expect(await listRequests()).toEqual([]);
+  });
+
+  test("reads form data whatever the case of its content type", async () => {
+    replies = read("invoice", invoice);
+    const form = new FormData();
+    form.set(
+      "document",
+      new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], "invoice-1.pdf", {
+        type: "application/pdf",
+      }),
+    );
+    const sample = new Request("http://localhost/api/documents", {
+      method: "POST",
+      body: form,
+    });
+    const contentType = sample.headers.get("content-type") ?? "";
+
+    const response = await POST(
+      new Request("http://localhost/api/documents", {
+        method: "POST",
+        headers: {
+          "Content-Type": contentType.replace(
+            "multipart/form-data",
+            "Multipart/Form-Data",
+          ),
+        },
+        body: await sample.arrayBuffer(),
+      }),
+    );
+
+    expect(response.status).toBe(201);
+  });
+
+  test("turns down a file over the limit with 400, and calls no model", async () => {
+    const limit = config.uploadLimitBytes;
+    config.uploadLimitBytes = 3;
+    try {
+      const response = await postFile(
+        new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], "big.pdf", {
+          type: "application/pdf",
+        }),
+      );
+
+      expect(response.status).toBe(400);
+      errorResponse.parse(await response.json());
+      expect(prompts).toEqual([]);
+      expect(await listRequests()).toEqual([]);
+    } finally {
+      config.uploadLimitBytes = limit;
+    }
+  });
+
+  test("answers 503 with no key, and calls no model", async () => {
+    const key = config.anthropicApiKey;
+    config.anthropicApiKey = undefined;
+    try {
+      const response = await postJson(
+        JSON.stringify({ text: "From: Dana Ortiz, about order 58214." }),
+      );
+
+      expect(response.status).toBe(503);
+      errorResponse.parse(await response.json());
+      expect(prompts).toEqual([]);
+      expect(await listRequests()).toEqual([]);
+    } finally {
+      config.anthropicApiKey = key;
+    }
   });
 
   test("answers 502 when the model's record is unreadable", async () => {
