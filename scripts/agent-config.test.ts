@@ -183,6 +183,30 @@ describe("skills", () => {
   });
 });
 
+// Committed files in .opencode/ that the sync didn't write, such as a skill in
+// .opencode/skills/ or a hand-written command, would reach OpenCode alone.
+describe("OpenCode's own folder", () => {
+  it("holds only what scripts/sync-commands.mjs writes", () => {
+    const tracked = execFileSync("git", ["ls-files", "-z", "--", ".opencode"], {
+      cwd: ROOT,
+      encoding: "utf8",
+    })
+      .split("\0")
+      .filter((file) => file !== "")
+      .sort();
+    expect(tracked).toEqual(
+      [
+        ...generatedFiles(COMMANDS_DIR).map(
+          (file) => `.opencode/commands/${file}`,
+        ),
+        ...generatedFiles(OPENCODE_AGENTS_DIR).map(
+          (file) => `.opencode/agents/${file}`,
+        ),
+      ].sort(),
+    );
+  });
+});
+
 describe("OpenCode's commands", () => {
   const expected = commands();
 
