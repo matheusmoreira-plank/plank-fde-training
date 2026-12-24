@@ -1,0 +1,234 @@
+# WorkBot's architecture
+
+WorkBot as built after Day 19 (`840f0e2`), for the engineer who changes it
+next. It is one Next.js app on Vercel, one Postgres database, a workflow
+engine for the work that waits, and Claude models: Opus 5.5 and Haiku 5.5 on
+the app's paths, and Sonnet in the terminal's reply pipeline. Four files back the
+claims below, so read them beside it: the step limits in
+`apps/web/src/lib/agent.ts`, the tables in `apps/web/src/lib/schema.ts`, the
+tools in `apps/web/src/lib/tools.ts` and the prices in
+`apps/web/src/lib/providers.ts`.
+
+## The system
+
+```mermaid
+flowchart TB
+  subgraph entry["Entry points"]
+    web["Browser: /chat, /voice, /dashboards,<br/>/requests, /policies, /admin"]
+    api["API clients: /api/intake,<br/>/api/documents, /api/requests"]
+    term["Terminal: pnpm chat, explain,<br/>eval, scrape, browse, extract, video"]
+  end
+  subgraph app["WorkBot (Next.js 16 on Vercel)"]
+    routes["Route handlers and Server Actions"]
+    lib["src/lib: chat, agents, extraction,<br/>prompts, tracing, rate limit"]
+    kb[("Knowledge base:<br/>content/knowledge/*.md")]
+  end
+  engine["Inngest Cloud:<br/>document approval, reminders, watch"]
+  db[("Postgres + pgvector (Neon)")]
+  subgraph models["Models (Anthropic)"]
+    direction TB
+    large["Claude Opus 5.5:<br/>chat, analyst, pages"]
+    small["Claude Haiku 5.5:<br/>side tasks, extraction, judge"]
+  end
+  subgraph outside["Outside services"]
+    direction TB
+    posthog["PostHog: funnel events"]
+    webpages["Public web: read_url, browse_site"]
+    optional["Optional, no key on Vercel:<br/>Brave Search, Voyage, OpenAI"]
+  end
+  web --> routes
+  api --> routes
+  term --> lib
+  routes --> lib
+  routes -- "events" --> engine
+  engine -- "runs steps on /api/inngest" --> routes
+  lib --> kb
+  lib --> db
+  lib --> models
+  lib --> outside
+```
+
+The terminal programs import the same `src/lib` and talk to the models and
+the database directly; `pnpm explain` alone runs on the Claude Agent SDK,
+signed in as Claude Code on the machine. The public site (`apps/site`) is
+static and calls nothing.
+
+## The agents
+
+WorkBot is a hybrid: one agent with tools for conversation, specialists
+behind an orchestrator for research, event-driven workflows for documents and
+schedules, and single model calls for everything with a fixed shape.
+
+| Part                                                              | Pattern                                                     | Model                                                           | Tools                                                                                                                                           | What ends a run                                                                              |
+| ----------------------------------------------------------------- | ----------------------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Web chat (`/chat`, `src/lib/chat.ts`)                             | One agent with tools                                        | `chatModel()`: Opus 5.5                                         | `find`, `ls`, `cat`, `grep` over the FAQ and policies; `calculator`; `read_url`                                                                 | Its answer; 8 rounds, the last without tools; 16,000 output tokens; Vercel's 300 s           |
+| Terminal chat (`pnpm chat`)                                       | One agent with tools, on the `Provider` loop                | Opus 5.5, or `--model`                                          | All knowledge sections, `calculator`, `read_url`, `save_note`, `web_search` with a Brave key                                                    | Its answer; 8 rounds                                                                         |
+| Research analyst (Investigate, `src/lib/investigate.ts`)          | Orchestrator with 2 specialists as tools, one findings list | Analyst Opus 5.5, specialists Haiku 5.5                         | Analyst: the specialists and `save_finding`. Knowledge specialist: the knowledge tools. Web specialist: `read_url`, `web_search`, `browse_site` | Analyst: 15 steps, $0.50, 270 s from the request page; each specialist: 8 steps, $0.20, 90 s |
+| Reply pipeline (`pnpm explain`, `src/lib/explainer.ts`)           | Orchestrator with 3 subagents, on the Agent SDK             | Sonnet orchestrator; researcher Haiku, writer and editor Sonnet | The `Agent` tool; the researcher gets the knowledge tools over in-process MCP                                                                   | 24 turns; guardrails in hooks                                                                |
+| Browser agent (`pnpm browse`, `browse_site`)                      | One agent, one action per screenshot                        | Haiku 5.5                                                       | `click`, `type`, `press`, `scroll`, `wait`, `goto`, on the start site and public addresses only                                                 | `done` or `give_up`; 15 steps (8 inside `browse_site`); a write asks first                   |
+| Generated pages (`/dashboards`, `src/lib/generate.ts`)            | One streamed call with a component catalog                  | `chatModel()`: Opus 5.5                                         | None: it writes a spec from `src/lib/catalog.ts`                                                                                                | The spec's end; Vercel's 300 s                                                               |
+| Document approval (`src/inngest/document-approval.ts`)            | Event-driven workflow                                       | Haiku 5.5 for classify and extract                              | None: each step is code                                                                                                                         | Filed, rejected, expired after 3 days, or failed after 3 retries                             |
+| Reminders and watch (`src/inngest/`)                              | Scheduled workflows                                         | None                                                            | None                                                                                                                                            | One step per message or alert                                                                |
+| Intake, voice, memory, summary, extraction, video, scraper, judge | Single call, structured output                              | Haiku 5.5                                                       | None                                                                                                                                            | One call; extraction retries with the validation error, up to 3 attempts                     |
+
+Each pattern is the simplest that does its task. A chat question needs a
+few lookups whose order the model decides, so one agent with tools does it,
+and 8 rounds bound it. Research fans out over sources that need different
+tools and budgets, so specialists keep their context and spend apart, and
+the analyst only plans and writes. A document's steps are known in advance
+and must survive a restart and a 3-day wait, so it is a workflow with no
+agent at all: the model fills 2 steps, and code decides the rest. Triage, a
+voice line, a memory or a judgment has a fixed shape, so one structured call
+is enough, and a loop would only add ways to fail.
+
+## The data
+
+- **Postgres** holds what must outlive a request: `requests`, `notes`,
+  `reports` and `recordings`; `documents` and the `inbox` with each file's
+  bytes; `memories` per visitor; `chunks` of the knowledge base with their
+  embeddings; the outbox (`notifications`); `traces`; and `prompts`.
+- **The knowledge base** is Markdown in `content/knowledge`, deployed with
+  the code, because a policy changes through a reviewed commit.
+- **Conversations** stay in the browser's localStorage. The server keeps no
+  transcript, only the memories it extracts.
+- **Inngest** keeps each run's step results, so a run resumes after a
+  restart; pages read the outcome each step writes to Postgres, not the
+  engine.
+- **PostHog** gets the funnel's events, which name records, never a person.
+
+**A chat message.** The browser posts the conversation to `/api/chat`. A
+visitor is the random id in the `visitor` cookie that `src/proxy.ts` sets on
+the first page; there is no sign-in. The route takes a token from the
+visitor's rate limit bucket, picks the system prompt's version by the
+visitor's hash bucket (`prompts`), and sets the trace's tenant. `streamChat`
+checks the messages, fits the history to 24,000 tokens (Haiku summarizes the
+rest), and reads the visitor's rows in `memories`, the memory's only source.
+Opus answers with the tools, streaming to the browser, and each round is a
+row in `traces`. After each response, Haiku reads the exchange and writes
+any lasting fact about the person, such as a preference or their team, to
+`memories`, so the visitor's next message, in this conversation or another,
+reads it.
+
+**A document.** `/admin/inbox` stores up to 10 files in `inbox` and sends one
+`document/received` each. Each run claims its row, classifies the document
+and extracts its record on Haiku with a confidence per field. When every
+field's confidence is 0.7 or more, it files a request, attaches the record
+and tells the uploader in the outbox. One field is enough to make it doubtful: a confidence under 0.7
+(`REVIEW_THRESHOLD` in `src/lib/extract.ts`). The run then writes "needs a
+review of N fields" to the outbox for the reviewers, shown on `/admin/inbox`,
+where Approve, with corrections, and Reject appear on the row; no mail goes
+out yet. It waits up to 3 days for `document/reviewed`. The answer is also
+recorded on the row, so a run that missed the event finds it. An approval
+files the record with the corrections; a rejection files nothing; no answer
+in 3 days expires the document. Each outcome is a message to the uploader in
+the outbox, the channel a mail integration would send from. The file stays in `inbox` either way.
+A step that fails 3 times marks the row failed, and the uploader is told.
+
+## Models and cost
+
+Measured from the `traces` table on 24 Dec 2026: the chat in production and
+locally, the rest locally. Prices are dollars per million tokens, in and out.
+
+| Call                                                              | Model and price                        | Measured cost                                                                                                                  |
+| ----------------------------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| A chat round                                                      | Opus 5.5, $4 / $20                     | $0.002 to $0.02 a round, more as the history grows. Messages that looked something up took 3 rounds and came to $0.02 to $0.04 |
+| Memory extraction, history summary                                | Haiku 5.5, $0.10 / $0.50               | About $0.0001                                                                                                                  |
+| A document: classify, then extract                                | Haiku 5.5                              | $0.0002 + $0.0007, about $0.001                                                                                                |
+| A golden-set run, 24 answers and 24 judgments                     | Opus answers, Haiku judges             | About $0.45                                                                                                                    |
+| An investigation                                                  | Opus analyst, Haiku specialists        | Not measured; capped at $0.50 a run, the specialists' spend included, and $0.20 per specialist run                             |
+| Intake, a voice turn, a recording, the scraper, the browser agent | Haiku 5.5, $0.10 / $0.50               | Not measured yet; `/admin/traces` gives each once it runs                                                                      |
+| Generated pages                                                   | Opus 5.5                               | Not measured yet                                                                                                               |
+| The reply pipeline (`pnpm explain`)                               | Sonnet and Haiku through the Agent SDK | Billed to the machine's Claude Code sign-in, not the model keys, and not traced                                                |
+
+Prices are on the provider lists only, and a cache read costs a tenth of
+the input price on Haiku and a twentieth on Opus. The chat's prompt and tools
+are cached, so a conversation's later rounds read about 1,700 tokens from
+the cache. `/admin/traces` shows the live numbers.
+
+## Technology
+
+| Need               | Choice                                                       | Reason                                                     |
+| ------------------ | ------------------------------------------------------------ | ---------------------------------------------------------- |
+| Web app and API    | Next.js 16, App Router, on Vercel                            | One deploy for pages and routes; previews per pull request |
+| Data, with vectors | Postgres and pgvector, on Neon; PGlite in tests              | One store for rows and embeddings; tests run offline       |
+| Work that waits    | Inngest, through its Vercel integration                      | Durable steps, waits and crons without a queue to run      |
+| Models             | Claude through the AI SDK, behind `chatModel` and `Provider` | One interface for streaming, tools and structured output   |
+| Validation         | Zod                                                          | One schema for routes, rows, tools and model output        |
+| Traces and prompts | Own `traces` and `prompts` tables                            | No extra account; the same shape as Langfuse's             |
+| Analytics          | PostHog, from the server                                     | Events after the response, no browser script               |
+| Browser and video  | `playwright-core` on the machine's Chrome; `ffmpeg-static`   | No browser download; ffmpeg where Vercel has none          |
+| Tests              | Vitest, `@inngest/test`, mock models                         | Fast and offline; live tests on the small model            |
+
+## Tradeoffs
+
+- **One agent with tools over a router of agents** for the chat, because a
+  question needs a few lookups in an order only the model knows, at the price
+  of one prompt that must cover every kind of question.
+- **Workflows over agents** for documents, because the steps are known and
+  must survive a 3-day wait, at the price of code for each step.
+- **Haiku for side tasks and extraction over Opus**, because they have a
+  fixed shape and run on every message or file, at the price of more
+  doubtful fields sent to review.
+- **Files in the repository over a CMS** for the knowledge base, because a
+  policy change is reviewed like code, at the price of a deploy per edit.
+- **Conversations in the browser over a transcripts table**, because the
+  server then holds no message text, at the price of no history across
+  devices and none for support or audit.
+- **Own tables over Langfuse** for traces and prompts, because they need no
+  account and live beside the data, at the price of building the dashboard.
+- **In-memory rate limit over a shared store**, because it is the simplest
+  that works on one instance, at the price of a limit per instance on Vercel.
+- **One database for previews and production**, because it was one setup, at
+  the price of preview checks writing to production's data.
+
+## Reliability
+
+**As built.**
+
+- **Limits:** 8 chat rounds; the agents' steps, dollars and seconds; a 24,000
+  token history; 16,000 output tokens; 10 files and 50 MB a batch (4 MB on
+  Vercel); 20 messages in a row per visitor, then one every 15 seconds.
+- **Retries:** the model SDKs retry a failed request 3 times in the terminal
+  and twice in the AI SDK; each Inngest step retries 3 times, and a failure
+  a retry can't fix throws `NonRetriableError`; extraction retries with the
+  validation error; the judge asks again once.
+- **Fallbacks:** the chat answers without memories when they can't be read,
+  without the summary when it fails, and on the code's prompt when the
+  versions can't be read. `browse_site` retries once and falls back to the
+  page's text, which is all it gets on Vercel. Without Voyage, `find`
+  searches by words; without Brave, there is no `web_search`.
+- **Guards:** the web chat reads only the FAQ and policies; the browser agent
+  stays on public addresses and asks before a write; the reply pipeline's
+  guardrails are hooks; a workflow's writes claim their row first, and its
+  notices carry keys, so a retried step repeats nothing; traces never throw
+  into a call and keep no prompt or reply; the hourly watch alerts ops on
+  failures over 10% and on a day's spend over `ALERT_DAILY_DOLLARS`.
+
+**What has no fallback.** One service has none at all: the model provider.
+Anthropic is the only provider configured, so when it is down the chat, the
+documents' extraction and every agent fail. The OpenAI adapter exists, but
+there is no key on Vercel, and nothing switches to it. The other services
+fail in part:
+
+- **Postgres:** the requests, the inbox, the admin pages and the request
+  pages fail. The chat still answers: `find` fails, since its search runs in
+  Postgres, but `ls`, `cat` and `grep` read the knowledge base's files, and
+  its other reads fall back, without memories, on the code's prompt, and
+  with its traces only logged.
+- **Inngest:** an upload's rows are stored first, and discarded when the
+  events can't be sent, so the uploader sees an error and nothing is kept.
+  The reminders and the watch don't run, and their buttons say so.
+- **PostHog:** its failures are only logged.
+
+**Missing, as proposed backlog items.**
+
+1. A model fallback chain, Opus to Sonnet to Haiku and then OpenAI, for the
+   chat and the extraction.
+2. A circuit breaker per outside service, so a failing provider is skipped
+   for a while instead of tried on every call.
+3. A response cache for repeated questions against the same policy version.
+4. A shared rate limit, in Postgres or a cache, so it holds across instances.
+5. Transcripts, stored with consent and erasable, for support and audit.
+6. Sign-in, so `/admin` and the request pages stop being open to anyone with
+   the address.
+7. A staging database of its own for the previews.

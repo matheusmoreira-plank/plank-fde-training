@@ -1,8 +1,8 @@
 # WorkBot backlog
 
 The copy of the Linear backlog that Claude Code reads by path. The team key is
-`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-80 are the
-features of Days 3 to 19. Sizes: **S** is under an hour, **M** is 2 to 4
+`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-83 are the
+features of Days 3 to 20. Sizes: **S** is under an hour, **M** is 2 to 4
 hours. "Screen" marks a ticket whose Figma frame belongs on the Linear issue.
 
 Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
@@ -89,6 +89,9 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-78 | Versioned prompts and an A/B split     | M    | Yes    | 19  | Done   |
 | WB-79 | Golden cases and a judge               | M    |        | 19  | Done   |
 | WB-80 | Alerts, a rate limit and the deploy    | M    |        | 19  | Done   |
+| WB-81 | The architecture document              | M    |        | 20  | Done   |
+| WB-82 | A design for a startup brief           | M    |        | 20  | Todo   |
+| WB-83 | The feature proposal and the pitch     | S    |        | 20  | Todo   |
 
 ## Acceptance criteria
 
@@ -967,3 +970,45 @@ knowledge:index` rebuilds it.
   Vercel integration, Postgres with pgvector, and an environment each for
   development, staging (the previews) and production, each with its own keys
   and database, which the example env file lists.
+
+### WB-81 The architecture document
+
+- `docs/architecture.md` describes WorkBot as built after Day 19, in 2 to 3
+  pages, for the engineer who changes it next: a Mermaid diagram of the entry
+  points, the app, the workflow engine, the database, the models and the
+  outside services.
+- A table of the agents with each one's pattern, model, tools and what ends
+  a run, and why each pattern is the simplest that does its task.
+- What is stored where, and the 2 flows that matter: a chat message and a
+  document.
+- The technology as need, choice and reason, and the tradeoffs, each with
+  its alternative and its price.
+- Reliability as built (limits, retries, fallbacks, guards) and as missing,
+  with the missing parts listed as proposed backlog items.
+- Given the document alone, a reader answers: where a chat message's memory
+  comes from, what happens to a doubtful extraction, which model answers
+  which call and what it costs, and which component has no fallback when its
+  service is down.
+
+### WB-82 A design for a startup brief
+
+- `docs/design/brief-c.md` designs a system for the course's Brief C: an AI
+  sales intelligence tool for a business-to-business SaaS company, which
+  monitors prospect companies, identifies buying signals, drafts
+  personalized outreach and tracks engagement.
+- Section 1, the architecture: the workflows, a diagram, a table of the
+  agents with model, tools and limits, the data and why it lives where, the
+  technology, the decision framework's 4 criteria, the build-or-buy calls and
+  the tradeoffs. The parts AI can't guarantee are code, and no outreach goes
+  out without a person's approval.
+
+### WB-83 The feature proposal and the pitch
+
+- Section 2, the feature proposal: 5 features by impact and effort, with the
+  week each lands; the first 3 are the MVP; what to promise and what to
+  caveat.
+- Section 3, a 5-minute pitch in 6 timed parts, from the problem in the
+  founder's numbers to the ask, tying each capability to a business outcome,
+  with the questions to expect and their answers.
+- The cost per check and per day, with its assumptions, from the prices in
+  `src/lib/providers.ts`.

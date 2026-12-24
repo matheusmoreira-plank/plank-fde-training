@@ -101,7 +101,9 @@ reads the Postgres in `DATABASE_URL` through a read-only connection
 (`apps/web/mcp/database.ts`), and `posthog` reads the analytics events with
 `POSTHOG_PROJECT_ID` and `POSTHOG_PERSONAL_KEY` (`apps/web/mcp/posthog.ts`),
 both from `apps/web/.env.local`. `docs/backlog.md` holds the tickets
-with their acceptance criteria. Folder-level `CLAUDE.md` files hold the
+with their acceptance criteria, and `docs/architecture.md` describes the
+system as built: what runs, where the state lives, which model does what, and
+what has no fallback. Folder-level `CLAUDE.md` files hold the
 rules for one folder, and Claude Code loads each one only when it works
 there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
 `apps/web/content/knowledge/CLAUDE.md` for the knowledge base.
@@ -195,8 +197,8 @@ there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
   isn't recorded, so the terminal programs that read one file open no
   database. Traces keep no prompt or reply text. `/admin/traces` sums the last
   24 hours (`traceSummary`), with the alerts the watch sent ops. The chat
-  allows each visitor 20 messages in 5 minutes (`CHAT_RATE_LIMIT`), through
-  the token bucket in `src/lib/rate-limit.ts`, and answers 429 with
+  allows each visitor 20 messages in a row, then one every 15 seconds
+  (`CHAT_RATE_LIMIT`), through the token bucket in `src/lib/rate-limit.ts`, and answers 429 with
   `Retry-After` past it. Its buckets live in the process's memory, so on
   several instances the limit is per instance; a global one would keep them
   in the database or a cache.
