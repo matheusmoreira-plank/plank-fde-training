@@ -1,0 +1,60 @@
+// OpenCode's share of the repository's agent policy, beside
+// .claude/settings.json and .mcp.json for Claude Code and .codex/config.toml
+// for Codex. Keep the 3 in step: pnpm test scripts checks them. Written for
+// OpenCode 2, whose keys differ from 1.x: permissions is an ordered list
+// where the last matching rule wins, and bash is shell.
+{
+  "$schema": "https://opencode.ai/config.json",
+  // OpenCode reads the root AGENTS.md itself, and a nested one when it reads
+  // that folder. Listed here, the nested ones load in every session, and so
+  // does the brain's index.
+  "instructions": [
+    "apps/site/AGENTS.md",
+    "apps/web/AGENTS.md",
+    "apps/web/content/knowledge/AGENTS.md",
+    "apps/web/src/app/api/AGENTS.md",
+    "brain/README.md",
+  ],
+  // The 5 servers in .mcp.json. The local ones read their keys from the
+  // app's env file themselves, so no secret is written here.
+  "mcp": {
+    "servers": {
+      "linear": { "type": "remote", "url": "https://mcp.linear.app/mcp" },
+      "github": {
+        "type": "remote",
+        "url": "https://api.githubcopilot.com/mcp/",
+      },
+      "figma": { "type": "remote", "url": "https://mcp.figma.com/mcp" },
+      "database": {
+        "type": "local",
+        "command": [
+          "node",
+          "--env-file-if-exists=apps/web/.env.local",
+          "--import",
+          "tsx",
+          "apps/web/mcp/database.ts",
+        ],
+      },
+      "posthog": {
+        "type": "local",
+        "command": [
+          "node",
+          "--env-file-if-exists=apps/web/.env.local",
+          "--import",
+          "tsx",
+          "apps/web/mcp/posthog.ts",
+        ],
+      },
+    },
+  },
+  // Edits go ahead, a shell command asks first, and the env files are never
+  // read. OpenCode's own default only asks before reading one. A run with
+  // --auto approves what asks, so a shell command then runs unasked: a read
+  // rule doesn't stop cat, so give such a run a shell allowlist of its own.
+  "permissions": [
+    { "action": "edit", "resource": "*", "effect": "allow" },
+    { "action": "shell", "resource": "*", "effect": "ask" },
+    { "action": "read", "resource": "*.env", "effect": "deny" },
+    { "action": "read", "resource": "*.env.local", "effect": "deny" },
+  ],
+}
