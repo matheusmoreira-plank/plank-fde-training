@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { submitDocument, submitRequest } from "@/app/requests/actions";
 import type { RequestFormState } from "@/components/organisms/request-form";
 import { track } from "@/lib/analytics";
+import { config } from "@/lib/config";
 import { query } from "@/lib/db";
 import { ingest } from "@/lib/documents";
 import { createRequest, listRequests } from "@/lib/requests";
@@ -171,6 +172,44 @@ describe("submitDocument", () => {
   ])("turns down %s without reading it", async (_, file, error) => {
     expect(await submitDocument({}, upload(file))).toEqual({ error });
     expect(ingest).not.toHaveBeenCalled();
+  });
+
+  test("turns down a PDF over the limit without reading it", async () => {
+    const big = new File(
+      [new Uint8Array(config.uploadLimitBytes + 1)],
+      "big.pdf",
+      {
+        type: "application/pdf",
+      },
+    );
+
+    expect(await submitDocument({}, upload(big))).toEqual({
+      error: `big.pdf is over ${config.uploadLimitBytes / 1_000_000} MB, the most WorkBot reads here.`,
+    });
+    expect(ingest).not.toHaveBeenCalled();
+  });
+
+  test("shows a long, multi-line file name on one short line", async () => {
+    const name = "a\n".repeat(300) + ".txt";
+    const wrongType = new File(["a note"], name, { type: "text/plain" });
+
+    const { error } = await submitDocument({}, upload(wrongType));
+
+    expect(error).not.toContain("\n");
+    expect(error?.length).toBeLessThan(300);
+  });
+
+  test("cleans the file name when a document couldn't be read", async () => {
+    vi.mocked(ingest).mockRejectedValue(new Error("The model is overloaded."));
+    const name = "a\n".repeat(300) + ".pdf";
+    const file = new File([new Uint8Array([0x25])], name, {
+      type: "application/pdf",
+    });
+
+    const { error } = await submitDocument({}, upload(file));
+
+    expect(error).not.toContain("\n");
+    expect(error?.length).toBeLessThan(300);
   });
 
   test("says why a document couldn't be read", async () => {

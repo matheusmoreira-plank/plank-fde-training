@@ -64,11 +64,13 @@ export async function submitDocument(
     return { error: "Choose a PDF or an image to file." };
   }
   if (!isFileType(file.type)) {
-    return { error: `${file.name} isn't a PDF or a PNG, JPEG or WebP image.` };
+    return {
+      error: `${documentName(file.name)} isn't a PDF or a PNG, JPEG or WebP image.`,
+    };
   }
   if (file.size > config.uploadLimitBytes) {
     return {
-      error: `${file.name} is over ${config.uploadLimitBytes / 1_000_000} MB, the most WorkBot reads here.`,
+      error: `${documentName(file.name)} is over ${config.uploadLimitBytes / 1_000_000} MB, the most WorkBot reads here.`,
     };
   }
 
@@ -86,7 +88,7 @@ export async function submitDocument(
     );
   } catch (cause) {
     return {
-      error: `WorkBot couldn't read ${file.name}: ${cause instanceof Error ? cause.message : String(cause)}`,
+      error: `WorkBot couldn't read ${documentName(file.name)}: ${cause instanceof Error ? cause.message : String(cause)}`,
     };
   }
 
