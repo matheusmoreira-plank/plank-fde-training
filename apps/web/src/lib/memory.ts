@@ -145,11 +145,16 @@ export async function extractMemories(
   const seen = new Set(known);
   return output.memories
     .map((entry) => ({ kind: entry.kind, text: entry.text.trim() }))
-    .filter(
-      (entry) =>
-        entry.text.length > 0 &&
-        entry.text.length <= MAX_MEMORY_LENGTH &&
-        !seen.has(entry.text),
-    )
+    .filter((entry) => {
+      if (
+        entry.text.length === 0 ||
+        entry.text.length > MAX_MEMORY_LENGTH ||
+        seen.has(entry.text)
+      ) {
+        return false;
+      }
+      seen.add(entry.text);
+      return true;
+    })
     .slice(0, 3);
 }
