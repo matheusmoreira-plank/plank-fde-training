@@ -16,7 +16,7 @@ export type Framework = (typeof FRAMEWORKS)[number];
 // like with like.
 export const RESEARCH_MODEL = "claude-haiku-5-5";
 
-// The most model turns a run may take before it stops.
+// The most model calls a run may make, whatever the framework spends them on.
 export const MAX_STEPS = 20;
 
 export const RESEARCH_INSTRUCTIONS = `You research a question for the company's operations and support teams, and write one report that answers it.

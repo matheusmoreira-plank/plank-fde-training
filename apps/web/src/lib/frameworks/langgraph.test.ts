@@ -152,16 +152,18 @@ describe("the LangGraph research agent", () => {
     ).rejects.toThrow("Thread thread-3 holds a run on another question");
   });
 
-  test("stops researching at the step limit and still writes", async () => {
-    let call = 0;
+  test("spends at most 20 model calls, the plan and the report included", async () => {
     const model = new MockLanguageModelV4({
       modelId: "claude-haiku-5-5",
-      doGenerate: async () => {
-        call += 1;
-        if (call === 1) return step("Plan.");
+      doGenerate: async (options) => {
+        const tools = options.tools ?? [];
+        if (tools.length === 0) return step("Plan.");
+        // Only write binds a single tool.
+        if (tools.length === 1) {
+          return step("", ["write_report", { report: "None found." }]);
+        }
         // Every research turn asks for a search, so only the limit stops it.
-        if (call <= 21) return step("", ["web_search", { query: "refund" }]);
-        return step("", ["write_report", { report: "None found." }]);
+        return step("", ["web_search", { query: "refund" }]);
       },
     });
     const result = await runLangGraph({
@@ -172,7 +174,11 @@ describe("the LangGraph research agent", () => {
       question: "Who can approve a customer refund?",
       threadId: "thread-2",
     });
-    expect(result.toolCalls).toBe(20);
+    // The plan, 18 research turns and the report.
+    expect(model.doGenerateCalls).toHaveLength(20);
+    // 17 searches and the write_report call: the last research turn's
+    // search didn't run, as the limit kept that call for the report.
+    expect(result.toolCalls).toBe(18);
     // No finding was saved, so write_report refuses, and there is no report.
     expect(result.report).toBeUndefined();
   });

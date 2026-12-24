@@ -162,6 +162,7 @@ export function researchGraph({
           content: `${state.question}\n\nYour plan:\n${result.text.trim()}\n\nNow carry it out with the tools.`,
         },
       ],
+      steps: 1,
       ...spend(result, modelId),
     };
   }
@@ -264,6 +265,7 @@ export function researchGraph({
       messages: [...notRun, ask],
       report: notebook.report,
       toolCalls: call === undefined ? 0 : 1,
+      steps: 1,
       ...spend(result, modelId),
     };
   }
@@ -272,7 +274,9 @@ export function researchGraph({
   // the report when it stops.
   function afterResearch(state: State): "tools" | "write" {
     return toolCallsOf(state.messages.at(-1)).length > 0 &&
-      state.steps < MAX_STEPS
+      // Every model call counts, the plan and the report included, so the
+      // last turn is kept for write.
+      state.steps < MAX_STEPS - 1
       ? "tools"
       : "write";
   }
