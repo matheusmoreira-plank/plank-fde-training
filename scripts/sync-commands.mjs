@@ -1,7 +1,10 @@
-// Writes OpenCode's commands from Claude Code's skills: one
-// .opencode/commands/<skill>.md per .claude/skills/<skill>/SKILL.md, so a
-// person can run /<skill> in either CLI. Run pnpm sync:commands whenever a
-// skill changes; scripts/agent-config.test.ts fails until the commands match.
+// Writes OpenCode's commands from Claude Code's skills, and the agents they
+// call: one .opencode/commands/<skill>.md per .claude/skills/<skill>/SKILL.md,
+// so a person can run /<skill> in either CLI, and one .opencode/agents/<name>.md
+// per agent in .claude/agents/, so /pr-review finds its 3 reviewers. Run pnpm
+// sync:commands whenever a skill or an agent changes;
+// scripts/agent-config.test.ts fails until the files match.
+import { execFileSync } from "node:child_process";
 import {
   mkdirSync,
   readdirSync,
@@ -14,7 +17,38 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 export const SKILLS_DIR = path.join(ROOT, ".claude", "skills");
+export const AGENTS_DIR = path.join(ROOT, ".claude", "agents");
 export const COMMANDS_DIR = path.join(ROOT, ".opencode", "commands");
+export const OPENCODE_AGENTS_DIR = path.join(ROOT, ".opencode", "agents");
+
+/**
+ * A Markdown file's front matter fields, one line each, and its body.
+ *
+ * @param {string} source the file's path, for the errors
+ * @param {string} text the file's text
+ * @returns {{ field: (name: string) => string | undefined, body: string }}
+ */
+function parse(source, text) {
+  const match = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text);
+  if (match === null) throw new Error(`${source} has no front matter.`);
+  const [, frontMatter, body] = match;
+  return {
+    field: (name) => new RegExp(`^${name}: (.+)$`, "m").exec(frontMatter)?.[1],
+    body,
+  };
+}
+
+/**
+ * @param {string} source
+ * @param {string | undefined} description
+ * @returns {string}
+ */
+function required(source, description) {
+  if (description === undefined) {
+    throw new Error(`${source} has no description.`);
+  }
+  return description;
+}
 
 /**
  * The OpenCode command for one skill. It keeps only the front matter OpenCode
@@ -29,21 +63,52 @@ export const COMMANDS_DIR = path.join(ROOT, ".opencode", "commands");
  */
 export function commandFor(name, skill) {
   const source = `.claude/skills/${name}/SKILL.md`;
-  const match = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(skill);
-  if (match === null) throw new Error(`${source} has no front matter.`);
-  const [, frontMatter, body] = match;
-  const description = /^description: (.+)$/m.exec(frontMatter)?.[1];
-  if (description === undefined) {
-    throw new Error(`${source} has no description.`);
-  }
+  const { field, body } = parse(source, skill);
   return [
     "---",
     `# Written by scripts/sync-commands.mjs from ${source}.`,
     "# Edit the skill, then run pnpm sync:commands.",
-    `description: ${description}`,
+    `description: ${required(source, field("description"))}`,
     "---",
     "",
     body.trimStart().replaceAll("${CLAUDE_PROJECT_DIR}", "."),
+  ].join("\n");
+}
+
+/**
+ * The OpenCode subagent for one Claude Code agent: its description, and its
+ * body as the system prompt. An agent whose tools have no Edit or Write, as
+ * the reviewers', may not edit in OpenCode either.
+ *
+ * @param {string} name the agent's file name, without .md
+ * @param {string} agent the text of its .claude/agents file
+ * @returns {string}
+ */
+export function agentFor(name, agent) {
+  const source = `.claude/agents/${name}.md`;
+  const { field, body } = parse(source, agent);
+  const tools = (field("tools") ?? "").split(",").map((tool) => tool.trim());
+  const readOnly =
+    field("tools") !== undefined &&
+    !tools.includes("Edit") &&
+    !tools.includes("Write");
+  return [
+    "---",
+    `# Written by scripts/sync-commands.mjs from ${source}.`,
+    "# Edit the agent, then run pnpm sync:commands.",
+    `description: ${required(source, field("description"))}`,
+    "mode: subagent",
+    ...(readOnly
+      ? [
+          "permissions:",
+          "  - action: edit",
+          '    resource: "*"',
+          "    effect: deny",
+        ]
+      : []),
+    "---",
+    "",
+    body.trimStart(),
   ].join("\n");
 }
 
@@ -66,18 +131,65 @@ export function commands() {
   );
 }
 
-// Rewrites the folder, so a skill that was removed loses its command too.
+/**
+ * Every shared agent's subagent, by its file name in .opencode/agents. The
+ * folder can also hold a person's own agents, which git doesn't track, so
+ * only the tracked ones are shared.
+ *
+ * @returns {Map<string, string>}
+ */
+export function agents() {
+  const tracked = execFileSync(
+    "git",
+    ["ls-files", "--", ".claude/agents/*.md"],
+    {
+      cwd: ROOT,
+      encoding: "utf8",
+    },
+  );
+  return new Map(
+    tracked
+      .split("\n")
+      .filter((file) => file !== "")
+      .map((file) => path.basename(file))
+      .sort()
+      .map((file) => [
+        file,
+        agentFor(
+          file.slice(0, -".md".length),
+          readFileSync(path.join(AGENTS_DIR, file), "utf8"),
+        ),
+      ]),
+  );
+}
+
+/**
+ * Rewrites a folder with these files, so a removed source loses its file too.
+ *
+ * @param {string} dir
+ * @param {Map<string, string>} files
+ * @returns {string[]}
+ */
+function rewrite(dir, files) {
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  for (const [file, text] of files) writeFileSync(path.join(dir, file), text);
+  return [...files.keys()];
+}
+
 export function syncCommands() {
-  rmSync(COMMANDS_DIR, { recursive: true, force: true });
-  mkdirSync(COMMANDS_DIR, { recursive: true });
-  const written = commands();
-  for (const [file, text] of written) {
-    writeFileSync(path.join(COMMANDS_DIR, file), text);
-  }
-  return [...written.keys()];
+  return {
+    commands: rewrite(COMMANDS_DIR, commands()),
+    agents: rewrite(OPENCODE_AGENTS_DIR, agents()),
+  };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const files = syncCommands();
-  console.log(`Wrote ${files.length} commands: ${files.join(", ")}`);
+  const written = syncCommands();
+  console.log(
+    `Wrote ${written.commands.length} commands: ${written.commands.join(", ")}`,
+  );
+  console.log(
+    `Wrote ${written.agents.length} agents: ${written.agents.join(", ")}`,
+  );
 }

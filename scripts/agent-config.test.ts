@@ -10,7 +10,13 @@ import { fileURLToPath } from "node:url";
 import { parse as parseJsonc, type ParseError } from "jsonc-parser";
 import { parse as parseToml } from "smol-toml";
 import { describe, expect, it } from "vitest";
-import { COMMANDS_DIR, SKILLS_DIR, commands } from "./sync-commands.mjs";
+import {
+  COMMANDS_DIR,
+  OPENCODE_AGENTS_DIR,
+  SKILLS_DIR,
+  agents,
+  commands,
+} from "./sync-commands.mjs";
 
 // The 3 CLIs read their own files, so a server, an instruction file, a skill or
 // a command added to one must be added to the others. These tests read the
@@ -140,6 +146,32 @@ describe("OpenCode's commands", () => {
     for (const [file, text] of expected) {
       expect(
         readFileSync(path.join(COMMANDS_DIR, file), "utf8"),
+        `${file} is stale: run pnpm sync:commands`,
+      ).toBe(text);
+    }
+  });
+});
+
+describe("OpenCode's agents", () => {
+  const expected = agents();
+
+  it("include the reviewers /pr-review starts", () => {
+    expect([...expected.keys()]).toEqual(
+      expect.arrayContaining([
+        "bug-hunter.md",
+        "performance-reviewer.md",
+        "security-reviewer.md",
+      ]),
+    );
+  });
+
+  it("are one per shared agent, each equal to what the script writes", () => {
+    expect(readdirSync(OPENCODE_AGENTS_DIR).sort()).toEqual(
+      [...expected.keys()].sort(),
+    );
+    for (const [file, text] of expected) {
+      expect(
+        readFileSync(path.join(OPENCODE_AGENTS_DIR, file), "utf8"),
         `${file} is stale: run pnpm sync:commands`,
       ).toBe(text);
     }
