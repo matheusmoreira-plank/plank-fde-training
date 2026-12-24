@@ -170,6 +170,36 @@ describe("anthropic", () => {
     expect(used).toEqual([{ inputTokens: 31, outputTokens: 7 }]);
   });
 
+  test("counts the prompt's cache reads and writes in the input, and apart", async () => {
+    const cached = events.map((event) =>
+      event.type === "message_delta"
+        ? {
+            ...event,
+            usage: {
+              ...event.usage,
+              cache_creation_input_tokens: 300,
+              cache_read_input_tokens: 1_200,
+            },
+          }
+        : event,
+    );
+    const { fetch } = fakeFetch(() => serverSentEvents(cached));
+
+    const used = await anthropic({ apiKey: "test", fetch }).stream(
+      completion,
+      quiet,
+    );
+
+    expect(used).toEqual([
+      {
+        inputTokens: 1_531,
+        outputTokens: 7,
+        cacheReadTokens: 1_200,
+        cacheWriteTokens: 300,
+      },
+    ]);
+  });
+
   test("sends the system prompt, the messages and the settings", async () => {
     const { fetch, sent } = fakeFetch(() => serverSentEvents(events));
 
@@ -389,6 +419,42 @@ describe("openai", () => {
 
     expect(chunks).toEqual(["Support ", "handles refunds."]);
     expect(used).toEqual([{ inputTokens: 40, outputTokens: 9 }]);
+  });
+
+  test("counts the cached prompt tokens OpenAI reports", async () => {
+    const final = response("completed");
+    const cached = completed.map((event) =>
+      event.type === "response.completed"
+        ? {
+            ...event,
+            response: {
+              ...final,
+              usage: {
+                ...final.usage!,
+                input_tokens_details: {
+                  cached_tokens: 32,
+                  cache_write_tokens: 4,
+                },
+              },
+            },
+          }
+        : event,
+    );
+    const { fetch } = fakeFetch(() => serverSentEvents(cached));
+
+    const used = await openai({ apiKey: "test", fetch }).stream(
+      completion,
+      quiet,
+    );
+
+    expect(used).toEqual([
+      {
+        inputTokens: 40,
+        outputTokens: 9,
+        cacheReadTokens: 32,
+        cacheWriteTokens: 4,
+      },
+    ]);
   });
 
   test("sends the instructions, the input and the settings", async () => {

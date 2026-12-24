@@ -212,14 +212,16 @@ export function anthropic(options: ProviderOptions = {}): Provider {
             }
           }
           const message = await stream.finalMessage();
+          // Cache writes and reads are prompt tokens too, priced at the
+          // cache's rates. The terminal sets no cache breakpoints, so both
+          // are usually 0.
+          const read = message.usage.cache_read_input_tokens ?? 0;
+          const written = message.usage.cache_creation_input_tokens ?? 0;
           usage.push({
-            // Cache writes and reads are prompt tokens too. WorkBot sets no
-            // cache breakpoints, so both are usually 0.
-            inputTokens:
-              message.usage.input_tokens +
-              (message.usage.cache_creation_input_tokens ?? 0) +
-              (message.usage.cache_read_input_tokens ?? 0),
+            inputTokens: message.usage.input_tokens + written + read,
             outputTokens: message.usage.output_tokens,
+            ...(read > 0 && { cacheReadTokens: read }),
+            ...(written > 0 && { cacheWriteTokens: written }),
           });
           // Claude's safety classifiers can stop a reply, even partway
           // through. What streamed is then not an answer, so the turn fails,
@@ -384,9 +386,16 @@ export function openai(options: ProviderOptions = {}): Provider {
           if (!response) {
             throw new Error("OpenAI's stream ended without a final response.");
           }
+          // OpenAI caches a long prompt's prefix on its own, and counts the
+          // cached tokens, read and written, within the input.
+          const details = response.usage?.input_tokens_details;
+          const read = details?.cached_tokens ?? 0;
+          const written = details?.cache_write_tokens ?? 0;
           usage.push({
             inputTokens: response.usage?.input_tokens ?? 0,
             outputTokens: response.usage?.output_tokens ?? 0,
+            ...(read > 0 && { cacheReadTokens: read }),
+            ...(written > 0 && { cacheWriteTokens: written }),
           });
           // A reply cut off at max_output_tokens ends the turn, even in the
           // middle of a call, whose arguments are then incomplete.
