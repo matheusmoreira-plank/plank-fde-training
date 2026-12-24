@@ -149,7 +149,7 @@ export function toRequest(document: DocumentRecord): DocumentRequest {
 export function documentName(raw: string): string {
   return (
     raw
-      .replace(/[\\/\u0000-\u001f\u007f]+/g, " ")
+      .replace(/[\\/\r\n]+/g, " ")
       .trim()
       .slice(0, 200) || "Document"
   );

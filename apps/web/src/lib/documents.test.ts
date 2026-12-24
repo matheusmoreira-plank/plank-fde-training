@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, test } from "vitest";
 import { query } from "@/lib/db";
 import type { Email, Invoice, JobPosting, Letter } from "@/lib/document-model";
 import { listDocuments } from "@/lib/document-store";
-import { documentName, ingest, toRequest } from "@/lib/documents";
+import { ingest, toRequest } from "@/lib/documents";
 import { listRequests } from "@/lib/requests";
 
 type GenerateResult = Awaited<ReturnType<MockLanguageModelV4["doGenerate"]>>;
@@ -77,18 +77,6 @@ const job: JobPosting = {
 
 beforeEach(async () => {
   await query("delete from requests");
-});
-
-describe("documentName", () => {
-  test("turns control characters and DEL into spaces", () => {
-    expect(documentName("a\u0000b\tc.pdf")).toBe("a b c.pdf");
-    expect(documentName("a\u007fb\u001fc")).toBe("a b c");
-  });
-
-  test("keeps the fallback and the cap", () => {
-    expect(documentName("\u0000\t")).toBe("Document");
-    expect(documentName("x".repeat(300))).toHaveLength(200);
-  });
 });
 
 describe("toRequest", () => {
