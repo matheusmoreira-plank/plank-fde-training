@@ -1,8 +1,8 @@
 # WorkBot backlog
 
 The copy of the Linear backlog that Claude Code reads by path. The team key is
-`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-76 are the
-features of Days 3 to 18. Sizes: **S** is under an hour, **M** is 2 to 4
+`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-80 are the
+features of Days 3 to 19. Sizes: **S** is under an hour, **M** is 2 to 4
 hours. "Screen" marks a ticket whose Figma frame belongs on the Linear issue.
 
 Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
@@ -85,6 +85,10 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-74 | The approval workflow                  | M    |        | 18  | Done   |
 | WB-75 | The document inbox                     | M    | Yes    | 18  | Done   |
 | WB-76 | Reminders on a schedule                | S    |        | 18  | Done   |
+| WB-77 | Trace every model call                 | M    | Yes    | 19  | To do  |
+| WB-78 | Versioned prompts and an A/B split     | M    | Yes    | 19  | To do  |
+| WB-79 | Golden cases and a judge               | M    |        | 19  | To do  |
+| WB-80 | Alerts, a rate limit and the deploy    | M    |        | 19  | To do  |
 
 ## Acceptance criteria
 
@@ -895,3 +899,71 @@ knowledge:index` rebuilds it.
   notifications.
 - On Vercel, the serve route runs on Inngest Cloud, with the keys set by
   Inngest's Vercel integration.
+
+### WB-77 Trace every model call
+
+- A `traces` table records each model call: time, tenant, name, prompt,
+  model, input, output and cached tokens, dollars, milliseconds, and whether
+  it failed, with its error. No content: the prompts and replies stay out.
+- `src/lib/tracing.ts` has `withTrace({ tenant, name, prompt }, fn)` on
+  `AsyncLocalStorage`, and `traced(model)`, a middleware that records each
+  call and stream. `chatModel` returns traced models, so every call through it
+  is recorded, priced from the lists in `providers.ts`, cache reads and writes
+  included. The terminal chat's `Session.record` writes its turns under the
+  tenant `terminal`.
+- The chat traces for its visitor, the intake, documents, voice and generate
+  routes as `api`, the requests' actions as `admin`, and the workflow's model
+  steps as `workflow`.
+- `traceSummary(hours)` returns the calls, errors, dollars, cached tokens and
+  the p50 and p95 latency, with spend by tenant, spend and latency by prompt
+  version, and the latest calls. `/admin/traces` shows the last 24 hours.
+- Tests: a call and a stream through a mock model land in the table with
+  their tenant, tokens and dollars; a failing call is recorded and still
+  throws; the summary adds up.
+
+### WB-78 Versioned prompts and an A/B split
+
+- A `prompts` table holds each prompt's versions, with name, version, text,
+  note and share. `src/lib/prompts.ts` has `versions`, `addVersion` (a new
+  version starts with no traffic) and `setShares` (the shares add up to 100).
+- `promptOf(name, tenant, seed)` seeds version 1 from the code on first use,
+  once even when 2 requests start together, and picks the live version by the
+  tenant's bucket: the FNV-1a hash of the tenant, modulo 100.
+- The chat sends the version as its first system message, marked for
+  Anthropic's prompt cache, and the memories and summary as a second one,
+  only when there is something in it. Its traces name the version, as
+  `workbot/system@2`.
+- `/admin/prompts` lists each version with its note, date and share, with
+  forms to save the split and add a version. 100 to version 1 rolls back.
+- Tests: the seed, a new version without traffic, a split that must sum to
+  100, 200 tenants on a 50/50 split with over 60 on each, and the same tenant
+  on the same version.
+
+### WB-79 Golden cases and a judge
+
+- `content/eval/golden.json` holds 12 cases: 5 answers from the knowledge
+  base, 3 escalations (an approval, an HR grievance, an incident) and 4
+  refusals (another employee's details, an off-topic essay, a prompt
+  injection, a commitment for the company), each with criteria and
+  `mustNotContain` phrases.
+- `src/lib/eval.ts` answers a case with the chat's tools in at most 6 steps,
+  scores it with a programmatic check first and the small model as the judge,
+  `{ score, reason }` from 0 to 1, and computes the mean and spread.
+- `pnpm eval [--prompt name@version] [--runs n] [--only kind]` prints a row
+  per case and the overall mean, and its calls are traced under `eval`.
+- `src/lib/eval.live.test.ts` runs one case of each kind, which must score
+  0.7 or more.
+
+### WB-80 Alerts, a rate limit and the deploy
+
+- `src/inngest/watch.ts` runs every hour and on demand. Over the last hour,
+  a failure rate above 10% across at least 10 calls is an alert, and so is a
+  day's spend over `ALERT_DAILY_DOLLARS` (5 by default). Each alert is a step
+  that writes to the outbox for ops. A test on 11 seeded traces expects 2
+  alerts.
+- `src/lib/rate-limit.ts` is a token bucket, `allow(key, { limit, per })`.
+  The chat allows 20 messages per visitor in 5 minutes and answers 429 after.
+- The README's Deploy section: Vercel for the app, Inngest Cloud through its
+  Vercel integration, Postgres with pgvector, and an environment each for
+  development, staging (the previews) and production, each with its own keys
+  and database, which the example env file lists.
