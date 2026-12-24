@@ -52,6 +52,17 @@ describe("the research tools", () => {
     );
   });
 
+  test("refuse a blank finding or report, and change nothing", async () => {
+    const { notebook, call } = setup();
+    const blank = await call("save_finding", { text: "   ", source: "  " });
+    expect(blank.failed).toBe(true);
+    expect(notebook.findings).toEqual([]);
+    await call("save_finding", { text: "A fact.", source: "A source" });
+    const empty = await call("write_report", { report: "  \n " });
+    expect(empty.failed).toBe(true);
+    expect(notebook.report).toBeUndefined();
+  });
+
   test("keep findings and the report in the notebook", async () => {
     const { notebook, call } = setup();
     const early = await call("write_report", { report: "Too soon." });

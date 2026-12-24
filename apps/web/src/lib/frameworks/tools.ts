@@ -139,9 +139,15 @@ export function researchTools(
       description:
         "Saves one fact that helps answer the question, with its source: the title of the page or document it came from. Call it for each fact as soon as you have read it, in your own words, with its figures exactly as the source gives them.",
       input: z.object({
-        text: z.string().min(1).max(500).describe("The fact, in one sentence"),
+        text: z
+          .string()
+          .trim()
+          .min(1)
+          .max(500)
+          .describe("The fact, in one sentence"),
         source: z
           .string()
+          .trim()
           .min(1)
           .max(200)
           .describe("The title of the page or document it came from"),
@@ -160,6 +166,7 @@ export function researchTools(
       input: z.object({
         report: z
           .string()
+          .trim()
           .min(1)
           .max(8_000)
           .describe("The report, in Markdown, with each fact's [source]"),
