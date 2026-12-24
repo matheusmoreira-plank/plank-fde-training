@@ -17,7 +17,9 @@ so it reads the same from any folder, in Claude Code, Codex and OpenCode.
 
 ## console.log in apps/web/src
 
-!`grep -rn "console\.log" "$(git rev-parse --show-toplevel)/apps/web/src" --include="*.ts" --include="*.tsx"; case $? in 0) ;; 1) echo "none found" ;; *) echo "search failed" ;; esac`
+Tests are left out: the live tests print the model's replies on purpose.
+
+!`grep -rn "console\.log" "$(git rev-parse --show-toplevel)/apps/web/src" --include="*.ts" --include="*.tsx" --exclude="*.test.ts" --exclude="*.test.tsx"; case $? in 0) ;; 1) echo "none found" ;; *) echo "search failed" ;; esac`
 
 ## Required environment variables
 
