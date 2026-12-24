@@ -193,6 +193,19 @@ describe("skills", () => {
     },
   );
 
+  // Each CLI also finds skills in other folders: Claude Code in a nested
+  // .claude/skills, Codex in any .agents/skills from where it starts, and
+  // OpenCode in .opencode/skills. A skill in one of those would reach some
+  // CLIs alone, so the only skill folder is the root's .claude/skills.
+  it("live only in the root's .claude/skills", () => {
+    const elsewhere = repositoryFiles().filter(
+      (file) =>
+        /(^|\/)\.(agents|claude|opencode)\/skills?\//.test(file) &&
+        !file.startsWith(".claude/skills/"),
+    );
+    expect(elsewhere).toEqual([]);
+  });
+
   it("reach Codex through .agents/skills, a link to .claude/skills", () => {
     expect(lstatSync(link).isSymbolicLink()).toBe(true);
     expect(readlinkSync(link)).toBe("../.claude/skills");
