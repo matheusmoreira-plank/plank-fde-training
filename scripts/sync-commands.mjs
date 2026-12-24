@@ -224,7 +224,10 @@ export function syncCommands() {
   };
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (
+  process.argv[1] !== undefined &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
   const written = syncCommands();
   console.log(
     `Wrote ${written.commands.length} commands: ${written.commands.join(", ")}`,
