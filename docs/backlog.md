@@ -1,8 +1,8 @@
 # WorkBot backlog
 
 The copy of the Linear backlog that Claude Code reads by path. The team key is
-`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-87 are the
-features of Days 3 to 21. Sizes: **S** is under an hour, **M** is 2 to 4
+`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-91 are the
+features of Days 3 to 22. Sizes: **S** is under an hour, **M** is 2 to 4
 hours. "Screen" marks a ticket whose Figma frame belongs on the Linear issue.
 
 Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
@@ -96,6 +96,10 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-85 | Issue and pull request templates       | S    |        | 21  | Done   |
 | WB-86 | A test for the 3 CLIs' configurations  | S    |        | 21  | Done   |
 | WB-87 | The agentic development guide          | S    |        | 21  | Done   |
+| WB-88 | Fifty tasks for the fleet              | M    |        | 22  | Todo   |
+| WB-89 | Dispatch to worktrees and the cloud    | M    |        | 22  | Todo   |
+| WB-90 | Review and merge in batches            | M    |        | 22  | Todo   |
+| WB-91 | The fleet's numbers and retrospective  | S    |        | 22  | Todo   |
 
 ## Acceptance criteria
 
@@ -1051,3 +1055,42 @@ knowledge:index` rebuilds it.
   the workflow from issue to merged pull request with its session links, a
   row per task with its time and where each CLI was faster or clearer, how to
   check that a CLI picks the policy up, and the terminal and editor layout.
+
+### WB-88 Fifty tasks for the fleet
+
+- `docs/fleet-tasks.md` holds 50 tasks, F-01 to F-50, each with Goal,
+  Acceptance criteria, Constraints, Related code and docs (starting with a
+  `Changes:` line, the only files it may change) and the test to write first.
+  No two tasks change the same file, and another model reviewed them.
+- `node scripts/fleet.mjs file docs/fleet-tasks.md` files one issue per task,
+  labeled fleet, and files only the missing ones on a rerun.
+
+### WB-89 Dispatch to worktrees and the cloud
+
+- `scripts/fleet.mjs dispatch --local 6 --cloud 12` gives each queued task a
+  git worktree and a `claude -p` session, or a `claude --cloud` session, and
+  retries a failed start in the next round. `.fleet.json`, which git ignores,
+  keeps each task's lane, process or cloud session.
+- `scripts/fleet.mjs status` prints a row per task: queued, local or cloud
+  with its minutes, its pull request and CI, merged, or for a person.
+- Vercel builds no preview for a `fleet/` branch, so 50 branches don't spend
+  the plan's deployments.
+
+### WB-90 Review and merge in batches
+
+- `.claude/agents/brief-reviewer.md` checks a pull request against the issue
+  it closes, criterion by criterion; `/pr-review` runs it with the other 3
+  and ends with `Verdict: approve` or `Verdict: request changes`.
+- `scripts/fleet.mjs merge --batch 6` reviews up to 6 ready pull requests in
+  parallel, posts each review, squash-merges the approved ones, then runs
+  `pnpm check` and the eval's 5 answer cases on the branch, reverting the
+  batch's last merge while the check fails. A request for changes or a failed
+  CI gets one more session; a second one goes to a person.
+- `scripts/fleet.mjs run` runs dispatch, merge and status every 2 minutes.
+
+### WB-91 The fleet's numbers and retrospective
+
+- `scripts/fleet.mjs report` prints merges per hour, reverts, and the median
+  and p90 time from brief to merge.
+- `docs/fleet.md` has the numbers, the task shapes that worked and those that
+  didn't, each with its issue, and what the next 50 tasks should look like.
