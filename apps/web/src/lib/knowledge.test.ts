@@ -279,4 +279,11 @@ describe("grep", () => {
     );
     await expect(grep("(a+)+$", undefined)).rejects.toThrow("repeated group");
   });
+
+  test("refuses a repeat hidden behind an extra group", async () => {
+    await expect(grep("((a+))+", undefined)).rejects.toThrow(/repeated group/);
+    await expect(grep("((a)+)+", undefined)).rejects.toThrow(/repeated group/);
+    await expect(grep("(a+)+", undefined)).rejects.toThrow(/repeated group/);
+    await expect(grep("\\$500", undefined)).resolves.toBeDefined();
+  });
 });

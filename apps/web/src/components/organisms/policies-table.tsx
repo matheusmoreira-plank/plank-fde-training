@@ -12,6 +12,17 @@ import type { PolicySummary } from "@/lib/policies";
 import { TEAM_LABELS } from "@/lib/request-model";
 
 export function PoliciesTable({ policies }: { policies: PolicySummary[] }) {
+  if (policies.length === 0) {
+    return (
+      <div className="flex flex-col items-start gap-2 rounded-xl border border-dashed p-8">
+        <p className="font-medium">No policies yet</p>
+        <p className="text-sm text-muted-foreground">
+          Add a policy to the folder, and it shows up here.
+        </p>
+      </div>
+    );
+  }
+
   return (
     <Table>
       <TableHeader>

@@ -131,17 +131,17 @@ already in a live thread. Nothing in a prompt can send a message.
 
 ### Technology, and what to build or buy
 
-| Need                                            | Choice                                                                                 | Build or buy, and why                                                         |
-| ----------------------------------------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| App: review queue, digest, settings             | Next.js on Vercel, WorkBot's stack                                                     | Build: the review queue is where reps meet the product                        |
-| Workflows, schedules, waits, webhooks           | Inngest                                                                                | Buy: durable steps, cron fan-out and concurrency keys per site                |
-| Data                                            | Postgres and pgvector on Neon; object storage for page text                            | Buy the database; own the schema and the data                                 |
-| Models                                          | Claude: Haiku for extraction, classification and judging; Sonnet for briefs and drafts | Buy: no model of our own pays back at 2,000 accounts                          |
-| Company data: funding, firmographics, job posts | A data provider's API, such as Crunchbase or a job-posting feed                        | Buy: a commodity, and licensed, unlike scraping                               |
-| Company pages: careers, news, pricing           | WorkBot's scraper and `browse_site` (Day 14), robots.txt respected                     | Build, on parts we have                                                       |
-| Sending and deliverability                      | The company's sequencer, such as Outreach, Salesloft or HubSpot sequences              | Buy: deliverability, unsubscribes and reps' habits are already there          |
-| CRM                                             | HubSpot or Salesforce, through their APIs                                              | Keep: the reps' system of record                                              |
-| Signals, scoring, evals                         | WorkBot's traces, prompts and golden set (Day 19)                                      | Build: the signal definitions and the eval set are what set the product apart |
+| Need                                            | Choice                                                                                              | Build or buy, and why                                                         |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| App: review queue, digest, settings             | Next.js on Vercel, WorkBot's stack                                                                  | Build: the review queue is where reps meet the product                        |
+| Workflows, schedules, waits, webhooks           | Inngest                                                                                             | Buy: durable steps, cron fan-out and concurrency keys per site                |
+| Data                                            | Postgres and pgvector on Neon; object storage for page text                                         | Buy the database; own the schema and the data                                 |
+| Models                                          | Claude: Haiku for extraction, classification and judging; Sonnet for briefs and drafts              | Buy: no model of our own pays back at 2,000 accounts                          |
+| Company data: funding, firmographics, job posts | A data provider's API, such as Crunchbase or a job-posting feed                                     | Buy: a commodity, and licensed, unlike scraping                               |
+| Company pages: careers, news, pricing           | WorkBot's scraper and `browse_site` (Day 14); robots.txt checking is new work on top of the scraper | Build, on parts we have                                                       |
+| Sending and deliverability                      | The company's sequencer, such as Outreach, Salesloft or HubSpot sequences                           | Buy: deliverability, unsubscribes and reps' habits are already there          |
+| CRM                                             | HubSpot or Salesforce, through their APIs                                                           | Keep: the reps' system of record                                              |
+| Signals, scoring, evals                         | WorkBot's traces, prompts and golden set (Day 19)                                                   | Build: the signal definitions and the eval set are what set the product apart |
 
 The rule behind the build-or-buy calls is Martin Fowler's utility against
 strategic split: buy what doesn't set the business apart, and build what

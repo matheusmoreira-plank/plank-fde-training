@@ -264,6 +264,14 @@ describe("unsourcedFacts and hasNumberedEdits", () => {
     ).toEqual(["* Unsourced."]);
   });
 
+  test("check numbered fact lines too, and ignore prose", () => {
+    expect(
+      unsourcedFacts(
+        "1. Unsourced.\n2. Sourced [a.md]\n3) Also unsourced\nProse 4. here.",
+      ),
+    ).toEqual(["1. Unsourced.", "3) Also unsourced"]);
+  });
+
   test("find numbered edits", () => {
     expect(hasNumberedEdits("REVISE\n1. Fix it.")).toBe(true);
     expect(hasNumberedEdits("REVISE\n2) Fix it.")).toBe(true);

@@ -116,6 +116,7 @@ export function brief({ task, issue, branch, base, lane, sessionId }) {
       : []),
     "Write the test named under Test first, run it, and see it fail for the reason the task describes.",
     "Make the change, changing only the files under Changes and their tests.",
+    "Run every command in the foreground and wait for it: this session ends with your last message, and a command left running in the background is lost with it.",
     "Run the test again and see it pass, then `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm format:check`, and fix what they report. CI runs the build.",
     `Make one commit whose subject says what the change does, ends with (${task.id}), and whose body ends with "Closes #${issue}".`,
     `Push it: \`git push -u origin ${branch}\`. Push to ${branch} and no other branch.`,
@@ -131,6 +132,7 @@ export function brief({ task, issue, branch, base, lane, sessionId }) {
     ...FIELDS.map((field) => `## ${field}\n\n${task.fields[field]}`),
     `## Steps\n\n${steps.map((step, index) => `${index + 1}. ${step}`).join("\n")}`,
     "If the brief is wrong about the code, don't guess: stop, and say what you found in the pull request body, or in your last message.",
+    'Don\'t add a "Generated with Claude Code" line to the pull request.',
   ].join("\n\n");
 }
 

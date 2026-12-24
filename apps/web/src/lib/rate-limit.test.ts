@@ -39,6 +39,24 @@ describe("allow", () => {
     expect(allowed).toBe(20);
   });
 
+  test("takes no tokens away when the clock steps back", () => {
+    allow("v", LIMIT, 1_000_000);
+
+    expect(allow("v", LIMIT, 1_000_000 - 3_600_000).ok).toBe(true);
+  });
+
+  test("gives a key whose bucket was emptied a full one once 10,000 newer keys have been used", () => {
+    for (let index = 0; index < 20; index++) allow("victim", LIMIT, 0);
+    expect(allow("victim", LIMIT, 0).ok).toBe(false);
+
+    for (let index = 0; index < 10_000; index++)
+      allow(`key-${index}`, LIMIT, 0);
+
+    let allowed = 0;
+    while (allow("victim", LIMIT, 0).ok) allowed++;
+    expect(allowed).toBe(20);
+  });
+
   test("keeps each key's bucket apart", () => {
     for (let index = 0; index < 20; index++) allow("visitor-1", LIMIT, 0);
 

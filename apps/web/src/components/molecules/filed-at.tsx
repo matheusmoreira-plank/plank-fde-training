@@ -7,7 +7,10 @@ const filedAt = new Intl.DateTimeFormat("en-GB", {
 });
 
 export function FiledAt({ createdAt }: { createdAt: string }) {
+  const date = new Date(createdAt);
   return (
-    <time dateTime={createdAt}>{filedAt.format(new Date(createdAt))}</time>
+    <time dateTime={createdAt}>
+      {Number.isNaN(date.getTime()) ? createdAt : filedAt.format(date)}
+    </time>
   );
 }

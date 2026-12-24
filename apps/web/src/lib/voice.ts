@@ -56,7 +56,10 @@ function fit(text: string): string {
   const line = text.replace(/\s+/g, " ").trim();
   if (line.length <= MAX_LINE) return line;
   const cut = line.slice(0, MAX_LINE);
-  const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("? "));
+  // A sentence ending on the limit has its space just past `cut`.
+  const end = Math.max(
+    ...[". ", "! ", "? "].map((mark) => line.lastIndexOf(mark, MAX_LINE - 1)),
+  );
   return end > 0 ? cut.slice(0, end + 1) : `${cut.slice(0, MAX_LINE - 1)}…`;
 }
 

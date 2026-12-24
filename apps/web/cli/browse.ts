@@ -21,22 +21,37 @@ import { chatModel } from "../src/lib/chat";
 const USAGE =
   'Usage: pnpm browse --start <url> "<task>" [--steps n] [--allow-writes]';
 
-function parse(args: string[]): {
-  start: string;
-  task: string;
-  steps: number;
-  writes: boolean;
-} {
+// The value after a flag, which is missing when the next argument is another flag.
+function valueOf(args: string[], index: number, flag: string, what: string) {
+  const value = args[index];
+  if (value === undefined || value.startsWith("--")) {
+    throw new Error(`${flag} takes ${what}. ${USAGE}`);
+  }
+  return value;
+}
+
+function parse(args: string[]):
+  | {
+      start: string;
+      task: string;
+      steps: number;
+      writes: boolean;
+    }
+  | undefined {
   let start: string | undefined;
   let task: string | undefined;
   let steps = 15;
   let writes = false;
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
-    if (arg === "--start") {
-      start = args[++index];
+    if (arg === "--help") {
+      return undefined;
+    } else if (arg === "--start") {
+      start = valueOf(args, ++index, "--start", "a URL or a file path");
     } else if (arg === "--steps") {
-      steps = Number(args[++index]);
+      steps = Number(
+        valueOf(args, ++index, "--steps", "a whole number from 1 to 40"),
+      );
       if (!Number.isInteger(steps) || steps < 1 || steps > 40) {
         throw new Error(`--steps takes a whole number from 1 to 40. ${USAGE}`);
       }
@@ -76,7 +91,12 @@ function askBeforeWrites(): { confirm: ConfirmWrite; close(): void } {
 }
 
 async function main(): Promise<void> {
-  const { start, task, steps, writes } = parse(process.argv.slice(2));
+  const parsed = parse(process.argv.slice(2));
+  if (!parsed) {
+    console.log(USAGE);
+    return;
+  }
+  const { start, task, steps, writes } = parsed;
   const asker = writes ? askBeforeWrites() : undefined;
   try {
     const browser = await chromeBrowser(start, {

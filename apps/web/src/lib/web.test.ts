@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 import {
+  checkUrl,
   extractText,
   type Fetch,
   fetchPage,
@@ -57,6 +58,20 @@ describe("fetchPage", () => {
   });
 });
 
+describe("checkUrl", () => {
+  test("refuses a trailing-dot host and IPv4 written inside IPv6", () => {
+    expect(() => checkUrl("http://localhost./")).toThrow(/private network/);
+    expect(() => checkUrl("http://[::a00:1]/")).toThrow(/private network/);
+  });
+
+  test("lets public hosts through", () => {
+    expect(checkUrl("https://example.com./").hostname).toBe("example.com.");
+    expect(checkUrl("https://[2606:4700::1111]/").hostname).toBe(
+      "[2606:4700::1111]",
+    );
+  });
+});
+
 describe("readPage", () => {
   test.each([
     ["ftp://example.com/file", "Only http and https"],
@@ -77,6 +92,11 @@ describe("readPage", () => {
     ["http://[::1]/", "private network"],
     ["http://[fd00::1]/", "private network"],
     ["http://[::ffff:10.0.0.1]/", "private network"],
+    ["http://localhost./", "private network"],
+    ["http://app.localhost./", "private network"],
+    ["http://metadata.google.internal./", "private network"],
+    ["http://[::10.0.0.1]/", "private network"],
+    ["http://[64:ff9b::a00:1]/", "private network"],
   ])("refuses %s before any request", async (url, message) => {
     const { fetch } = fakeFetch();
     await expect(readPage(url, { fetch })).rejects.toThrow(message);

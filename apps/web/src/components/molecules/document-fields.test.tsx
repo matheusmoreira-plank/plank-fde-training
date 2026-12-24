@@ -49,6 +49,13 @@ describe("DocumentFields", () => {
     expect(html).toContain("Not stated");
   });
 
+  test("gives a doubtful field's confidence to screen readers, and only that field's", () => {
+    const html = renderToStaticMarkup(<DocumentFields document={invoice} />);
+
+    expect(html).toMatch(/sr-only[^>]*>[^<]*confidence: 42%/);
+    expect(html.match(/sr-only/g)).toHaveLength(1);
+  });
+
   test("shows the fields, and a table's columns, in the schema's order whatever order the record has", () => {
     // Postgres returns a jsonb object's keys in its own order.
     const stored: StoredDocument = {

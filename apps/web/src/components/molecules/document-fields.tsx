@@ -113,17 +113,18 @@ export function DocumentFields({ document }: { document: StoredDocument }) {
       {ordered(document.data, schemas[document.type]).map(
         ([field, value, schema]) => {
           const doubtful = document.review.includes(field);
+          const confidence = `WorkBot's confidence: ${Math.round((document.confidence[field] ?? 0) * 100)}%`;
           return (
             <Fragment key={field}>
               <dt className="flex items-start gap-2 font-medium text-muted-foreground">
                 {label(field)}
                 {doubtful && (
-                  <Badge
-                    variant="outline"
-                    title={`WorkBot's confidence: ${Math.round((document.confidence[field] ?? 0) * 100)}%`}
-                  >
-                    Check
-                  </Badge>
+                  <>
+                    <Badge variant="outline" title={confidence}>
+                      Check
+                    </Badge>
+                    <span className="sr-only">{confidence}</span>
+                  </>
                 )}
               </dt>
               <dd className="break-words">{show(value, schema)}</dd>

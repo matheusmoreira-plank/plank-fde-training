@@ -46,8 +46,9 @@ The 5 teams that receive its requests and own its documents (`TEAMS` in
 - **Customers see only what is meant for them.** The public chat reads
   `faq` and `policies` and nothing else.
 - **A person decides.** A document field below 0.7 confidence waits for a
-  reviewer, who gets a reminder after 24 hours; after 3 days unanswered, the
-  document expires
+  reviewer, who gets a reminder at the next 09:00 UTC run after 24 hours
+  ([`src/inngest/reminders.ts`](../../apps/web/src/inngest/reminders.ts)); after
+  3 days unanswered, the document expires
   ([`src/inngest/document-approval.ts`](../../apps/web/src/inngest/document-approval.ts)).
   A drafted reply gets at most 2 revisions, then goes to a person.
 - **Nothing commits the company.** WorkBot doesn't approve a refund, a trip or

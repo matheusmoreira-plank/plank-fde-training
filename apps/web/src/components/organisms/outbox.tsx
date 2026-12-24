@@ -38,13 +38,17 @@ export function Outbox({
                 To {recipientLabel(notification.recipient)} ·{" "}
                 <FiledAt createdAt={notification.createdAt} /> UTC
               </p>
-              <p className="text-sm break-words">
+              <p
+                id={`outbox-${notification.id}`}
+                className="text-sm break-words"
+              >
                 {notification.message}
                 {notification.link && (
                   <>
                     {" "}
                     <Link
                       href={notification.link}
+                      aria-describedby={`outbox-${notification.id}`}
                       className="underline underline-offset-4"
                     >
                       Open

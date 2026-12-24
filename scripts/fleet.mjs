@@ -19,6 +19,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
+  closeSync,
   existsSync,
   mkdirSync,
   openSync,
@@ -106,6 +107,7 @@ const REVIEW_TOOLS = [
  * @property {string} [approvedHead] the head an approving review saw, until it merges
  * @property {string} [pendingFix] a fix's brief, kept while its session hasn't started
  * @property {string} [fixSessionId]
+ * @property {number} [bodyCheckedPr] the pull request whose "Generated with" line was checked
  * @property {number} [reviews]
  * @property {number} [fixes]
  * @property {number} [fixPid]
@@ -143,19 +145,27 @@ function save(state) {
  *
  * @param {string} command
  * @param {string[]} args
- * @param {{ cwd?: string, input?: string, env?: NodeJS.ProcessEnv, timeout?: number }} [options]
+ * @param {{ cwd?: string, input?: string, env?: NodeJS.ProcessEnv, timeout?: number, stdinFile?: string }} [options]
  * @returns {string}
  */
 function run(command, args, options = {}) {
-  return execFileSync(command, args, {
-    cwd: options.cwd ?? ROOT,
-    input: options.input,
-    env: options.env,
-    timeout: options.timeout,
-    encoding: "utf8",
-    stdio: ["pipe", "pipe", "pipe"],
-    maxBuffer: 64 * 1024 * 1024,
-  });
+  const stdin =
+    options.stdinFile === undefined
+      ? undefined
+      : openSync(options.stdinFile, "r");
+  try {
+    return execFileSync(command, args, {
+      cwd: options.cwd ?? ROOT,
+      input: options.input,
+      env: options.env,
+      timeout: options.timeout,
+      encoding: "utf8",
+      stdio: [stdin ?? "pipe", "pipe", "pipe"],
+      maxBuffer: 64 * 1024 * 1024,
+    });
+  } finally {
+    if (stdin !== undefined) closeSync(stdin);
+  }
 }
 
 /**
@@ -491,7 +501,9 @@ function startCloud(state, id, task) {
       "--model",
       MODEL,
     ],
-    { env: agentEnv(), timeout: 180_000, input: "" },
+    // script needs a file for its input: from a pipe it fails with
+    // "tcgetattr/ioctl: Operation not supported on socket".
+    { env: agentEnv(), timeout: 180_000, stdinFile: "/dev/null" },
   );
   const url = /https:\/\/claude\.ai\/code\/session_[A-Za-z0-9]+/.exec(
     output,
@@ -588,6 +600,37 @@ function openPullRequest(state, entry) {
   entry.pr = Number(url.split("/").at(-1));
 }
 
+// Claude Code's own line, which this repository's pull requests leave out.
+// Only the footer that ends the body, so a body that mentions or quotes it
+// elsewhere, as in a code example, stays as it is.
+const GENERATED_LINE =
+  /(?:^|\r?\n)[ \t]*🤖 Generated with \[Claude Code\]\(https:\/\/claude\.com\/claude-code\)\s*$/;
+
+/**
+ * Removes Claude Code's "Generated with" line from an agent's pull request,
+ * once per pull request.
+ *
+ * @param {number} pr
+ * @param {TaskState} entry
+ */
+function cleanBody(pr, entry) {
+  try {
+    const { body } = /** @type {{ body: string }} */ (
+      ghJson(["pr", "view", String(pr), "--json", "body"])
+    );
+    if (GENERATED_LINE.test(body)) {
+      run("gh", ["pr", "edit", String(pr), "--body-file", "-"], {
+        input: body.replace(GENERATED_LINE, "").trimEnd() + "\n",
+      });
+    }
+    entry.bodyCheckedPr = pr;
+  } catch (error) {
+    console.log(
+      `#${pr}: its body couldn't be checked: ${error instanceof Error ? error.message : error}`,
+    );
+  }
+}
+
 /**
  * Brings each task's state up to date with its process and GitHub.
  *
@@ -602,6 +645,9 @@ function refresh(state) {
     const pr = prs.get(branch);
     if (pr !== undefined) {
       entry.pr = pr.number;
+      // Per pull request, as a branch can get a new one.
+      if (pr.state === "OPEN" && entry.bodyCheckedPr !== pr.number)
+        cleanBody(pr.number, entry);
       // A reverted task stays reverted, though its pull request is merged.
       if (pr.mergedAt !== null && !entry.reverted)
         entry.mergedAt ??= pr.mergedAt;
@@ -924,15 +970,23 @@ function checkBranch(state) {
   const logFile = path.join(LOGS, `check-${Date.now()}.log`);
   let passed = true;
   let output = "";
-  try {
-    output += run("pnpm", ["check"], { timeout: 1_200_000 });
-  } catch (error) {
-    passed = false;
-    output +=
-      String(
-        /** @type {{ stdout?: string, stderr?: string }} */ (error).stdout ??
-          "",
-      ) + String(/** @type {{ stderr?: string }} */ (error).stderr ?? "");
+  // A check can fail under the load of the agents' own test runs, as PGlite
+  // tests time out at 40 s and more, so a failure is run once more before
+  // it counts against the batch.
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      output += run("pnpm", ["check"], { timeout: 1_200_000 });
+      passed = true;
+      break;
+    } catch (error) {
+      passed = false;
+      output += `\n== pnpm check failed (attempt ${attempt} of 2)\n`;
+      output +=
+        String(
+          /** @type {{ stdout?: string, stderr?: string }} */ (error).stdout ??
+            "",
+        ) + String(/** @type {{ stderr?: string }} */ (error).stderr ?? "");
+    }
   }
   /** @type {number | undefined} */
   let score;
@@ -1105,11 +1159,17 @@ async function merge(state, batch) {
     state.pendingBatch.push(id);
     save(state);
     try {
-      const message =
-        /** @type {{ commits: Array<{ messageHeadline: string, messageBody: string }> }} */ (
-          ghJson(["pr", "view", pr, "--json", "commits"])
-        );
-      const last = message.commits.at(-1);
+      // The approved head's whole message, from git: GitHub's headline cuts
+      // a subject at about 72 characters and moves the rest into the body.
+      run("git", ["fetch", "-q", "origin", branchOf(entry.issue)]);
+      const [subject, ...body] = run("git", [
+        "log",
+        "-1",
+        "--format=%B",
+        /** @type {string} */ (entry.approvedHead),
+      ])
+        .trim()
+        .split("\n");
       run("gh", [
         "pr",
         "merge",
@@ -1119,9 +1179,9 @@ async function merge(state, batch) {
         "--match-head-commit",
         /** @type {string} */ (entry.approvedHead),
         "--subject",
-        last?.messageHeadline ?? entry.title,
+        subject || entry.title,
         "--body",
-        last?.messageBody ?? `Closes #${entry.issue}`,
+        body.join("\n").trim() || `Closes #${entry.issue}`,
       ]);
       console.log(`merged #${pr} (${entry.title})`);
     } catch (error) {

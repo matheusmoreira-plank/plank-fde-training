@@ -17,7 +17,7 @@ export function FormField({ id, label, errors, children }: FormFieldProps) {
       <Label htmlFor={id}>{label}</Label>
       {children}
       {errors?.length ? (
-        <p id={`${id}-error`} className="text-sm text-destructive">
+        <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
           {errors.join(" ")}
         </p>
       ) : null}

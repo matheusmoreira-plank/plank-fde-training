@@ -251,17 +251,28 @@ function parsePlan(
       };
 }
 
-// The top result of each search, read in parallel. When a page fails to
-// load, its snippet stands in; a search that fails is left out.
+// The top result of each search, read in parallel, once per URL: when two
+// searches lead to the same page, the first query keeps it. When a page
+// fails to load, its snippet stands in; a search that fails is left out.
 async function readWeb(
   queries: string[],
   search: (query: string) => Promise<SearchResult[]>,
   read: (url: string) => Promise<Page>,
 ): Promise<Omit<Source, "number">[]> {
-  const found = await Promise.all(
+  const tops = await Promise.all(
     queries.map(async (query) => {
       const [top] = await search(query).catch(() => []);
-      if (!top) return undefined;
+      return top;
+    }),
+  );
+  const seen = new Set<string>();
+  const unique = tops.filter((top) => {
+    if (!top || seen.has(top.url)) return false;
+    seen.add(top.url);
+    return true;
+  });
+  const found = await Promise.all(
+    unique.map(async (top) => {
       try {
         const page = await read(top.url);
         return {

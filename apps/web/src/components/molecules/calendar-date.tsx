@@ -6,5 +6,8 @@ const formatter = new Intl.DateTimeFormat("en-GB", {
 });
 
 export function CalendarDate({ date }: { date: string }) {
-  return <time dateTime={date}>{formatter.format(new Date(date))}</time>;
+  const parsed = new Date(date);
+  // A string that isn't a date has no machine-readable form, so it shows as is.
+  if (Number.isNaN(parsed.getTime())) return <>{date}</>;
+  return <time dateTime={date}>{formatter.format(parsed)}</time>;
 }

@@ -6,8 +6,10 @@ import { CodeBlock } from "@/components/molecules/code-block";
 
 // Defined once, so a streamed update keeps the code blocks already rendered,
 // with their scroll position and copy state, instead of creating new ones. A
-// wide table scrolls on its own rather than widening the page.
+// wide table scrolls on its own rather than widening the page. A # heading
+// becomes an h2, as the page already has its h1.
 const components: Components = {
+  h1: ({ children }) => <h2>{children}</h2>,
   pre: ({ children, className }) => (
     <CodeBlock className={className}>{children}</CodeBlock>
   ),

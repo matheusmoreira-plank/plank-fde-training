@@ -42,14 +42,27 @@ function fail(message: string): never {
   process.exit(1);
 }
 
-const { values: flags } = parseArgs({
-  options: {
-    prompt: { type: "string" },
-    runs: { type: "string", default: "2" },
-    only: { type: "string" },
-    judge: { type: "string" },
-  },
-});
+const USAGE =
+  "Usage: pnpm eval [--prompt name@version] [--runs n] [--only kind] [--judge id]";
+
+function readFlags() {
+  try {
+    return parseArgs({
+      options: {
+        prompt: { type: "string" },
+        runs: { type: "string", default: "2" },
+        only: { type: "string" },
+        judge: { type: "string" },
+      },
+    }).values;
+  } catch (error) {
+    return fail(
+      `${error instanceof Error ? error.message : String(error)}\n${USAGE}`,
+    );
+  }
+}
+
+const flags = readFlags();
 
 const runs = Number(flags.runs);
 if (!Number.isInteger(runs) || runs < 1 || runs > 10) {
@@ -60,14 +73,21 @@ if (only !== undefined && !GOLDEN_KINDS.some((kind) => kind === only)) {
   fail(`--only is ${GOLDEN_KINDS.join(", ")}, not "${only}".`);
 }
 
+// --prompt is checked here, before the database is opened.
+const promptFlag = flags.prompt;
+const promptAt = promptFlag?.lastIndexOf("@") ?? -1;
+if (
+  promptFlag !== undefined &&
+  (promptAt < 1 || !/^\d+$/.test(promptFlag.slice(promptAt + 1)))
+) {
+  fail("--prompt is a name and a version, such as workbot/system@2.");
+}
+
 // The version to score: the one --prompt names, or the live one.
 async function promptUnderTest() {
   await seedPrompt(SYSTEM_PROMPT_NAME, SYSTEM_PROMPT);
-  const flag = flags.prompt;
-  const at = flag?.lastIndexOf("@") ?? -1;
-  if (flag !== undefined && at < 1) {
-    fail("--prompt is a name and a version, such as workbot/system@2.");
-  }
+  const flag = promptFlag;
+  const at = promptAt;
   const name = flag === undefined ? SYSTEM_PROMPT_NAME : flag.slice(0, at);
   const all = await versions(name);
   if (all.length === 0) fail(`There is no prompt named ${name}.`);

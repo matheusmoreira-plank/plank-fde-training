@@ -189,7 +189,13 @@ export async function investigate(
       text: z.string().min(1).max(500),
       source: z.string().min(1).max(300),
     }),
-    async run(finding) {
+    async run(input) {
+      const finding = { text: input.text.trim(), source: input.source.trim() };
+      const saved = findings.findIndex(
+        (known) =>
+          known.text === finding.text && known.source === finding.source,
+      );
+      if (saved !== -1) return `Already saved as finding ${saved + 1}.`;
       findings.push(finding);
       return `Saved finding ${findings.length}.`;
     },

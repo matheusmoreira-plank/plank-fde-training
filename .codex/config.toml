@@ -26,7 +26,9 @@ extends = ":workspace"
 "**/.env.test" = "deny"
 
 # The 5 servers in .mcp.json. The local ones read their keys from the app's env
-# file themselves, so no secret is written here.
+# file themselves, so no secret is written here. Their paths are relative to the
+# repository's root, and Codex resolves a relative cwd from this .codex/ folder,
+# so cwd = ".." starts them there whatever folder Codex starts in.
 [mcp_servers.linear]
 url = "https://mcp.linear.app/mcp"
 
@@ -38,6 +40,7 @@ url = "https://mcp.figma.com/mcp"
 
 [mcp_servers.database]
 command = "node"
+cwd = ".."
 args = [
   "--env-file-if-exists=apps/web/.env.local",
   "--import",
@@ -47,6 +50,7 @@ args = [
 
 [mcp_servers.posthog]
 command = "node"
+cwd = ".."
 args = [
   "--env-file-if-exists=apps/web/.env.local",
   "--import",

@@ -10,11 +10,16 @@ import { formatDollars, formatMs, type TraceSummary } from "@/lib/trace-model";
 // cost, the prompt tokens read from the cache, and the latency.
 export function TraceTotals({ totals }: { totals: TraceSummary["totals"] }) {
   const rate = totals.calls === 0 ? 0 : (totals.errors / totals.calls) * 100;
+  // A rate that would round to 0.0% still reads as a failure, not as none.
+  const shown =
+    rate > 0 && rate < 0.05
+      ? "<0.1"
+      : rate.toFixed(rate > 0 && rate < 10 ? 1 : 0);
   const cards = [
     { label: "Calls", value: totals.calls.toLocaleString("en-US") },
     {
       label: "Failed",
-      value: `${totals.errors.toLocaleString("en-US")} (${rate.toFixed(rate > 0 && rate < 10 ? 1 : 0)}%)`,
+      value: `${totals.errors.toLocaleString("en-US")} (${shown}%)`,
     },
     { label: "Spend", value: formatDollars(totals.dollars) },
     { label: "Cached tokens", value: totals.cached.toLocaleString("en-US") },

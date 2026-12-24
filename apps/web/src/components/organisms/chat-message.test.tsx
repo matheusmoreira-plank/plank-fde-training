@@ -19,6 +19,20 @@ test("shows a person's message as a bubble of plain text", () => {
   expect(html).not.toContain("<strong>");
 });
 
+test("a person's message starts with who is speaking, for a screen reader", () => {
+  const html = renderToStaticMarkup(
+    <ChatMessage
+      message={{
+        id: "m1",
+        role: "user",
+        parts: [{ type: "text", text: "Hello" }],
+      }}
+    />,
+  );
+
+  expect(html).toMatch(/class="sr-only"[^>]*>You/);
+});
+
 test("shows a reply's parts in order: tool calls as panels, text as Markdown", () => {
   const message: UIMessage = {
     id: "m2",
@@ -48,6 +62,7 @@ test("shows a reply's parts in order: tool calls as panels, text as Markdown", (
   expect(html).toContain("<table>");
   expect(html).toContain('<code class="hljs language-ts">');
   expect(html).toContain('aria-label="Copy code"');
+  expect(html).toMatch(/class="sr-only"[^>]*>WorkBot:/);
 });
 
 test("a call without a result runs while the reply streams, and is interrupted after", () => {

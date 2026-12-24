@@ -97,7 +97,7 @@ export function toolCallLabel({
     case "approval-requested":
       return `Waiting for approval to run ${name}`;
     case "output-available":
-      if (name === "calculator" && subject) {
+      if (name === "calculator" && subject && output !== undefined) {
         return `${verbs.done} ${subject} = ${text(output)}`;
       }
       return `${verbs.done}${subject ? ` ${subject}` : ""}`;
@@ -140,7 +140,7 @@ export function ToolCall(props: ToolCallProps) {
           <>
             <p className="text-xs font-medium text-muted-foreground">Result</p>
             <pre className="max-h-64 overflow-auto rounded-md bg-background p-2 font-mono text-xs whitespace-pre-wrap">
-              {text(output)}
+              {output === undefined ? "No result" : text(output)}
             </pre>
           </>
         )}

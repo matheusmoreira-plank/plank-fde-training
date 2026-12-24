@@ -26,7 +26,9 @@ export function allow(
 ): Allowed {
   const rate = limit / per;
   const bucket = buckets.get(key) ?? { tokens: limit, at: now };
-  const tokens = Math.min(limit, bucket.tokens + (now - bucket.at) * rate);
+  // A clock stepped back gives no negative time, which would take tokens away.
+  const elapsed = Math.max(0, now - bucket.at);
+  const tokens = Math.min(limit, bucket.tokens + elapsed * rate);
   buckets.delete(key);
   if (tokens < 1) {
     buckets.set(key, { tokens, at: now });

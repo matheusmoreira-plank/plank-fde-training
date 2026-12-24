@@ -70,6 +70,21 @@ describe("/api/requests", () => {
     });
   });
 
+  test.each(["[]", "null", '"Refund"', "42"])(
+    "POST with JSON that is not an object (%s) answers 400 with errors.body",
+    async (json) => {
+      const response = await post(json);
+
+      expect(response.status).toBe(400);
+      const body = errorResponse.parse(await response.json());
+      expect(body.error).toBe("Invalid request");
+      expect(body.errors.body).toBeDefined();
+      expect(listRequestsResponse.parse(await (await GET()).json())).toEqual({
+        requests: [],
+      });
+    },
+  );
+
   test("POST with a body that is not JSON answers 400", async () => {
     const response = await post("title=Refund");
 

@@ -373,6 +373,27 @@ describe("summarize and askRecording", () => {
     expect(prompt).toContain("0:00.5 The same pattern.");
   });
 
+  test("sorts the spans, and clamps their times to the recording", async () => {
+    const model = new MockLanguageModelV4({
+      doGenerate: [
+        reply({
+          spans: [
+            { from: 10, to: 20, text: "B" },
+            { from: 0, to: 10, text: "A" },
+            { from: 12, to: 11, text: "C" },
+            { from: -3, to: 2, text: "D" },
+          ],
+        }),
+      ],
+    });
+
+    const timeline = await summarize(scenes, model, { seconds: 15 });
+
+    expect(timeline).toBe(
+      "0:00-0:10: A\n0:00-0:02: D\n0:10-0:15: B\n0:12-0:12: C",
+    );
+  });
+
   test("gives the timeline room for a span per scene", async () => {
     const many = Array.from({ length: 90 }, (_, index) => ({
       at: index * 2,

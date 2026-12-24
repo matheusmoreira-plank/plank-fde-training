@@ -20,6 +20,7 @@ export function ChatMessage({
     return (
       <div className="flex justify-end">
         <p className="max-w-[85%] rounded-2xl bg-primary px-4 py-2 whitespace-pre-wrap text-primary-foreground">
+          <span className="sr-only">You: </span>
           {text}
         </p>
       </div>
@@ -28,6 +29,7 @@ export function ChatMessage({
 
   return (
     <div className="grid grid-cols-1 gap-3">
+      <span className="sr-only">WorkBot: </span>
       {message.parts.map((part, index) => {
         if (part.type === "text") {
           return (
