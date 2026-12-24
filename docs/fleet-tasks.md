@@ -44,7 +44,7 @@ web.test.ts: `expect(() => checkUrl("http://localhost./")).toThrow(/private netw
 
 ### Goal
 
-In `apps/web/src/lib/inbox.ts`: every other query in this module checks `isItemId` (38-40) first. expireUnanswered (261-273) and fileRequest (288-319) send any string to the uuid column, so Postgres throws a syntax error.
+In `apps/web/src/lib/inbox.ts`: most other queries in this module that take an inbox id checks `isItemId` (38-40) first. expireUnanswered (261-273) and fileRequest (288-319) send any string to the uuid column, so Postgres throws a syntax error.
 
 ### Acceptance criteria
 
@@ -120,7 +120,7 @@ Survey note: apps/web/src/lib/memory.ts, with memory.test.ts
 
 ### Test
 
-memory.test.ts: `extractor([A, A, B, C])` gives `toEqual(["A", "B", "C"])`. Today it gives [A, A, B].
+`memory.test.ts`: with an extractor whose output is 4 `{ kind, text }` facts, A, A, B and C, `expect((await extractMemories(extractor([A, A, B, C]), exchange, [])).map((m) => m.text)).toEqual(["A", "B", "C"])`. Today it gives A, A, B.
 
 ## F-05 Catch nested quantifiers hidden behind an extra group in grep
 
@@ -181,7 +181,7 @@ rate-limit.test.ts: one `allow` at 1_000_000, then `allow("v", LIMIT, 1_000_000 
 
 ### Goal
 
-In `apps/web/src/lib/trace-model.ts`: formatMs (81-84) checks `ms < 1000` before rounding, so 999.6 prints "1000 ms". formatDollars, formatMs and tenantLabel (75-91) have no tests, and /admin/traces shows all 3.
+In `apps/web/src/lib/trace-model.ts`: formatMs (81-84) checks `ms < 1000` before rounding, so 999.6 prints "1000 ms". formatDollars, formatMs and tenantLabel (75-91) have no direct unit tests, and /admin/traces shows all 3.
 
 ### Acceptance criteria
 
@@ -339,7 +339,7 @@ Survey note: apps/web/src/lib/video.ts, with video.test.ts
 
 ### Test
 
-video.test.ts, spans `[{from:10,to:20},{from:0,to:10}]` with `seconds: 15` should print `0:00-0:10` then `0:10-0:15`. Today they are unsorted and the last ends at `0:20`.
+`video.test.ts`: spans `[{ from: 10, to: 20, text: "B" }, { from: 0, to: 10, text: "A" }]` with `seconds: 15` print `0:00-0:10` before `0:10-0:15`. Today they print unsorted, and the last ends at `0:20`.
 
 ## F-13 Refuse a golden set with repeated case ids
 
@@ -376,8 +376,7 @@ In `apps/web/src/lib/voice.ts`: fit (55-61) cuts only at ". " or "? ". A line of
 
 ### Acceptance criteria
 
-- [ ] "!
-- [ ] " counts as a sentence end.
+- [ ] `! ` counts as a sentence end.
 - [ ] A sentence ending exactly at MAX_LINE is kept whole.
 - [ ] Lines of 300 characters or fewer are unchanged.
 
@@ -450,7 +449,7 @@ Survey note: apps/web/src/app/api/documents/route.ts, with route.test.ts
 
 ### Test
 
-route.test.ts, the same form body sent with an upper-cased content type: `expect(response.status).toBe(201)`. Today it is 400.
+`route.test.ts`: send the same form body with only the `multipart/form-data` part of the content type upper-cased (`Multipart/Form-Data; boundary=<the same boundary, unchanged>`), and `expect(response.status).toBe(201)`. Today it is 400.
 
 ## F-17 Say why /api/requests refuses JSON that isn't an object
 
@@ -513,7 +512,7 @@ Survey note: apps/web/src/lib/explainer.ts, with explainer.test.ts
 
 ### Goal
 
-In `apps/web/src/lib/investigate.ts`: save_finding's run (192-195) pushes every call. A second save of the same text and source duplicates it in `findings`, in each specialist's "Known so far" (255), and in the report. The prompts ask the models to skip repeats, but the code never checks.
+In `apps/web/src/lib/investigate.ts`: save_finding's run (192-195) pushes every call. A second save of the same text and source duplicates it in `findings`, in each specialist's "Known so far" (255), and in the fallback report when the run stops early. The prompts ask the models to skip repeats, but the code never checks.
 
 ### Acceptance criteria
 
@@ -697,7 +696,7 @@ Survey note: apps/web/cli/explain.ts, new apps/web/cli/explain.test.ts
 
 ### Test
 
-spawn `cli/explain.ts --help` with `ANTHROPIC_BASE_URL=http://127.0.0.1:9` and a 20 s timeout, so today's run can't reach the API. Expect exit 0 and the usage line.
+`apps/web/cli/explain.test.ts`: export the CLI's entry as a function of its arguments, mock `explain` from `@/lib/explainer` with `vi.mock`, call it with `["--help"]`, and assert it returns exit code 0, prints `Usage: pnpm explain`, and `expect(explain).not.toHaveBeenCalled()`. No process or network is started. Today `--help` reaches `explain`.
 
 ## F-26 Refuse arguments in knowledge:index, and test its offline run
 
@@ -807,7 +806,7 @@ Survey note: apps/site/README.md
 
 ### Test
 
-"Open http://localhost:3000" must match `next dev --port 3001` (apps/site/package.json line 6).
+A test or a read of the README: it contains `pnpm dev:site`, `http://localhost:3001`, `src/app/page.tsx` and `pnpm --filter workbot-site check`, and contains neither `localhost:3000` nor an `npm`, `yarn` or `bun` command. Today it has `http://localhost:3000` and all 3.
 
 ## F-30 Correct the analyst and single-call rows in architecture.md
 
@@ -817,8 +816,8 @@ In `docs/architecture.md`: line 66 omits `write_report`, the tool that ends the 
 
 ### Acceptance criteria
 
-- [ ] Row 66 names write_report and both limits.
-- [ ] Row 72 says video calls once per 8 frames, the scraper once per page, and the judge up to twice.
+- [ ] The analyst row names `write_report`, the request page's 270 s and the analyst's own 300 s.
+- [ ] The model-call row says video makes one description call per 8 frames, one timeline call and one more per question, the scraper one call per page, and the judge up to 2.
 
 ### Constraints
 
@@ -834,7 +833,7 @@ Survey note: docs/architecture.md
 
 ### Test
 
-match video.ts 195, scrape.ts 145 and eval.ts 112.
+A read of `docs/architecture.md`: the analyst row contains `write_report`, `270 s` and `300 s`, and the model-call row states the counts above, matching `apps/web/src/lib/video.ts` (the batches, `summarize`, `askRecording`), `scrape.ts` and `eval.ts`.
 
 ## F-31 Stop Brief C claiming the scraper respects robots.txt
 
@@ -861,7 +860,7 @@ Survey note: docs/design/brief-c.md
 
 ### Test
 
-"robots.txt respected" must match `grep -ril robots apps/web/src/lib --exclude='*.test.ts'`, which finds nothing.
+A read of `docs/design/brief-c.md`: the company-pages row contains `robots.txt checking is new work`, and the document no longer contains `robots.txt respected`.
 
 ## F-32 List every terminal program and table in the product note
 
@@ -888,7 +887,7 @@ Survey note: brain/product/workbot.md
 
 ### Test
 
-line 21 must match package.json's scripts. Line 22 must match `tableNames` in apps/web/src/mcp/database.ts.
+A read of `brain/product/workbot.md`: the terminal row names exactly `chat`, `explain`, `knowledge:index`, `compare:retrieval`, `scrape`, `browse`, `video`, `extract`, `extract:eval` and `eval`, and the MCP row says the database server reads all 11 tables, read-only (`tableNames` in `apps/web/src/mcp/database.ts`).
 
 ## F-33 Link the reviewer reminder to the file that sends it
 
@@ -914,7 +913,7 @@ Survey note: brain/customers/fieldstone-supply.md
 
 ### Test
 
-it must match reminders.ts lines 20 and 34.
+A read of `brain/customers/fieldstone-supply.md`: the reviewer paragraph links `../../apps/web/src/inngest/reminders.ts` and says "at the next 09:00 UTC run after 24 hours".
 
 ## F-34 Name the browser agent's own loop in D8
 
@@ -941,7 +940,7 @@ Survey note: brain/architecture/decisions.md
 
 ### Test
 
-"agents run on the loop" must match `grep -l runAgent apps/web/src/lib`, which finds only agent.ts and investigate.ts.
+A read of D8 in `brain/architecture/decisions.md`: it names `apps/web/src/lib/browser-agent.ts`, its loop of one call per screenshot and its step limit, and 3 agent runtimes, and keeps the decision's number and status. `rg -l runAgent apps/web/src/lib -g '!*.test.ts'` finds only `agent.ts` and `investigate.ts`.
 
 ## F-35 Check that links in the brain and docs resolve
 
@@ -954,6 +953,8 @@ In `scripts/doc-links.test.ts`: brain/README.md (31-32, 38-39) relies on each co
 - [ ] Every relative `](target)` in brain/**/\*.md and docs/**/*.md resolves from its file, with the anchor stripped.
 - [ ] `http` and `#` links are skipped.
 - [ ] It runs under `pnpm test scripts`.
+
+- [ ] Links inside inline code and fenced code blocks are examples, not links, and are skipped.
 
 ### Constraints
 
@@ -969,13 +970,13 @@ Survey note: new scripts/doc-links.test.ts
 
 ### Test
 
-this passes today, since every link resolves now. It fails once a link in brain/style/code.md points at a missing path.
+`scripts/doc-links.test.ts`: collect every relative link outside code in `brain/**/*.md` and `docs/**/*.md`, and `expect(brokenLinks).toEqual([])`. It passes today, and fails once a link in `brain/style/code.md` points at a missing path. `docs/fleet-tasks.md` quotes `](target)` inside code, which must be skipped.
 
 ## F-36 Stop CalendarDate throwing on a date it can't parse
 
 ### Goal
 
-In `apps/web/src/components/molecules/calendar-date.tsx`: line 9 formats `new Date(date)` with no check. A bad string throws RangeError ("Invalid time value") and takes down the policies table and the policy article. No test exists.
+In `apps/web/src/components/molecules/calendar-date.tsx`: line 9 formats `new Date(date)` with no check. A bad string throws RangeError ("Invalid time value") and takes down the policies table and the policy article. No direct test covers an invalid date.
 
 ### Acceptance criteria
 
@@ -1003,7 +1004,7 @@ calendar-date.test.tsx, `expect(() => renderToStaticMarkup(<CalendarDate date="s
 
 ### Goal
 
-In `apps/web/src/components/molecules/filed-at.tsx`: line 11 formats `new Date(createdAt)` with no check. One invalid value throws RangeError inside every table, the outbox and the detail pages. No test exists.
+In `apps/web/src/components/molecules/filed-at.tsx`: line 11 formats `new Date(createdAt)` with no check. One invalid value throws RangeError inside every table, the outbox and the detail pages. No direct test covers an invalid timestamp.
 
 ### Acceptance criteria
 
@@ -1036,7 +1037,7 @@ In `apps/web/src/components/molecules/markdown.tsx`: the `components` map (lines
 
 - [ ] `# Title` renders as `<h2>`.
 - [ ] `## Approval` still renders `<h2>`, so the policy-article test stays green.
-- [ ] Raw `<script>` is still dropped.
+- [ ] Raw `<script>` is escaped as text and produces no executable `<script>` element.
 
 ### Constraints
 
@@ -1197,7 +1198,7 @@ policies-table.test.tsx, `expect(renderToStaticMarkup(<PoliciesTable policies={[
 
 ### Goal
 
-In `apps/web/src/components/organisms/outbox.tsx`: every message's link is just "Open" (lines 46-51). A screen reader's list of links reads "Open, Open", which fails WCAG 2.4.4 (link purpose).
+In `apps/web/src/components/organisms/outbox.tsx`: every message's link is just "Open" (lines 46-51). A screen reader's list of links reads "Open, Open", which makes the links hard to tell apart outside their paragraphs.
 
 ### Acceptance criteria
 
@@ -1387,4 +1388,4 @@ The follow-up is listed in pull request #104's Checks section. `scripts/agent-co
 
 ### Test
 
-`scripts/codex-config.test.ts`: for each server in `mcp_servers` with a `command`, `expect(path.resolve(ROOT, ".codex", server.cwd)).toBe(ROOT)`. Today it fails, as neither local server has a `cwd`.
+`scripts/codex-config.test.ts`: with `const ROOT = path.resolve(fileURLToPath(new URL("..", import.meta.url)))`, for each server in `mcp_servers` with a `command`, `expect(path.resolve(ROOT, ".codex", server.cwd)).toBe(ROOT)`. Today it fails, as neither local server has a `cwd`.
