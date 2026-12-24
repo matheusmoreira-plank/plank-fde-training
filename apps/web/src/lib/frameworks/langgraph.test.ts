@@ -125,6 +125,27 @@ describe("the LangGraph research agent", () => {
     expect(result.dollars).toBeGreaterThan(0);
   });
 
+  test("refuses to continue a thread on another question", async () => {
+    const { model } = scriptedModel();
+    const checkpointer = new MemorySaver();
+    const options = {
+      model,
+      checkpointer,
+      tools,
+      topic: "refunds",
+      question: "Who can approve a customer refund?",
+      threadId: "thread-3",
+    };
+    await expect(runLangGraph(options)).rejects.toThrow("killed");
+    await expect(
+      runLangGraph({
+        ...options,
+        topic: "chargebacks",
+        question: "What do we do about a chargeback?",
+      }),
+    ).rejects.toThrow("Thread thread-3 holds a run on another question");
+  });
+
   test("stops researching at the step limit and still writes", async () => {
     let call = 0;
     const model = new MockLanguageModelV4({

@@ -329,6 +329,14 @@ export async function runLangGraph({
   const started = Date.now();
   const saved = await graph.getState(runConfig);
   const resumed = saved.next.length > 0;
+  // A thread continues only the question it was started on, so a report is
+  // never saved under another topic.
+  const savedQuestion = (saved.values as Partial<State>).question;
+  if (resumed && savedQuestion !== question) {
+    throw new Error(
+      `Thread ${threadId} holds a run on another question ("${savedQuestion}"). Resume it with its own --topic, or start ${topic} on a new --thread.`,
+    );
+  }
   const state = (await graph.invoke(
     resumed ? null : { question },
     runConfig,
