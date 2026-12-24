@@ -24,6 +24,8 @@ import {
 // a command added to one must be added to the others. These tests read the
 // files and change nothing.
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
+// OpenCode's instructions that aren't a folder's AGENTS.md.
+const EXTRA_INSTRUCTIONS = ["brain/README.md"];
 
 function read(file: string): string {
   return readFileSync(path.join(ROOT, file), "utf8");
@@ -107,31 +109,41 @@ describe("MCP servers", () => {
 });
 
 describe("instruction files", () => {
-  const nested = nestedFolders(repositoryFiles(), "AGENTS.md").map(
-    (folder) => `${folder}/AGENTS.md`,
-  );
+  const files = repositoryFiles();
+  const agentFolders = nestedFolders(files, "AGENTS.md");
+  const claudeFolders = nestedFolders(files, "CLAUDE.md");
   const instructions = recordAt(
     readJsonc("opencode.jsonc"),
     "opencode.jsonc",
   ).instructions;
 
   it("include the nested AGENTS.md files", () => {
-    expect(nested.length).toBeGreaterThan(0);
+    expect(agentFolders.length).toBeGreaterThan(0);
   });
 
-  it("are all listed in opencode.jsonc", () => {
-    expect(Array.isArray(instructions)).toBe(true);
-    for (const file of nested) {
-      expect(instructions, `${file} is not in instructions`).toContain(file);
-    }
+  it("pair each nested AGENTS.md with a CLAUDE.md, and each CLAUDE.md with an AGENTS.md", () => {
+    expect(claudeFolders).toEqual(agentFolders);
   });
 
-  it("each have a CLAUDE.md beside them that reads @AGENTS.md", () => {
-    for (const file of nested) {
-      const claude = path.join(path.dirname(file), "CLAUDE.md");
+  it("have each nested CLAUDE.md read @AGENTS.md", () => {
+    for (const folder of claudeFolders) {
+      const claude = `${folder}/CLAUDE.md`;
       expect(read(claude).trim(), `${claude} must read @AGENTS.md`).toBe(
         "@AGENTS.md",
       );
+    }
+  });
+
+  it("are exactly the nested AGENTS.md files in opencode.jsonc, beside its extras", () => {
+    expect(Array.isArray(instructions)).toBe(true);
+    const listed = (instructions as unknown[]).filter(
+      (entry) => !EXTRA_INSTRUCTIONS.includes(String(entry)),
+    );
+    expect([...listed].sort()).toEqual(
+      agentFolders.map((folder) => `${folder}/AGENTS.md`),
+    );
+    for (const extra of EXTRA_INSTRUCTIONS) {
+      expect(files, `${extra} is listed but missing`).toContain(extra);
     }
   });
 });
