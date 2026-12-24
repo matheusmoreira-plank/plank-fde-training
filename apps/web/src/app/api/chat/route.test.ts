@@ -1,6 +1,7 @@
-import { describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { query } from "@/lib/db";
 import { addVersion, seedPrompt, setShares } from "@/lib/prompts";
+import { resetRateLimits } from "@/lib/rate-limit";
 import { maxDuration, POST } from "./route";
 import { errorResponse } from "./types";
 
@@ -69,6 +70,11 @@ const hello = {
   parts: [{ type: "text", text: "Hello" }],
 };
 
+// Every request here is anonymous, so they share one bucket.
+beforeEach(() => {
+  resetRateLimits();
+});
+
 describe("/api/chat", () => {
   test("POST streams the reply as a UI message stream", async () => {
     const response = await post(
@@ -122,6 +128,25 @@ describe("/api/chat", () => {
     expect(await query("select prompt from traces")).toEqual([
       { prompt: "workbot/system@2" },
     ]);
+  });
+
+  test("POST answers a 21st message in a row with 429, saying when to try again", async () => {
+    const body = JSON.stringify({ id: "conversation-1", messages: [hello] });
+    for (let index = 0; index < 20; index++) {
+      const response = await post(body);
+      expect(response.status).toBe(200);
+      await response.text();
+    }
+
+    const response = await post(body);
+
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("15");
+    expect(errorResponse.parse(await response.json())).toEqual({
+      error:
+        "That's more messages than WorkBot answers at once: up to 20 in a row, then one every 15 seconds. Try again in 15 seconds.",
+      errors: {},
+    });
   });
 
   test("POST answers 400 to a body that isn't JSON", async () => {

@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { chatPrompt, streamChat } from "@/lib/chat";
+import { CHAT_RATE_LIMIT, chatPrompt, streamChat } from "@/lib/chat";
+import { allow } from "@/lib/rate-limit";
 import { TENANTS } from "@/lib/trace-model";
 import { withTrace } from "@/lib/tracing";
 import { visitorId } from "@/lib/visitor";
@@ -12,9 +13,15 @@ import { chatBody, errorResponse } from "./types";
 // would cut the limit rather than raise it.
 export const maxDuration = 300;
 
-function error(status: number, message: string, errors = {}) {
+function error(
+  status: number,
+  message: string,
+  errors = {},
+  headers?: HeadersInit,
+) {
   return Response.json(errorResponse.parse({ error: message, errors }), {
     status,
+    headers,
   });
 }
 
@@ -42,6 +49,18 @@ export async function POST(request: Request) {
   // visitor gets the same one, and the traces name it.
   const visitor = await visitorId();
   const tenant = visitor ?? TENANTS.anonymous;
+  // Each visitor's messages are limited, and those without the cookie share
+  // one bucket.
+  const allowed = allow(`chat:${tenant}`, CHAT_RATE_LIMIT);
+  if (!allowed.ok) {
+    const seconds = Math.ceil(allowed.retryAfterMs / 1000);
+    return error(
+      429,
+      `That's more messages than WorkBot answers at once: up to ${CHAT_RATE_LIMIT.limit} in a row, then one every ${CHAT_RATE_LIMIT.per / CHAT_RATE_LIMIT.limit / 1000} seconds. Try again in ${seconds} seconds.`,
+      {},
+      { "Retry-After": String(seconds) },
+    );
+  }
   const prompt = await chatPrompt(tenant);
   const result = await withTrace(
     { tenant, name: "chat", prompt: prompt.label },
