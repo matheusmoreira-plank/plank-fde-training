@@ -2,6 +2,7 @@ import {
   Annotation,
   type BaseCheckpointSaver,
   END,
+  type LangGraphRunnableConfig,
   MemorySaver,
   START,
   StateGraph,
@@ -173,7 +174,10 @@ export function researchGraph({
   // Once: a short plan, folded into the question. It ends with a user
   // message, as a conversation that ends on the assistant's turn reads as a
   // prefill, which Haiku 5.5 refuses.
-  async function plan(state: State): Promise<Partial<State>> {
+  async function plan(
+    state: State,
+    signal?: AbortSignal,
+  ): Promise<Partial<State>> {
     const result = await generateText({
       model,
       instructions: RESEARCH_INSTRUCTIONS,
@@ -185,6 +189,7 @@ export function researchGraph({
       ],
       maxOutputTokens: 400,
       maxRetries: MAX_RETRIES,
+      abortSignal: signal,
     });
     return {
       messages: [
@@ -200,7 +205,10 @@ export function researchGraph({
 
   // A turn with the research tools bound: the model reads and saves, and
   // asks for the tools to run.
-  async function research(state: State): Promise<Partial<State>> {
+  async function research(
+    state: State,
+    signal?: AbortSignal,
+  ): Promise<Partial<State>> {
     const tools = toolsFor(notebookOf(state)).filter((entry) =>
       RESEARCH_TOOLS.includes(entry.name),
     );
@@ -211,6 +219,7 @@ export function researchGraph({
       tools: sdkTools(tools),
       maxOutputTokens: MAX_OUTPUT_TOKENS,
       maxRetries: MAX_RETRIES,
+      abortSignal: signal,
     });
     return {
       // The assistant's message with its tool calls; the tools node answers
@@ -250,7 +259,10 @@ export function researchGraph({
   // call. A report write_report refuses goes back to the model with the
   // tool's error while the step limit allows another call, and at the limit
   // the run ends without one; each try is counted and priced either way.
-  async function write(state: State): Promise<Partial<State>> {
+  async function write(
+    state: State,
+    signal?: AbortSignal,
+  ): Promise<Partial<State>> {
     if (state.findings.length === 0) return { done: true };
     const notebook = notebookOf(state);
     const writeReport = toolsFor(notebook).filter(
@@ -268,6 +280,7 @@ export function researchGraph({
       toolChoice: { type: "tool", toolName: "write_report" },
       maxOutputTokens: MAX_OUTPUT_TOKENS,
       maxRetries: MAX_RETRIES,
+      abortSignal: signal,
     });
     // Every call is answered, as the API refuses a call without a result:
     // the first that write_report takes writes the report, and any after it
@@ -330,12 +343,16 @@ export function researchGraph({
     return state.done ? END : "write";
   }
 
-  // A node's update, with the time it took.
+  // A node's update, with the time it took. A node's model call stops with
+  // the run, when its signal aborts.
   const timed =
-    (node: (state: State) => Promise<Partial<State>>) =>
-    async (state: State): Promise<Partial<State>> => {
+    (node: (state: State, signal?: AbortSignal) => Promise<Partial<State>>) =>
+    async (
+      state: State,
+      runConfig: LangGraphRunnableConfig,
+    ): Promise<Partial<State>> => {
       const started = Date.now();
-      const update = await node(state);
+      const update = await node(state, runConfig.signal);
       return { ...update, ms: Date.now() - started };
     };
 
@@ -353,8 +370,10 @@ export function researchGraph({
 }
 
 // Holds a thread for one run, so 2 runs never advance it at once, and
-// gives back the release, or throws while another run holds it.
-export type Hold = (threadId: string) => Promise<() => Promise<void>>;
+// gives back its release and a signal that aborts if the hold is lost, or
+// throws while another run holds it.
+export type Held = { release: () => Promise<void>; lost: AbortSignal };
+export type Hold = (threadId: string) => Promise<Held>;
 
 function alreadyRunning(threadId: string): Error {
   return new Error(
@@ -367,22 +386,31 @@ const running = new Set<string>();
 export const holdInProcess: Hold = async (threadId) => {
   if (running.has(threadId)) throw alreadyRunning(threadId);
   running.add(threadId);
-  return async () => {
-    running.delete(threadId);
+  return {
+    release: async () => {
+      running.delete(threadId);
+    },
+    lost: new AbortController().signal,
   };
 };
+
+// How often a held lock's connection runs a statement.
+const KEEP_ALIVE_MS = 10_000;
 
 // A lock across processes: a transaction's advisory lock, on a connection
 // of its own, kept open until the release. A pooler in transaction mode,
 // such as Neon's, keeps one session for a transaction, where it wouldn't
 // for a session's lock, and a killed process's transaction ends, lock and
-// all, with its connection. Without wait, it gives back undefined while
-// another process holds the key.
+// all, with its connection. The connection runs a statement every 10
+// seconds, so a server's idle_in_transaction_session_timeout doesn't end
+// the transaction mid-run, and a connection that fails aborts lost.
+// Without wait, it gives back undefined while another process holds the
+// key.
 async function lockOn(
   pool: pg.Pool,
   key: string,
   { wait }: { wait: boolean },
-): Promise<(() => Promise<void>) | undefined> {
+): Promise<Held | undefined> {
   const client = await pool.connect();
   try {
     await client.query("begin");
@@ -407,14 +435,32 @@ async function lockOn(
     client.release(true);
     throw error;
   }
-  return async () => {
-    try {
-      await client.query("rollback");
-      client.release();
-    } catch (error) {
-      client.release(true);
-      throw error;
-    }
+  const lost = new AbortController();
+  const onError = (error: Error) =>
+    lost.abort(new Error(`The lock ${key} was lost: ${error.message}`));
+  client.on("error", onError);
+  const keepAlive = setInterval(() => {
+    client.query("select 1").catch(onError);
+  }, KEEP_ALIVE_MS);
+  keepAlive.unref();
+  return {
+    lost: lost.signal,
+    // A connection that failed took its transaction and lock with it, so
+    // the release never fails: it closes the connection instead.
+    release: async () => {
+      clearInterval(keepAlive);
+      client.off("error", onError);
+      if (lost.signal.aborted) {
+        client.release(true);
+        return;
+      }
+      try {
+        await client.query("rollback");
+        client.release();
+      } catch {
+        client.release(true);
+      }
+    },
   };
 }
 
@@ -435,20 +481,20 @@ export async function openCheckpointer(
     const saver = new PostgresSaver(pool, undefined, { schema: "langgraph" });
     // One process at a time runs the checkpointer's migrations, which
     // would otherwise both insert the same version on a new database.
-    const unlock = await lockOn(pool, "langgraph:setup", { wait: true });
+    const setupLock = await lockOn(pool, "langgraph:setup", { wait: true });
     try {
       await saver.setup();
     } finally {
-      await unlock?.();
+      await setupLock?.release();
     }
     // A thread is held for its run, so 2 processes never run it at once,
     // under keys of their own, so no thread's name is setup's key.
     const hold: Hold = async (threadId) => {
-      const release = await lockOn(pool, `langgraph:thread:${threadId}`, {
+      const held = await lockOn(pool, `langgraph:thread:${threadId}`, {
         wait: false,
       });
-      if (release === undefined) throw alreadyRunning(threadId);
-      return release;
+      if (held === undefined) throw alreadyRunning(threadId);
+      return held;
     };
     return {
       checkpointer: saver,
@@ -485,22 +531,19 @@ export async function runLangGraph({
   hold = holdInProcess,
   ...options
 }: RunOptions): Promise<ResearchResult & { thread: ThreadStart }> {
-  const release = await hold(options.threadId);
+  const { release, lost } = await hold(options.threadId);
   try {
-    return await runThread(options);
+    // A run whose hold is lost stops, so it never runs beside another.
+    return await runThread(options, lost);
   } finally {
     await release();
   }
 }
 
-async function runThread({
-  topic,
-  question,
-  threadId,
-  ...options
-}: Omit<RunOptions, "hold">): Promise<
-  ResearchResult & { thread: ThreadStart }
-> {
+async function runThread(
+  { topic, question, threadId, ...options }: Omit<RunOptions, "hold">,
+  signal: AbortSignal,
+): Promise<ResearchResult & { thread: ThreadStart }> {
   const graph = researchGraph(options);
   const runConfig = {
     configurable: { thread_id: threadId },
@@ -511,6 +554,7 @@ async function runThread({
     // loses a node that finished: by default LangGraph saves it while the
     // next node runs.
     durability: "sync" as const,
+    signal,
   };
   const saved = (await graph.getState(runConfig)).values as Partial<State>;
   // A thread continues only the question it was started on, so a report is

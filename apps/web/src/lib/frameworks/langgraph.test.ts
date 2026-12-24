@@ -366,6 +366,42 @@ describe("the LangGraph research agent", () => {
     expect((await runLangGraph(options)).thread).toBe("finished");
   });
 
+  test("stops a run whose hold on its thread is lost", async () => {
+    const lost = new AbortController();
+    const model = new MockLanguageModelV4({
+      modelId: "claude-haiku-5-5",
+      doGenerate: async () => {
+        // The lock's connection fails during the first research turn.
+        if (model.doGenerateCalls.length === 2) {
+          lost.abort(new Error("The lock was lost."));
+        }
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return step("", ["web_search", { query: "refund" }]);
+      },
+    });
+    const checkpointer = new MemorySaver();
+    await expect(
+      runLangGraph({
+        model,
+        checkpointer,
+        tools,
+        topic: "refunds",
+        question: "Who can approve a customer refund?",
+        threadId: "thread-12",
+        hold: async () => ({ release: async () => {}, lost: lost.signal }),
+      }),
+    ).rejects.toThrow("The lock was lost.");
+    // The model call in flight was stopped, and no call came after it.
+    expect(model.doGenerateCalls).toHaveLength(2);
+    expect(model.doGenerateCalls[1].abortSignal?.aborted).toBe(true);
+    // The thread stopped before the research turn's checkpoint.
+    const graph = researchGraph({ model, checkpointer, tools });
+    const saved = await graph.getState({
+      configurable: { thread_id: "thread-12" },
+    });
+    expect(saved.next).toEqual(["research"]);
+  });
+
   test("refuses to continue a thread on another question", async () => {
     const { model } = scriptedModel();
     const checkpointer = new MemorySaver();
