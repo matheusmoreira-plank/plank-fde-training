@@ -80,7 +80,8 @@ export function formatDollars(dollars: number): string {
 // A latency in ms or seconds, or a dash when it wasn't timed.
 export function formatMs(ms: number | null): string {
   if (ms === null) return "—";
-  return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
+  const whole = Math.round(ms);
+  return whole < 1000 ? `${whole} ms` : `${(ms / 1000).toFixed(1)} s`;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
