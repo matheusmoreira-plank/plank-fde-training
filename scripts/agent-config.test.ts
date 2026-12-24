@@ -220,27 +220,33 @@ describe("skills", () => {
   });
 });
 
+// The committed files in a folder that are still on disk. A file the sync
+// just wrote or removed may not be staged yet: the tests that compare the
+// generated files with their sources cover those.
+function committed(folder: string): string[] {
+  return execFileSync("git", ["ls-files", "-z", "--", folder], {
+    cwd: ROOT,
+    encoding: "utf8",
+  })
+    .split("\0")
+    .filter((file) => file !== "" && existsSync(path.join(ROOT, file)));
+}
+
 // Committed files in .opencode/ that the sync didn't write, such as a skill in
 // .opencode/skills/ or a hand-written command, would reach OpenCode alone.
 describe("OpenCode's own folder", () => {
-  it("holds only what scripts/sync-commands.mjs writes", () => {
-    const tracked = execFileSync("git", ["ls-files", "-z", "--", ".opencode"], {
-      cwd: ROOT,
-      encoding: "utf8",
-    })
-      .split("\0")
-      .filter((file) => file !== "")
-      .sort();
-    expect(tracked).toEqual(
-      [
-        ...generatedFiles(COMMANDS_DIR).map(
-          (file) => `.opencode/commands/${file}`,
-        ),
-        ...generatedFiles(OPENCODE_AGENTS_DIR).map(
-          (file) => `.opencode/agents/${file}`,
-        ),
-      ].sort(),
-    );
+  it("commits only what scripts/sync-commands.mjs writes", () => {
+    const generated = new Set([
+      ...generatedFiles(COMMANDS_DIR).map(
+        (file) => `.opencode/commands/${file}`,
+      ),
+      ...generatedFiles(OPENCODE_AGENTS_DIR).map(
+        (file) => `.opencode/agents/${file}`,
+      ),
+    ]);
+    expect(
+      committed(".opencode").filter((file) => !generated.has(file)),
+    ).toEqual([]);
   });
 });
 
@@ -434,20 +440,14 @@ describe("Codex's agents", () => {
   // .codex/ also holds a person's local files, which git doesn't track; what
   // is committed there is the config and the generated agents.
   it("are, with config.toml, all that .codex/ commits", () => {
-    const tracked = execFileSync("git", ["ls-files", "-z", "--", ".codex"], {
-      cwd: ROOT,
-      encoding: "utf8",
-    })
-      .split("\0")
-      .filter((file) => file !== "")
-      .sort();
-    expect(tracked).toEqual(
-      [
-        ".codex/config.toml",
-        ...generatedFiles(CODEX_AGENTS_DIR).map(
-          (file) => `.codex/agents/${file}`,
-        ),
-      ].sort(),
+    const allowed = new Set([
+      ".codex/config.toml",
+      ...generatedFiles(CODEX_AGENTS_DIR).map(
+        (file) => `.codex/agents/${file}`,
+      ),
+    ]);
+    expect(committed(".codex").filter((file) => !allowed.has(file))).toEqual(
+      [],
     );
   });
 });
