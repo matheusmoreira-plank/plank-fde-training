@@ -193,15 +193,23 @@ describe("skills", () => {
     },
   );
 
-  // Each CLI also finds skills in other folders: Claude Code in a nested
-  // .claude/skills, Codex in any .agents/skills from where it starts, and
-  // OpenCode in .opencode/skills. A skill in one of those would reach some
-  // CLIs alone, so the only skill folder is the root's .claude/skills.
-  it("live only in the root's .claude/skills", () => {
+  // Each CLI also finds skills, commands and agents in other folders: Claude
+  // Code in .claude/commands and a nested .claude/skills, Codex in any
+  // .agents/skills from where it starts, and OpenCode in .opencode/skills. One
+  // there would reach some CLIs alone, so the repository's are only in the
+  // shared sources and the folders the sync writes, which other tests check.
+  it("live only in the shared folders", () => {
+    const shared = [
+      ".claude/skills/",
+      ".claude/agents/",
+      ".opencode/commands/",
+      ".opencode/agents/",
+    ];
     const elsewhere = repositoryFiles().filter(
       (file) =>
-        /(^|\/)\.(agents|claude|opencode)\/skills?\//.test(file) &&
-        !file.startsWith(".claude/skills/"),
+        /(^|\/)\.(agents|claude|opencode)\/(skills?|commands?|agents?)\//.test(
+          file,
+        ) && !shared.some((folder) => file.startsWith(folder)),
     );
     expect(elsewhere).toEqual([]);
   });
