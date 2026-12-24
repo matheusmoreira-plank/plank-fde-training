@@ -23,6 +23,7 @@
     "extract": "pnpm --silent --filter web extract",
     "extract:eval": "pnpm --silent --filter web extract:eval",
     "eval": "pnpm --silent --filter web eval",
+    "frameworks": "pnpm --silent --filter web frameworks",
     "inngest": "pnpm --filter web inngest",
     "sync:commands": "node scripts/sync-commands.mjs",
     "fleet": "node scripts/fleet.mjs"

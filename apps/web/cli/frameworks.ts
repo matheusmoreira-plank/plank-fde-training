@@ -1,0 +1,167 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+import { chatModel } from "../src/lib/chat";
+import { closeDatabase } from "../src/lib/db";
+import {
+  openCheckpointer,
+  runLangGraph,
+} from "../src/lib/frameworks/langgraph";
+import {
+  FRAMEWORKS,
+  type Framework,
+  readTopics,
+  RESEARCH_MODEL,
+  type ResearchResult,
+  type Topic,
+} from "../src/lib/frameworks/researcher";
+import { TENANTS } from "../src/lib/trace-model";
+import { withTrace } from "../src/lib/tracing";
+
+// `pnpm frameworks [--only name] [--topic id] [--thread id]`: runs the
+// research agent on each framework (src/lib/frameworks/) and each topic in
+// content/eval/topics.json, prints a row per run and the totals per
+// framework, and keeps each report in .data/frameworks/. --thread names a
+// LangGraph thread, so a run killed midway continues from its last
+// checkpoint when it is started again with the same --topic and --thread.
+
+const USAGE =
+  "Usage: pnpm frameworks [--only langgraph] [--topic id] [--thread id]";
+
+// The frameworks wired up so far.
+const RUNNERS: Partial<Record<Framework, true>> = { langgraph: true };
+
+function fail(message: string): never {
+  console.error(`Error: ${message}`);
+  process.exit(1);
+}
+
+function readFlags() {
+  try {
+    return parseArgs({
+      options: {
+        only: { type: "string" },
+        topic: { type: "string" },
+        thread: { type: "string" },
+        help: { type: "boolean", short: "h" },
+      },
+    }).values;
+  } catch (error) {
+    return fail(
+      `${error instanceof Error ? error.message : String(error)}\n${USAGE}`,
+    );
+  }
+}
+
+const flags = readFlags();
+if (flags.help) {
+  console.log(USAGE);
+  process.exit(0);
+}
+
+async function main() {
+  const topics = await readTopics();
+  const chosen = flags.topic
+    ? topics.filter((topic) => topic.id === flags.topic)
+    : topics;
+  if (chosen.length === 0) {
+    fail(
+      `There is no topic "${flags.topic}". The topics are ${topics.map((topic) => topic.id).join(", ")}.`,
+    );
+  }
+  const frameworks = flags.only
+    ? [flags.only]
+    : FRAMEWORKS.filter((name) => RUNNERS[name]);
+  for (const name of frameworks) {
+    if (!(FRAMEWORKS as readonly string[]).includes(name)) {
+      fail(`--only is ${FRAMEWORKS.join(", ")}, not "${name}".`);
+    }
+    if (!RUNNERS[name as Framework]) fail(`${name} isn't wired up yet.`);
+  }
+  if (flags.thread && chosen.length > 1) {
+    fail("--thread names one run, so it needs --topic.");
+  }
+
+  const model = chatModel({ provider: "anthropic", model: RESEARCH_MODEL });
+  const { checkpointer, close } = await openCheckpointer();
+  const results: ResearchResult[] = [];
+  try {
+    console.log(
+      "| Framework | Topic | Seconds | Tool calls | Tokens in | Tokens out | Dollars | Findings | Report |",
+    );
+    console.log("| --- | --- | --- | --- | --- | --- | --- | --- | --- |");
+    for (const framework of frameworks as Framework[]) {
+      for (const topic of chosen) {
+        const result = await withTrace(
+          { tenant: TENANTS.terminal, name: `frameworks/${framework}` },
+          () => run(framework, topic),
+        );
+        results.push(result);
+        console.log(row(result));
+        await keep(result);
+      }
+    }
+  } finally {
+    await close();
+  }
+  console.log("");
+  for (const framework of new Set(results.map((result) => result.framework))) {
+    const own = results.filter((result) => result.framework === framework);
+    const total = (pick: (result: ResearchResult) => number) =>
+      own.reduce((sum, result) => sum + pick(result), 0);
+    console.log(
+      `${framework}: ${own.length} runs, ${(total((r) => r.ms) / 1000).toFixed(0)} s, ${total((r) => r.toolCalls)} tool calls, ${total((r) => r.usage.inputTokens)} tokens in, ${total((r) => r.usage.outputTokens)} out, $${total((r) => r.dollars).toFixed(4)}, ${total((r) => r.findings.length)} findings, ${own.filter((r) => r.report).length} reports.`,
+    );
+  }
+
+  async function run(
+    framework: Framework,
+    topic: Topic,
+  ): Promise<ResearchResult> {
+    switch (framework) {
+      case "langgraph": {
+        const threadId = flags.thread ?? `${topic.id}-${Date.now()}`;
+        const result = await runLangGraph({
+          model,
+          checkpointer,
+          topic: topic.id,
+          question: topic.question,
+          threadId,
+        });
+        if (result.resumed) {
+          console.log(
+            `(${topic.id}: thread ${threadId} continued from its last checkpoint)`,
+          );
+        }
+        return result;
+      }
+      default:
+        return fail(`${framework} isn't wired up yet.`);
+    }
+  }
+}
+
+function row(result: ResearchResult): string {
+  return `| ${result.framework} | ${result.topic} | ${(result.ms / 1000).toFixed(1)} | ${result.toolCalls} | ${result.usage.inputTokens} | ${result.usage.outputTokens} | ${result.dollars.toFixed(4)} | ${result.findings.length} | ${result.report ? "yes" : "no"} |`;
+}
+
+// The report and its findings, for reading after the run.
+async function keep(result: ResearchResult): Promise<void> {
+  const folder = join(import.meta.dirname, "..", ".data", "frameworks");
+  await mkdir(folder, { recursive: true });
+  const findings = result.findings
+    .map(
+      (finding, index) => `${index + 1}. ${finding.text} [${finding.source}]`,
+    )
+    .join("\n");
+  await writeFile(
+    join(folder, `${result.framework}-${result.topic}.md`),
+    `# ${result.framework}: ${result.topic}\n\n${result.report ?? "(no report)"}\n\n## Findings\n\n${findings || "(none)"}\n`,
+  );
+}
+
+main()
+  .catch((error) =>
+    fail(error instanceof Error ? error.message : String(error)),
+  )
+  .finally(() => closeDatabase());

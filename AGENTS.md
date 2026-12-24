@@ -76,6 +76,13 @@ Run from the repo root (pnpm workspace, pnpm only):
   are traced under `eval`. Without `--prompt`, it scores the live version.
   Run it before giving a version traffic, and compare its mean with the live
   version's. On the chat model it costs about $0.45 for 2 runs
+- `pnpm frameworks [--only name] [--topic id] [--thread id]`: run the Day 11
+  research agent on an agent framework (`src/lib/frameworks/`) for each of the
+  5 topics in `apps/web/content/eval/topics.json` (`apps/web/cli/frameworks.ts`),
+  on Haiku 5.5, printing a row per run (seconds, tool calls, tokens, dollars,
+  findings) and keeping each report in `apps/web/.data/frameworks/`. On
+  LangGraph.js, a run killed midway continues from its last checkpoint when
+  started again with the same `--topic` and `--thread`
 - `pnpm lint`: ESLint, zero warnings; also enforces the atomic layers and
   the config module, then lints `scripts/`
 - `pnpm format`: format everything with Prettier
@@ -183,7 +190,9 @@ assistant answers from.
   existing piece before writing a new one. Use `<Button asChild>` around
   `next/link`.
 - **One database module.** `src/lib/db.ts` is the only module that opens the
-  database. Call `query(text, params)` with `$1` to `$n`, never with values
+  database, but for LangGraph.js's checkpointer
+  (`src/lib/frameworks/langgraph.ts`), which opens its own `pg` pool and keeps
+  its tables in a `langgraph` schema. Call `query(text, params)` with `$1` to `$n`, never with values
   in the SQL, and parse every row through its Zod schema. Write a jsonb value
   as JSON text cast with `$n::text::jsonb`: postgres.js encodes a parameter
   it sees as jsonb itself, so `$n::jsonb` stores the text as one JSON string,
