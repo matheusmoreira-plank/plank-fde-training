@@ -143,7 +143,7 @@ function save(state) {
  *
  * @param {string} command
  * @param {string[]} args
- * @param {{ cwd?: string, input?: string, env?: NodeJS.ProcessEnv, timeout?: number }} [options]
+ * @param {{ cwd?: string, input?: string, env?: NodeJS.ProcessEnv, timeout?: number, stdinFile?: string }} [options]
  * @returns {string}
  */
 function run(command, args, options = {}) {
@@ -153,7 +153,13 @@ function run(command, args, options = {}) {
     env: options.env,
     timeout: options.timeout,
     encoding: "utf8",
-    stdio: ["pipe", "pipe", "pipe"],
+    stdio: [
+      options.stdinFile === undefined
+        ? "pipe"
+        : openSync(options.stdinFile, "r"),
+      "pipe",
+      "pipe",
+    ],
     maxBuffer: 64 * 1024 * 1024,
   });
 }
@@ -491,7 +497,9 @@ function startCloud(state, id, task) {
       "--model",
       MODEL,
     ],
-    { env: agentEnv(), timeout: 180_000, input: "" },
+    // script needs a file for its input: from a pipe it fails with
+    // "tcgetattr/ioctl: Operation not supported on socket".
+    { env: agentEnv(), timeout: 180_000, stdinFile: "/dev/null" },
   );
   const url = /https:\/\/claude\.ai\/code\/session_[A-Za-z0-9]+/.exec(
     output,
