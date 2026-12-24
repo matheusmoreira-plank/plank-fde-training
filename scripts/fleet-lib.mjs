@@ -131,6 +131,7 @@ export function brief({ task, issue, branch, base, lane, sessionId }) {
     ...FIELDS.map((field) => `## ${field}\n\n${task.fields[field]}`),
     `## Steps\n\n${steps.map((step, index) => `${index + 1}. ${step}`).join("\n")}`,
     "If the brief is wrong about the code, don't guess: stop, and say what you found in the pull request body, or in your last message.",
+    'Don\'t add a "Generated with Claude Code" line to the pull request.',
   ].join("\n\n");
 }
 

@@ -106,6 +106,7 @@ const REVIEW_TOOLS = [
  * @property {string} [approvedHead] the head an approving review saw, until it merges
  * @property {string} [pendingFix] a fix's brief, kept while its session hasn't started
  * @property {string} [fixSessionId]
+ * @property {boolean} [bodyChecked] whether Claude Code's "Generated with" line was taken out
  * @property {number} [reviews]
  * @property {number} [fixes]
  * @property {number} [fixPid]
@@ -596,6 +597,34 @@ function openPullRequest(state, entry) {
   entry.pr = Number(url.split("/").at(-1));
 }
 
+// Claude Code's own line, which this repository's pull requests leave out.
+const GENERATED_LINE = /^.*Generated with \[Claude Code\].*$\n?/m;
+
+/**
+ * Removes Claude Code's "Generated with" line from an agent's pull request,
+ * once per pull request.
+ *
+ * @param {number} pr
+ * @param {TaskState} entry
+ */
+function cleanBody(pr, entry) {
+  try {
+    const { body } = /** @type {{ body: string }} */ (
+      ghJson(["pr", "view", String(pr), "--json", "body"])
+    );
+    if (GENERATED_LINE.test(body)) {
+      run("gh", ["pr", "edit", String(pr), "--body-file", "-"], {
+        input: body.replace(GENERATED_LINE, "").trimEnd() + "\n",
+      });
+    }
+    entry.bodyChecked = true;
+  } catch (error) {
+    console.log(
+      `#${pr}: its body couldn't be checked: ${error instanceof Error ? error.message : error}`,
+    );
+  }
+}
+
 /**
  * Brings each task's state up to date with its process and GitHub.
  *
@@ -610,6 +639,8 @@ function refresh(state) {
     const pr = prs.get(branch);
     if (pr !== undefined) {
       entry.pr = pr.number;
+      if (pr.state === "OPEN" && !entry.bodyChecked)
+        cleanBody(pr.number, entry);
       // A reverted task stays reverted, though its pull request is merged.
       if (pr.mergedAt !== null && !entry.reverted)
         entry.mergedAt ??= pr.mergedAt;
