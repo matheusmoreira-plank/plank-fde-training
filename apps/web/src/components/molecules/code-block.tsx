@@ -5,9 +5,25 @@ import { Check, Copy } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import { Button } from "@/components/atoms/button";
 
+// Writes text to the clipboard and says whether it landed. The clipboard is
+// missing in an insecure context and rejects when access is refused; both
+// resolve false instead of throwing.
+export async function copyText(
+  text: string,
+  clipboard: Pick<Clipboard, "writeText"> | undefined,
+): Promise<boolean> {
+  if (!clipboard) return false;
+  try {
+    await clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // A code block from Markdown, with a button that copies its code. It copies
 // the block's textContent, so the copy holds the code, not the highlighting
-// markup around it.
+// markup around it. A status region announces the result to screen readers.
 export function CodeBlock({
   children,
   className,
@@ -17,11 +33,19 @@ export function CodeBlock({
 }) {
   const pre = useRef<HTMLPreElement>(null);
   const [copied, setCopied] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   async function copy() {
-    await navigator.clipboard.writeText(pre.current?.textContent ?? "");
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    const ok = await copyText(
+      pre.current?.textContent ?? "",
+      navigator.clipboard,
+    );
+    setCopied(ok);
+    setFailed(!ok);
+    setTimeout(() => {
+      setCopied(false);
+      setFailed(false);
+    }, 2000);
   }
 
   return (
@@ -39,6 +63,9 @@ export function CodeBlock({
       >
         {copied ? <Check /> : <Copy />}
       </Button>
+      <span role="status" className="sr-only">
+        {copied ? "Copied" : failed ? "Copy failed" : ""}
+      </span>
     </div>
   );
 }
