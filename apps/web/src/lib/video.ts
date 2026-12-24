@@ -276,7 +276,15 @@ export async function summarize(
     maxOutputTokens: summaryBudget(scenes.length),
     providerOptions: { openai: { store: false } },
   });
+  // The model's times aren't trusted: keep them inside the recording, each
+  // span ending no earlier than it starts, and the spans in order.
+  const within = (time: number) => Math.min(Math.max(time, 0), end);
   return output.spans
+    .map((span) => {
+      const from = within(span.from);
+      return { from, to: Math.max(within(span.to), from), text: span.text };
+    })
+    .sort((a, b) => a.from - b.from)
     .map((span) => `${stamp(span.from)}-${stamp(span.to)}: ${span.text.trim()}`)
     .join("\n");
 }
