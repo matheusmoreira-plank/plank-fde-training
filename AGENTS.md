@@ -309,7 +309,7 @@ apps/site/                # the public site (workbot-site): static, no data
 packages/                 # shared packages (none yet)
 brain/                    # the company brain: notes agents read by path
 scripts/                  # the repository's own tooling and its tests
-.github/                  # CI
+.github/                  # CI, the task issue form and the pull request template
 ```
 
 - **Imports point down.** A layer imports from its own layer or below
@@ -333,6 +333,15 @@ One feature per branch (`git switch -c <feature>`), small commits with
 honest messages, a PR via `gh pr create --fill` with the time from branch
 to merge recorded in its description, and merge commits
 (`gh pr merge --merge`).
+
+A task arrives as an issue from the Task form
+(`.github/ISSUE_TEMPLATE/task.yml`), whose goal and acceptance criteria are
+required; a task without checkable criteria goes back before an agent reads
+it. The pull request follows `.github/pull_request_template.md`: the brief it
+closes, the plan, one line per CLI session (the CLI, its version, the model,
+and the session's link or id, so the next person can resume it) and the
+checks. A commit an agent wrote names that CLI, its version, the model and the
+time in its body.
 
 Changes come briefed in batches, each in 2 or 3 sentences: the file, the
 behavior, and the check that proves it. Run a batch back to back (branch,
