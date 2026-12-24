@@ -444,6 +444,38 @@ describe("investigate", () => {
     );
   });
 
+  test("saves a repeated finding once, and keeps distinct ones in order", async () => {
+    const other = "Refunds over $500 need a manager.";
+    const { analyst, specialist } = models(
+      [
+        step("", "ask_knowledge_base", { question: "Refund limits?" }),
+        step("", "write_report", { report: "Done." }),
+      ],
+      [
+        step("", "save_finding", { text: limit, source }),
+        step("", "save_finding", { text: other, source }),
+        step("", "save_finding", { text: ` ${limit} `, source: ` ${source}` }),
+        answer("Done."),
+      ],
+    );
+
+    const result = await investigate(
+      QUESTION,
+      { analyst, specialist },
+      { braveKey: "" },
+    );
+
+    expect(result.findings).toHaveLength(2);
+    expect(result.findings).toEqual([
+      { text: limit, source },
+      { text: other, source },
+    ]);
+    expect(result.log.filter((e) => e.kind === "tool")[2]).toMatchObject({
+      name: "save_finding",
+      result: "Already saved as finding 1.",
+    });
+  });
+
   test("a specialist stopped by a limit says so, and its findings stay in the list", async () => {
     const { analyst, specialist } = models(
       [
