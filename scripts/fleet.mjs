@@ -101,9 +101,12 @@ const REVIEW_TOOLS = [
  * @property {string} [mergedAt]
  * @property {string} [mergeCommit]
  * @property {boolean} [reverted]
+ * @property {string} [revertedAt]
  *
  * @typedef {object} State
  * @property {string} base
+ * @property {string} [tasksFile] the task file the issues were filed from
+ * @property {string[]} [pendingBatch] merged tasks whose batch check hasn't passed
  * @property {Record<string, TaskState>} tasks by task id, such as F-01
  * @property {Array<{ at: string, prs: number[], passed: boolean, eval?: number, log: string }>} checks
  * @property {Array<{ at: string, pr: number, commit: string }>} reverts
@@ -206,11 +209,45 @@ function branchOf(issue) {
   return `fleet/${issue}`;
 }
 
-function tasksById() {
-  const tasks = new Map(
-    parseTasks(readFileSync(TASKS_FILE, "utf8")).map((task) => [task.id, task]),
+/** @param {State} state */
+function tasksById(state) {
+  const file = path.resolve(ROOT, state.tasksFile ?? TASKS_FILE);
+  return new Map(
+    parseTasks(readFileSync(file, "utf8")).map((task) => [task.id, task]),
   );
-  return tasks;
+}
+
+// The logs folder and the empty MCP config every session uses, whichever
+// lane starts first.
+function ensureFleetDir() {
+  mkdirSync(LOGS, { recursive: true });
+  writeFileSync(path.join(FLEET_DIR, "no-mcp.json"), '{"mcpServers":{}}\n');
+}
+
+/**
+ * Starts a detached claude session, and resolves once it has started, or
+ * rejects when the program can't start at all.
+ *
+ * @param {string[]} args
+ * @param {string} cwd
+ * @param {string} logFile
+ * @returns {Promise<number>} its process id
+ */
+function spawnSession(args, cwd, logFile) {
+  return new Promise((resolve, reject) => {
+    const log = openSync(logFile, "a");
+    const child = spawn("claude", args, {
+      cwd,
+      env: agentEnv(),
+      detached: true,
+      stdio: ["ignore", log, log],
+    });
+    child.once("error", reject);
+    child.once("spawn", () => {
+      child.unref();
+      resolve(/** @type {number} */ (child.pid));
+    });
+  });
 }
 
 // ---- file ---------------------------------------------------------------
@@ -238,6 +275,7 @@ function fileIssues(file) {
     "--force",
   ]);
   const state = load();
+  state.tasksFile = path.relative(ROOT, path.resolve(ROOT, file));
   // An issue filed by an earlier run carries its task's marker, so a rerun
   // files only the missing ones.
   const existing =
@@ -303,11 +341,10 @@ function fileIssues(file) {
  * @param {string} id
  * @param {import("./fleet-lib.mjs").Task} task
  */
-function startLocal(state, id, task) {
+async function startLocal(state, id, task) {
   const entry = state.tasks[id];
   const branch = branchOf(entry.issue);
   const tree = path.join(FLEET_DIR, String(entry.issue));
-  mkdirSync(LOGS, { recursive: true });
   run("git", ["fetch", "-q", "origin", state.base]);
   if (!existsSync(tree)) {
     run("git", [
@@ -325,11 +362,7 @@ function startLocal(state, id, task) {
     timeout: 600_000,
   });
   const sessionId = randomUUID();
-  const emptyMcp = path.join(FLEET_DIR, "no-mcp.json");
-  writeFileSync(emptyMcp, '{"mcpServers":{}}\n');
-  const log = openSync(path.join(LOGS, `${entry.issue}.log`), "a");
-  const child = spawn(
-    "claude",
+  const pid = await spawnSession(
     [
       "-p",
       brief({
@@ -350,21 +383,16 @@ function startLocal(state, id, task) {
       "project",
       "--strict-mcp-config",
       "--mcp-config",
-      emptyMcp,
+      path.join(FLEET_DIR, "no-mcp.json"),
       "--allowedTools",
       ...AGENT_TOOLS,
       "--disallowedTools",
       ...AGENT_DENIED,
     ],
-    { cwd: tree, env: agentEnv(), detached: true, stdio: ["ignore", log, log] },
+    tree,
+    path.join(LOGS, `${entry.issue}.log`),
   );
-  child.unref();
-  Object.assign(entry, {
-    lane: "local",
-    startedAt: now(),
-    pid: child.pid,
-    sessionId,
-  });
+  Object.assign(entry, { lane: "local", startedAt: now(), pid, sessionId });
 }
 
 /**
@@ -432,7 +460,15 @@ function pullRequests(state) {
         "number,headRefName,headRefOid,state,mergedAt,statusCheckRollup",
       ])
     );
-  return new Map(prs.map((pr) => [pr.headRefName, pr]));
+  // A branch can carry more than one pull request, such as a closed one and
+  // its successor: the open one counts first, then a merged one.
+  const rank = (/** @type {string} */ prState) =>
+    prState === "OPEN" ? 0 : prState === "MERGED" ? 1 : 2;
+  const byBranch = new Map();
+  for (const pr of [...prs].sort((a, b) => rank(b.state) - rank(a.state))) {
+    byBranch.set(pr.headRefName, pr);
+  }
+  return /** @type {Map<string, (typeof prs)[number]>} */ (byBranch);
 }
 
 /** @param {string} branch */
@@ -496,7 +532,12 @@ function refresh(state) {
     const pr = prs.get(branch);
     if (pr !== undefined) {
       entry.pr = pr.number;
-      if (pr.mergedAt !== null) entry.mergedAt ??= pr.mergedAt;
+      // A reverted task stays reverted, though its pull request is merged.
+      if (pr.mergedAt !== null && !entry.reverted)
+        entry.mergedAt ??= pr.mergedAt;
+      if (pr.state === "CLOSED") {
+        entry.needsPerson ??= `#${pr.number} was closed without merging`;
+      }
       continue;
     }
     if (entry.lane === undefined || entry.failed !== undefined) continue;
@@ -522,9 +563,9 @@ function refresh(state) {
  * @param {number} localSlots
  * @param {number} cloudSlots
  */
-function dispatch(state, localSlots, cloudSlots) {
+async function dispatch(state, localSlots, cloudSlots) {
   refresh(state);
-  const tasks = tasksById();
+  const tasks = tasksById(state);
   const active = (/** @type {"local" | "cloud"} */ lane) =>
     Object.values(state.tasks).filter(
       (entry) =>
@@ -532,8 +573,15 @@ function dispatch(state, localSlots, cloudSlots) {
         entry.pr === undefined &&
         entry.failed === undefined,
     ).length;
+  // Only a task with nothing started: no lane, no pull request (as after
+  // .fleet.json is filed again), and nothing left for a person.
   const queued = Object.entries(state.tasks).filter(
-    ([, entry]) => entry.lane === undefined && entry.failed === undefined,
+    ([, entry]) =>
+      entry.lane === undefined &&
+      entry.pr === undefined &&
+      !entry.mergedAt &&
+      !entry.failed &&
+      !entry.needsPerson,
   );
   for (const [id, entry] of queued) {
     const lane =
@@ -546,7 +594,7 @@ function dispatch(state, localSlots, cloudSlots) {
     const task = tasks.get(id);
     if (task === undefined) continue;
     try {
-      if (lane === "local") startLocal(state, id, task);
+      if (lane === "local") await startLocal(state, id, task);
       else startCloud(state, id, task);
       console.log(`${id} #${entry.issue}: started ${lane}`);
     } catch (error) {
@@ -593,15 +641,17 @@ function status(state) {
         : `${entry.lane} ${minutesSince(entry.startedAt)}m`;
     const stateText = entry.mergedAt
       ? "merged"
-      : entry.needsPerson
-        ? `needs a person: ${entry.needsPerson}`
-        : entry.failed
-          ? `failed: ${entry.failed}`
-          : pr === undefined
-            ? entry.lane === undefined
-              ? ""
-              : "working"
-            : `PR #${pr.number}, CI ${ciState(pr.statusCheckRollup)}${entry.reviews ? `, reviewed ${entry.reviews}x` : ""}`;
+      : entry.reverted
+        ? `reverted: ${entry.needsPerson ?? ""}`
+        : entry.needsPerson
+          ? `needs a person: ${entry.needsPerson}`
+          : entry.failed
+            ? `failed: ${entry.failed}`
+            : pr === undefined
+              ? entry.lane === undefined
+                ? ""
+                : "working"
+              : `PR #${pr.number}, CI ${ciState(pr.statusCheckRollup)}${entry.reviews ? `, reviewed ${entry.reviews}x` : ""}`;
     return `${id}  #${entry.issue}  ${where.padEnd(10)}  ${stateText}`;
   });
   console.log(rows.join("\n"));
@@ -639,6 +689,12 @@ function review(pr) {
       { cwd: ROOT, env: agentEnv(), stdio: ["ignore", "pipe", "pipe"] },
     );
     let out = "";
+    child.once("error", (error) =>
+      resolve({
+        text: `The review couldn't start: ${error.message}`,
+        verdict: undefined,
+      }),
+    );
     child.stdout.on("data", (chunk) => (out += chunk));
     child.on("close", () => {
       let text = out;
@@ -660,7 +716,7 @@ function review(pr) {
  * @param {TaskState} entry
  * @param {string} feedback
  */
-function startFix(state, entry, feedback) {
+async function startFix(state, entry, feedback) {
   const branch = branchOf(entry.issue);
   const tree = path.join(FLEET_DIR, String(entry.issue));
   run("git", ["fetch", "-q", "origin", branch]);
@@ -682,15 +738,13 @@ function startFix(state, entry, feedback) {
     run("git", ["reset", "-q", "--keep", `origin/${branch}`], { cwd: tree });
   }
   const sessionId = randomUUID();
-  const log = openSync(path.join(LOGS, `${entry.issue}.fix.log`), "a");
   const prompt = [
     `You are fixing pull request #${entry.pr} (issue #${entry.issue}, ${entry.title}) on branch ${branch}, which is checked out here.`,
     `Read the issue with \`gh issue view ${entry.issue}\` and the pull request with \`gh pr view ${entry.pr}\`. This is what stopped it:`,
     feedback.slice(0, 12_000),
     `Fix what it found within the issue's files, with a test for each fix, run \`pnpm lint\`, \`pnpm typecheck\`, \`pnpm test\` and \`pnpm format:check\`, then make one commit whose body ends with "Closes #${entry.issue}" and push it to ${branch} (never force). If a finding is outside the brief, or the brief is wrong, say so in your last message instead.`,
   ].join("\n\n");
-  const child = spawn(
-    "claude",
+  const pid = await spawnSession(
     [
       "-p",
       prompt,
@@ -710,11 +764,47 @@ function startFix(state, entry, feedback) {
       "--disallowedTools",
       ...AGENT_DENIED,
     ],
-    { cwd: tree, env: agentEnv(), detached: true, stdio: ["ignore", log, log] },
+    tree,
+    path.join(LOGS, `${entry.issue}.fix.log`),
   );
-  child.unref();
   entry.fixes = (entry.fixes ?? 0) + 1;
-  entry.fixPid = child.pid;
+  entry.fixPid = pid;
+}
+
+/**
+ * The failing CI job's last lines, for a fix session, which may not run gh
+ * run itself.
+ *
+ * @param {TaskState} entry
+ * @returns {string}
+ */
+function ciFeedback(entry) {
+  let log;
+  try {
+    const runs = /** @type {Array<{ databaseId: number }>} */ (
+      ghJson([
+        "run",
+        "list",
+        "--branch",
+        branchOf(entry.issue),
+        "--limit",
+        "1",
+        "--json",
+        "databaseId",
+      ])
+    );
+    const id = runs[0]?.databaseId;
+    log =
+      id === undefined
+        ? "(no CI run found)"
+        : run("gh", ["run", "view", String(id), "--log-failed"])
+            .split("\n")
+            .slice(-150)
+            .join("\n");
+  } catch (error) {
+    log = `(the log couldn't be read: ${error instanceof Error ? error.message : error})`;
+  }
+  return `CI failed on #${entry.pr}. The failing job's last lines:\n\n\`\`\`\n${log}\n\`\`\``;
 }
 
 /**
@@ -779,6 +869,8 @@ function checkBranch(state) {
 async function merge(state, batch) {
   const prs = refresh(state);
   const byPr = new Map([...prs.values()].map((pr) => [pr.number, pr]));
+  /** @type {Array<[TaskState, string]>} */
+  const fixes = [];
   const ready = Object.values(state.tasks)
     .filter((entry) => {
       if (entry.pr === undefined || entry.mergedAt || entry.needsPerson)
@@ -797,17 +889,13 @@ async function merge(state, batch) {
         entry.reviewedHead = pr.headRefOid;
         if ((entry.fixes ?? 0) >= 1)
           entry.needsPerson = `CI failed again on #${entry.pr}`;
-        else
-          startFix(
-            state,
-            entry,
-            `CI failed on #${entry.pr}. Read it with \`gh pr checks ${entry.pr}\` and \`gh run view --log-failed\`.`,
-          );
+        else fixes.push([entry, ciFeedback(entry)]);
         return false;
       }
       return ci === "passed" && pr.headRefOid !== entry.reviewedHead;
     })
     .slice(0, batch);
+  for (const [entry, feedback] of fixes) await startFix(state, entry, feedback);
   save(state);
   if (ready.length === 0) return;
 
@@ -829,8 +917,11 @@ async function merge(state, batch) {
       entry.needsPerson = `the review of #${pr} ended without a verdict`;
     else if ((entry.fixes ?? 0) >= 1)
       entry.needsPerson = `a second review requested changes on #${pr}`;
-    else startFix(state, entry, text);
+    else fixes.push([entry, text]);
   });
+  for (const [entry, feedback] of fixes.splice(0)) {
+    await startFix(state, entry, feedback);
+  }
   save(state);
 
   /** @type {TaskState[]} */
@@ -902,6 +993,7 @@ async function merge(state, batch) {
     });
     Object.assign(last, {
       reverted: true,
+      revertedAt: now(),
       mergedAt: undefined,
       needsPerson: `reverted after the batch check failed (${check.log})`,
     });
@@ -973,7 +1065,7 @@ async function loop(state, options) {
   for (let round = 1; ; round++) {
     console.log(`\n== round ${round}, ${now()}`);
     try {
-      dispatch(state, options.local, options.cloud);
+      await dispatch(state, options.local, options.cloud);
       await merge(state, options.batch);
       status(state);
     } catch (error) {
@@ -992,6 +1084,7 @@ async function loop(state, options) {
 
 const [command, ...argv] = process.argv.slice(2);
 const state = load();
+ensureFleetDir();
 const base = argv.indexOf("--base");
 if (base !== -1) state.base = argv[base + 1];
 
@@ -1000,7 +1093,7 @@ switch (command) {
     fileIssues(argv[0] ?? "docs/fleet-tasks.md");
     break;
   case "dispatch":
-    dispatch(state, flag(argv, "local", 6), flag(argv, "cloud", 12));
+    await dispatch(state, flag(argv, "local", 6), flag(argv, "cloud", 12));
     break;
   case "status":
     status(state);
