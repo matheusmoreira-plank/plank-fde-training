@@ -1,0 +1,22 @@
+[
+  {
+    "id": "refunds",
+    "question": "Who can approve a $2,000 customer refund, and how long does the money take to reach the customer?"
+  },
+  {
+    "id": "vendor-onboarding",
+    "question": "What checks does a new vendor go through before we sign a contract or pay its first invoice?"
+  },
+  {
+    "id": "supplier-invoices",
+    "question": "How are supplier invoices paid each month, and who approves a payment?"
+  },
+  {
+    "id": "chargebacks",
+    "question": "What should the support team do when a customer files a chargeback?"
+  },
+  {
+    "id": "travel-expenses",
+    "question": "How much does the company pay for a hotel on a work trip, and how do I claim the expense afterwards?"
+  }
+]
