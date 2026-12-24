@@ -16,10 +16,26 @@ if (!projectId || !personalKey) {
   process.exit(1);
 }
 
+// The app host (us.posthog.com or eu.posthog.com), not the i. host that
+// WorkBot sends events to. Every call carries the personal key, so a host
+// that isn't https, or is an ingestion host, stops the server here.
+const host = process.env.POSTHOG_API_HOST || "https://us.posthog.com";
+let hostname = "";
+let protocol = "";
+try {
+  ({ hostname, protocol } = new URL(host));
+} catch {
+  // Left empty, so the check below refuses it.
+}
+if (protocol !== "https:" || hostname.split(".").includes("i")) {
+  console.error(
+    "POSTHOG_API_HOST must be an https app host such as https://us.posthog.com, not an http host or the i. ingestion host.",
+  );
+  process.exit(1);
+}
+
 posthogServer({
-  // The app host (us.posthog.com or eu.posthog.com), not the i. host that
-  // WorkBot sends events to.
-  host: process.env.POSTHOG_API_HOST || "https://us.posthog.com",
+  host,
   projectId,
   personalKey,
 })
