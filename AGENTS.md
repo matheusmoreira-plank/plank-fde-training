@@ -116,8 +116,9 @@ there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
   statement at the end of `src/lib/schema.ts`, never by editing one.
   Components import the request model from `src/lib/request-model.ts`, a
   report's from `src/lib/report-model.ts`, a recording's from
-  `src/lib/recording-model.ts`, a document's from `src/lib/document-model.ts`
-  and the inbox's and outbox's from `src/lib/inbox-model.ts`. Postgres keeps a
+  `src/lib/recording-model.ts`, a document's from `src/lib/document-model.ts`,
+  the inbox's and outbox's from `src/lib/inbox-model.ts` and a trace's from
+  `src/lib/trace-model.ts`. Postgres keeps a
   jsonb object's keys in its own order, so a page that shows a stored record
   takes the order from its schema. `db.ts` has no transactions, so writes that
   belong together go in one statement, with data-modifying CTEs.
@@ -158,6 +159,18 @@ there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
   as prose with no logic around it. The page builder's instructions are the
   catalog's own prompt (`src/lib/catalog.ts`) followed by the rules in
   `src/lib/generate.ts`.
+- **Every model call is traced.** `chatModel()` returns a model wrapped by
+  `traced` from `src/lib/tracing.ts`, an AI SDK middleware that writes one row
+  to the `traces` table per call: the tenant it is charged to, its name, the
+  prompt version, the model, its tokens with the cached ones, its dollars from
+  the price lists, its time and its error. A route, action or workflow step
+  that calls a model wraps the call in `withTrace({ tenant, name })`: the
+  chat's visitor (or `anonymous`), `api` for the other routes, `admin` for the
+  requests' actions, `workflow` for a step, `terminal` for `pnpm chat`, whose
+  `Session` traces its provider calls itself. A call outside any `withTrace`
+  isn't recorded, so the terminal programs that read one file open no
+  database. Traces keep no prompt or reply text. `/admin/traces` sums the last
+  24 hours (`traceSummary`).
 - **Durable workflows on Inngest.** Work that must survive a restart or wait
   for a person is an Inngest function in `src/inngest/`, listed in the serve
   route (`src/app/api/inngest/route.ts`), with its events in
