@@ -43,10 +43,11 @@ function description(html: string): string {
       attribute(tag, "name") ?? attribute(tag, "property")
     )?.toLowerCase();
     if (name !== "description" && name !== "og:description") continue;
-    return decodeEntities(attribute(tag, "content") ?? "")
+    const content = decodeEntities(attribute(tag, "content") ?? "")
       .replace(/\s+/g, " ")
       .trim()
       .slice(0, 500);
+    if (content) return content;
   }
   return "";
 }

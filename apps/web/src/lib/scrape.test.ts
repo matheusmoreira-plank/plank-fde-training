@@ -194,6 +194,33 @@ describe("scrape", () => {
     );
   });
 
+  test("skips an empty description for the next one, and states none when all are empty", async () => {
+    const { model, prompts } = scripted({});
+    await scrape(BASE, Supplier, model, {
+      fetch: site({
+        [BASE]: `<html><head><title>Urpilot</title>
+        <meta name="description" content="  ">
+        <meta property="og:description" content="Shared text"></head>
+        <body></body></html>`,
+      }),
+    });
+    expect(prompts[0]).toBe(
+      "Address: https://suppliers.example/list\nTitle: Urpilot\nDescription: Shared text\n\n",
+    );
+
+    const empty = scripted({});
+    await scrape(BASE, Supplier, empty.model, {
+      fetch: site({
+        [BASE]: `<html><head><title>Urpilot</title>
+        <meta name="description" content="">
+        <meta property="og:description" content=""></head><body></body></html>`,
+      }),
+    });
+    expect(empty.prompts[0]).toBe(
+      "Address: https://suppliers.example/list\nTitle: Urpilot\n\n",
+    );
+  });
+
   test("stops at the page limit", async () => {
     const fetch = site(LISTING);
     const { model } = scripted(RECORDS);
