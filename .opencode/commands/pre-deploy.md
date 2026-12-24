@@ -46,5 +46,7 @@ Reply with only a table and a verdict, nothing else:
   They fail with `missing`, `missing file` or `check failed`, so name what
   failed, and are not verified with `not verified`, which isn't a failure.
 
-Then one line: `Verdict: PASS` when every check passes, or
-`Verdict: FAIL (<failing checks>)`.
+Then one line: `Verdict: PASS` when every check passes, `Verdict: PASS
+(environment not verified)` when the env check is not verified and every
+other check passes, or `Verdict: FAIL (<failing checks>)` when any check
+fails.
