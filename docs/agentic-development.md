@@ -11,8 +11,9 @@ Each CLI reads the same policy from its own files, listed in
 [`AGENTS.md`](../AGENTS.md)'s Agent policy: `AGENTS.md` for instructions (with
 a `CLAUDE.md` of one line, `@AGENTS.md`, for Claude Code), then
 `.claude/settings.json` and `.mcp.json`, `.codex/config.toml`, and
-`opencode.jsonc`. Edits in the repository go ahead, other commands ask, and
-no CLI reads an env file. `pnpm test scripts` fails when the 3 name different
+`opencode.jsonc`. Edits in the repository go ahead. Claude Code and OpenCode
+ask before other shell commands, and Codex runs them in a sandbox that writes
+only inside the repository. No CLI reads an env file. `pnpm test scripts` fails when the 3 name different
 servers, instruction files or skills. The course's steps were written for
 Codex 0.157 and OpenCode 1.19, and 4 things differ on Codex 0.180 and
 OpenCode 2.5:

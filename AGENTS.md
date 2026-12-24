@@ -132,8 +132,11 @@ from its own files:
 | MCP servers         | `.mcp.json`                            | `[mcp_servers]` in `.codex/config.toml`                      | `mcp.servers` in `opencode.jsonc`                                                                            |
 | Skills and commands | `.claude/skills/`                      | `.agents/skills/`, a link to `.claude/skills/`               | `.claude/skills/` by itself, `/` commands in `.opencode/commands/`, and the reviewers in `.opencode/agents/` |
 
-- **The policy.** Edits inside the repository go ahead, and other commands
-  ask first; Claude Code runs the checks and read-only git without asking.
+- **The policy.** Edits inside the repository go ahead. Claude Code and
+  OpenCode ask before a shell command, except that Claude Code runs the
+  checks and read-only git without asking. Codex runs commands in its
+  sandbox, which writes only inside the repository, and asks before anything
+  outside it (`approval_policy = "on-request"`).
   No CLI reads an env file, and no secret goes in any of these files: the
   local MCP servers read their keys from `apps/web/.env.local` themselves.
 - **Change the 3 together.** A server, an instruction file or a skill added
