@@ -134,13 +134,13 @@ describe("instruction files", () => {
     }
   });
 
-  it("are exactly the nested AGENTS.md files in opencode.jsonc, beside its extras", () => {
+  it("are exactly the nested AGENTS.md files and the extras in opencode.jsonc", () => {
     expect(Array.isArray(instructions)).toBe(true);
-    const listed = (instructions as unknown[]).filter(
-      (entry) => !EXTRA_INSTRUCTIONS.includes(String(entry)),
-    );
-    expect([...listed].sort()).toEqual(
-      agentFolders.map((folder) => `${folder}/AGENTS.md`),
+    expect([...(instructions as unknown[])].sort()).toEqual(
+      [
+        ...agentFolders.map((folder) => `${folder}/AGENTS.md`),
+        ...EXTRA_INSTRUCTIONS,
+      ].sort(),
     );
     for (const extra of EXTRA_INSTRUCTIONS) {
       expect(files, `${extra} is listed but missing`).toContain(extra);
