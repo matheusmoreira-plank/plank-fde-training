@@ -5,9 +5,11 @@ import {
   streamText,
   TypeValidationError,
 } from "ai";
+import Anthropic from "@anthropic-ai/sdk";
 import { MockLanguageModelV4 } from "ai/test";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { query } from "@/lib/db";
+import { UnansweredError } from "@/lib/providers";
 import {
   recordTrace,
   traced,
@@ -150,7 +152,7 @@ describe("traced", () => {
         output: 0,
         dollars: 0,
         ok: false,
-        error: "overloaded_error: Overloaded",
+        error: "Error",
       }),
     ]);
   });
@@ -173,7 +175,7 @@ describe("traced", () => {
         tenant: "api",
         name: "generate",
         ok: false,
-        error: "The connection dropped.",
+        error: "Error",
       }),
     ]);
   });
@@ -198,43 +200,77 @@ describe("traced", () => {
 });
 
 describe("traceError", () => {
-  test("keeps an API error's status and message", () => {
+  test("keeps an API error's status and the type its body names", () => {
     const error = new APICallError({
       message: "Overloaded",
       url: "https://api.anthropic.com/v1/messages",
       requestBodyValues: { messages: [{ role: "user", content: "secret" }] },
       statusCode: 529,
-      responseBody: '{"type":"error"}',
+      responseBody:
+        '{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}',
+      data: {
+        type: "error",
+        error: { type: "overloaded_error", message: "Overloaded" },
+      },
     });
 
-    expect(traceError(error)).toBe("529: Overloaded");
+    expect(traceError(error)).toBe("API error 529 (overloaded_error)");
   });
 
-  test("leaves out a message that can quote the reply", () => {
-    const parse = new JSONParseError({
-      text: "Rita's salary is $90,000",
-      cause: new SyntaxError("Unexpected token"),
-    });
-    const invalid = new TypeValidationError({
-      value: { reply: "Rita's salary is $90,000" },
-      cause: new Error("Expected a number"),
-    });
+  test("keeps the provider SDKs' own API errors the same way", () => {
+    const error = new Anthropic.APIError(
+      429,
+      { type: "error", error: { type: "rate_limit_error", message: "Slow" } },
+      "429 Rita asked about her salary",
+      new Headers(),
+    );
 
-    for (const error of [parse, invalid]) {
+    expect(traceError(error)).toBe("API error 429 (rate_limit_error)");
+  });
+
+  test("keeps no message, which can quote the reply, only the error's kind", () => {
+    const quoted = "Rita's salary is $90,000";
+    const errors = [
+      new JSONParseError({
+        text: quoted,
+        cause: new SyntaxError("Unexpected token"),
+      }),
+      new TypeValidationError({
+        value: { reply: quoted },
+        cause: new Error("Expected a number"),
+      }),
+      // Anthropic's SDK wraps a stream it can't parse with the text.
+      new Anthropic.AnthropicError(
+        `Could not parse message into JSON: ${quoted}`,
+      ),
+      new Error(quoted),
+    ];
+
+    for (const error of errors)
       expect(traceError(error)).not.toContain("salary");
-      expect(traceError(error)).toMatch(/^AI_\w+Error, its message left out/);
-    }
+    expect(traceError(errors[0])).toBe("AI_JSONParseError");
   });
 
-  test("names an abort, a plain error and a stream's error part", () => {
+  test("names an abort, a network failure, a declined reply and a stream's error part", () => {
     expect(traceError(new DOMException("aborted", "AbortError"))).toBe(
       "Stopped before it ended.",
     );
-    expect(traceError(new TypeError("fetch failed"))).toBe("fetch failed");
+    expect(
+      traceError(
+        new TypeError("fetch failed", {
+          cause: Object.assign(new Error("socket hang up"), {
+            code: "ECONNRESET",
+          }),
+        }),
+      ),
+    ).toBe("TypeError (ECONNRESET)");
+    expect(
+      traceError(new UnansweredError("Claude declined to answer (cyber).", [])),
+    ).toBe("Claude declined to answer (cyber).");
     expect(
       traceError({ type: "overloaded_error", message: "Overloaded" }),
-    ).toBe("overloaded_error: Overloaded");
-    expect(traceError(undefined)).toBe("The call failed without a message.");
+    ).toBe("overloaded_error");
+    expect(traceError(undefined)).toBe("The call failed without a known kind.");
   });
 
   test("keeps a stream's JSON parse failure out of the table", async () => {
@@ -287,7 +323,7 @@ describe("traceSummary", () => {
   async function seed(
     tenant: string,
     ms: number,
-    options: { prompt?: string; error?: string; hoursAgo?: number } = {},
+    options: { prompt?: string; error?: unknown; hoursAgo?: number } = {},
   ) {
     await recordTrace({
       tenant,
@@ -316,7 +352,7 @@ describe("traceSummary", () => {
     await seed("visitor-1", 100, { prompt: "workbot/system@1" });
     await seed("visitor-1", 200, { prompt: "workbot/system@1" });
     await seed("visitor-2", 300, { prompt: "workbot/system@2" });
-    await seed("api", 400, { error: "Overloaded" });
+    await seed("api", 400, { error: { type: "overloaded_error" } });
     // A day and a half ago: outside the window.
     await seed("visitor-3", 5_000, { hoursAgo: 36 });
 
@@ -357,7 +393,10 @@ describe("traceSummary", () => {
       ["visitor-1", 200],
       ["visitor-1", 100],
     ]);
-    expect(summary.latest[0]).toMatchObject({ ok: false, error: "Overloaded" });
+    expect(summary.latest[0]).toMatchObject({
+      ok: false,
+      error: "overloaded_error",
+    });
   });
 
   test("has no latency when nothing ran", async () => {

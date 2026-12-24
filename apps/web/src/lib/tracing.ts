@@ -1,13 +1,12 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import {
-  AISDKError,
   APICallError,
   type LanguageModelMiddleware,
   wrapLanguageModel,
 } from "ai";
 import { io } from "next/cache";
 import { query } from "@/lib/db";
-import { costOf, type Usage } from "@/lib/providers";
+import { costOf, UnansweredError, type Usage } from "@/lib/providers";
 import {
   promptSpend,
   type TraceSummary,
@@ -67,31 +66,54 @@ export type TraceInput = {
 // The longest error kept, as the table's check allows.
 const MAX_ERROR = 1000;
 
-// A failed call's error as its trace keeps it. A provider's API error keeps
-// its status and message, which describe the request, not its content. The
-// AI SDK's other errors keep their name only, because some quote the reply:
-// a JSONParseError holds the text that wasn't JSON, and a TypeValidationError
-// the value that didn't fit. A stream's error part, such as Anthropic's
-// overloaded_error, is an object with a type and a message.
+// The type an API's error body names, such as Anthropic's overloaded_error
+// or OpenAI's rate_limit_exceeded.
+function errorType(body: unknown): string | undefined {
+  if (typeof body !== "object" || body === null) return undefined;
+  const { type, code, error } = body as {
+    type?: unknown;
+    code?: unknown;
+    error?: unknown;
+  };
+  const inner = errorType(error);
+  if (inner) return inner;
+  if (typeof type === "string" && type !== "error") return type;
+  return typeof code === "string" ? code : undefined;
+}
+
+function apiError(status: unknown, body: unknown): string {
+  const type = errorType(body);
+  return `API error ${typeof status === "number" ? status : "without a status"}${type ? ` (${type})` : ""}`;
+}
+
+// A failed call's error as its trace keeps it: what kind of failure it was,
+// never a message, because an SDK's message can quote the reply. The AI
+// SDK's JSONParseError holds the text that wasn't JSON, its
+// TypeValidationError the value that didn't fit, and Anthropic's SDK wraps a
+// parse failure with the same text. So an API error keeps its status and the
+// type its body names, an abort says so, and any other error keeps its class
+// and its network code, such as ECONNRESET. A declined reply keeps the
+// message WorkBot wrote for it.
 export function traceError(error: unknown): string {
   if (APICallError.isInstance(error)) {
-    return `${error.statusCode ?? "No status"}: ${error.message}`;
+    return apiError(error.statusCode, error.data);
   }
-  if (AISDKError.isInstance(error)) {
-    return `${error.name}, its message left out since it can quote the reply.`;
+  if (error instanceof UnansweredError && error.cause === undefined) {
+    return error.message;
   }
   if (error instanceof Error) {
+    // The provider SDKs' own API errors, which the terminal's loops throw.
+    const { status, error: body } = error as {
+      status?: unknown;
+      error?: unknown;
+    };
+    if (typeof status === "number") return apiError(status, body ?? error);
     if (error.name === "AbortError") return "Stopped before it ended.";
-    return error.message || error.name;
+    const code = (error.cause as { code?: unknown } | undefined)?.code;
+    return typeof code === "string" ? `${error.name} (${code})` : error.name;
   }
-  if (typeof error === "string" && error) return error;
-  if (typeof error === "object" && error !== null) {
-    const { type, message } = error as { type?: unknown; message?: unknown };
-    if (typeof message === "string" && message) {
-      return typeof type === "string" ? `${type}: ${message}` : message;
-    }
-  }
-  return "The call failed without a message.";
+  // A stream's error part, such as Anthropic's { type: "overloaded_error" }.
+  return errorType(error) ?? "The call failed without a known kind.";
 }
 
 // Writes one trace. It never throws: a trace that can't be written is logged,
@@ -231,7 +253,11 @@ export function traced(model: Model): ReturnType<typeof wrapLanguageModel> {
           },
           async cancel(reason) {
             await settle(
-              reason ?? new Error("The stream was stopped before it ended."),
+              reason ??
+                new DOMException(
+                  "The reader stopped the stream.",
+                  "AbortError",
+                ),
             );
             await reader.cancel(reason);
           },
