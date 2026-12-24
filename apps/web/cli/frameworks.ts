@@ -90,11 +90,11 @@ async function main() {
     fail("--thread names one run, so it needs --topic.");
   }
   // The run's report is a file named for it, so its name is one a file can
-  // hold as it is, and 2 runs never share a file, even where a file's name
-  // ignores case, as on macOS.
-  if (flags.thread !== undefined && !/^[a-z0-9_-]+$/.test(flags.thread)) {
+  // hold as it is, well within a file name's 255 bytes, and 2 runs never
+  // share a file, even where a file's name ignores case, as on macOS.
+  if (flags.thread !== undefined && !/^[a-z0-9_-]{1,64}$/.test(flags.thread)) {
     fail(
-      `--thread is lowercase letters, digits, - and _ only, not "${flags.thread}".`,
+      `--thread is up to 64 lowercase letters, digits, - and _, not "${flags.thread}".`,
     );
   }
 

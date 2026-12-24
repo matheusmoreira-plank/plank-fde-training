@@ -85,7 +85,9 @@ export type ResearchResult = {
 // The 5 questions all 3 frameworks run on, each one the knowledge base can
 // answer, and each within the research desk's remit (src/lib/frameworks/openai.ts).
 export const topicSchema = z.object({
-  id: z.string().regex(/^[a-z0-9-]+$/),
+  // A run's name is its topic's id and the time, which names its report's
+  // file, so it stays short.
+  id: z.string().regex(/^[a-z0-9-]{1,40}$/),
   question: z.string().min(10),
 });
 export type Topic = z.infer<typeof topicSchema>;
