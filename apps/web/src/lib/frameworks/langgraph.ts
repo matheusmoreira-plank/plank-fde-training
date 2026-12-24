@@ -31,7 +31,7 @@ import {
   researchTools,
   type ResearchToolsOptions,
 } from "@/lib/frameworks/tools";
-import { runTool, type Tool } from "@/lib/tool";
+import { runTool, type Tool, type ToolCall } from "@/lib/tool";
 
 // The research agent as a LangGraph.js graph: nodes are functions over a
 // typed state, edges are static or conditional, and a checkpointer saves the
@@ -133,6 +133,21 @@ function withoutReasoning(messages: ModelMessage[]): ModelMessage[] {
   );
 }
 
+// A call's result as the model reads it, an error when the tool refused.
+function toolResult(
+  call: { toolCallId: string; toolName: string },
+  ran: Pick<ToolCall, "result" | "failed">,
+): ToolResultPart {
+  return {
+    type: "tool-result",
+    toolCallId: call.toolCallId,
+    toolName: call.toolName,
+    output: ran.failed
+      ? { type: "error-text", value: ran.result }
+      : { type: "text", value: ran.result },
+  };
+}
+
 function toolCallsOf(message: ModelMessage | undefined) {
   if (message?.role !== "assistant" || typeof message.content === "string") {
     return [];
@@ -218,15 +233,9 @@ export function researchGraph({
     const calls = toolCallsOf(state.messages.at(-1));
     const results: ToolResultPart[] = [];
     for (const call of calls) {
-      const ran = await runTool(tools, call.toolName, call.input);
-      results.push({
-        type: "tool-result",
-        toolCallId: call.toolCallId,
-        toolName: call.toolName,
-        output: ran.failed
-          ? { type: "error-text", value: ran.result }
-          : { type: "text", value: ran.result },
-      });
+      results.push(
+        toolResult(call, await runTool(tools, call.toolName, call.input)),
+      );
     }
     return {
       messages: [{ role: "tool", content: results }],
@@ -259,21 +268,32 @@ export function researchGraph({
       maxOutputTokens: MAX_OUTPUT_TOKENS,
       maxRetries: MAX_RETRIES,
     });
-    const tried = { steps: 1, ...spend(result, modelId) };
-    // The AI SDK raises an error itself when the model calls no tool.
-    const call = result.toolCalls[0];
-    if (call === undefined) return { ...tried, messages: [ask] };
-    const ran = await runTool(writeReport, call.toolName, call.input);
-    if (!ran.failed) {
+    // Every call is answered, as the API refuses a call without a result:
+    // the first that write_report takes writes the report, and any after it
+    // isn't run.
+    const results: ToolResultPart[] = [];
+    let written = false;
+    for (const call of result.toolCalls) {
+      const ran: Pick<ToolCall, "result" | "failed"> = written
+        ? { failed: true, result: "Not run: the report is already written." }
+        : await runTool(writeReport, call.toolName, call.input);
+      written ||= !ran.failed;
+      results.push(toolResult(call, ran));
+    }
+    const tried = {
+      steps: 1,
+      toolCalls: result.toolCalls.length,
+      ...spend(result, modelId),
+    };
+    if (written) {
       return {
         ...tried,
         messages: [ask],
         report: notebook.report,
         done: true,
-        toolCalls: 1,
       };
     }
-    // The refused call and the tool's error, for the next try to read.
+    // The refused calls and the tool's errors, for the next try to read.
     return {
       ...tried,
       messages: [
@@ -281,19 +301,10 @@ export function researchGraph({
         ...result.response.messages.filter(
           (message) => message.role !== "tool",
         ),
-        {
-          role: "tool",
-          content: [
-            {
-              type: "tool-result",
-              toolCallId: call.toolCallId,
-              toolName: call.toolName,
-              output: { type: "error-text", value: ran.result },
-            },
-          ],
-        },
+        ...(results.length > 0
+          ? [{ role: "tool" as const, content: results }]
+          : []),
       ],
-      toolCalls: 1,
       done: state.steps + 1 >= MAX_STEPS,
     };
   }

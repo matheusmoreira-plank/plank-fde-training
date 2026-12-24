@@ -228,6 +228,43 @@ describe("the LangGraph research agent", () => {
     expect(result.usage.inputTokens).toBe(5_000);
   });
 
+  test("answers every call to write_report before asking again", async () => {
+    const script = [
+      step("Search for the refund approval limits."),
+      step("", ["save_finding", FINDING]),
+      step("The findings answer the question."),
+      // 2 calls in one turn, both refused.
+      step(
+        "",
+        ["write_report", { report: " " }],
+        ["write_report", { report: " " }],
+      ),
+      step(
+        "",
+        ["write_report", { report: REPORT }],
+        ["write_report", { report: "Again." }],
+      ),
+    ];
+    let call = 0;
+    const model = new MockLanguageModelV4({
+      modelId: "claude-haiku-5-5",
+      doGenerate: async () => script[call++],
+    });
+    const result = await runLangGraph({
+      model,
+      checkpointer: new MemorySaver(),
+      tools,
+      topic: "refunds",
+      question: "Who can approve a customer refund?",
+      threadId: "thread-10",
+    });
+    expect(model.doGenerateCalls).toHaveLength(5);
+    // The first call the tool took wrote the report; the one after it
+    // didn't run.
+    expect(result.report).toBe(REPORT);
+    expect(result.toolCalls).toBe(5);
+  });
+
   test("ends without a report when write_report refuses it at the limit", async () => {
     // One research turn saves a finding, the next stops, and every try at
     // the report is refused.
