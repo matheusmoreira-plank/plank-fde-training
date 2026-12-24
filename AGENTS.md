@@ -10,7 +10,9 @@ Run from the repo root (pnpm workspace, pnpm only):
 
 - `pnpm check`: lint, format check, typecheck, tests and build, then the
   site's checks last; must pass before every PR (CI runs the same)
-- `pnpm test`: Vitest, once (`*.test.tsx` beside the file it tests), offline
+- `pnpm test`: Vitest, once, offline, over 2 projects: the web app
+  (`*.test.tsx` beside the file it tests) and `scripts/`. `pnpm test scripts`
+  runs only the scripts' tests, as Vitest filters by path
 - `pnpm test:live`: the live suite (`*.live.test.ts`), which calls the real
   model APIs on the small models with the keys from `apps/web/.env.local`.
   Run it after changing a provider or the system prompt; it costs a few cents.
@@ -75,9 +77,13 @@ Run from the repo root (pnpm workspace, pnpm only):
   Run it before giving a version traffic, and compare its mean with the live
   version's. On the chat model it costs about $0.45 for 2 runs
 - `pnpm lint`: ESLint, zero warnings; also enforces the atomic layers and
-  the config module
+  the config module, then lints `scripts/`
 - `pnpm format`: format everything with Prettier
-- `pnpm typecheck`: generate Next.js route types, then `tsc --noEmit`
+- `pnpm typecheck`: generate Next.js route types, then `tsc --noEmit`, then
+  the same for `scripts/`
+- `pnpm sync:commands`: write OpenCode's commands in `.opencode/commands/`
+  from the skills in `.claude/skills/` (`scripts/sync-commands.mjs`); run it
+  after changing a skill
 - `pnpm build`: production build
 - `pnpm --filter web add <pkg>`: add a dependency to the web app
 - `pnpm dlx shadcn@latest add <component>`: add a shadcn/ui component (run
@@ -104,10 +110,45 @@ both from `apps/web/.env.local`. `docs/backlog.md` holds the tickets
 with their acceptance criteria, and `docs/architecture.md` describes the
 system as built: what runs, where the state lives, which model does what, and
 what has no fallback. `docs/design/` holds designs for other companies' systems,
-built from WorkBot's parts, such as Brief C's sales intelligence tool. Folder-level `CLAUDE.md` files hold the
-rules for one folder, and Claude Code loads each one only when it works
-there: `apps/web/src/app/api/CLAUDE.md` for route handlers and
-`apps/web/content/knowledge/CLAUDE.md` for the knowledge base.
+built from WorkBot's parts, such as Brief C's sales intelligence tool.
+Folder-level `AGENTS.md` files hold the rules for one folder, each with a
+one-line `CLAUDE.md` (`@AGENTS.md`) beside it for Claude Code:
+`apps/web/src/app/api/AGENTS.md` for route handlers and
+`apps/web/content/knowledge/AGENTS.md` for the knowledge base. Claude Code and
+Codex load one only when they work in its folder; OpenCode loads them all.
+
+## Agent policy
+
+Claude Code, the Codex CLI and OpenCode follow one policy, which each reads
+from its own files:
+
+|                     | Claude Code                            | Codex CLI                                                    | OpenCode                                                               |
+| ------------------- | -------------------------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| Instructions        | `CLAUDE.md`, which imports `AGENTS.md` | `AGENTS.md`                                                  | `AGENTS.md`, and `instructions` in `opencode.jsonc`                    |
+| Permissions         | `.claude/settings.json`                | `.codex/config.toml`: `on-request` and the `workbot` profile | `permissions` in `opencode.jsonc`                                      |
+| MCP servers         | `.mcp.json`                            | `[mcp_servers]` in `.codex/config.toml`                      | `mcp.servers` in `opencode.jsonc`                                      |
+| Skills and commands | `.claude/skills/`                      | `.agents/skills/`, a link to `.claude/skills/`               | `.claude/skills/` by itself, and `/` commands in `.opencode/commands/` |
+
+- **The policy.** Edits inside the repository go ahead, and other commands
+  ask first; Claude Code runs the checks and read-only git without asking.
+  No CLI reads an env file, and no secret goes in any of these files: the
+  local MCP servers read their keys from `apps/web/.env.local` themselves.
+- **Change the 3 together.** A server, an instruction file or a skill added
+  to one goes in all 3, and `pnpm test scripts` fails until it does.
+- **Codex trusts the project first.** It reads `.codex/config.toml` only
+  after `codex exec --trust` has run once in the repository.
+
+## Company brain
+
+`brain/` holds what stays true from task to task: what WorkBot is for, the
+decisions behind it (numbered D1, D2…), the customer, and the house style.
+Read `brain/README.md`, its index, first, then only the notes the task needs,
+and cite the note you relied on in the plan or the pull request, such as
+"`brain/architecture/decisions.md`, D9". A change that makes a note wrong
+updates the note. The brain is for the people and agents who build WorkBot:
+WorkBot's assistant never reads it, and the knowledge base in
+`apps/web/content/knowledge/` holds the customer's documents, which the
+assistant answers from.
 
 ## Code conventions
 
@@ -266,6 +307,9 @@ apps/web/src/
 apps/web/cli/             # terminal programs, such as chat.ts (pnpm chat)
 apps/site/                # the public site (workbot-site): static, no data
 packages/                 # shared packages (none yet)
+brain/                    # the company brain: notes agents read by path
+scripts/                  # the repository's own tooling and its tests
+.github/                  # CI
 ```
 
 - **Imports point down.** A layer imports from its own layer or below
