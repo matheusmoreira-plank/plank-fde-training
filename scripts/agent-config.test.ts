@@ -119,6 +119,14 @@ describe("instruction files", () => {
     "opencode.jsonc",
   ).instructions;
 
+  it("start at the root, where CLAUDE.md imports AGENTS.md", () => {
+    expect(files).toContain("AGENTS.md");
+    expect(files).toContain("CLAUDE.md");
+    expect(read("CLAUDE.md").trim(), "CLAUDE.md must read @AGENTS.md").toBe(
+      "@AGENTS.md",
+    );
+  });
+
   it("include the nested AGENTS.md files", () => {
     expect(agentFolders.length).toBeGreaterThan(0);
   });
