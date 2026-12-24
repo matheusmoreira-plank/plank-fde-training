@@ -45,13 +45,18 @@ export async function notify(
   return notification.parse(sent);
 }
 
-// The newest messages first.
-export async function listNotifications(limit = 50): Promise<Notification[]> {
+// The newest messages first, to anyone or to one recipient, such as ops.
+export async function listNotifications(
+  limit = 50,
+  recipient?: string,
+): Promise<Notification[]> {
   await io();
   const rows = await query(
-    `select ${COLUMNS} from notifications order by created_at desc, seq desc
+    `select ${COLUMNS} from notifications
+     where $2::text is null or recipient = $2
+     order by created_at desc, seq desc
      limit $1`,
-    [limit],
+    [limit, recipient ?? null],
   );
   return rows.map((row) => notification.parse(row));
 }

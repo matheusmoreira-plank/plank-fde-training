@@ -104,9 +104,14 @@ export function uploaderRecipient(uploader: string | null): string {
   return uploader ? `visitor:${uploader}` : "uploader";
 }
 
+// Whoever runs WorkBot, whom the hourly watch alerts on failures and spend
+// (src/inngest/watch.ts).
+export const OPS = "ops";
+
 // Who a message is for, as "To the reviewers" puts it.
 export function recipientLabel(recipient: string): string {
   if (recipient === REVIEWERS) return "the reviewers";
+  if (recipient === OPS) return "ops";
   const team = TEAMS.find((name) => recipient === teamRecipient(name));
   if (team) return `the ${TEAM_LABELS[team]} team`;
   return "the uploader";
