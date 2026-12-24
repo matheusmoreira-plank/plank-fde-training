@@ -992,14 +992,15 @@ knowledge:index` rebuilds it.
 
 ### WB-82 A design for a startup brief
 
-- One document in `docs/design/` designs a system for a startup brief: the
-  shopping advisor of Brief D, which says whether a product link's price is
-  fair and whether its store is safe, in the shape of the course's briefs A,
-  B and C.
+- `docs/design/brief-c.md` designs a system for the course's Brief C: an AI
+  sales intelligence tool for a business-to-business SaaS company, which
+  monitors prospect companies, identifies buying signals, drafts
+  personalized outreach and tracks engagement.
 - Section 1, the architecture: the workflows, a diagram, a table of the
   agents with model, tools and limits, the data and why it lives where, the
   technology, the decision framework's 4 criteria, the build-or-buy calls and
-  the tradeoffs. The parts AI can't guarantee are code.
+  the tradeoffs. The parts AI can't guarantee are code, and no outreach goes
+  out without a person's approval.
 
 ### WB-83 The feature proposal and the pitch
 
