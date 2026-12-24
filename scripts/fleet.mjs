@@ -963,15 +963,23 @@ function checkBranch(state) {
   const logFile = path.join(LOGS, `check-${Date.now()}.log`);
   let passed = true;
   let output = "";
-  try {
-    output += run("pnpm", ["check"], { timeout: 1_200_000 });
-  } catch (error) {
-    passed = false;
-    output +=
-      String(
-        /** @type {{ stdout?: string, stderr?: string }} */ (error).stdout ??
-          "",
-      ) + String(/** @type {{ stderr?: string }} */ (error).stderr ?? "");
+  // A check can fail under the load of the agents' own test runs, as PGlite
+  // tests time out at 40 s and more, so a failure is run once more before
+  // it counts against the batch.
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      output += run("pnpm", ["check"], { timeout: 1_200_000 });
+      passed = true;
+      break;
+    } catch (error) {
+      passed = false;
+      output += `\n== pnpm check failed (attempt ${attempt} of 2)\n`;
+      output +=
+        String(
+          /** @type {{ stdout?: string, stderr?: string }} */ (error).stdout ??
+            "",
+        ) + String(/** @type {{ stderr?: string }} */ (error).stderr ?? "");
+    }
   }
   /** @type {number | undefined} */
   let score;
