@@ -11,6 +11,8 @@ import { config } from "@/lib/config";
 import { documentName, ingest } from "@/lib/documents";
 import { isFileType } from "@/lib/extract";
 import { createRequest } from "@/lib/requests";
+import { TENANTS } from "@/lib/trace-model";
+import { withTrace } from "@/lib/tracing";
 
 export async function submitRequest(
   _state: RequestFormState,
@@ -72,14 +74,15 @@ export async function submitDocument(
 
   let filed: Awaited<ReturnType<typeof ingest>>;
   try {
-    filed = await ingest(
-      {
-        kind: "file",
-        data: new Uint8Array(await file.arrayBuffer()),
-        mediaType: file.type,
-      },
-      documentName(file.name),
-      chatModel({ size: "small" }),
+    const source = {
+      kind: "file" as const,
+      data: new Uint8Array(await file.arrayBuffer()),
+      mediaType: file.type,
+    };
+    filed = await withTrace(
+      { tenant: TENANTS.admin, name: "requests/file-document" },
+      () =>
+        ingest(source, documentName(file.name), chatModel({ size: "small" })),
     );
   } catch (cause) {
     return {

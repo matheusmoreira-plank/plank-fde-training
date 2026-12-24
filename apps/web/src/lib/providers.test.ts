@@ -170,6 +170,36 @@ describe("anthropic", () => {
     expect(used).toEqual([{ inputTokens: 31, outputTokens: 7 }]);
   });
 
+  test("counts the prompt's cache reads and writes in the input, and apart", async () => {
+    const cached = events.map((event) =>
+      event.type === "message_delta"
+        ? {
+            ...event,
+            usage: {
+              ...event.usage,
+              cache_creation_input_tokens: 300,
+              cache_read_input_tokens: 1_200,
+            },
+          }
+        : event,
+    );
+    const { fetch } = fakeFetch(() => serverSentEvents(cached));
+
+    const used = await anthropic({ apiKey: "test", fetch }).stream(
+      completion,
+      quiet,
+    );
+
+    expect(used).toEqual([
+      {
+        inputTokens: 1_531,
+        outputTokens: 7,
+        cacheReadTokens: 1_200,
+        cacheWriteTokens: 300,
+      },
+    ]);
+  });
+
   test("sends the system prompt, the messages and the settings", async () => {
     const { fetch, sent } = fakeFetch(() => serverSentEvents(events));
 
@@ -276,7 +306,12 @@ describe("anthropic", () => {
 
 describe("priceOfModel", () => {
   test("finds a model's price on either provider's list", () => {
-    expect(priceOfModel("claude-opus-5-5")).toEqual({ input: 4, output: 20 });
+    expect(priceOfModel("claude-opus-5-5")).toEqual({
+      input: 4,
+      output: 20,
+      cacheRead: 0.2,
+      cacheWrite: 5,
+    });
     expect(priceOfModel("gpt-5.4-mini")).toEqual({ input: 0.75, output: 4.5 });
     expect(priceOfModel("mock-model-id")).toBeUndefined();
   });
@@ -289,6 +324,8 @@ describe("priceOfModel", () => {
     expect(priceOfModel("anthropic/claude-opus-5-5")).toEqual({
       input: 4,
       output: 20,
+      cacheRead: 0.2,
+      cacheWrite: 5,
     });
   });
 });
@@ -384,6 +421,42 @@ describe("openai", () => {
     expect(used).toEqual([{ inputTokens: 40, outputTokens: 9 }]);
   });
 
+  test("counts the cached prompt tokens OpenAI reports", async () => {
+    const final = response("completed");
+    const cached = completed.map((event) =>
+      event.type === "response.completed"
+        ? {
+            ...event,
+            response: {
+              ...final,
+              usage: {
+                ...final.usage!,
+                input_tokens_details: {
+                  cached_tokens: 32,
+                  cache_write_tokens: 4,
+                },
+              },
+            },
+          }
+        : event,
+    );
+    const { fetch } = fakeFetch(() => serverSentEvents(cached));
+
+    const used = await openai({ apiKey: "test", fetch }).stream(
+      completion,
+      quiet,
+    );
+
+    expect(used).toEqual([
+      {
+        inputTokens: 40,
+        outputTokens: 9,
+        cacheReadTokens: 32,
+        cacheWriteTokens: 4,
+      },
+    ]);
+  });
+
   test("sends the instructions, the input and the settings", async () => {
     const { fetch, sent } = fakeFetch(() => serverSentEvents(completed));
 
@@ -475,7 +548,12 @@ describe("openai", () => {
 describe("cost", () => {
   test("prices tokens at the model's published rates", () => {
     const price = priceOf(anthropic(), "claude-sonnet-5-5");
-    expect(price).toEqual({ input: 2, output: 10 });
+    expect(price).toEqual({
+      input: 2,
+      output: 10,
+      cacheRead: 0.1,
+      cacheWrite: 2.5,
+    });
     // 1,000 input tokens at $2 and 500 output tokens at $10 per million.
     expect(
       costOf(price!, { inputTokens: 1_000, outputTokens: 500 }),
@@ -501,6 +579,23 @@ describe("cost", () => {
     expect(costOf("claude-sonnet-5-5", usage)).toBeCloseTo(0.007);
     expect(costOf("anthropic/claude-sonnet-5-5", usage)).toBeCloseTo(0.007);
     expect(costOf("mock-model-id", usage)).toBe(0);
+  });
+
+  test("prices cached tokens at the cache's rates, and as input without them", () => {
+    // 1,000 prompt tokens: 600 read from the cache, 200 written to it, and
+    // 200 fresh.
+    const usage = {
+      inputTokens: 1_000,
+      outputTokens: 0,
+      cacheReadTokens: 600,
+      cacheWriteTokens: 200,
+    };
+    // Sonnet: 200 × $2 + 600 × $0.10 + 200 × $2.50, per million.
+    expect(costOf("claude-sonnet-5-5", usage)).toBeCloseTo(0.00096);
+    // Haiku reads at a tenth: 200 × $0.10 + 600 × $0.01 + 200 × $0.125.
+    expect(costOf("claude-haiku-5-5", usage)).toBeCloseTo(0.000051);
+    // OpenAI's list has no cached rates: the 1,000 at the input price.
+    expect(costOf("gpt-6.2-sol", usage)).toBeCloseTo(0.002);
   });
 });
 

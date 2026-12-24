@@ -34,6 +34,8 @@ import { MAX_ROUNDS, type ProviderName, providers } from "@/lib/providers";
 import { SYSTEM_PROMPT } from "@/lib/system-prompt";
 import { runTool, type Tool } from "@/lib/tool";
 import { customerTools, employeeTools } from "@/lib/tools";
+import { TENANTS } from "@/lib/trace-model";
+import { currentTrace, traced, withTrace } from "@/lib/tracing";
 
 // The web chat runs on the AI SDK, which carries a model's stream from the
 // route handler to the browser for either provider. The terminal keeps the
@@ -64,7 +66,8 @@ export type ChatModelOptions = {
 
 // The chat's model: CHAT_PROVIDER's default model, the first on its list, or
 // the id in CHAT_MODEL, through that provider's AI SDK adapter. The small
-// size is the provider's small model, whatever CHAT_MODEL says.
+// size is the provider's small model, whatever CHAT_MODEL says. Every call
+// it makes is traced (src/lib/tracing.ts), under the withTrace it runs in.
 export function chatModel(options: ChatModelOptions = {}): LanguageModel {
   const name = options.provider ?? config.chat.provider;
   if (!isProviderName(name)) {
@@ -85,7 +88,7 @@ export function chatModel(options: ChatModelOptions = {}): LanguageModel {
         "The chat runs on Anthropic, and ANTHROPIC_API_KEY isn't set.",
       );
     }
-    return createAnthropic({ apiKey })(id);
+    return traced(createAnthropic({ apiKey })(id));
   }
   const apiKey = options.apiKey ?? config.openaiApiKey;
   if (!apiKey) {
@@ -93,7 +96,7 @@ export function chatModel(options: ChatModelOptions = {}): LanguageModel {
       "The chat runs on OpenAI, and OPENAI_API_KEY isn't set.",
     );
   }
-  return createOpenAI({ apiKey })(id);
+  return traced(createOpenAI({ apiKey })(id));
 }
 
 // What a failed run throws. The SDK sends an error's toString() to the model
@@ -283,10 +286,17 @@ export async function streamChat(
     throw error;
   }
 
+  // The side tasks are charged to the same tenant under their own names. The
+  // memories are extracted after the response, outside this request's
+  // context, so it is passed on.
+  const tenant = currentTrace()?.tenant ?? (visitor || TENANTS.anonymous);
+  const summarizer = dropped.length > 0 ? smallModel : undefined;
   const [memories, summary] = await Promise.all([
     visitor ? recall(visitor) : [],
-    smallModel && dropped.length > 0
-      ? recap(smallModel, dropped, options.abortSignal)
+    summarizer
+      ? withTrace({ tenant, name: "chat/summary" }, () =>
+          recap(summarizer, dropped, options.abortSignal),
+        )
       : undefined,
   ]);
   if (dropped.length > 0) {
@@ -360,11 +370,13 @@ export async function streamChat(
           if (!exchange.user || !exchange.assistant) return;
           const learner = smallModel;
           after(() =>
-            learn(
-              learner,
-              visitor,
-              exchange,
-              memories.map((entry) => entry.text),
+            withTrace({ tenant, name: "chat/memory" }, () =>
+              learn(
+                learner,
+                visitor,
+                exchange,
+                memories.map((entry) => entry.text),
+              ),
             ),
           );
         },

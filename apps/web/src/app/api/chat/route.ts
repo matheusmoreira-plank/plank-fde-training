@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { streamChat } from "@/lib/chat";
+import { TENANTS } from "@/lib/trace-model";
+import { withTrace } from "@/lib/tracing";
 import { visitorId } from "@/lib/visitor";
 import { chatBody, errorResponse } from "./types";
 
@@ -34,11 +36,21 @@ export async function POST(request: Request) {
   }
 
   // Closing the page aborts the request, which stops the model too.
-  // A request without the visitor cookie, such as a curl, gets no memory.
-  const result = await streamChat(parsed.data.messages, {
-    abortSignal: request.signal,
-    visitor: await visitorId(),
-  });
+  // A request without the visitor cookie, such as a curl, gets no memory,
+  // and its model calls are charged to anonymous.
+  const visitor = await visitorId();
+  const result = await withTrace(
+    {
+      tenant: visitor ?? TENANTS.anonymous,
+      name: "chat",
+      prompt: "workbot/system",
+    },
+    () =>
+      streamChat(parsed.data.messages, {
+        abortSignal: request.signal,
+        visitor,
+      }),
+  );
   if (!result.ok) return error(result.status, result.error);
   return result.response;
 }

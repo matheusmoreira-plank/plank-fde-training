@@ -5,6 +5,8 @@ import { ChatSetupError, chatModel } from "@/lib/chat";
 import { config } from "@/lib/config";
 import { DocumentFilingError, documentName, ingest } from "@/lib/documents";
 import { FILE_TYPES, isFileType, type Source } from "@/lib/extract";
+import { TENANTS } from "@/lib/trace-model";
+import { withTrace } from "@/lib/tracing";
 import { documentBody, documentResponse, errorResponse } from "./types";
 
 // Classifying and reading a document are 2 model calls, with a PDF or an
@@ -89,10 +91,8 @@ export async function POST(request: Request) {
 
   let result: Awaited<ReturnType<typeof ingest>>;
   try {
-    result = await ingest(
-      document.source,
-      document.name,
-      chatModel({ size: "small" }),
+    result = await withTrace({ tenant: TENANTS.api, name: "documents" }, () =>
+      ingest(document.source, document.name, chatModel({ size: "small" })),
     );
   } catch (cause) {
     if (cause instanceof ChatSetupError) return error(503, cause.message);

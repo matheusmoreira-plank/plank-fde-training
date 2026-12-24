@@ -11,12 +11,15 @@ import {
   type Usage,
 } from "../src/lib/providers";
 import { chatModel } from "../src/lib/chat";
+import { closeDatabase } from "../src/lib/db";
 import { AGENTS, type Entry, investigate } from "../src/lib/investigate";
 import { research } from "../src/lib/research";
 import { Session } from "../src/lib/session";
 import { SYSTEM_PROMPT } from "../src/lib/system-prompt";
 import { type ToolCall } from "../src/lib/tool";
 import { employeeTools } from "../src/lib/tools";
+import { TENANTS } from "../src/lib/trace-model";
+import { recordTrace, withTrace } from "../src/lib/tracing";
 
 // WorkBot's conversation core in the terminal: `pnpm chat`, which loads the
 // model keys from apps/web/.env.local. A thin loop around a Session, which
@@ -76,6 +79,10 @@ if (!Number.isInteger(maxTokens) || maxTokens < 1) {
   fail(`--max-tokens is a whole number above 0, not "${flags["max-tokens"]}".`);
 }
 
+// The traces being written, which the chat waits for before it closes the
+// database and exits.
+const tracing = new Set<Promise<void>>();
+
 const session = new Session({
   provider: available[flags.provider],
   model: flags.model,
@@ -85,6 +92,13 @@ const session = new Session({
     effort: flags.effort,
     temperature,
     tools: employeeTools(),
+  },
+  // Each billed request lands in the traces under terminal, beside the web
+  // chat's, and /admin/traces shows it.
+  trace: (call) => {
+    const writing = recordTrace({ tenant: TENANTS.terminal, ...call });
+    tracing.add(writing);
+    void writing.finally(() => tracing.delete(writing));
   },
 });
 
@@ -244,8 +258,12 @@ async function runResearch(question: string): Promise<void> {
       step: (message) =>
         write(`${atLineStart ? "" : "\n"}${dim(`… ${message}`)}\n`),
       text: write,
-      spend: (model, usage) => {
-        session.record(usage, model);
+      spend: (model, usage, error) => {
+        if (error === undefined) {
+          session.record(usage, model, { name: "research" });
+        } else {
+          session.recordFailure(error, model, { name: "research" });
+        }
         spent.push(...usage);
         const price = priceOf(session.provider, model);
         if (price) {
@@ -301,28 +319,34 @@ async function runInvestigation(question: string): Promise<void> {
   const spent: Usage[] = [];
   let dollars = 0;
   try {
-    const { report, stopped, findings, cost, total } = await investigate(
-      question,
-      {
-        analyst: chatModel({
-          provider: session.provider.name,
-          model: session.model,
-        }),
-        specialist: chatModel({
-          provider: session.provider.name,
-          size: "small",
-        }),
-      },
-      {
-        on: {
-          log: (entry) => console.log(dim(describeEntry(entry))),
-          spend: (usage, model) => {
-            session.record([usage], model);
-            spent.push(usage);
-            dollars += costOf(model, usage);
+    // Its models come from chatModel, which traces their calls, so the
+    // session counts them in /cost only.
+    const { report, stopped, findings, cost, total } = await withTrace(
+      { tenant: TENANTS.terminal, name: "investigate" },
+      () =>
+        investigate(
+          question,
+          {
+            analyst: chatModel({
+              provider: session.provider.name,
+              model: session.model,
+            }),
+            specialist: chatModel({
+              provider: session.provider.name,
+              size: "small",
+            }),
           },
-        },
-      },
+          {
+            on: {
+              log: (entry) => console.log(dim(describeEntry(entry))),
+              spend: (usage, model) => {
+                session.record([usage], model, { traced: true });
+                spent.push(usage);
+                dollars += costOf(model, usage);
+              },
+            },
+          },
+        ),
     );
     console.log(`\n${report}`);
     session.remember(question, report);
@@ -397,6 +421,8 @@ async function chat(): Promise<void> {
     prompt();
   }
   lines.close();
+  await Promise.all(tracing);
+  await closeDatabase();
 }
 
 // tsx runs this file as CommonJS, which has no top-level await.

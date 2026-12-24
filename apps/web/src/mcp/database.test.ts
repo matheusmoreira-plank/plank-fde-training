@@ -122,6 +122,7 @@ test("schema returns the columns and constraints of each table", async () => {
     "recordings",
     "reports",
     "requests",
+    "traces",
   ]);
   const requests = tables[8];
   expect(requests.columns[0]).toMatchObject({
@@ -187,7 +188,7 @@ describe("describe-table", () => {
 
     expect(result.isError).toBe(true);
     expect(result.text).toContain(
-      "Tables: chunks, documents, inbox, memories, notes, notifications, recordings, reports, requests.",
+      "Tables: chunks, documents, inbox, memories, notes, notifications, recordings, reports, requests, traces.",
     );
     expect(await query("select count(*)::int as count from requests")).toEqual([
       { count: 3 },
@@ -328,6 +329,25 @@ test("the tables resource lists each table with its columns", async () => {
         "priority text",
         "status text",
         "created_at timestamp with time zone",
+      ],
+    },
+    {
+      name: "traces",
+      columns: [
+        "id uuid",
+        "seq bigint",
+        "time timestamp with time zone",
+        "tenant text",
+        "name text",
+        "prompt text",
+        "model text",
+        "input integer",
+        "output integer",
+        "cached integer",
+        "dollars double precision",
+        "ms integer",
+        "ok boolean",
+        "error text",
       ],
     },
   ]);

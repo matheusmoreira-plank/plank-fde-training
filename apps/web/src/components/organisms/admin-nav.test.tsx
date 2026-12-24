@@ -4,7 +4,7 @@ import { AdminNav } from "@/components/organisms/admin-nav";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/admin/settings" }));
 
-test("links to the overview, the inbox, the assistant and settings, and marks the current page", () => {
+test("links to the overview, the inbox, the traces, the assistant and settings, and marks the current page", () => {
   const html = renderToStaticMarkup(<AdminNav />);
 
   expect(html).toMatch(/href="\/admin"(?![^>]*aria-current)[^>]*>Overview</);
@@ -15,7 +15,11 @@ test("links to the overview, the inbox, the assistant and settings, and marks th
     /href="\/admin\/inbox"(?![^>]*aria-current)[^>]*>Inbox</,
   );
   expect(html.indexOf(">Overview<")).toBeLessThan(html.indexOf(">Inbox<"));
-  expect(html.indexOf(">Inbox<")).toBeLessThan(html.indexOf(">Assistant<"));
+  expect(html).toMatch(
+    /href="\/admin\/traces"(?![^>]*aria-current)[^>]*>Traces</,
+  );
+  expect(html.indexOf(">Inbox<")).toBeLessThan(html.indexOf(">Traces<"));
+  expect(html.indexOf(">Traces<")).toBeLessThan(html.indexOf(">Assistant<"));
   expect(html.indexOf(">Assistant<")).toBeLessThan(html.indexOf(">Settings<"));
   expect(html).toMatch(
     /(?=[^>]*href="\/admin\/settings")(?=[^>]*aria-current="page")[^>]*>Settings</,

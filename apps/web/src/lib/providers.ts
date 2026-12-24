@@ -12,12 +12,17 @@ export type { ToolCall } from "@/lib/tool";
 
 // US dollars per million tokens, as each company publishes them. Some models
 // charge more for a long prompt: every token of a request whose prompt is over
-// longPrompt.above tokens is priced at the longPrompt rates.
-export type Price = {
+// longPrompt.above tokens is priced at the longPrompt rates. A prompt token
+// read from the provider's cache costs cacheRead, and one written to it
+// cacheWrite; a list without them prices those tokens as input.
+export type Rates = {
   input: number;
   output: number;
-  longPrompt?: { above: number; input: number; output: number };
+  cacheRead?: number;
+  cacheWrite?: number;
 };
+
+export type Price = Rates & { longPrompt?: Rates & { above: number } };
 
 export type Model = { id: string; price: Price };
 
@@ -43,8 +48,14 @@ export type Completion = {
 
 // The tokens of one API request. A turn with tools makes one request per
 // round, and each is priced on its own, because a long-prompt price applies
-// per request.
-export type Usage = { inputTokens: number; outputTokens: number };
+// per request. The input counts the prompt's cached tokens too, read from the
+// cache or written to it, when the request reports them.
+export type Usage = {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+};
 
 export type StreamEvents = {
   // The reply's text, as it arrives.
@@ -112,16 +123,32 @@ export type ProviderOptions = {
 // the caller.
 const MAX_RETRIES = 3;
 
-// Prices from https://platform.claude.com/docs/en/about-claude/pricing.
+// Prices from https://platform.claude.com/docs/en/about-claude/pricing, on
+// 2026-10-25. A cache read costs a twentieth of the input price on Opus and
+// Sonnet and a tenth on Haiku, and a cache write 1.25 times it.
 const ANTHROPIC_MODELS = [
-  { id: "claude-opus-5-5", price: { input: 4, output: 20 } },
-  { id: "claude-sonnet-5-5", price: { input: 2, output: 10 } },
+  {
+    id: "claude-opus-5-5",
+    price: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
+  },
+  {
+    id: "claude-sonnet-5-5",
+    price: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+  },
   {
     id: "claude-haiku-5-5",
     price: {
       input: 0.1,
       output: 0.5,
-      longPrompt: { above: 100_000, input: 0.5, output: 2.5 },
+      cacheRead: 0.01,
+      cacheWrite: 0.125,
+      longPrompt: {
+        above: 100_000,
+        input: 0.5,
+        output: 2.5,
+        cacheRead: 0.05,
+        cacheWrite: 0.625,
+      },
     },
   },
 ] as const satisfies readonly Model[];
@@ -185,14 +212,16 @@ export function anthropic(options: ProviderOptions = {}): Provider {
             }
           }
           const message = await stream.finalMessage();
+          // Cache writes and reads are prompt tokens too, priced at the
+          // cache's rates. The terminal sets no cache breakpoints, so both
+          // are usually 0.
+          const read = message.usage.cache_read_input_tokens ?? 0;
+          const written = message.usage.cache_creation_input_tokens ?? 0;
           usage.push({
-            // Cache writes and reads are prompt tokens too. WorkBot sets no
-            // cache breakpoints, so both are usually 0.
-            inputTokens:
-              message.usage.input_tokens +
-              (message.usage.cache_creation_input_tokens ?? 0) +
-              (message.usage.cache_read_input_tokens ?? 0),
+            inputTokens: message.usage.input_tokens + written + read,
             outputTokens: message.usage.output_tokens,
+            ...(read > 0 && { cacheReadTokens: read }),
+            ...(written > 0 && { cacheWriteTokens: written }),
           });
           // Claude's safety classifiers can stop a reply, even partway
           // through. What streamed is then not an answer, so the turn fails,
@@ -238,7 +267,8 @@ export function anthropic(options: ProviderOptions = {}): Provider {
   };
 }
 
-// Prices from https://developers.openai.com/api/docs/pricing.
+// Prices from https://developers.openai.com/api/docs/pricing. The list has
+// no cached rates, so a cached token is priced as input, which overstates it.
 const LONG_PROMPT = 272_000;
 const OPENAI_MODELS = [
   {
@@ -356,9 +386,16 @@ export function openai(options: ProviderOptions = {}): Provider {
           if (!response) {
             throw new Error("OpenAI's stream ended without a final response.");
           }
+          // OpenAI caches a long prompt's prefix on its own, and counts the
+          // cached tokens, read and written, within the input.
+          const details = response.usage?.input_tokens_details;
+          const read = details?.cached_tokens ?? 0;
+          const written = details?.cache_write_tokens ?? 0;
           usage.push({
             inputTokens: response.usage?.input_tokens ?? 0,
             outputTokens: response.usage?.output_tokens ?? 0,
+            ...(read > 0 && { cacheReadTokens: read }),
+            ...(written > 0 && { cacheWriteTokens: written }),
           });
           // A reply cut off at max_output_tokens ends the turn, even in the
           // middle of a call, whose arguments are then incomplete.
@@ -424,9 +461,10 @@ export function priceOf(provider: Provider, model: string): Price | undefined {
   return provider.models.find((entry) => entry.id === model)?.price;
 }
 
-// What one call cost in US dollars, at the rates its prompt length falls in.
-// It takes the price, or the model's id, which costs 0 when the model has no
-// published price, as in the session's /cost.
+// What one call cost in US dollars, at the rates its prompt length falls in,
+// with its cached tokens at the cache's rates. It takes the price, or the
+// model's id, which costs 0 when the model has no published price, as in the
+// session's /cost.
 export function costOf(model: Price | string, usage: Usage): number {
   const price = typeof model === "string" ? priceOfModel(model) : model;
   if (!price) return 0;
@@ -434,8 +472,14 @@ export function costOf(model: Price | string, usage: Usage): number {
     price.longPrompt && usage.inputTokens > price.longPrompt.above
       ? price.longPrompt
       : price;
+  const read = usage.cacheReadTokens ?? 0;
+  const written = usage.cacheWriteTokens ?? 0;
+  const fresh = Math.max(0, usage.inputTokens - read - written);
   return (
-    (usage.inputTokens * rates.input + usage.outputTokens * rates.output) /
+    (fresh * rates.input +
+      read * (rates.cacheRead ?? rates.input) +
+      written * (rates.cacheWrite ?? rates.input) +
+      usage.outputTokens * rates.output) /
     1_000_000
   );
 }

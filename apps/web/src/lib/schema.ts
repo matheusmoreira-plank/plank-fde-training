@@ -163,4 +163,27 @@ export const schema: readonly string[] = [
   // while the answer waits on the row for the run to find it, as when the
   // event couldn't be sent.
   `alter table inbox add column if not exists review_sent_at timestamptz`,
+  // One row per model call (src/lib/tracing.ts): who it was for (the tenant,
+  // such as a visitor's id, api or workflow), what it was for (the name), the
+  // prompt version, the model, its tokens, its cost and its time, and whether
+  // it failed. No prompt or reply text, so the traces hold no personal data.
+  // ms is null for a call timed only with others, as a terminal research run.
+  `create table if not exists traces (
+    id uuid primary key default gen_random_uuid(),
+    seq bigint generated always as identity,
+    time timestamptz not null default now(),
+    tenant text not null check (length(tenant) between 1 and 200),
+    name text not null check (length(name) between 1 and 200),
+    prompt text,
+    model text not null,
+    input integer not null default 0 check (input >= 0),
+    output integer not null default 0 check (output >= 0),
+    cached integer not null default 0 check (cached >= 0),
+    dollars double precision not null default 0 check (dollars >= 0),
+    ms integer check (ms >= 0),
+    ok boolean not null,
+    error text check (length(error) <= 1000)
+  )`,
+  `create index if not exists traces_newest_first
+    on traces (time desc, seq desc)`,
 ];

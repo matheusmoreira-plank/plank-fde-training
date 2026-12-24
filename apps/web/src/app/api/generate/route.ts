@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { streamPage } from "@/lib/generate";
+import { TENANTS } from "@/lib/trace-model";
+import { withTrace } from "@/lib/tracing";
 import { errorResponse, generateBody } from "./types";
 
 // Seconds the function may run on Vercel, as on /api/chat: a large page on
@@ -30,9 +32,10 @@ export async function POST(request: Request) {
   }
 
   // Leaving the page aborts the request, which stops the model too.
-  const result = await streamPage(parsed.data, {
-    abortSignal: request.signal,
-  });
+  const result = await withTrace(
+    { tenant: TENANTS.api, name: "generate" },
+    () => streamPage(parsed.data, { abortSignal: request.signal }),
+  );
   if (!result.ok) return error(result.status, result.error);
   return result.response;
 }

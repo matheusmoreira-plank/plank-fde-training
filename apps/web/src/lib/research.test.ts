@@ -44,15 +44,20 @@ function scripted(answers: Partial<Record<Step, Answer[]>>) {
 function recorder() {
   const steps: string[] = [];
   const spent: string[] = [];
+  // The calls that failed, with what they threw.
+  const failed: { model: string; error: unknown }[] = [];
   let text = "";
   const on: ResearchEvents = {
     step: (message) => steps.push(message),
     text: (delta) => {
       text += delta;
     },
-    spend: (model) => spent.push(model),
+    spend: (model, _usage, error) => {
+      if (error === undefined) spent.push(model);
+      else failed.push({ model, error });
+    },
   };
-  return { on, steps, spent, text: () => text };
+  return { on, steps, spent, failed, text: () => text };
 }
 
 const refundPlan =
@@ -232,8 +237,12 @@ describe("research", () => {
     await expect(
       research("Refunds and expenses?", provider, record.on, { models }),
     ).rejects.toThrow("Overloaded.");
-    // The slower extraction finished and counted before the run failed.
+    // The slower extraction finished and counted before the run failed, and
+    // the failed one is reported with its error, for the traces.
     expect(record.spent).toEqual(["small-model", "large-model"]);
+    expect(record.failed).toEqual([
+      { model: "large-model", error: new Error("Overloaded.") },
+    ]);
   });
 
   test("fails on an empty answer, after counting the writer's call", async () => {

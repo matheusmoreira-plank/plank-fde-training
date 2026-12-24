@@ -1,4 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
+import { query } from "@/lib/db";
 import { maxDuration, POST } from "./route";
 import { errorResponse } from "./types";
 
@@ -79,6 +80,28 @@ describe("/api/chat", () => {
     expect(text).toContain('"type":"text-delta"');
     expect(text).toContain('"delta":"Hello."');
     expect(text.trimEnd().endsWith("data: [DONE]")).toBe(true);
+  });
+
+  test("POST traces the reply's call, charged to anonymous without a visitor", async () => {
+    await query("delete from traces");
+
+    const response = await post(
+      JSON.stringify({ id: "conversation-1", messages: [hello] }),
+    );
+    await response.text();
+
+    expect(
+      await query("select tenant, name, prompt, input, output, ok from traces"),
+    ).toEqual([
+      {
+        tenant: "anonymous",
+        name: "chat",
+        prompt: "workbot/system",
+        input: 3,
+        output: 2,
+        ok: true,
+      },
+    ]);
   });
 
   test("POST answers 400 to a body that isn't JSON", async () => {

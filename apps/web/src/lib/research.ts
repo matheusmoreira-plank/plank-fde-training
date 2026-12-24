@@ -27,8 +27,10 @@ export type ResearchEvents = {
   step(message: string): void;
   // The answer, as it is written, then the source list.
   text(delta: string): void;
-  // Each model call's usage, so the session's /cost counts the chain.
-  spend(model: string, usage: Usage[]): void;
+  // Each model call's usage, so the session's /cost counts the chain, with
+  // what a failed one threw. A failed call that was billed carries its usage
+  // in the error too; one that wasn't has none.
+  spend(model: string, usage: Usage[], error?: unknown): void;
 };
 
 export type Source = {
@@ -299,8 +301,11 @@ async function complete(
     on.spend(completion.model, usage);
     return text;
   } catch (error) {
-    if (error instanceof UnansweredError)
-      on.spend(completion.model, error.usage);
+    on.spend(
+      completion.model,
+      error instanceof UnansweredError ? error.usage : [],
+      error,
+    );
     throw error;
   }
 }
