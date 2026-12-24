@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { io } from "next/cache";
 import { Suspense } from "react";
 import { PromptSplit } from "@/components/organisms/prompt-split";
 import { PromptVersionForm } from "@/components/organisms/prompt-version-form";
@@ -33,6 +34,9 @@ export default function PromptsPage() {
 }
 
 async function Prompts() {
+  // Request time first: the build prerenders the shell, and must neither
+  // open the database nor write to it.
+  await io();
   // Version 1 comes from the code on first use, here or in the chat, so
   // there is always one to split from.
   await seedPrompt(SYSTEM_PROMPT_NAME, SYSTEM_PROMPT);
