@@ -60,6 +60,18 @@ Run from the repo root (pnpm workspace, pnpm only):
   renders the invoices as PDFs and the letters and forms as images. Run it
   after changing a document schema or the engine, and add each corrected
   document to it
+- `pnpm eval [--prompt name@version] [--runs n] [--only kind]`: score a
+  version of the chat's system prompt on the 12 golden cases in
+  `apps/web/content/eval/golden.json` (`apps/web/cli/eval.ts`): 5 answers
+  from the knowledge base, 3 escalations and 4 refusals. The chat model
+  answers each case with the chat's tools (`src/lib/eval.ts`), a forbidden
+  phrase scores 0, and the small model judges the rest against the case's
+  criteria, so the model under test never grades itself. It prints a row per
+  case with the mean, the spread over the runs (2 by default) and the judge's
+  last reason, then the overall mean, the violations and the cost; its calls
+  are traced under `eval`. Without `--prompt`, it scores the live version.
+  Run it before giving a version traffic, and compare its mean with the live
+  version's. On the chat model it costs about $0.45 for 2 runs
 - `pnpm lint`: ESLint, zero warnings; also enforces the atomic layers and
   the config module
 - `pnpm format`: format everything with Prettier
