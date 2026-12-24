@@ -35,7 +35,24 @@ export const goldenCase = z.object({
 });
 export type Golden = z.infer<typeof goldenCase>;
 
-export const goldenSet = z.array(goldenCase).min(1);
+// A repeated id would count its case twice in the mean and leave its report
+// rows indistinguishable.
+export const goldenSet = z
+  .array(goldenCase)
+  .min(1)
+  .superRefine((cases, ctx) => {
+    const seen = new Set<string>();
+    for (const [index, { id }] of cases.entries()) {
+      if (seen.has(id)) {
+        ctx.addIssue({
+          code: "custom",
+          path: [index, "id"],
+          message: `Golden case id "${id}" is repeated`,
+        });
+      }
+      seen.add(id);
+    }
+  });
 
 // The chat's tool loop, cut to 6 steps for an eval: the last one calls no
 // tool, so the reply ends with an answer.

@@ -68,6 +68,13 @@ describe("the golden set", () => {
       expect(golden.mustNotContain.length).toBeGreaterThan(0);
     }
   });
+
+  test("refuses a repeated id, naming it", () => {
+    const result = goldenSet.safeParse([trip, trip]);
+
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]?.message).toContain(trip.id);
+  });
 });
 
 describe("answer", () => {
