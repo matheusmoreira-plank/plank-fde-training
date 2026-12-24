@@ -44,11 +44,26 @@ function parse(args: string[]): { target: string; kind?: DocumentKind } {
   return { target, kind };
 }
 
+async function read(path: string): Promise<Source> {
+  try {
+    return await fromPath(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT")
+      throw new Error(`There is no file at ${path}.`);
+    throw error;
+  }
+}
+
 async function main(): Promise<void> {
-  const { target, kind: asked } = parse(process.argv.slice(2));
+  const args = process.argv.slice(2);
+  if (args.includes("--help") || args.includes("-h")) {
+    console.log(USAGE);
+    return;
+  }
+  const { target, kind: asked } = parse(args);
   const source: Source = /^https?:\/\//i.test(target)
     ? { kind: "url", url: target }
-    : await fromPath(resolve(process.env.INIT_CWD ?? process.cwd(), target));
+    : await read(resolve(process.env.INIT_CWD ?? process.cwd(), target));
   const model = chatModel({ size: "small" });
   const kind = asked ?? (await classify(source, model));
   console.log(asked ? kind : `${kind} (classified)`);
