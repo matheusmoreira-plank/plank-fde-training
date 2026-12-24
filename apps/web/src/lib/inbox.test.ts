@@ -231,6 +231,13 @@ describe("the inbox", () => {
     expect(await recordDecision(unanswered.id, approve)).toBeUndefined();
   });
 
+  test("answers an id that isn't a document's without querying", async () => {
+    await expect(expireUnanswered("abc")).resolves.toBeNull();
+    await expect(fileRequest("abc", fields)).rejects.toThrow(
+      "Document abc is not in the inbox.",
+    );
+  });
+
   test("lets one run claim a document", async () => {
     const [item] = await receive(
       [{ name: "invoice-1.pdf", mediaType: "application/pdf", bytes: pdf }],

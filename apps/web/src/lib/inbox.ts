@@ -259,6 +259,7 @@ const answerRow = inboxItem.pick({ decision: true, corrections: true });
 // back instead, and the document is left for the run to file or reject. A
 // review that comes after finds the document no longer waiting.
 export async function expireUnanswered(id: string): Promise<Decision | null> {
+  if (!isItemId(id)) return null;
   const [row] = await query(
     `update inbox set updated_at = now(),
        status = case when decision is null then 'expired' else status end
@@ -293,6 +294,7 @@ export async function fileRequest(
   if (!parsed.success) {
     return { ok: false, errors: z.flattenError(parsed.error).fieldErrors };
   }
+  if (!isItemId(id)) throw new Error(`Document ${id} is not in the inbox.`);
   const { title, details, team, priority } = parsed.data;
   // The link to the request is checked at the end of the statement, once
   // the request is there.
