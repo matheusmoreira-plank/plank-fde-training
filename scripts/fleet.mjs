@@ -601,9 +601,10 @@ function openPullRequest(state, entry) {
 }
 
 // Claude Code's own line, which this repository's pull requests leave out.
-// Only the footer on a line of its own, so a body that mentions it stays.
+// Only the footer that ends the body, so a body that mentions or quotes it
+// elsewhere, as in a code example, stays as it is.
 const GENERATED_LINE =
-  /^\s*🤖 Generated with \[Claude Code\]\(https:\/\/claude\.com\/claude-code\)\s*$\n?/m;
+  /\s*🤖 Generated with \[Claude Code\]\(https:\/\/claude\.com\/claude-code\)\s*$/;
 
 /**
  * Removes Claude Code's "Generated with" line from an agent's pull request,
