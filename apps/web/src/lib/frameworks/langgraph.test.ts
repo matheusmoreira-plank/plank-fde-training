@@ -460,6 +460,32 @@ describe("the LangGraph research agent", () => {
     expect(result.report).toBe("18 facts found.");
   });
 
+  test("counts a failed call when its thread resumes", async () => {
+    const model = new MockLanguageModelV4({
+      modelId: "claude-haiku-5-5",
+      doGenerate: async () => {
+        throw new Error("The model is down.");
+      },
+    });
+    const options = {
+      model,
+      checkpointer: new MemorySaver(),
+      tools,
+      topic: "refunds",
+      question: "Who can approve a customer refund?",
+      threadId: "thread-13",
+    };
+    // Started again and again, the thread stops calling at the limit, and
+    // finishes without a report.
+    let result;
+    for (let start = 0; start < 30 && result === undefined; start += 1) {
+      result = await runLangGraph(options).catch(() => undefined);
+    }
+    expect(result?.report).toBeUndefined();
+    expect(model.doGenerateCalls.length).toBeLessThanOrEqual(20);
+    expect((await runLangGraph(options)).thread).toBe("finished");
+  });
+
   test("doesn't retry a failed call past the step limit's count", async () => {
     const model = new MockLanguageModelV4({
       modelId: "claude-haiku-5-5",

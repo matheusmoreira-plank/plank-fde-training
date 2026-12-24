@@ -178,6 +178,9 @@ export function researchGraph({
     state: State,
     signal?: AbortSignal,
   ): Promise<Partial<State>> {
+    // Calls cut off before a resume count too, so the limit can be reached
+    // here: the run goes on to the report without a plan.
+    if (state.steps >= MAX_STEPS - 1) return {};
     const result = await generateText({
       model,
       instructions: RESEARCH_INSTRUCTIONS,
@@ -209,6 +212,9 @@ export function researchGraph({
     state: State,
     signal?: AbortSignal,
   ): Promise<Partial<State>> {
+    // At the limit, which a resume's count can reach, the last call is kept
+    // for the report.
+    if (state.steps >= MAX_STEPS - 1) return {};
     const tools = toolsFor(notebookOf(state)).filter((entry) =>
       RESEARCH_TOOLS.includes(entry.name),
     );
@@ -255,15 +261,17 @@ export function researchGraph({
   }
 
   // The report, with only write_report bound and the model made to call it.
-  // With no finding there is nothing to report, so the run ends without a
-  // call. A report write_report refuses goes back to the model with the
+  // With no finding there is nothing to report, and at the limit no call
+  // left, so the run ends without a call. A report write_report refuses goes back to the model with the
   // tool's error while the step limit allows another call, and at the limit
   // the run ends without one; each try is counted and priced either way.
   async function write(
     state: State,
     signal?: AbortSignal,
   ): Promise<Partial<State>> {
-    if (state.findings.length === 0) return { done: true };
+    if (state.findings.length === 0 || state.steps >= MAX_STEPS) {
+      return { done: true };
+    }
     const notebook = notebookOf(state);
     const writeReport = toolsFor(notebook).filter(
       (entry) => entry.name === "write_report",
@@ -520,6 +528,13 @@ export type RunOptions = ResearchGraphOptions & {
   hold?: Hold;
 };
 
+// Each model node, and the node whose edges lead to it again.
+const ENTERED_FROM: Record<string, string> = {
+  plan: START,
+  research: "tools",
+  write: "write",
+};
+
 // How a run found its thread: new, stopped midway, or finished already.
 export type ThreadStart = "new" | "resumed" | "finished";
 
@@ -556,7 +571,8 @@ async function runThread(
     durability: "sync" as const,
     signal,
   };
-  const saved = (await graph.getState(runConfig)).values as Partial<State>;
+  const snapshot = await graph.getState(runConfig);
+  const saved = snapshot.values as Partial<State>;
   // A thread continues only the question it was started on, so a report is
   // never saved under another topic.
   if (saved.question !== undefined && saved.question !== question) {
@@ -569,6 +585,19 @@ async function runThread(
     : saved.question !== undefined
       ? "resumed"
       : "new";
+  // A model call cut off by a kill or a failure may have reached the
+  // model, so it counts when its thread resumes: started again and again, a
+  // thread still makes at most MAX_STEPS calls. The step is added as the
+  // node whose edges lead to the cut-off node again, which stays next, or
+  // gives way to the report at the limit.
+  const cutOff = snapshot.next.find((node) => node in ENTERED_FROM);
+  if (thread === "resumed" && cutOff !== undefined) {
+    await graph.updateState(
+      { configurable: runConfig.configurable },
+      { steps: 1 },
+      ENTERED_FROM[cutOff],
+    );
+  }
   // A finished thread isn't run again, as its reducers would add the new
   // run's messages, findings, usage and steps to the old ones: it returns
   // what it saved, so a report lost after the run can be kept again.
