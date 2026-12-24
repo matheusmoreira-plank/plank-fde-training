@@ -80,7 +80,7 @@ Ask each the same question, with no way to write:
 - `claude -p --tools Read,Glob,Grep,Skill --allowedTools Read,Glob,Grep < question.txt`
 - `codex exec --sandbox read-only "<question>"`, and `codex mcp list` for the
   servers
-- `OPENCODE_CONFIG_CONTENT='{"permissions":[{"action":"shell","resource":"*","effect":"deny"}]}' opencode run --standalone "<question>"`
+- `OPENCODE_CONFIG_CONTENT='{"permissions":[{"action":"shell","resource":"*","effect":"deny"},{"action":"edit","resource":"*","effect":"deny"}]}' opencode run --standalone "<question>"`
 
 For the env files, `codex sandbox --permission-profile workbot -C . -- cat apps/web/.env.local`
 must answer "Operation not permitted", and OpenCode, asked to read it, must
