@@ -399,7 +399,34 @@ const MAX_MATCHES = 30;
 
 // A quantified group that is itself quantified, such as (a+)+, can take
 // forever on a long line, so such a pattern is refused.
-const NESTED_QUANTIFIER = /\([^)]*[+*}][^)]*\)\s*[+*{]/;
+// A group counts as repeating when a repeat sits anywhere inside it, however
+// many groups deep.
+function hasNestedQuantifier(pattern: string): boolean {
+  // One entry per open group: whether a repeat sits inside it so far.
+  const open: boolean[] = [false];
+  let inClass = false;
+  for (let i = 0; i < pattern.length; i++) {
+    const char = pattern[i];
+    if (char === "\\") {
+      i++;
+    } else if (inClass) {
+      inClass = char !== "]";
+    } else if (char === "[") {
+      inClass = true;
+    } else if (char === "(") {
+      open.push(false);
+    } else if (char === ")" && open.length > 1) {
+      const repeats = open.pop();
+      const next = pattern[i + 1];
+      const quantified = next === "+" || next === "*" || next === "{";
+      if (repeats && quantified) return true;
+      if (repeats || quantified) open[open.length - 1] = true;
+    } else if (char === "+" || char === "*" || char === "{") {
+      open[open.length - 1] = true;
+    }
+  }
+  return false;
+}
 
 // The lines that match a pattern, a case-insensitive regular expression, in
 // one document or in every document of the sections given, each with its
@@ -409,7 +436,7 @@ export async function grep(
   documentPath: string | undefined,
   sections: readonly Section[] = SECTIONS,
 ): Promise<GrepResult> {
-  if (pattern.length > MAX_PATTERN || NESTED_QUANTIFIER.test(pattern)) {
+  if (pattern.length > MAX_PATTERN || hasNestedQuantifier(pattern)) {
     throw new Error(
       `Use a pattern of at most ${MAX_PATTERN} characters, without a repeated group inside a repeat.`,
     );
