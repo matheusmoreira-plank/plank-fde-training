@@ -237,6 +237,7 @@ describe("the LangGraph research agent", () => {
   });
 
   test("spends at most 20 model calls, the plan and the report included", async () => {
+    let turn = 0;
     const model = new MockLanguageModelV4({
       modelId: "claude-haiku-5-5",
       doGenerate: async (options) => {
@@ -244,10 +245,14 @@ describe("the LangGraph research agent", () => {
         if (tools.length === 0) return step("Plan.");
         // Only write binds a single tool.
         if (tools.length === 1) {
-          return step("", ["write_report", { report: "None found." }]);
+          return step("", ["write_report", { report: "18 facts found." }]);
         }
-        // Every research turn asks for a search, so only the limit stops it.
-        return step("", ["web_search", { query: "refund" }]);
+        // Every research turn saves a new fact, so only the limit stops it.
+        turn += 1;
+        return step("", [
+          "save_finding",
+          { text: `Fact ${turn}.`, source: "Customer refunds" },
+        ]);
       },
     });
     const result = await runLangGraph({
@@ -260,11 +265,12 @@ describe("the LangGraph research agent", () => {
     });
     // The plan, 18 research turns and the report.
     expect(model.doGenerateCalls).toHaveLength(20);
-    // 17 searches and the write_report call: the last research turn's
-    // search didn't run, as the limit kept that call for the report.
-    expect(result.toolCalls).toBe(18);
-    // No finding was saved, so write_report refuses, and there is no report.
-    expect(result.report).toBeUndefined();
+    // The tools cost no model call, so the last research turn's ran too,
+    // and its fact reached the report.
+    expect(result.findings).toHaveLength(18);
+    expect(result.findings.at(-1)?.text).toBe("Fact 18.");
+    expect(result.toolCalls).toBe(19);
+    expect(result.report).toBe("18 facts found.");
   });
 
   test("doesn't retry a failed call past the step limit's count", async () => {

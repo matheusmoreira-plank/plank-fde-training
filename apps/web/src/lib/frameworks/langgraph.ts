@@ -41,7 +41,7 @@ import { runTool, type Tool } from "@/lib/tool";
 // graph supplies the state, the control flow and the checkpoints.
 //
 //   START → plan → research ⇄ tools
-//                     ↓ (no tool calls, or the step limit)
+//                     ↓ (no tool calls, or from tools at the step limit)
 //                   write → END
 
 const sum = (a: number, b: number) => a + b;
@@ -239,26 +239,6 @@ export function researchGraph({
     const writeReport = toolsFor(notebook).filter(
       (entry) => entry.name === "write_report",
     );
-    // A turn the step limit cut off still asked for tools: each call gets a
-    // result saying it didn't run, as the API refuses a call without one.
-    const unanswered = toolCallsOf(state.messages.at(-1));
-    const notRun: ModelMessage[] =
-      unanswered.length === 0
-        ? []
-        : [
-            {
-              role: "tool",
-              content: unanswered.map((call) => ({
-                type: "tool-result" as const,
-                toolCallId: call.toolCallId,
-                toolName: call.toolName,
-                output: {
-                  type: "error-text" as const,
-                  value: `Not run: the research reached its limit of ${MAX_STEPS} steps.`,
-                },
-              })),
-            },
-          ];
     const ask: ModelMessage = {
       role: "user",
       content: `Write the report now with write_report, from these findings only:\n${state.findings.map((finding, index) => `${index + 1}. ${finding.text} [${finding.source}]`).join("\n") || "(none)"}`,
@@ -266,7 +246,7 @@ export function researchGraph({
     const result = await generateText({
       model,
       instructions: RESEARCH_INSTRUCTIONS,
-      messages: [...withoutReasoning(state.messages), ...notRun, ask],
+      messages: [...withoutReasoning(state.messages), ask],
       tools: sdkTools(writeReport),
       toolChoice: { type: "tool", toolName: "write_report" },
       maxOutputTokens: MAX_OUTPUT_TOKENS,
@@ -277,7 +257,7 @@ export function researchGraph({
       await runTool(writeReport, call.toolName, call.input);
     }
     return {
-      messages: [...notRun, ask],
+      messages: [ask],
       report: notebook.report,
       done: true,
       toolCalls: call === undefined ? 0 : 1,
@@ -286,15 +266,18 @@ export function researchGraph({
     };
   }
 
-  // To the tools while the model calls them, within the step limit, and to
-  // the report when it stops.
+  // To the tools while the model calls them, and to the report when it
+  // stops.
   function afterResearch(state: State): "tools" | "write" {
-    return toolCallsOf(state.messages.at(-1)).length > 0 &&
-      // Every model call counts, the plan and the report included, so the
-      // last turn is kept for write.
-      state.steps < MAX_STEPS - 1
-      ? "tools"
-      : "write";
+    return toolCallsOf(state.messages.at(-1)).length > 0 ? "tools" : "write";
+  }
+
+  // Back to research within the step limit, and to the report at it. Every
+  // model call counts, the plan and the report included, so the last call is
+  // kept for write; the tools cost none, so the last turn's calls still run
+  // and its findings reach the report.
+  function afterTools(state: State): "research" | "write" {
+    return state.steps < MAX_STEPS - 1 ? "research" : "write";
   }
 
   // A node's update, with the time it took.
@@ -314,7 +297,7 @@ export function researchGraph({
     .addEdge(START, "plan")
     .addEdge("plan", "research")
     .addConditionalEdges("research", afterResearch, ["tools", "write"])
-    .addEdge("tools", "research")
+    .addConditionalEdges("tools", afterTools, ["research", "write"])
     .addEdge("write", END)
     .compile({ checkpointer });
 }
