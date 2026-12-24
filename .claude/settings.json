@@ -1,6 +1,7 @@
 {
   "permissions": {
     "allow": [
+      "Edit(./**)",
       "Bash(pnpm check)",
       "Bash(pnpm lint)",
       "Bash(pnpm format:check)",
