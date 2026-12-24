@@ -118,6 +118,9 @@ describe("the researcher", () => {
         50_000 * 0.01 +
         1_000 * 0.5) /
         1_000_000,
+      // To a millionth of a dollar: charging the 50,000 cached tokens at the
+      // fresh rate would be $0.0045 more.
+      6,
     );
   });
 });
