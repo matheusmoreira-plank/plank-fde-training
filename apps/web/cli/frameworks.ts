@@ -64,24 +64,28 @@ if (flags.help) {
 
 async function main() {
   const topics = await readTopics();
-  const chosen = flags.topic
-    ? topics.filter((topic) => topic.id === flags.topic)
-    : topics;
+  // A flag given empty, as --topic="$TOPIC" with no TOPIC set, is refused
+  // rather than read as left out, which would run every paid topic.
+  const chosen =
+    flags.topic !== undefined
+      ? topics.filter((topic) => topic.id === flags.topic)
+      : topics;
   if (chosen.length === 0) {
     fail(
       `There is no topic "${flags.topic}". The topics are ${topics.map((topic) => topic.id).join(", ")}.`,
     );
   }
-  const frameworks = flags.only
-    ? [flags.only]
-    : FRAMEWORKS.filter((name) => RUNNERS[name]);
+  const frameworks =
+    flags.only !== undefined
+      ? [flags.only]
+      : FRAMEWORKS.filter((name) => RUNNERS[name]);
   for (const name of frameworks) {
     if (!(FRAMEWORKS as readonly string[]).includes(name)) {
       fail(`--only is ${FRAMEWORKS.join(", ")}, not "${name}".`);
     }
     if (!RUNNERS[name as Framework]) fail(`${name} isn't wired up yet.`);
   }
-  if (flags.thread && chosen.length > 1) {
+  if (flags.thread !== undefined && chosen.length > 1) {
     fail("--thread names one run, so it needs --topic.");
   }
   // The run's report is a file named for it, so its name is one a file can
@@ -139,7 +143,7 @@ async function main() {
       case "langgraph": {
         // A generated thread is named before it starts, so a run killed
         // midway can be continued.
-        if (durable && !flags.thread) {
+        if (durable && flags.thread === undefined) {
           console.log(
             `(${topic.id}: thread ${threadId}; if it stops, continue it with --topic ${topic.id} --thread ${threadId})`,
           );
