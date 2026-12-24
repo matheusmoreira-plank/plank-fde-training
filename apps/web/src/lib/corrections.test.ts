@@ -244,6 +244,17 @@ describe("readCorrections", () => {
     });
   });
 
+  test("turns down a yes-no value that isn't true or false", () => {
+    for (const value of ["yes", "TRUE", "1"]) {
+      expect(
+        readCorrections("invoice", invoice, ["paid"], () => value),
+      ).toEqual({ ok: false, error: "Paid must be yes or no." });
+    }
+    expect(readCorrections("invoice", invoice, ["paid"], () => "true")).toEqual(
+      { ok: true, corrections: { paid: true } },
+    );
+  });
+
   test("turns down a correction that doesn't fit the schema", () => {
     const read = readCorrections(
       "email",

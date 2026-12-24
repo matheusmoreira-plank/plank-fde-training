@@ -121,7 +121,9 @@ function valueOf(
           };
     }
     case "yes-no":
-      return { ok: true, value: typed === "true" };
+      return typed === "true" || typed === "false"
+        ? { ok: true, value: typed === "true" }
+        : { ok: false, error: `${field.label} must be yes or no.` };
     case "json":
       try {
         return { ok: true, value: JSON.parse(typed) };
