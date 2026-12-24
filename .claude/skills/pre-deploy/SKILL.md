@@ -24,7 +24,9 @@ so it reads the same from any folder, in Claude Code, Codex and OpenCode.
 ## Required environment variables
 
 The names come from the uncommented `NAME=` lines in `apps/web/.env.example`.
-Values come from the shell and `apps/web/.env.local`. Only names are printed.
+Values come from the shell and `apps/web/.env.local`, which Node loads for
+this check alone, the one exception to the agent policy in AGENTS.md. Only
+names are printed, never a value.
 Codex's sandbox denies the local env file by design, and Node then carries on
 as if the file were missing, so the check first tries to read it: denied, it
 says not verified, and any other error fails the check.

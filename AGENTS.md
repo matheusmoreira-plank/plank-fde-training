@@ -140,6 +140,9 @@ from its own files:
   outside it (`approval_policy = "on-request"`).
   No CLI reads an env file, and no secret goes in any of these files: the
   local MCP servers read their keys from `apps/web/.env.local` themselves.
+  The one other program that loads that file for an agent is `/pre-deploy`'s
+  env check, which runs Node with it to report which required names are set,
+  and prints names only, never a value.
 - **Change the 3 together.** A server, an instruction file or a skill added
   to one goes in all 3, and `pnpm test scripts` fails until it does.
 - **Codex trusts the project first.** It reads `.codex/config.toml` only
