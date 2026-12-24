@@ -43,7 +43,8 @@ approval: the system drafts, and a person sends.
 flowchart TB
   subgraph watch["1. Watch: nightly, per account"]
     direction LR
-    fetch["Fetch sources:<br/>careers, news, pricing, blog"] --> extract["Extract facts<br/>(small model, schema)"]
+    fetch["Fetch sources:<br/>careers, news, pricing, blog"] --> hash["Same text as last night?<br/>(code: stop)"]
+    hash --> extract["Extract facts<br/>(small model, schema)"]
     extract --> diff["Diff with yesterday<br/>(code)"]
     diff --> classify["Classify changes<br/>(small model)"]
     classify --> score["Score the account<br/>(code rules)"]
@@ -68,12 +69,13 @@ flowchart TB
 ```
 
 - **Watch** runs on `cron` at 01:00 UTC and fans out one run per account,
-  with a concurrency limit per website. Each source is read, its facts are
-  extracted to a schema with a confidence per field (Day 17), and code
-  compares them with the last snapshot. Only what changed reaches the
-  classifier, so a quiet company costs one extraction a source and nothing
-  more. The account's score is code: each signal type has a weight, and a
-  signal fades over 30 days.
+  with a concurrency limit per website. Each source is read, and a page whose
+  text has the same hash as last night's stops there, with no model call.
+  A changed page's facts are extracted to a schema with a confidence per
+  field (Day 17), and code compares them with the last snapshot. Only facts
+  that changed reach the classifier, so a quiet company costs a few page
+  reads and no model call at all. The account's score is code: each signal
+  type has a weight, and a signal fades over 30 days.
 - **Engage** starts when an account's score crosses its bar. The analyst
   writes a brief with sources, the writer drafts an email and a short
   LinkedIn note from it, and the judge checks the draft. The rep sees the
