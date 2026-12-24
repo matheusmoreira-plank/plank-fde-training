@@ -1,4 +1,6 @@
+import { execFileSync } from "node:child_process";
 import {
+  existsSync,
   lstatSync,
   readdirSync,
   readFileSync,
@@ -22,7 +24,6 @@ import {
 // a command added to one must be added to the others. These tests read the
 // files and change nothing.
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
-const SKIPPED_FOLDERS = new Set(["node_modules", ".git", ".next"]);
 
 function read(file: string): string {
   return readFileSync(path.join(ROOT, file), "utf8");
@@ -46,17 +47,26 @@ function readJsonc(file: string): unknown {
   return value;
 }
 
-function nestedAgentFiles(directory = ROOT): string[] {
-  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    const full = path.join(directory, entry.name);
-    if (entry.isDirectory()) {
-      return SKIPPED_FOLDERS.has(entry.name) ? [] : nestedAgentFiles(full);
-    }
-    const relative = path.relative(ROOT, full).split(path.sep).join("/");
-    return entry.name === "AGENTS.md" && relative !== "AGENTS.md"
-      ? [relative]
-      : [];
-  });
+// The repository's own files: tracked, or new and not ignored. Git doesn't
+// list the files of a checkout nested inside, such as a worktree under
+// .claude/worktrees/, so its copies of AGENTS.md don't count. A tracked file
+// deleted from the working tree is still in git's list, so it is left out.
+function repositoryFiles(): string[] {
+  return execFileSync(
+    "git",
+    ["ls-files", "--cached", "--others", "--exclude-standard"],
+    { cwd: ROOT, encoding: "utf8" },
+  )
+    .split("\n")
+    .filter((file) => file !== "" && existsSync(path.join(ROOT, file)));
+}
+
+// The folders below the root that hold a file with this name.
+function nestedFolders(files: string[], name: string): string[] {
+  return files
+    .filter((file) => path.posix.basename(file) === name && file !== name)
+    .map((file) => path.posix.dirname(file))
+    .sort();
 }
 
 describe("MCP servers", () => {
@@ -97,7 +107,9 @@ describe("MCP servers", () => {
 });
 
 describe("instruction files", () => {
-  const nested = nestedAgentFiles().sort();
+  const nested = nestedFolders(repositoryFiles(), "AGENTS.md").map(
+    (folder) => `${folder}/AGENTS.md`,
+  );
   const instructions = recordAt(
     readJsonc("opencode.jsonc"),
     "opencode.jsonc",
