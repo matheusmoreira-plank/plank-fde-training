@@ -24,7 +24,13 @@ async function read(
   request: Request,
 ): Promise<{ source: Source; name: string } | Response> {
   // A multipart body is a file; anything else is JSON.
-  if (request.headers.get("content-type")?.startsWith("multipart/form-data")) {
+  // Media types are case-insensitive.
+  if (
+    request.headers
+      .get("content-type")
+      ?.toLowerCase()
+      .startsWith("multipart/form-data")
+  ) {
     let form: FormData;
     try {
       form = await request.formData();
