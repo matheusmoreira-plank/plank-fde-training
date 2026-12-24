@@ -24,7 +24,8 @@
     "extract:eval": "pnpm --silent --filter web extract:eval",
     "eval": "pnpm --silent --filter web eval",
     "inngest": "pnpm --filter web inngest",
-    "sync:commands": "node scripts/sync-commands.mjs"
+    "sync:commands": "node scripts/sync-commands.mjs",
+    "fleet": "node scripts/fleet.mjs"
   },
   "packageManager": "pnpm@12.5.1",
   "devDependencies": {
