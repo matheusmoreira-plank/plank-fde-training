@@ -14,7 +14,15 @@
       "Bash(git show *)",
       "Bash(git branch --show-current)"
     ],
-    "deny": ["Read(./**/.env)", "Read(./**/.env.local)", "Bash(rm -rf *)"]
+    "deny": [
+      "Read(./**/.env)",
+      "Read(./**/.env.local)",
+      "Read(./**/.env.*.local)",
+      "Read(./**/.env.development)",
+      "Read(./**/.env.production)",
+      "Read(./**/.env.test)",
+      "Bash(rm -rf *)"
+    ]
   },
   "hooks": {
     "PostToolUse": [

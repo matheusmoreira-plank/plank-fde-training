@@ -15,9 +15,15 @@ default_permissions = "workbot"
 description = "Write inside the repository, never read its env files."
 extends = ":workspace"
 
+# Every env file Next.js reads, by name, since a broader **/.env.* would also
+# deny the example file the setup steps tell you to copy.
 [permissions.workbot.filesystem.":workspace_roots"]
 "**/.env" = "deny"
 "**/.env.local" = "deny"
+"**/.env.*.local" = "deny"
+"**/.env.development" = "deny"
+"**/.env.production" = "deny"
+"**/.env.test" = "deny"
 
 # The 5 servers in .mcp.json. The local ones read their keys from the app's env
 # file themselves, so no secret is written here.

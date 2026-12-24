@@ -47,14 +47,16 @@
       },
     },
   },
-  // Edits go ahead, a shell command asks first, and the env files are never
-  // read. OpenCode's own default only asks before reading one. A run with
-  // --auto approves what asks, so a shell command then runs unasked: a read
-  // rule doesn't stop cat, so give such a run a shell allowlist of its own.
+  // Edits go ahead, a shell command asks first, and no env file is read but
+  // the example the setup steps copy. OpenCode's own default only asks before
+  // reading one. A run with --auto approves what asks, so a shell command then
+  // runs unasked: a read rule doesn't stop cat, so give such a run a shell
+  // allowlist of its own.
   "permissions": [
     { "action": "edit", "resource": "*", "effect": "allow" },
     { "action": "shell", "resource": "*", "effect": "ask" },
     { "action": "read", "resource": "*.env", "effect": "deny" },
-    { "action": "read", "resource": "*.env.local", "effect": "deny" },
+    { "action": "read", "resource": "*.env.*", "effect": "deny" },
+    { "action": "read", "resource": "*.env.example", "effect": "allow" },
   ],
 }

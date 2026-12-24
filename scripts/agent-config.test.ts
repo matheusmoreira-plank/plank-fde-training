@@ -200,3 +200,96 @@ describe("OpenCode's agents", () => {
     }
   });
 });
+
+// The env files Next.js reads, which no CLI may open, and the example file
+// that every CLI may, since the setup steps copy it.
+const ENV_FILES = [
+  ".env",
+  ".env.local",
+  ".env.development",
+  ".env.development.local",
+  ".env.production",
+  ".env.production.local",
+  ".env.test",
+  ".env.test.local",
+];
+const EXAMPLE_FILE = ".env.example";
+
+// A file-name glob, where * stands for any characters but "/".
+function matchesName(pattern: string, name: string): boolean {
+  const source = pattern
+    .split("*")
+    .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
+    .join("[^/]*");
+  return new RegExp(`^${source}$`).test(name);
+}
+
+describe("env files", () => {
+  const claudeDenied = (
+    recordAt(
+      recordAt(readJsonc(".claude/settings.json"), "settings.json").permissions,
+      "settings.json permissions",
+    ).deny as string[]
+  )
+    .map((rule) => /^Read\(\.\/\*\*\/(.+)\)$/.exec(rule)?.[1])
+    .filter((pattern): pattern is string => pattern !== undefined);
+
+  const codexFilesystem = recordAt(
+    recordAt(
+      recordAt(
+        recordAt(parseToml(read(".codex/config.toml")), "config.toml")
+          .permissions,
+        "config.toml permissions",
+      ).workbot,
+      "config.toml permissions.workbot",
+    ).filesystem,
+    "config.toml permissions.workbot.filesystem",
+  );
+  const codexDenied = Object.entries(
+    recordAt(codexFilesystem[":workspace_roots"], ":workspace_roots"),
+  )
+    .filter(([, access]) => access === "deny")
+    .map(([pattern]) => pattern.replace(/^\*\*\//, ""));
+
+  // OpenCode's rules are ordered, the last match wins, and its * also
+  // stands for "/".
+  const opencodeRules = (
+    recordAt(readJsonc("opencode.jsonc"), "opencode.jsonc")
+      .permissions as Array<{
+      action: string;
+      resource: string;
+      effect: string;
+    }>
+  ).filter((rule) => rule.action === "read");
+  function opencodeRead(file: string): string | undefined {
+    const matching = opencodeRules.filter((rule) =>
+      new RegExp(
+        `^${rule.resource
+          .split("*")
+          .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
+          .join(".*")}$`,
+      ).test(file),
+    );
+    return matching.at(-1)?.effect;
+  }
+
+  it.each(ENV_FILES)("are denied to every CLI: %s", (name) => {
+    expect(claudeDenied.some((pattern) => matchesName(pattern, name))).toBe(
+      true,
+    );
+    expect(codexDenied.some((pattern) => matchesName(pattern, name))).toBe(
+      true,
+    );
+    expect(opencodeRead(`apps/web/${name}`)).toBe("deny");
+  });
+
+  it("leave the example file readable", () => {
+    expect(
+      claudeDenied.some((pattern) => matchesName(pattern, EXAMPLE_FILE)),
+    ).toBe(false);
+    expect(
+      codexDenied.some((pattern) => matchesName(pattern, EXAMPLE_FILE)),
+    ).toBe(false);
+    expect(opencodeRead(`apps/web/${EXAMPLE_FILE}`)).not.toBe("deny");
+  });
+});
