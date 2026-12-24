@@ -604,7 +604,7 @@ function openPullRequest(state, entry) {
 // Only the footer that ends the body, so a body that mentions or quotes it
 // elsewhere, as in a code example, stays as it is.
 const GENERATED_LINE =
-  /\s*🤖 Generated with \[Claude Code\]\(https:\/\/claude\.com\/claude-code\)\s*$/;
+  /(?:^|\r?\n)[ \t]*🤖 Generated with \[Claude Code\]\(https:\/\/claude\.com\/claude-code\)\s*$/;
 
 /**
  * Removes Claude Code's "Generated with" line from an agent's pull request,

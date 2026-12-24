@@ -46,8 +46,11 @@ merges too.
   from `main` instead of `day-22`, and couldn't push. They were requeued to
   the local lane about 33 minutes after they started. With the Claude GitHub App installed on this
   one repository, the last 2 tasks, F-49 and F-50, ran in the cloud and pushed.
-- **A person stepped in 3 times**: finishing F-14, reinstating 2 reverts, and
-  connecting GitHub. Everything else, from dispatch to merge, ran unattended.
+- **The dispatcher's session stepped in 4 times**: requeuing the 12 cloud
+  tasks to the local lane (the fleet has no lane fallback, only a 90-minute
+  timeout), finishing F-14, reinstating 2 reverts, and, with Matheus signing
+  in, connecting GitHub. Everything else, from dispatch to merge, ran
+  unattended.
 
 ## Task shapes that worked
 
