@@ -22,9 +22,13 @@ export const AGENTS_DIR = path.join(ROOT, ".claude", "agents");
 export const COMMANDS_DIR = path.join(ROOT, ".opencode", "commands");
 export const OPENCODE_AGENTS_DIR = path.join(ROOT, ".opencode", "agents");
 
-// The first line of every file this script writes, after the front matter's
-// opening. Only files that carry it are this script's to replace or remove.
+// The line after the front matter's opening in every file this script writes.
+// Only a Markdown file that starts with it is this script's to replace or
+// remove, so a person's file that quotes it elsewhere stays.
 export const MARKER = "# Written by scripts/sync-commands.mjs";
+const HEADER = new RegExp(
+  `^---\\n${MARKER.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} from \\.claude/(skills|agents)/[^\\n]+\\.md\\.\\n`,
+);
 
 /**
  * A Markdown file's front matter fields, one line each, and its body.
@@ -180,7 +184,8 @@ export function generatedFiles(dir) {
     .filter(
       (entry) =>
         entry.isFile() &&
-        readFileSync(path.join(dir, entry.name), "utf8").includes(MARKER),
+        entry.name.endsWith(".md") &&
+        HEADER.test(readFileSync(path.join(dir, entry.name), "utf8")),
     )
     .map((entry) => entry.name)
     .sort();
