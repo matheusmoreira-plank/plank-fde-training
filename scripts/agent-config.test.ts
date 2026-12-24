@@ -167,6 +167,21 @@ describe("skills", () => {
     (entry) => entry.isDirectory(),
   );
 
+  // Every CLI finds a skill by the name in its front matter, and chooses it
+  // from its description, so both must be there, and the name must be its
+  // folder's.
+  it.each(skills.map((entry) => entry.name))(
+    "have a name matching the folder, and a description: %s",
+    (name) => {
+      const frontMatter = /^---\n([\s\S]*?)\n---\n/.exec(
+        read(`.claude/skills/${name}/SKILL.md`),
+      )?.[1];
+      expect(frontMatter, `${name} has no front matter`).toBeDefined();
+      expect(frontMatter).toMatch(new RegExp(`^name: ${name}$`, "m"));
+      expect(frontMatter).toMatch(/^description: \S/m);
+    },
+  );
+
   // Codex and OpenCode read the same SKILL.md files, and set none of Claude
   // Code's variables, so a skill names its paths from the repository's root.
   it.each(skills.map((entry) => entry.name))(
