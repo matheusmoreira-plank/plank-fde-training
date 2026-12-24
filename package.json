@@ -10,7 +10,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "pnpm --filter web typecheck",
-    "test": "pnpm --filter web test",
+    "test": "vitest run",
     "test:live": "pnpm --filter web test:live",
     "chat": "pnpm --silent --filter web chat",
     "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm build && pnpm --filter workbot-site check",
@@ -27,7 +27,16 @@
   },
   "packageManager": "pnpm@12.5.1",
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.19.5",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
+    "jsonc-parser": "^3.3.1",
     "prettier": "3.10.3",
-    "tsx": "^4.23.16"
+    "smol-toml": "^1.9.1",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.77.0",
+    "vitest": "^5.1.2"
   }
 }

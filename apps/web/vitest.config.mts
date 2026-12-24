@@ -3,6 +3,7 @@ import { configDefaults, defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     alias: { "@/": new URL("./src/", import.meta.url).pathname },
+    setupFiles: ["./vitest.setup.ts"],
     // Each test file gets its own in-memory database (src/lib/db.ts).
     env: { DATABASE_URL: "memory://" },
     // That database is PGlite, Postgres compiled to WebAssembly. Alone it
