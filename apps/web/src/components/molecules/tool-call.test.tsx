@@ -64,6 +64,8 @@ describe("toolCallLabel", () => {
       { ...calculation, state: "output-available", output: "7006652" },
       "Calculated 1234 * 5678 = 7006652",
     ],
+    // A call that finished with no output has no result to show.
+    [{ ...calculation, state: "output-available" }, "Calculated 1234 * 5678"],
     [
       { ...calculation, state: "output-error", errorText: "No." },
       "calculator failed",
@@ -121,6 +123,15 @@ describe("ToolCall", () => {
     expect(html).toContain("Calculated 1234 * 5678 = 7006652");
     expect(html).toContain("Result");
     expect(html).not.toContain("animate-spin");
+  });
+
+  test("says there is no result when the tool returned nothing", () => {
+    const html = renderToStaticMarkup(
+      <ToolCall {...calculation} state="output-available" />,
+    );
+
+    expect(html).toContain("No result");
+    expect(html).not.toContain("undefined");
   });
 
   test("stops spinning when the reply ended before the call returned", () => {
