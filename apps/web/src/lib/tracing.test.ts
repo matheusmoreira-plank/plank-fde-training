@@ -180,6 +180,42 @@ describe("traced", () => {
     ]);
   });
 
+  test("records a refusal, which finishes without an error, as failed with its tokens", async () => {
+    const refusal = { unified: "content-filter" as const, raw: "refusal" };
+    const declining = new MockLanguageModelV4({
+      modelId: "claude-haiku-5-5",
+      doGenerate: async () => ({
+        content: [],
+        finishReason: refusal,
+        usage,
+        warnings: [],
+      }),
+    });
+    const streamed = streaming([
+      { type: "stream-start", warnings: [] },
+      { type: "finish", finishReason: refusal, usage },
+    ]);
+
+    await withTrace({ tenant: "visitor-1", name: "chat" }, async () => {
+      await generateText({ model: traced(declining), prompt: "Hi" });
+      await streamText({
+        model: traced(streamed),
+        prompt: "Hi",
+      }).consumeStream();
+    });
+
+    const declined = {
+      input: 1_000,
+      output: 200,
+      ok: false,
+      error: "The model declined to answer (refusal).",
+    };
+    expect(await traces()).toEqual([
+      expect.objectContaining(declined),
+      expect.objectContaining(declined),
+    ]);
+  });
+
   test("charges a call made outside any context to the one the model was built in", async () => {
     const model = withTrace({ tenant: "workflow", name: "extract" }, () =>
       traced(generating()),

@@ -154,6 +154,23 @@ type StreamResult = Awaited<
 type StreamPart =
   StreamResult["stream"] extends ReadableStream<infer Part> ? Part : never;
 type ModelUsage = GenerateResult["usage"];
+type FinishReason = GenerateResult["finishReason"];
+
+// A call that returned without an answer, which the provider reports as its
+// finish reason rather than an error: Anthropic's refusal comes back as
+// content-filter. Its tokens were billed, and its trace is a failure.
+function unanswered(reason: FinishReason | undefined) {
+  if (reason?.unified === "content-filter") {
+    return new UnansweredError(
+      `The model declined to answer (${reason.raw ?? "content filter"}).`,
+      [],
+    );
+  }
+  if (reason?.unified === "error") {
+    return new UnansweredError("The model stopped with an error.", []);
+  }
+  return undefined;
+}
 
 // The call's tokens in the shape the prices take. The input's total counts
 // the cache's tokens, read and written.
@@ -206,7 +223,12 @@ export function traced(model: Model): ReturnType<typeof wrapLanguageModel> {
           await record(context, undefined, started, error);
           throw error;
         }
-        await record(context, result.usage, started);
+        await record(
+          context,
+          result.usage,
+          started,
+          unanswered(result.finishReason),
+        );
         return result;
       },
       async wrapStream({ doStream }) {
@@ -224,12 +246,18 @@ export function traced(model: Model): ReturnType<typeof wrapLanguageModel> {
         // throws; or the reader cancels it. Each records the call once.
         const reader = streamed.stream.getReader();
         let usage: ModelUsage | undefined;
+        let finish: FinishReason | undefined;
         let failure: unknown;
         let recorded = false;
         const settle = async (error?: unknown) => {
           if (recorded) return;
           recorded = true;
-          await record(context, usage, started, error ?? failure);
+          await record(
+            context,
+            usage,
+            started,
+            error ?? failure ?? unanswered(finish),
+          );
         };
         const stream = new ReadableStream<StreamPart>({
           async pull(controller) {
@@ -247,7 +275,10 @@ export function traced(model: Model): ReturnType<typeof wrapLanguageModel> {
               return;
             }
             const part = next.value;
-            if (part.type === "finish") usage = part.usage;
+            if (part.type === "finish") {
+              usage = part.usage;
+              finish = part.finishReason;
+            }
             if (part.type === "error") failure ??= part.error;
             controller.enqueue(part);
           },
