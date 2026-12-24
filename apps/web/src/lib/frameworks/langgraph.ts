@@ -486,6 +486,14 @@ export async function openCheckpointer(
 }> {
   if (databaseUrl && /^postgres(ql)?:\/\//.test(databaseUrl)) {
     const pool = new pg.Pool({ connectionString: databaseUrl });
+    // An idle connection the server or a pooler closes is dropped from the
+    // pool, which opens another when needed; without a listener, its error
+    // would end the process mid-run.
+    pool.on("error", (error) => {
+      console.warn(
+        `LangGraph's checkpoints lost an idle connection: ${error.message}`,
+      );
+    });
     const saver = new PostgresSaver(pool, undefined, { schema: "langgraph" });
     // One process at a time runs the checkpointer's migrations, which
     // would otherwise both insert the same version on a new database.
