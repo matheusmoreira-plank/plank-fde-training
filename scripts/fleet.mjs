@@ -19,6 +19,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
+  closeSync,
   existsSync,
   mkdirSync,
   openSync,
@@ -106,7 +107,7 @@ const REVIEW_TOOLS = [
  * @property {string} [approvedHead] the head an approving review saw, until it merges
  * @property {string} [pendingFix] a fix's brief, kept while its session hasn't started
  * @property {string} [fixSessionId]
- * @property {boolean} [bodyChecked] whether Claude Code's "Generated with" line was taken out
+ * @property {number} [bodyCheckedPr] the pull request whose "Generated with" line was checked
  * @property {number} [reviews]
  * @property {number} [fixes]
  * @property {number} [fixPid]
@@ -148,21 +149,23 @@ function save(state) {
  * @returns {string}
  */
 function run(command, args, options = {}) {
-  return execFileSync(command, args, {
-    cwd: options.cwd ?? ROOT,
-    input: options.input,
-    env: options.env,
-    timeout: options.timeout,
-    encoding: "utf8",
-    stdio: [
-      options.stdinFile === undefined
-        ? "pipe"
-        : openSync(options.stdinFile, "r"),
-      "pipe",
-      "pipe",
-    ],
-    maxBuffer: 64 * 1024 * 1024,
-  });
+  const stdin =
+    options.stdinFile === undefined
+      ? undefined
+      : openSync(options.stdinFile, "r");
+  try {
+    return execFileSync(command, args, {
+      cwd: options.cwd ?? ROOT,
+      input: options.input,
+      env: options.env,
+      timeout: options.timeout,
+      encoding: "utf8",
+      stdio: [stdin ?? "pipe", "pipe", "pipe"],
+      maxBuffer: 64 * 1024 * 1024,
+    });
+  } finally {
+    if (stdin !== undefined) closeSync(stdin);
+  }
 }
 
 /**
@@ -598,7 +601,9 @@ function openPullRequest(state, entry) {
 }
 
 // Claude Code's own line, which this repository's pull requests leave out.
-const GENERATED_LINE = /^.*Generated with \[Claude Code\].*$\n?/m;
+// Only the footer on a line of its own, so a body that mentions it stays.
+const GENERATED_LINE =
+  /^\s*🤖 Generated with \[Claude Code\]\(https:\/\/claude\.com\/claude-code\)\s*$\n?/m;
 
 /**
  * Removes Claude Code's "Generated with" line from an agent's pull request,
@@ -617,7 +622,7 @@ function cleanBody(pr, entry) {
         input: body.replace(GENERATED_LINE, "").trimEnd() + "\n",
       });
     }
-    entry.bodyChecked = true;
+    entry.bodyCheckedPr = pr;
   } catch (error) {
     console.log(
       `#${pr}: its body couldn't be checked: ${error instanceof Error ? error.message : error}`,
@@ -639,7 +644,8 @@ function refresh(state) {
     const pr = prs.get(branch);
     if (pr !== undefined) {
       entry.pr = pr.number;
-      if (pr.state === "OPEN" && !entry.bodyChecked)
+      // Per pull request, as a branch can get a new one.
+      if (pr.state === "OPEN" && entry.bodyCheckedPr !== pr.number)
         cleanBody(pr.number, entry);
       // A reverted task stays reverted, though its pull request is merged.
       if (pr.mergedAt !== null && !entry.reverted)
