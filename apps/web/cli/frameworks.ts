@@ -87,9 +87,9 @@ async function main() {
 
   const model = chatModel({ provider: "anthropic", model: RESEARCH_MODEL });
   const { checkpointer, durable, close } = await openCheckpointer();
-  if (flags.thread && !durable && frameworks.includes("langgraph")) {
+  if (!durable && frameworks.includes("langgraph")) {
     console.warn(
-      `Warning: without a Postgres DATABASE_URL, LangGraph keeps its checkpoints in memory, so thread ${flags.thread} can't continue after this run ends.`,
+      "Warning: without a Postgres DATABASE_URL, LangGraph keeps its checkpoints in memory, so a run that stops can't be continued.",
     );
   }
   const results: ResearchResult[] = [];
