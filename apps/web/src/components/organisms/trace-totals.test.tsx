@@ -25,6 +25,23 @@ test("shows the calls, failures with their rate, spend, cached tokens and latenc
   expect(html).toMatch(/>p95 latency<[\s\S]*?>4\.3 s</);
 });
 
+test("shows a failure rate under 0.05% as <0.1%, not 0.0%", () => {
+  const html = renderToStaticMarkup(
+    <TraceTotals
+      totals={{
+        calls: 5_000,
+        errors: 1,
+        dollars: 0,
+        cached: 0,
+        p50: null,
+        p95: null,
+      }}
+    />,
+  );
+
+  expect(html).toMatch(/>Failed<[\s\S]*?>1 \(&lt;0\.1%\)</);
+});
+
 test("shows a dash for the latency of a window with no calls", () => {
   const html = renderToStaticMarkup(
     <TraceTotals
