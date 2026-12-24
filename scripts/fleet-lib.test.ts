@@ -1,0 +1,192 @@
+import { describe, expect, it } from "vitest";
+import {
+  brief,
+  issueBody,
+  overlaps,
+  parseTasks,
+  percentile,
+  report,
+  verdictOf,
+} from "./fleet-lib.mjs";
+
+function section(id: string, title: string, changes: string): string {
+  return [
+    `## ${id} ${title}`,
+    "### Goal",
+    "The goal.",
+    "### Acceptance criteria",
+    "- [ ] One outcome.",
+    "### Constraints",
+    "Nothing else changes.",
+    "### Related code and docs",
+    `Changes: ${changes}`,
+    "Reads: `apps/web/src/lib/requests.ts`",
+    "### Test",
+    "`a.test.ts`: expects the outcome.",
+  ].join("\n\n");
+}
+
+const doc = [
+  "# Fleet tasks",
+  "The intro, which isn't a task.",
+  section(
+    "F-01",
+    "Validate the input",
+    "`apps/web/src/lib/a.ts`, `apps/web/src/lib/a.test.ts`",
+  ),
+  section("F-02", "Handle the empty list", "`apps/web/src/lib/b.ts`"),
+].join("\n\n");
+
+describe("parseTasks", () => {
+  it("reads each section's id, title, fields and files to change", () => {
+    const [first, second] = parseTasks(doc);
+    expect(first.id).toBe("F-01");
+    expect(first.title).toBe("Validate the input");
+    expect(first.fields.Goal).toBe("The goal.");
+    expect(first.changes).toEqual([
+      "apps/web/src/lib/a.ts",
+      "apps/web/src/lib/a.test.ts",
+    ]);
+    expect(second.changes).toEqual(["apps/web/src/lib/b.ts"]);
+  });
+
+  it("rejects a heading that isn't F-NN and a title", () => {
+    expect(() => parseTasks("## Task one\n\n### Goal\n\nx")).toThrow(
+      /isn't "## F-NN Title"/,
+    );
+  });
+
+  it("rejects a task missing a field", () => {
+    const missing = section("F-03", "No test", "`x.ts`").replace(
+      /### Test[\s\S]*$/,
+      "",
+    );
+    expect(() => parseTasks(missing)).toThrow("F-03 has no Test.");
+  });
+
+  it("rejects a task with no Changes line", () => {
+    const noChanges = section("F-04", "Vague", "`x.ts`").replace(
+      "Changes: `x.ts`",
+      "Somewhere in lib.",
+    );
+    expect(() => parseTasks(noChanges)).toThrow(/no "Changes:" line/);
+  });
+});
+
+describe("overlaps", () => {
+  it("names a file 2 tasks would change, and ignores files only read", () => {
+    const tasks = parseTasks(
+      [doc, section("F-05", "Also a.ts", "`apps/web/src/lib/a.ts`")].join(
+        "\n\n",
+      ),
+    );
+    expect([...overlaps(tasks)]).toEqual([
+      ["apps/web/src/lib/a.ts", ["F-01", "F-05"]],
+    ]);
+    expect(overlaps(parseTasks(doc)).size).toBe(0);
+  });
+});
+
+describe("issueBody", () => {
+  it("holds every field and the task's marker", () => {
+    const body = issueBody(parseTasks(doc)[0]);
+    for (const heading of [
+      "### Goal",
+      "### Acceptance criteria",
+      "### Constraints",
+      "### Related code and docs",
+      "### Test",
+      "### Session link",
+    ]) {
+      expect(body).toContain(heading);
+    }
+    expect(body).toContain("<!-- fleet F-01 -->");
+  });
+});
+
+describe("brief", () => {
+  const task = parseTasks(doc)[0];
+
+  it("asks a local agent for the test first, one commit and its own PR", () => {
+    const text = brief({
+      task,
+      issue: 106,
+      branch: "fleet/106",
+      base: "day-22",
+      lane: "local",
+      sessionId: "abc",
+    });
+    expect(text).toContain("issue #106 (F-01)");
+    expect(text).toMatch(/Write the test named under Test first.*see it fail/);
+    expect(text).toContain('ends with "Closes #106"');
+    expect(text).toContain("git push -u origin fleet/106");
+    expect(text).toContain("gh pr create --base day-22 --head fleet/106");
+    expect(text).toContain("session abc");
+  });
+
+  it("has a cloud agent branch from the base, install, and not open a PR", () => {
+    const text = brief({
+      task,
+      issue: 107,
+      branch: "fleet/107",
+      base: "day-22",
+      lane: "cloud",
+    });
+    expect(text).toContain("git switch -c fleet/107 origin/day-22");
+    expect(text).toContain("pnpm install --frozen-lockfile");
+    expect(text).toContain("Don't open a pull request");
+    expect(text).not.toContain("gh pr create");
+  });
+});
+
+describe("verdictOf", () => {
+  it("reads approve and request changes from the verdict line", () => {
+    expect(verdictOf("Findings...\n\nVerdict: approve")).toBe("approve");
+    expect(verdictOf("Verdict: request changes")).toBe("request changes");
+    expect(verdictOf("**Verdict: Request changes**")).toBe("request changes");
+  });
+
+  it("reads only the last line, and only an exact verdict there", () => {
+    expect(
+      verdictOf("Verdict: approve was wrong.\nVerdict: request changes"),
+    ).toBe("request changes");
+    expect(verdictOf("Verdict: approve was wrong.")).toBeUndefined();
+    expect(verdictOf("Verdict: approve\n\nOne more finding.")).toBeUndefined();
+    expect(verdictOf("No verdict here.")).toBeUndefined();
+    expect(verdictOf("Verdict: maybe")).toBeUndefined();
+  });
+});
+
+describe("percentile and report", () => {
+  it("takes a percentile by the nearest rank", () => {
+    expect(percentile([5, 1, 4, 2, 3], 50)).toBe(3);
+    expect(percentile([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 90)).toBe(9);
+    expect(percentile([], 50)).toBeUndefined();
+  });
+
+  it("counts a reverted merge in the revert rate's merges", () => {
+    const one = [
+      { createdAt: "2026-12-24T10:00:00Z", mergedAt: "2026-12-24T11:00:00Z" },
+    ];
+    expect(report({ merged: one, reverts: 2, total: 3 }).revertRate).toBe(66.7);
+    expect(report({ merged: [], reverts: 1, total: 1 }).revertRate).toBe(100);
+  });
+
+  it("measures merges per hour, reverts and brief to merge", () => {
+    const merged = [
+      { createdAt: "2026-12-24T10:00:00Z", mergedAt: "2026-12-24T11:00:00Z" },
+      { createdAt: "2026-12-24T10:00:00Z", mergedAt: "2026-12-24T11:30:00Z" },
+      { createdAt: "2026-12-24T10:00:00Z", mergedAt: "2026-12-24T12:00:00Z" },
+    ];
+    expect(report({ merged, reverts: 1, total: 4 })).toEqual({
+      merged: 3,
+      total: 4,
+      perHour: 3,
+      reverts: 1,
+      revertRate: 25,
+      medianMinutes: 90,
+      p90Minutes: 120,
+      spanMinutes: 60,
+    });
+  });
+});

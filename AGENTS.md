@@ -86,6 +86,12 @@ Run from the repo root (pnpm workspace, pnpm only):
   `.claude/agents/` as OpenCode's `.opencode/agents/` and Codex's
   `.codex/agents/` (`scripts/sync-commands.mjs`); run it after changing a
   skill or an agent
+- `pnpm fleet <command>`: the agent fleet (`scripts/fleet.mjs`): `file`
+  files an issue per task in `docs/fleet-tasks.md`, `dispatch --local n --cloud n`
+  starts agents in worktrees under `../workbot-fleet/` and in cloud sessions,
+  `merge --batch n` reviews, merges and checks a batch, `run` loops all 3, and
+  `status` and `report` print the board and the numbers. Its pull requests go
+  into `--base` (`day-22`), which the root checkout must have checked out
 - `pnpm build`: production build
 - `pnpm --filter web add <pkg>`: add a dependency to the web app
 - `pnpm dlx shadcn@latest add <component>`: add a shadcn/ui component (run
@@ -101,8 +107,9 @@ and the embedded database loads it from `@electric-sql/pglite-pgvector`.
 
 Claude Code tools in `.claude/`: the skills `/component <Name> [layer]`,
 `/api-route <name> [methods]`, `/pre-deploy` and `/pr-review [n]`, which
-runs the `bug-hunter`, `performance-reviewer` and `security-reviewer`
-agents in parallel, and a hook in `settings.json` that runs Prettier on
+runs the `bug-hunter`, `performance-reviewer`, `security-reviewer` and
+`brief-reviewer` agents in parallel and ends with `Verdict: approve` or
+`Verdict: request changes`, and a hook in `settings.json` that runs Prettier on
 every file Claude edits. `.mcp.json` connects the Linear, GitHub and Figma
 MCP servers (sign in with `/mcp`) and WorkBot's own servers: `database`
 reads the Postgres in `DATABASE_URL` through a read-only connection

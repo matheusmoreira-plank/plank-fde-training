@@ -10,3 +10,7 @@ coverage/
 *.log
 .vercel/
 .turbo/
+
+# The agent fleet's state (scripts/fleet.mjs)
+.fleet.json
+.fleet.lock
