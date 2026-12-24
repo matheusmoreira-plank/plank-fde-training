@@ -133,7 +133,7 @@ describe("the LangGraph research agent", () => {
     expect(calls()).toBe(3);
 
     const result = await runLangGraph(options);
-    expect(result.resumed).toBe(true);
+    expect(result.thread).toBe("resumed");
     // Neither the plan nor the first research turn ran again: 2 more calls,
     // the second research turn and the report.
     expect(calls()).toBe(5);
@@ -146,11 +146,14 @@ describe("the LangGraph research agent", () => {
     // second start's 2.
     expect(result.ms).toBeGreaterThanOrEqual(80);
 
-    // Finished, the thread isn't run again on top of its state.
-    await expect(runLangGraph(options)).rejects.toThrow(
-      "Thread thread-1 has already finished",
-    );
+    // Finished, the thread isn't run again on top of its state: it returns
+    // what it saved, so a report lost after the run can be kept again.
+    const again = await runLangGraph(options);
+    expect(again.thread).toBe("finished");
     expect(calls()).toBe(5);
+    expect(again.report).toBe(REPORT);
+    expect(again.findings).toEqual([FINDING]);
+    expect(again.usage).toEqual(result.usage);
   });
 
   test("resumes a run killed after a node's writes, before its checkpoint", async () => {
@@ -186,7 +189,7 @@ describe("the LangGraph research agent", () => {
     expect(saved.next).toEqual([]);
 
     const result = await runLangGraph(options);
-    expect(result.resumed).toBe(true);
+    expect(result.thread).toBe("resumed");
     // The research turn didn't run again.
     expect(model.doGenerateCalls).toHaveLength(4);
     expect(result.findings).toEqual([FINDING]);

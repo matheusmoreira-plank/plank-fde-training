@@ -350,6 +350,9 @@ export type RunOptions = ResearchGraphOptions & {
   threadId: string;
 };
 
+// How a run found its thread: new, stopped midway, or finished already.
+export type ThreadStart = "new" | "resumed" | "finished";
+
 // Runs a topic on its thread. A thread whose last run stopped midway
 // continues from its last checkpoint; a new one starts from the question.
 export async function runLangGraph({
@@ -357,7 +360,7 @@ export async function runLangGraph({
   question,
   threadId,
   ...options
-}: RunOptions): Promise<ResearchResult & { resumed: boolean }> {
+}: RunOptions): Promise<ResearchResult & { thread: ThreadStart }> {
   const graph = researchGraph(options);
   const runConfig = {
     configurable: { thread_id: threadId },
@@ -369,25 +372,28 @@ export async function runLangGraph({
     durability: "sync" as const,
   };
   const saved = (await graph.getState(runConfig)).values as Partial<State>;
-  // A finished thread isn't run again: its reducers would add the new run's
-  // messages, findings, usage and steps to the old ones.
-  if (saved.done) {
-    throw new Error(
-      `Thread ${threadId} has already finished. Start ${topic} on a new --thread.`,
-    );
-  }
   // A thread continues only the question it was started on, so a report is
   // never saved under another topic.
-  const resumed = saved.question !== undefined;
-  if (resumed && saved.question !== question) {
+  if (saved.question !== undefined && saved.question !== question) {
     throw new Error(
       `Thread ${threadId} holds a run on another question ("${saved.question}"). Resume it with its own --topic, or start ${topic} on a new --thread.`,
     );
   }
-  const state = (await graph.invoke(
-    resumed ? null : { question },
-    runConfig,
-  )) as State;
+  const thread: ThreadStart = saved.done
+    ? "finished"
+    : saved.question !== undefined
+      ? "resumed"
+      : "new";
+  // A finished thread isn't run again, as its reducers would add the new
+  // run's messages, findings, usage and steps to the old ones: it returns
+  // what it saved, so a report lost after the run can be kept again.
+  const state =
+    thread === "finished"
+      ? (saved as State)
+      : ((await graph.invoke(
+          thread === "resumed" ? null : { question },
+          runConfig,
+        )) as State);
   return {
     framework: "langgraph",
     topic,
@@ -397,6 +403,6 @@ export async function runLangGraph({
     usage: state.usage,
     dollars: state.dollars,
     ms: state.ms,
-    resumed,
+    thread,
   };
 }

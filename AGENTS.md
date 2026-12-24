@@ -83,8 +83,10 @@ Run from the repo root (pnpm workspace, pnpm only):
   findings) and keeping each report in `apps/web/.data/frameworks/`. On
   LangGraph.js, a run killed midway continues from its last checkpoint when
   started again with the same `--topic` and `--thread`, if `DATABASE_URL` is
-  a Postgres address. Without one, the checkpoints live in memory and end
-  with the run, and it warns so
+  a Postgres address; it prints each new thread's name before its run. A
+  finished thread isn't run again, but its saved report is kept again.
+  Without Postgres, the checkpoints live in memory and end with the run, and
+  it warns so
 - `pnpm lint`: ESLint, zero warnings; also enforces the atomic layers and
   the config module, then lints `scripts/`
 - `pnpm format`: format everything with Prettier

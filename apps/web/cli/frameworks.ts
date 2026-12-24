@@ -25,7 +25,8 @@ import { withTrace } from "../src/lib/tracing";
 // LangGraph thread, so a run killed midway continues from its last
 // checkpoint when it is started again with the same --topic and --thread,
 // if DATABASE_URL is a Postgres address; without one, the checkpoints live
-// in memory and end with the run.
+// in memory and end with the run. A finished thread isn't run again: its
+// saved report is kept again.
 
 const USAGE =
   "Usage: pnpm frameworks [--only langgraph] [--topic id] [--thread id]";
@@ -142,9 +143,14 @@ async function main() {
           question: topic.question,
           threadId,
         });
-        if (result.resumed) {
+        if (result.thread === "resumed") {
           console.log(
             `(${topic.id}: thread ${threadId} continued from its last checkpoint)`,
+          );
+        }
+        if (result.thread === "finished") {
+          console.log(
+            `(${topic.id}: thread ${threadId} had already finished; its saved report is kept again, and the row is its run's)`,
           );
         }
         return result;
