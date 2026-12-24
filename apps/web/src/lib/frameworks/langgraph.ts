@@ -64,6 +64,9 @@ const ResearchState = Annotation.Root({
   dollars: Annotation<number>({ reducer: sum, default: () => 0 }),
   toolCalls: Annotation<number>({ reducer: sum, default: () => 0 }),
   steps: Annotation<number>({ reducer: sum, default: () => 0 }),
+  // Each node's own time, so a resumed run counts the time it spent before
+  // the kill, and not the time it lay stopped.
+  ms: Annotation<number>({ reducer: sum, default: () => 0 }),
   report: Annotation<string | undefined>(),
 });
 type State = typeof ResearchState.State;
@@ -281,11 +284,20 @@ export function researchGraph({
       : "write";
   }
 
+  // A node's update, with the time it took.
+  const timed =
+    (node: (state: State) => Promise<Partial<State>>) =>
+    async (state: State): Promise<Partial<State>> => {
+      const started = Date.now();
+      const update = await node(state);
+      return { ...update, ms: Date.now() - started };
+    };
+
   return new StateGraph(ResearchState)
-    .addNode("plan", plan)
-    .addNode("research", research)
-    .addNode("tools", runTools)
-    .addNode("write", write)
+    .addNode("plan", timed(plan))
+    .addNode("research", timed(research))
+    .addNode("tools", timed(runTools))
+    .addNode("write", timed(write))
     .addEdge(START, "plan")
     .addEdge("plan", "research")
     .addConditionalEdges("research", afterResearch, ["tools", "write"])
@@ -330,7 +342,6 @@ export async function runLangGraph({
     // Each step is a research node and a tools node, plus plan and write.
     recursionLimit: MAX_STEPS * 2 + 5,
   };
-  const started = Date.now();
   const saved = await graph.getState(runConfig);
   const resumed = saved.next.length > 0;
   // A thread continues only the question it was started on, so a report is
@@ -360,7 +371,7 @@ export async function runLangGraph({
     toolCalls: state.toolCalls,
     usage: state.usage,
     dollars: state.dollars,
-    ms: Date.now() - started,
+    ms: state.ms,
     resumed,
   };
 }

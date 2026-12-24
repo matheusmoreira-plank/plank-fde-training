@@ -68,6 +68,8 @@ function scriptedModel() {
   const model = new MockLanguageModelV4({
     modelId: "claude-haiku-5-5",
     doGenerate: async () => {
+      // Each call takes 20 ms, so the run's time can be told apart.
+      await new Promise((resolve) => setTimeout(resolve, 20));
       const next = script[call];
       if (next === "kill" && !killed) {
         killed = true;
@@ -123,6 +125,9 @@ describe("the LangGraph research agent", () => {
     expect(result.toolCalls).toBe(3);
     expect(result.usage.inputTokens).toBe(4_000);
     expect(result.dollars).toBeGreaterThan(0);
+    // The 4 calls that finished, before the kill and after it: not only the
+    // second start's 2.
+    expect(result.ms).toBeGreaterThanOrEqual(80);
 
     // Finished, the thread isn't run again on top of its state.
     await expect(runLangGraph(options)).rejects.toThrow(
