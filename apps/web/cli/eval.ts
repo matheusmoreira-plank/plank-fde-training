@@ -18,11 +18,13 @@ import { SYSTEM_PROMPT } from "../src/lib/system-prompt";
 import { TENANTS } from "../src/lib/trace-model";
 import { withTrace } from "../src/lib/tracing";
 
-// `pnpm eval [--prompt name@version] [--runs n] [--only kind]`: scores a
+// `pnpm eval [--prompt name@version] [--runs n] [--only kind] [--judge id]`: scores a
 // prompt version on the golden set (content/eval/golden.json), the regression
 // suite to run before a version gets traffic. The chat model answers each
 // case with the chat's tools, and the small model judges it, so the model
-// under test never grades its own answers. Each case runs --runs times (2 by
+// under test doesn't grade its own answers. When CHAT_MODEL is the small
+// model too, it says so: read the scores beside the reasons then, or pick
+// another judge with --judge. Each case runs --runs times (2 by
 // default), and the table gives its mean, its spread and the judge's last
 // reason, then the overall mean. Without --prompt it scores the live version,
 // the one with the most traffic. A run that fails, such as on a provider
@@ -45,6 +47,7 @@ const { values: flags } = parseArgs({
     prompt: { type: "string" },
     runs: { type: "string", default: "2" },
     only: { type: "string" },
+    judge: { type: "string" },
   },
 });
 
@@ -116,7 +119,17 @@ async function main() {
   const prompt = await promptUnderTest();
   const label = promptLabel(prompt.name, prompt.version);
   const answerer = chatModel();
-  const judgeModel = chatModel({ size: "small" });
+  const judgeModel = flags.judge
+    ? chatModel({ model: flags.judge })
+    : chatModel({ size: "small" });
+  const idOf = (model: typeof answerer) =>
+    typeof model === "string" ? model : model.modelId;
+  console.log(`Answers on ${idOf(answerer)}, judged by ${idOf(judgeModel)}.`);
+  if (idOf(answerer) === idOf(judgeModel)) {
+    console.log(
+      `The judge is the model under test, so it grades its own answers: read its scores beside its reasons, or pass --judge with another model.`,
+    );
+  }
   const started = new Date();
   console.log(
     `Scoring ${label} on ${cases.length} cases, ${runs} ${runs === 1 ? "run" : "runs"} each.\n`,
