@@ -312,14 +312,15 @@ async function calibrate(): Promise<void> {
       `Agreement ${agree} of ${of}, ${label}: the judge came within 0.25 on ${agree} of ${of} replies, and scores ${offset >= 0 ? "+" : ""}${offset.toFixed(2)} from them on average. ${partial} of them got less than full marks, where the judge is tested most.`,
     );
   }
-  // The replies no one has scored, the judge's lowest first: the ones a
-  // person reviews first.
-  const unscored = judged
-    .filter(({ entry }) => !scoreOf(entry))
+  // The replies no person has scored, a stand-in's included, the judge's
+  // lowest first: the order a person reviews them in.
+  const toReview = judged
+    .filter(({ entry }) => entry.human === null)
     .sort((a, b) => a.judge - b.judge);
-  if (unscored.length > 0) {
+  if (toReview.length > 0) {
+    const unscored = toReview.filter(({ entry }) => !scoreOf(entry)).length;
     console.log(
-      `${unscored.length} of ${judged.length} replies have no score yet, left out of the agreement. Score them in content/eval/labels.json, the judge's lowest first: ${unscored.map(({ entry, judge }) => `${entry.case} (${judge.toFixed(2)})`).join(", ")}.`,
+      `${toReview.length} of ${judged.length} replies have no person's score${unscored > 0 ? `, ${unscored} of them none at all, left out of the agreement` : ""}. Score them in content/eval/labels.json, the judge's lowest first: ${toReview.map(({ entry, judge }) => `${entry.case} (${judge.toFixed(2)})`).join(", ")}.`,
     );
   }
 }
