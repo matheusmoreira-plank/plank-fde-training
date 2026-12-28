@@ -16,12 +16,16 @@ const usage = {
   outputTokens: { total: 100, text: 100, reasoning: undefined },
 };
 
+// Each call's id is its own, as the SDK refuses one used twice.
+let ids = 0;
+
 function call(toolName: string, input: object): GenerateResult {
+  ids += 1;
   return {
     content: [
       {
         type: "tool-call",
-        toolCallId: `call-${toolName}`,
+        toolCallId: `call-${toolName}-${ids}`,
         toolName,
         input: JSON.stringify(input),
       },
@@ -125,6 +129,9 @@ describe("the OpenAI Agents SDK research agent", () => {
       providerMetadata: { anthropic: { signature: "signed" } },
     });
     const script = [
+      // A finding past save_finding's 500 characters, which the SDK refuses
+      // before the tool runs, then the right one.
+      call("save_finding", { text: "x".repeat(501), source: "Refunds" }),
       thinking,
       call("transfer_to_Writer", {}),
       call("write_report", { report: REPORT }),
@@ -147,12 +154,14 @@ describe("the OpenAI Agents SDK research agent", () => {
       model.doGenerateCalls[index].tools?.map((entry) => entry.name);
     expect(toolNames(0)).toContain("transfer_to_Writer");
     expect(toolNames(1)).toEqual(toolNames(0));
+    expect(toolNames(2)).toEqual(toolNames(0));
     expect(result.findings).toEqual([FINDING]);
     expect(result.report).toBe(REPORT);
-    // save_finding and write_report; the handoff isn't one of the 4 tools.
-    expect(result.toolCalls).toBe(2);
+    // Both tries at save_finding, the refused one too, and write_report;
+    // the handoff isn't one of the 4 tools.
+    expect(result.toolCalls).toBe(3);
     // The Writer got only write_report, and was made to call it.
-    const writerCall = model.doGenerateCalls[2];
+    const writerCall = model.doGenerateCalls[3];
     expect(writerCall.tools?.map((entry) => entry.name)).toEqual([
       "write_report",
     ]);
@@ -168,13 +177,13 @@ describe("the OpenAI Agents SDK research agent", () => {
           message.role === "assistant" &&
           message.content.some((part) => part.type === "reasoning"),
       );
-    expect(hasReasoning(1)).toBe(true);
-    expect(hasReasoning(2)).toBe(false);
+    expect(hasReasoning(2)).toBe(true);
+    expect(hasReasoning(3)).toBe(false);
     // Each call counted once, with its cached tokens.
     expect(result.usage).toEqual({
-      inputTokens: 3_000,
-      outputTokens: 300,
-      cacheReadTokens: 600,
+      inputTokens: 4_000,
+      outputTokens: 400,
+      cacheReadTokens: 800,
       cacheWriteTokens: 0,
     });
     expect(result.dollars).toBeGreaterThan(0);

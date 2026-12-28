@@ -145,7 +145,11 @@ export async function runOpenAI({
   const started = Date.now();
   const notebook = new Notebook();
   const tools = researchTools(notebook, toolOptions);
+  // The research tools' calls as the model asks for them, before the SDK
+  // checks their input, as the other frameworks count them; a handoff isn't
+  // one.
   let toolCalls = 0;
+  const toolNames = new Set(tools.map((entry) => entry.name));
   const agentTools = (names: string[]) =>
     tools
       .filter((entry: Tool) => names.includes(entry.name))
@@ -154,10 +158,8 @@ export async function runOpenAI({
           name: entry.name,
           description: entry.description,
           parameters: entry.input,
-          execute: async (input) => {
-            toolCalls += 1;
-            return (await runTool(tools, entry.name, input)).result;
-          },
+          execute: async (input) =>
+            (await runTool(tools, entry.name, input)).result,
         }),
       );
 
@@ -174,6 +176,9 @@ export async function runOpenAI({
         specificationVersion: "v4",
         async wrapGenerate({ doGenerate }) {
           const result = await doGenerate();
+          toolCalls += result.content.filter(
+            (part) => part.type === "tool-call" && toolNames.has(part.toolName),
+          ).length;
           meter.add({
             inputTokens: result.usage.inputTokens.total ?? 0,
             outputTokens: result.usage.outputTokens.total ?? 0,
