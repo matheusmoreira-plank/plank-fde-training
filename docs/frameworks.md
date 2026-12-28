@@ -146,6 +146,8 @@ The 2 reasons that decided it:
    Code's side calls.
 
 **When to revisit:** an agent whose control flow is a real graph, with
-branches and loops that must resume in the middle of a step, beyond what
-Inngest's steps give. That is LangGraph.js's case, with its checkpointer on
-WorkBot's Postgres.
+branches and loops the model decides at run time, that must resume from the
+last node it finished. A node cut off runs again, as an Inngest step does,
+but LangGraph.js checkpoints the graph's state at every node, where
+Inngest's steps are a sequence written in code. That is LangGraph.js's
+case, with its checkpointer on WorkBot's Postgres.

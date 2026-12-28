@@ -226,7 +226,9 @@ New decisions go at the end with the next number.
   an agent needs them. The 3 runners stay in `src/lib/frameworks/`, behind
   `pnpm frameworks`, and so do their dependencies: `@langchain/langgraph`,
   `@openai/agents` and `pg`.
-- **To reverse:** for an agent whose control flow is a real graph that must
-  resume in the middle of a step, beyond what Inngest's steps give, build it
-  on `src/lib/frameworks/langgraph.ts`, with its checkpointer on WorkBot's
-  Postgres and its lock per thread.
+- **To reverse:** for an agent whose control flow is a real graph, with
+  branches and loops the model decides, that must resume from the last node
+  it finished, build it on `src/lib/frameworks/langgraph.ts`, with its
+  checkpointer on WorkBot's Postgres and its lock per thread. A node cut off
+  runs again there, as an Inngest step does; what LangGraph.js adds is the
+  graph's state checkpointed at every node.
