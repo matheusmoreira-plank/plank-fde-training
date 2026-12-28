@@ -1,4 +1,4 @@
-import { detectable, stats } from "@/lib/eval";
+import { stats } from "@/lib/eval";
 import { marginOf, type ScoreLine } from "@/lib/eval-model";
 
 // The gate: one verdict on a run of the evals, the same in CI, in the
@@ -89,12 +89,16 @@ export function gate(
       );
     }
     const before = last(result.task, result.smoke);
-    if (before && n >= 2) {
+    if (before && n >= 2 && before.scored >= 2) {
+      // The noise in the gap between 2 means is both runs' standard errors
+      // together, as the recorded run can differ in size and spread; with
+      // neither run varying, there is no telling it.
+      const error = Math.sqrt(sd ** 2 / n + before.sd ** 2 / before.scored);
+      const noise = 1.96 * error;
       const drop = before.mean - mean;
-      const noise = detectable(sd, n);
-      if (drop > noise) {
+      if (error > 1e-9 && drop > noise) {
         warnings.push(
-          `${result.task}: the mean is ${mean.toFixed(2)}, ${drop.toFixed(2)} under the last recorded ${before.mean.toFixed(2)} (${before.commit}), past the ${noise.toFixed(2)} that is noise at this size.`,
+          `${result.task}: the mean is ${mean.toFixed(2)}, ${drop.toFixed(2)} under the last recorded ${before.mean.toFixed(2)} (${before.commit}), past the ${noise.toFixed(2)} that is noise between the 2.`,
         );
       }
     }

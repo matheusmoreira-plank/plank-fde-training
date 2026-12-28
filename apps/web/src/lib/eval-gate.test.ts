@@ -138,8 +138,23 @@ describe("gate", () => {
     const result = gate([passing], last(1.1));
     expect(result.verdict).toBe("PASS");
     expect(result.warnings[0]).toMatch(
-      /^chat: the mean is 0\.95, 0\.15 under the last recorded 1\.10 \(abc1234\), past the 0\.07/,
+      /^chat: the mean is 0\.95, 0\.15 under the last recorded 1\.10 \(abc1234\), past the 0\.07 that is noise between the 2\./,
     );
+  });
+
+  test("weighs the recorded run's noise too, not only this run's", () => {
+    // This run scored the same each time; the recorded one varied.
+    const uniform = {
+      ...passing,
+      scores: Array.from({ length: 20 }, () => 0.9),
+    };
+    const varied = (): ScoreLine => ({
+      ...lineOf(passing, "2026-12-28T18:00:00.000Z", "abc1234"),
+      mean: 0.95,
+      sd: 0.2,
+      scored: 20,
+    });
+    expect(gate([uniform], varied).warnings).toEqual([]);
   });
 });
 
