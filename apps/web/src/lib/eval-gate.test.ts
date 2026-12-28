@@ -193,7 +193,7 @@ describe("reportOf", () => {
     });
     expect(report).toContain("## Evals on the smoke subset at abc1234");
     expect(report).toContain(
-      "| chat | 2 | 4 | 0.95 | ±0.05 | 1 | 0 | claude-haiku-5-5 |",
+      "| chat | 2 | 4 | 0.95 | ±0.05 | 1 | 0 | claude-haiku-5-5, judged by claude-opus-5-5 |",
     );
     expect(report.trimEnd().split("\n").slice(-3)).toEqual([
       "**FAIL**",
@@ -219,5 +219,12 @@ describe("reportOf", () => {
       },
     );
     expect(empty).toContain("## Evals on the smoke subset at abc1234");
+  });
+
+  test("flags a chat the judge graded itself", () => {
+    const self = { ...passing, judge: "claude-haiku-5-5" };
+    expect(
+      reportOf([self], gate([self], none), "abc1234", { smoke: true }),
+    ).toContain("claude-haiku-5-5, judged by itself, so self-graded |");
   });
 });

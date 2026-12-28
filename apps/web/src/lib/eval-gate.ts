@@ -153,13 +153,18 @@ export function reportOf(
 ): string {
   const rows = results.map((entry) => {
     const { mean, n, margin } = summaryOf(entry);
-    return `| ${entry.task} | ${entry.cases} | ${n} | ${n === 0 ? "—" : mean.toFixed(2)} | ${margin === null ? "—" : `±${margin.toFixed(2)}`} | ${entry.hardFailures.length} | ${entry.failedRuns} | ${entry.model} |`;
+    // The judge, and whether it graded its own answers, which the reader of
+    // a comment needs as much as the terminal's.
+    const models = entry.judge
+      ? `${entry.model}, judged by ${entry.judge === entry.model ? "itself, so self-graded" : entry.judge}`
+      : entry.model;
+    return `| ${entry.task} | ${entry.cases} | ${n} | ${n === 0 ? "—" : mean.toFixed(2)} | ${margin === null ? "—" : `±${margin.toFixed(2)}`} | ${entry.hardFailures.length} | ${entry.failedRuns} | ${models} |`;
   });
   const subset = `${asked.smoke ? "smoke subset" : "full suite"}${asked.only === undefined ? "" : `, only ${asked.only}`}`;
   return [
     `## Evals on the ${subset} at ${commit}`,
     "",
-    "| Task | Cases | Answers | Mean | Margin | Cases failing a check | Failed runs | Model |",
+    "| Task | Cases | Answers | Mean | Margin | Cases failing a check | Failed runs | Models |",
     "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ...rows,
     "",
