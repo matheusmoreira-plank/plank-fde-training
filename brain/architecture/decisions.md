@@ -1,6 +1,6 @@
 # Decisions
 
-The decisions behind WorkBot from Day 5 to Day 23, numbered so a plan or a
+The decisions behind WorkBot from Day 5 to Day 24, numbered so a plan or a
 pull request can cite one ("D9"). Each says what was decided, why, what it
 costs, and what reversing it would take. A reversed decision stays here,
 marked superseded, with a link to the one that replaced it; nothing here is
@@ -59,7 +59,8 @@ New decisions go at the end with the next number.
 - **Why:** a model or a provider changes in one place, and every cost comes
   from the same prices.
 - **Costs:** when Anthropic is down, every model call fails: nothing switches
-  to OpenAI.
+  to OpenAI without its key. Since Day 24 a model that fails falls to the
+  other size (D16), but a provider-wide outage still leaves no model.
 - **To reverse:** call the SDKs directly, module by module. The cheaper fix
   for the outage is a fallback chain inside `providers.ts`.
 
@@ -137,7 +138,11 @@ New decisions go at the end with the next number.
 
 ## D10. The small model does the fixed-shape work
 
-- **Status:** active, since 2026-12-21 (Day 10, #59, and Day 17, #86).
+- **Status:** superseded in part by [D16](#d16-one-routing-table-per-task-chosen-by-the-evals)
+  on 2026-12-28 (Day 24): the small model still does the fixed-shape work,
+  but the chat now runs on it too, and the judge on the large one, by what
+  `pnpm routes` measured. Active since 2026-12-21 (Day 10, #59, and Day 17,
+  #86).
 - **Decided:** memories, summaries, extraction, the video's frames, the
   voice line and triage run on the provider's small model, their tasks'
   small routes in `src/lib/routing.ts` since Day 24. The chat and the
@@ -233,3 +238,28 @@ New decisions go at the end with the next number.
   checkpointer on WorkBot's Postgres and its lock per thread. A node cut off
   runs again there, as an Inngest step does; what LangGraph.js adds is the
   graph's state checkpointed at every node.
+
+## D16. One routing table per task, chosen by the evals
+
+- **Status:** active, since 2026-12-28 (Day 24, #211 to #214).
+- **Decided:** every model call names its task, and `routes` in
+  [`src/lib/routing.ts`](../../apps/web/src/lib/routing.ts) gives each of the
+  8 tasks its routes, a provider and a size each, chained so a call that
+  fails for a passing reason goes to the next. The first routes follow
+  `pnpm routes`: the chat, extraction, triage, summaries and reading start on
+  the small model, pages and research on the large, and the judge on the
+  large, so it doesn't grade the chat's answers. The table, the measurements
+  and each row's reason are in [`docs/routing.md`](../../docs/routing.md).
+- **Why:** on the golden set, the small model and the large scored the same
+  under 2 judges, within the noise, as they did on the 18 documents; the
+  small one costs a thirtieth as much per case, with a lower p95. A route in
+  one table also makes the fallback possible: a model that is down or rate
+  limited hands its call on before the reply begins.
+- **Costs:** the 12 golden cases sit near the ceiling, so they can't show a
+  gap the chat might have on harder questions. Pages, research, summaries
+  and reading have no eval, and follow the nearest task. Without an OpenAI
+  key, a provider-wide outage still leaves no model, and the fallback is per
+  call, so a turn of 3 steps tries a failed model 3 times.
+- **To reverse:** set `ROUTES=chat=anthropic/large` for one deployment, or
+  move a row back in `routes`, one task at a time, and run `pnpm routes`
+  again to compare.
