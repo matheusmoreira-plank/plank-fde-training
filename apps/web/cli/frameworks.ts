@@ -2,7 +2,6 @@ import { randomBytes } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { chatModel } from "../src/lib/chat";
 import { closeDatabase } from "../src/lib/db";
 import { runClaude } from "../src/lib/frameworks/claude";
 import {
@@ -18,6 +17,7 @@ import {
   type ResearchResult,
   type Topic,
 } from "../src/lib/frameworks/researcher";
+import { aiModel } from "../src/lib/routing";
 import { TENANTS } from "../src/lib/trace-model";
 import { withTrace } from "../src/lib/tracing";
 
@@ -105,9 +105,9 @@ async function main() {
 
   // Made at a run's first model call, so a finished thread's report is kept
   // again without a model key.
-  let made: ReturnType<typeof chatModel> | undefined;
-  const model = () =>
-    (made ??= chatModel({ provider: "anthropic", model: RESEARCH_MODEL }));
+  // The comparison runs one model on purpose, off the routing table.
+  let made: ReturnType<typeof aiModel> | undefined;
+  const model = () => (made ??= aiModel("anthropic", RESEARCH_MODEL));
   // Only LangGraph keeps checkpoints, so only a run with it opens them.
   const checkpoints = usesLangGraph ? await openCheckpointer() : undefined;
   // A thread outlives its run only in Postgres: in memory, a --thread

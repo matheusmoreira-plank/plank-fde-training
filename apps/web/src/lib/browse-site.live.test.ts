@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { browseSite } from "@/lib/browse-site";
-import { chatModel } from "@/lib/chat";
+import { modelFor } from "@/lib/routing";
 import type { Usage } from "@/lib/providers";
 
 // The real browser (pnpm test:live), on the Chrome installed on this machine
@@ -11,7 +11,7 @@ describe("browse_site, live", () => {
   test("works a public page in its own browser", async () => {
     const spent: Usage[] = [];
     const tool = browseSite({
-      model: chatModel({ size: "small" }),
+      model: modelFor("read"),
       spend: (usage) => spent.push(usage),
     });
 

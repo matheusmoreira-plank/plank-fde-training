@@ -1,10 +1,11 @@
 import { describe, expect, test, vi } from "vitest";
-import { chatModel, streamChat } from "@/lib/chat";
+import { streamChat } from "@/lib/chat";
+import { modelFor } from "@/lib/routing";
 import { extractMemories, listMemories } from "@/lib/memory";
 
 // Calls the real API (pnpm test:live) as smoke tests, on the small model:
-// Claude Haiku 5.5 extracts, and CHAT_MODEL puts the reply on it too, so the
-// run costs well under a cent.
+// Claude Haiku 5.5 extracts, and the live config routes the reply to it too,
+// so the run costs well under a cent.
 
 // after() needs a Next.js request scope; here it keeps the callback for the
 // test to run once the reply is read.
@@ -18,7 +19,7 @@ vi.mock("next/server", () => ({
 describe("memory, live", () => {
   test("extraction returns at least one fact about the person", async () => {
     const facts = await extractMemories(
-      chatModel({ size: "small" }),
+      modelFor("extract"),
       {
         user: "I'm on the finance team and I want short answers. What's our refund limit?",
         assistant: "Support agents can approve refunds of up to $500.",

@@ -2,7 +2,7 @@ import { NonRetriableError } from "inngest";
 import { z } from "zod";
 import { inngest } from "@/inngest/client";
 import { documentReceived, documentReviewed } from "@/inngest/events";
-import { ChatSetupError, chatModel } from "@/lib/chat";
+import { ModelSetupError, modelFor } from "@/lib/routing";
 import {
   DOCUMENT_KIND_LABELS,
   type DocumentKind,
@@ -57,13 +57,13 @@ function traceOf(name: string) {
   return { tenant: TENANTS.workflow, name: `document-approval/${name}` };
 }
 
-// The small model, as Day 17's upload uses. A missing key fails the run at
-// once rather than after 3 retries.
+// The extract task's model, as Day 17's upload uses. A missing key fails the
+// run at once rather than after 3 retries.
 function model() {
   try {
-    return chatModel({ size: "small" });
+    return modelFor("extract");
   } catch (error) {
-    if (error instanceof ChatSetupError) {
+    if (error instanceof ModelSetupError) {
       throw new NonRetriableError(error.message, { cause: error });
     }
     throw error;

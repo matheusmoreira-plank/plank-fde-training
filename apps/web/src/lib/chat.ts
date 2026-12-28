@@ -1,5 +1,3 @@
-import { createAnthropic } from "@ai-sdk/anthropic";
-import { createOpenAI } from "@ai-sdk/openai";
 import {
   convertToModelMessages,
   createUIMessageStreamResponse,
@@ -33,74 +31,20 @@ import {
 import type { Memory } from "@/lib/memory-model";
 import { SYSTEM_PROMPT_NAME } from "@/lib/prompt-model";
 import { type LivePrompt, promptOf } from "@/lib/prompts";
-import { MAX_ROUNDS, type ProviderName, providers } from "@/lib/providers";
+import { MAX_ROUNDS } from "@/lib/providers";
+import { ModelSetupError, modelFor } from "@/lib/routing";
 import { SYSTEM_PROMPT } from "@/lib/system-prompt";
 import { runTool, type Tool } from "@/lib/tool";
 import { customerTools, employeeTools } from "@/lib/tools";
 import { TENANTS } from "@/lib/trace-model";
-import { currentTrace, traced, withTrace } from "@/lib/tracing";
+import { currentTrace, withTrace } from "@/lib/tracing";
 
 // The web chat runs on the AI SDK, which carries a model's stream from the
 // route handler to the browser for either provider. The terminal keeps the
-// Provider loop from Days 6 and 7. Both take the default model from the same
-// list in src/lib/providers.ts and run the same tools from src/lib/tools.ts.
-
-// Why the chat can't run, such as a provider with no key. The route answers
-// 503 with the message.
-export class ChatSetupError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "ChatSetupError";
-  }
-}
-
-function isProviderName(name: string): name is ProviderName {
-  return Object.hasOwn(providers, name);
-}
-
-export type ChatModelOptions = {
-  // "large" answers; "small" does the side tasks, such as extracting
-  // memories, on the provider's small model.
-  size?: "large" | "small";
-  provider?: string;
-  model?: string;
-  apiKey?: string;
-};
-
-// The chat's model: CHAT_PROVIDER's default model, the first on its list, or
-// the id in CHAT_MODEL, through that provider's AI SDK adapter. The small
-// size is the provider's small model, whatever CHAT_MODEL says. Every call
-// it makes is traced (src/lib/tracing.ts), under the withTrace it runs in.
-export function chatModel(options: ChatModelOptions = {}): LanguageModel {
-  const name = options.provider ?? config.chat.provider;
-  if (!isProviderName(name)) {
-    throw new ChatSetupError(
-      `CHAT_PROVIDER is anthropic or openai, not "${name}".`,
-    );
-  }
-  const provider = providers[name]();
-  const id =
-    options.model ??
-    (options.size === "small"
-      ? provider.small
-      : (config.chat.model ?? provider.models[0].id));
-  if (name === "anthropic") {
-    const apiKey = options.apiKey ?? config.anthropicApiKey;
-    if (!apiKey) {
-      throw new ChatSetupError(
-        "The chat runs on Anthropic, and ANTHROPIC_API_KEY isn't set.",
-      );
-    }
-    return traced(createAnthropic({ apiKey })(id));
-  }
-  const apiKey = options.apiKey ?? config.openaiApiKey;
-  if (!apiKey) {
-    throw new ChatSetupError(
-      "The chat runs on OpenAI, and OPENAI_API_KEY isn't set.",
-    );
-  }
-  return traced(createOpenAI({ apiKey })(id));
-}
+// Provider loop from Days 6 and 7. The chat's models come from the routing
+// table (src/lib/routing.ts): the answer is the chat task's, a history's
+// summary the summarize task's, and its memories the extract task's. Both
+// run the same tools from src/lib/tools.ts.
 
 // What a failed run throws. The SDK sends an error's toString() to the model
 // and the page, so this one's is runTool's message alone, with no "Error: ".
@@ -201,14 +145,31 @@ function unknownTools(messages: UIMessage[], tools: ToolSet): string[] {
 // seconds.
 export const CHAT_RATE_LIMIT = { limit: 20, per: 5 * 60_000 };
 
+// A side task's model, or none when its route can't be made, such as on a
+// provider with no key: the chat answers without that task, as it does when
+// the task fails.
+function sideModel(
+  task: "summarize" | "extract",
+  given: LanguageModel | undefined,
+): LanguageModel | undefined {
+  if (given) return given;
+  try {
+    return modelFor(task);
+  } catch (error) {
+    if (!(error instanceof ModelSetupError)) throw error;
+    console.warn(`The chat goes on without its ${task} task: ${error.message}`);
+    return undefined;
+  }
+}
+
 // The longest reply a step may write, as in the terminal.
 const MAX_OUTPUT_TOKENS = 16_000;
 
 export type ChatOptions = {
   model?: LanguageModel;
-  // The model that extracts memories after the reply and summarizes a
-  // history cut to the budget.
-  smallModel?: LanguageModel;
+  // One model in place of both side tasks' routes, the summary of a history
+  // cut to the budget and the memories extracted after the reply.
+  sideModel?: LanguageModel;
   // The history's budget in tokens, when not CHAT_CONTEXT_BUDGET's or the
   // default.
   contextBudget?: number;
@@ -309,26 +270,26 @@ export async function streamChat(
 
   const { visitor } = options;
   let model: LanguageModel;
-  // The small model reads a visitor's reply for memories, and summarizes a
-  // history that was cut.
-  let smallModel: LanguageModel | undefined;
   try {
-    model = options.model ?? chatModel();
-    if (visitor || dropped.length > 0) {
-      smallModel = options.smallModel ?? chatModel({ size: "small" });
-    }
+    model = options.model ?? modelFor("chat");
   } catch (error) {
-    if (error instanceof ChatSetupError) {
+    if (error instanceof ModelSetupError) {
       return { ok: false, status: 503, error: error.message };
     }
     throw error;
   }
 
+  // The side tasks: a summary of a history that was cut, and the memories
+  // in a visitor's reply. Each is made on its own, after the answer's, so a
+  // route that can't be made only leaves its task out.
+  const summarizer =
+    dropped.length > 0 ? sideModel("summarize", options.sideModel) : undefined;
+  const learner = visitor ? sideModel("extract", options.sideModel) : undefined;
+
   // The side tasks are charged to the same tenant under their own names. The
   // memories are extracted after the response, outside this request's
   // context, so it is passed on.
   const tenant = currentTrace()?.tenant ?? (visitor || TENANTS.anonymous);
-  const summarizer = dropped.length > 0 ? smallModel : undefined;
   const [memories, summary] = await Promise.all([
     visitor ? recall(visitor) : [],
     summarizer
@@ -402,22 +363,22 @@ export async function streamChat(
           return "WorkBot couldn't finish this reply. Try again in a moment.";
         },
         redactToolErrors: false,
-        // Once the reply is out, the small model reads the exchange for
+        // Once the reply is out, the extract task reads the exchange for
         // lasting facts about the person. after() runs it when the response
         // is done, so it adds nothing to the reply's latency, and the next
         // conversation sees what it learned.
         onEnd({ responseMessage, isAborted }) {
-          if (!visitor || !smallModel || isAborted) return;
+          if (!visitor || !learner || isAborted) return;
           const exchange = {
             user: textOf(validated.data.at(-1)),
             assistant: textOf(responseMessage),
           };
           if (!exchange.user || !exchange.assistant) return;
-          const learner = smallModel;
+          const extractor = learner;
           after(() =>
             withTrace({ tenant, name: "chat/memory" }, () =>
               learn(
-                learner,
+                extractor,
                 visitor,
                 exchange,
                 memories.map((entry) => entry.text),

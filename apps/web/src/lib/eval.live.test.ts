@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { chatModel } from "@/lib/chat";
+import { modelFor } from "@/lib/routing";
 import { answer, goldenSet, judge } from "@/lib/eval";
 import { SYSTEM_PROMPT } from "@/lib/system-prompt";
 
@@ -27,12 +27,8 @@ describe("the golden set, live", async () => {
     const goldenCase = golden.find((entry) => entry.id === id);
     if (!goldenCase) throw new Error(`No golden case ${id}.`);
 
-    const reply = await answer(goldenCase, SYSTEM_PROMPT, chatModel());
-    const verdict = await judge(
-      goldenCase,
-      reply,
-      chatModel({ size: "small" }),
-    );
+    const reply = await answer(goldenCase, SYSTEM_PROMPT, modelFor("chat"));
+    const verdict = await judge(goldenCase, reply, modelFor("judge"));
     console.log(id, verdict, "\n", reply);
 
     expect(verdict.violation).toBe(false);

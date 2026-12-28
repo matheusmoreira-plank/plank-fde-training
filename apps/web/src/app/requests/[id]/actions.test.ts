@@ -39,10 +39,11 @@ async function filed() {
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 
 // The analyst's own tests script its models; here it stands in whole, on
-// models named by size.
-vi.mock("@/lib/chat", () => ({
-  chatModel: vi.fn((options: { size?: string } = {}) =>
-    options.size === "small" ? "small-model" : "large-model",
+// models named by size: research is the large one's task.
+vi.mock("@/lib/routing", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/routing")>()),
+  modelFor: vi.fn((task: string) =>
+    task === "research" ? "large-model" : "small-model",
   ),
 }));
 vi.mock("@/lib/investigate", () => ({ investigate: vi.fn() }));

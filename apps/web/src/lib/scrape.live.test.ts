@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { z } from "zod";
-import { chatModel } from "@/lib/chat";
+import { modelFor } from "@/lib/routing";
 import { scrape } from "@/lib/scrape";
 
 // The scraper on a real site (pnpm test:live), on the small model. A page of
@@ -21,7 +21,7 @@ describe("scrape, live", () => {
     const result = await scrape(
       "https://news.ycombinator.com/news",
       Story,
-      chatModel({ size: "small" }),
+      modelFor("read"),
       { pages: 2, pause: 30_000 },
     );
     console.info(

@@ -3,6 +3,8 @@ import {
   type Message,
   type Price,
   priceOf,
+  priceOfModel,
+  providerOfModel,
   type Provider,
   type StreamEvents,
   UnansweredError,
@@ -52,7 +54,7 @@ export type RecordOptions = {
   ms?: number;
   // What the last one threw, when it failed.
   error?: unknown;
-  // Already traced where they were made, as the calls through chatModel are,
+  // Already traced where they were made, as the routing table's models are,
   // so they count in /cost only.
   traced?: boolean;
 };
@@ -141,10 +143,16 @@ export class Session {
     model: string = this.model,
     options: RecordOptions = {},
   ): void {
+    // A call the research chain made on another provider's model, as its
+    // routes may choose, belongs to that provider, and is priced from its
+    // list.
+    const own = priceOf(this.provider, model);
     this.turns.push({
-      provider: this.provider.name,
+      provider: own
+        ? this.provider.name
+        : (providerOfModel(model) ?? this.provider.name),
       model,
-      price: priceOf(this.provider, model),
+      price: own ?? priceOfModel(model),
       usage,
     });
     if (!options.traced) this.traceCalls(usage, model, options);

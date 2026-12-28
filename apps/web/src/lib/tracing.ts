@@ -15,8 +15,8 @@ import {
   traceTotals,
 } from "@/lib/trace-model";
 
-// Every model call, recorded once where WorkBot builds the model: chatModel
-// returns traced(model), so no call site records anything. Each call is
+// Every model call, recorded once where WorkBot builds the model: aiModel in
+// src/lib/routing.ts returns traced(model), so no call site records anything. Each call is
 // charged to the tenant and named by the purpose that withTrace set at the
 // top of its request, and priced from the lists in src/lib/providers.ts. A
 // call outside any withTrace isn't recorded, so a terminal program that reads

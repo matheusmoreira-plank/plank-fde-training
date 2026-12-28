@@ -1,7 +1,7 @@
 import { AISDKError, NoObjectGeneratedError } from "ai";
 import { z } from "zod";
 import { track } from "@/lib/analytics";
-import { ChatSetupError, chatModel } from "@/lib/chat";
+import { ModelSetupError, modelFor } from "@/lib/routing";
 import { config } from "@/lib/config";
 import { DocumentFilingError, documentName, ingest } from "@/lib/documents";
 import { FILE_TYPES, isFileType, type Source } from "@/lib/extract";
@@ -98,10 +98,10 @@ export async function POST(request: Request) {
   let result: Awaited<ReturnType<typeof ingest>>;
   try {
     result = await withTrace({ tenant: TENANTS.api, name: "documents" }, () =>
-      ingest(document.source, document.name, chatModel({ size: "small" })),
+      ingest(document.source, document.name, modelFor("extract")),
     );
   } catch (cause) {
-    if (cause instanceof ChatSetupError) return error(503, cause.message);
+    if (cause instanceof ModelSetupError) return error(503, cause.message);
     // The model's record wasn't readable, or didn't make a valid request:
     // the model's fault, not the sender's.
     if (NoObjectGeneratedError.isInstance(cause)) {

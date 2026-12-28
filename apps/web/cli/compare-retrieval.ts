@@ -1,5 +1,5 @@
 import { generateText } from "ai";
-import { chatModel } from "../src/lib/chat";
+import { aiModel, modelOf } from "../src/lib/routing";
 import { costOf } from "../src/lib/providers";
 import { closeDatabase } from "../src/lib/db";
 import { voyageEmbedder } from "../src/lib/embeddings";
@@ -13,11 +13,12 @@ import { find, getDocument, chunksOf } from "../src/lib/knowledge";
 // and grep. Each answer comes with its tokens, and each row ends with what
 // both answers cost.
 
-const MODEL = "claude-haiku-5-5";
+// Anthropic's small model, whatever the routing table says, so both runs use
+// it.
+const { provider: PROVIDER, id: MODEL } = modelOf("anthropic/small");
 
-// Anthropic's small model, whatever CHAT_PROVIDER says, so both runs use it.
 function small() {
-  return chatModel({ provider: "anthropic", model: MODEL });
+  return aiModel(PROVIDER, MODEL);
 }
 
 const QUESTIONS = [

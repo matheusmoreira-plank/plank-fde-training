@@ -1,8 +1,8 @@
 # WorkBot backlog
 
 The copy of the Linear backlog that Claude Code reads by path. The team key is
-`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-95 are the
-features of Days 3 to 23. Sizes: **S** is under an hour, **M** is 2 to 4
+`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-99 are the
+features of Days 3 to 24. Sizes: **S** is under an hour, **M** is 2 to 4
 hours. "Screen" marks a ticket whose Figma frame belongs on the Linear issue.
 
 Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
@@ -104,6 +104,10 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-93 | The research agent on LangGraph.js      | M    |        | 23  | Done   |
 | WB-94 | The agent on the Claude and OpenAI SDKs | M    |        | 23  | Done   |
 | WB-95 | Measure the frameworks, and choose      | S    |        | 23  | Done   |
+| WB-96 | One routing table per task              | M    |        | 24  | Done   |
+| WB-97 | Fallbacks and a rehearsed outage        | M    |        | 24  | Todo   |
+| WB-98 | Evals for every route                   | M    |        | 24  | Todo   |
+| WB-99 | Choose the routing from the evals       | S    |        | 24  | Todo   |
 
 ## Acceptance criteria
 
@@ -1143,3 +1147,54 @@ knowledge:index` rebuilds it.
 - `docs/frameworks.md`: the 15 runs, what each framework made easier and
   harder, and the one WorkBot uses, with the 2 reasons. The decision is in
   `brain/architecture/decisions.md` and `docs/architecture.md`.
+
+### WB-96 One routing table per task
+
+- `src/lib/routing.ts`: 8 tasks, chat, generate, research, summarize,
+  extract, triage, read and judge, each with its routes in order, a route
+  being a provider and a size, such as `anthropic/small`. `modelFor(task)`
+  gives a task's model, and `aiModel(provider, id)`, moved from the chat
+  module, stays traced.
+- Every call site names its task, and `chatModel` is deleted. The Claude Agent
+  SDK pipeline and the framework comparison stay off the table.
+- `ROUTES` in `config.ts` takes `task=provider/size` pairs, which replace a
+  task's first route; a pair naming no task or no route throws with the list
+  of both. `CHAT_PROVIDER` and `CHAT_MODEL` go.
+- Tested: every route resolves to a provider's model, a bad pair throws, and an
+  override keeps the rest of a task's routes behind it.
+
+### WB-97 Fallbacks and a rehearsed outage
+
+- `chain(models)`: middleware that hands a call that failed with a transient
+  error (a 5xx, 429, 408 or no connection) to the next model of the route,
+  before a stream has started, and never on a 400 or 401.
+- `OUTAGE` in `config.ts`, a provider or a model id, fails that model's calls
+  with a 503 before the network, traced with "Simulated outage of <model>".
+- The chat route answers a failure with one sentence, "WorkBot cannot reach
+  its model right now. Try again in a minute.", leaves out a summary it
+  couldn't write, and extracts no memories from a turn with no reply.
+- Tested: the chain falls back on a 503 and a 429, not on a 400, and before a
+  stream starts; a rehearsed outage is traced and the chain recovers.
+
+### WB-98 Evals for every route
+
+- `content/eval/intake.json`: 12 triage cases from the customer note, 4 per
+  team across the 3 priorities, scored by `triageScore` (half for the team,
+  half for the priority).
+- The documents' loading and scoring move to `src/lib/eval-documents.ts`, which
+  `pnpm extract:eval` keeps using; `spend(context, since)` in `tracing.ts`
+  gives the calls, dollars and p95 under a trace context.
+- `pnpm routes [--task] [--provider] [--runs]` prints one table of the chat,
+  extraction and triage evals on each provider's 2 sizes: score, noise, cost
+  per case, p95 and calls. A provider with no key reads "no key".
+
+### WB-99 Choose the routing from the evals
+
+- `docs/routing.md`: where the providers differ, what the layer covers and
+  leaks, what a person sees at each failure, the measured table, and a row per
+  task with the reason for its route.
+- The routes table follows the measurements, with a fallback behind each first
+  route.
+- A decision in `brain/architecture/decisions.md` for one routing table per
+  task, D10 marked superseded in part, and the architecture's models and
+  reliability sections updated.

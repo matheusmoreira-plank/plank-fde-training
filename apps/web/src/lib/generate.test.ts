@@ -162,7 +162,6 @@ describe("streamPage", () => {
 
   test("answers 503 when the provider has no key, before reading the data", async () => {
     vi.stubEnv("ANTHROPIC_API_KEY", "");
-    vi.stubEnv("CHAT_PROVIDER", "");
     vi.resetModules();
     const fresh = await import("@/lib/generate");
 
@@ -171,7 +170,8 @@ describe("streamPage", () => {
     expect(result).toEqual({
       ok: false,
       status: 503,
-      error: "The chat runs on Anthropic, and ANTHROPIC_API_KEY isn't set.",
+      error:
+        "claude-opus-5-5 runs on Anthropic, and ANTHROPIC_API_KEY isn't set.",
     });
     vi.unstubAllEnvs();
   });

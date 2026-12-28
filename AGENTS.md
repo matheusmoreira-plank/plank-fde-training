@@ -63,15 +63,16 @@ Run from the repo root (pnpm workspace, pnpm only):
   renders the invoices as PDFs and the letters and forms as images. Run it
   after changing a document schema or the engine, and add each corrected
   document to it
-- `pnpm eval [--prompt name@version] [--runs n] [--only kind] [--judge id]`:
+- `pnpm eval [--prompt name@version] [--runs n] [--only kind] [--judge route]`:
   score a
   version of the chat's system prompt on the 12 golden cases in
   `apps/web/content/eval/golden.json` (`apps/web/cli/eval.ts`): 5 answers
-  from the knowledge base, 3 escalations and 4 refusals. The chat model
+  from the knowledge base, 3 escalations and 4 refusals. The chat task's model
   answers each case with the chat's tools (`src/lib/eval.ts`), a forbidden
-  phrase scores 0, and the small model judges the rest against the case's
-  criteria, so the model under test doesn't grade itself; when `CHAT_MODEL` is
-  the small model, it says so, and `--judge` picks another. It prints a row per
+  phrase scores 0, and the judge task's model judges the rest against the
+  case's criteria, so the model under test doesn't grade itself; when both
+  tasks route to one model, it says so, and `--judge` picks another route,
+  such as `anthropic/large`. It prints a row per
   case with the mean, the spread over the runs (2 by default) and the judge's
   last reason, then the overall mean, the violations and the cost; its calls
   are traced under `eval`. Without `--prompt`, it scores the live version.
@@ -239,28 +240,41 @@ assistant answers from.
   response. Name events in snake_case, add them to `FUNNEL_EVENTS`, and give
   them properties that name records (`requestId`, `team`), never a person.
 - **One model interface.** Call a model through a `Provider` from
-  `src/lib/providers.ts`, never through an SDK directly. The exceptions stream
-  to the browser through the AI SDK, on `chatModel()`, whose default comes from
-  the same lists: the web chat in `src/lib/chat.ts` (`/api/chat`), with the same
-  tools, and generated pages in `src/lib/generate.ts` (`/api/generate`). The web
-  chat's side tasks, extracting memories in `src/lib/memory.ts` and summarizing
-  a history cut to its budget in `src/lib/context.ts`, run on
-  `chatModel({ size: "small" })`, the provider's `small` model. The scraper in
-  `src/lib/scrape.ts` takes a model the same way and asks it for records that
+  `src/lib/providers.ts`, never through an SDK directly. The exceptions run on
+  the AI SDK, with their models from the routing table in
+  `src/lib/routing.ts`. Each call site names its task, one of chat, generate,
+  research, summarize, extract, triage, read and judge, and `modelFor(task)`
+  gives the model of the task's first route: a provider and a size, such as
+  `anthropic/small`, resolved against the provider's list, so no call site
+  names a model id. `ROUTES` replaces a task's first route with
+  `task=provider/size` pairs, such as `chat=anthropic/small`, and a pair that
+  names no task or route fails the first call that needs a model, with the
+  lists of both. `aiModel(provider, id)` makes a model by its id for the calls
+  off the table: the framework comparison and `pnpm compare:retrieval`, which
+  run one model on purpose, and the terminal chat's analyst, which follows
+  `/model`. The terminal's `/research` chain (`src/lib/research.ts`) plans on
+  the read task's route and reads and writes on the research task's, each
+  call on the provider whose list holds its model. The web chat in `src/lib/chat.ts` (`/api/chat`) answers on chat,
+  with the same tools, and generated pages in `src/lib/generate.ts`
+  (`/api/generate`) on generate. The web chat's side tasks run on extract,
+  the memories in `src/lib/memory.ts`, and summarize, a history cut to its
+  budget in `src/lib/context.ts`. The scraper in `src/lib/scrape.ts` takes the
+  read task's model and asks it for records that
   fit a Zod schema, and the browser agent in `src/lib/browser-agent.ts` asks it
   for one action per screenshot. The extraction engine in `src/lib/extract.ts`
   fills a document schema from `src/lib/document-model.ts` through the
   provider's structured mode, and retries with the validation error. The video
-  reader in `src/lib/video.ts` sends a recording's frames to the small model in
-  batches, as images, and writes the timeline from what it saw. The voice line
-  (`/voice`, `POST /api/voice`) asks the small model for each line in
+  reader in `src/lib/video.ts` sends a recording's frames to the read task's
+  model in batches, as images, and writes the timeline from what it saw, on
+  summarize. The voice line (`/voice`, `POST /api/voice`) asks the triage
+  task's model for each line in
   `src/lib/voice.ts` and files the call through intake. Its rules are the
   reducer in `src/lib/voice-model.ts`, and the browser's speech services sit
   behind the `Listener` and `Speaker` in `src/lib/speech.ts`. Agents run on the
   loop in `src/lib/agent.ts`, which declares the tools to the AI SDK without
   `execute` and runs each call through `runTool` itself, within limits. The
   research analyst in `src/lib/investigate.ts` is 3 agents on that loop: the
-  analyst, on `chatModel()`, calls 2 specialists on the small model as tools,
+  analyst, on research, calls 2 specialists on read as tools,
   and all 3 share one list of findings. The web specialist works a page with
   `browse_site` (`src/lib/browse-site.ts`), the browser agent in a browser kept
   to public addresses, which retries once and falls back to the page's text. The
@@ -268,7 +282,8 @@ assistant answers from.
   with its subagents, guardrails as hooks, and the knowledge tools served over
   an in-process MCP server. So does the research agent in
   `src/lib/frameworks/claude.ts`, one of Day 23's 3 framework comparisons;
-  the LangGraph.js and OpenAI Agents SDK ones call `chatModel()`. Prices live on each provider's model list and
+  the LangGraph.js and OpenAI Agents SDK ones call `aiModel`. Prices live on
+  each provider's model list and
   nowhere else, and WorkBot's system prompt lives in `src/lib/system-prompt.ts`,
   as prose with no logic around it. That text is version 1: the chat reads the
   prompt from the `prompts` table (`src/lib/prompts.ts`), which seeds it on
@@ -281,7 +296,7 @@ assistant answers from.
   and 100 to the old version rolls back. The page builder's instructions are the
   catalog's own prompt (`src/lib/catalog.ts`) followed by the rules in
   `src/lib/generate.ts`.
-- **Every model call is traced.** `chatModel()` returns a model wrapped by
+- **Every model call is traced.** `aiModel` returns a model wrapped by
   `traced` from `src/lib/tracing.ts`, an AI SDK middleware that writes one row
   to the `traces` table per call: the tenant it is charged to, its name, the
   prompt version, the model, its tokens with the cached ones, its dollars from

@@ -6,11 +6,12 @@ import {
   openai,
   type Price,
   priceOf,
+  priceOfModel,
   type Provider,
   type ProviderName,
   type Usage,
 } from "../src/lib/providers";
-import { chatModel } from "../src/lib/chat";
+import { aiModel, modelFor } from "../src/lib/routing";
 import { closeDatabase } from "../src/lib/db";
 import { AGENTS, type Entry, investigate } from "../src/lib/investigate";
 import { research } from "../src/lib/research";
@@ -265,7 +266,8 @@ async function runResearch(question: string): Promise<void> {
           session.recordFailure(error, model, { name: "research" });
         }
         spent.push(...usage);
-        const price = priceOf(session.provider, model);
+        // A step routed to another provider's model is priced from its list.
+        const price = priceOf(session.provider, model) ?? priceOfModel(model);
         if (price) {
           dollars += usage.reduce(
             (sum, request) => sum + costOf(price, request),
@@ -319,22 +321,17 @@ async function runInvestigation(question: string): Promise<void> {
   const spent: Usage[] = [];
   let dollars = 0;
   try {
-    // Its models come from chatModel, which traces their calls, so the
-    // session counts them in /cost only.
+    // The analyst runs on the model the session is on, as /model chose, and
+    // the specialists on the read task's route. Both trace their calls, so
+    // the session counts them in /cost only.
     const { report, stopped, findings, cost, total } = await withTrace(
       { tenant: TENANTS.terminal, name: "investigate" },
       () =>
         investigate(
           question,
           {
-            analyst: chatModel({
-              provider: session.provider.name,
-              model: session.model,
-            }),
-            specialist: chatModel({
-              provider: session.provider.name,
-              size: "small",
-            }),
+            analyst: aiModel(session.provider.name, session.model),
+            specialist: modelFor("read"),
           },
           {
             on: {

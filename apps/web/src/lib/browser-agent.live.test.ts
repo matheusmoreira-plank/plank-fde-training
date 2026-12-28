@@ -13,7 +13,7 @@ import {
   test,
 } from "vitest";
 import { browse, chromeBrowser } from "@/lib/browser-agent";
-import { chatModel } from "@/lib/chat";
+import { modelFor } from "@/lib/routing";
 
 // The real browser (pnpm test:live), on the Chrome installed on this machine.
 // A server on 127.0.0.1 stands for something on the machine a page must not
@@ -288,7 +288,7 @@ describe("browse, live", () => {
       const result = await browse(
         "Find the payment status of invoice INV-4411 and report it word for word.",
         start,
-        chatModel({ size: "small" }),
+        modelFor("read"),
         browser,
         {
           maxSteps: 10,

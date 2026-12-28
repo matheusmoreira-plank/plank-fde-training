@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import ffmpegStatic from "ffmpeg-static";
 import { chromium } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { chatModel } from "@/lib/chat";
+import { modelFor } from "@/lib/routing";
 import {
   askRecording,
   describeFrames,
@@ -70,15 +70,17 @@ afterAll(async () => {
 
 describe("video, live", () => {
   test("reads each scene's label, writes a timeline from 0:00 and answers which scene said what", async () => {
-    const model = chatModel({ size: "small" });
+    const reader = modelFor("read");
     const seconds = await duration(recording);
     const frames = await extractFrames(recording);
-    const scenes = await describeFrames(frames, model);
-    const timeline = await summarize(scenes, model, { seconds });
+    const scenes = await describeFrames(frames, reader);
+    const timeline = await summarize(scenes, modelFor("summarize"), {
+      seconds,
+    });
     const answer = await askRecording(
       scenes,
       "What did the second scene say?",
-      model,
+      reader,
     );
     console.info({ seconds, scenes, timeline, answer });
 

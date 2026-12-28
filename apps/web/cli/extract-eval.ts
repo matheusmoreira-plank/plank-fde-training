@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { z } from "zod";
-import { chatModel } from "../src/lib/chat";
+import { modelFor } from "../src/lib/routing";
 import { DOCUMENT_KINDS, schemas } from "../src/lib/document-model";
 import { classify } from "../src/lib/documents";
 import { extract, fromPath, type Source } from "../src/lib/extract";
@@ -39,7 +39,7 @@ async function main(): Promise<void> {
   const expected = Expected.parse(
     JSON.parse(await readFile(join(FOLDER, "expected.json"), "utf8")),
   );
-  const model = chatModel({ size: "small" });
+  const model = modelFor("extract");
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   let kindsRight = 0;
   let fieldsRight = 0;

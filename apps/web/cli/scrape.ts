@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { chatModel } from "../src/lib/chat";
+import { modelFor } from "../src/lib/routing";
 import { scrape } from "../src/lib/scrape";
 import { checkUrl } from "../src/lib/web";
 
@@ -74,7 +74,7 @@ async function main(): Promise<void> {
     return;
   }
   const { url, pages } = parsed;
-  const result = await scrape(url, Supplier, chatModel({ size: "small" }), {
+  const result = await scrape(url, Supplier, modelFor("read"), {
     pages,
   });
   console.log(JSON.stringify(result.items, null, 2));

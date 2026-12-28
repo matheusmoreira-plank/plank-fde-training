@@ -1,7 +1,13 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { chatModel } from "../src/lib/chat";
+import {
+  aiModel,
+  allRoutes,
+  modelFor,
+  modelOf,
+  type Route,
+} from "../src/lib/routing";
 import { closeDatabase, query } from "../src/lib/db";
 import {
   answer,
@@ -18,13 +24,14 @@ import { SYSTEM_PROMPT } from "../src/lib/system-prompt";
 import { TENANTS } from "../src/lib/trace-model";
 import { withTrace } from "../src/lib/tracing";
 
-// `pnpm eval [--prompt name@version] [--runs n] [--only kind] [--judge id]`: scores a
-// prompt version on the golden set (content/eval/golden.json), the regression
-// suite to run before a version gets traffic. The chat model answers each
-// case with the chat's tools, and the small model judges it, so the model
-// under test doesn't grade its own answers. When CHAT_MODEL is the small
-// model too, it says so: read the scores beside the reasons then, or pick
-// another judge with --judge. Each case runs --runs times (2 by
+// `pnpm eval [--prompt name@version] [--runs n] [--only kind] [--judge route]`:
+// scores a prompt version on the golden set (content/eval/golden.json), the
+// regression suite to run before a version gets traffic. The chat task's
+// model answers each case with the chat's tools, and the judge task's model
+// judges it, so the model under test doesn't grade its own answers. When both
+// tasks route to one model, it says so: read the scores beside the reasons
+// then, or pick another judge with --judge, a route such as anthropic/large.
+// Each case runs --runs times (2 by
 // default), and the table gives its mean, its spread and the judge's last
 // reason, then the overall mean. Without --prompt it scores the live version,
 // the one with the most traffic. A run that fails, such as on a provider
@@ -43,7 +50,7 @@ function fail(message: string): never {
 }
 
 const USAGE =
-  "Usage: pnpm eval [--prompt name@version] [--runs n] [--only kind] [--judge id]";
+  "Usage: pnpm eval [--prompt name@version] [--runs n] [--only kind] [--judge route]";
 
 function readFlags() {
   try {
@@ -132,22 +139,30 @@ function oneLine(text: string, max = 140): string {
 
 type Scored = Verdict & { failed?: boolean };
 
+// --judge's route, such as anthropic/large, in place of the judge task's.
+function judgeOf(route: string) {
+  const found = allRoutes.find((entry): entry is Route => entry === route);
+  if (found === undefined) {
+    fail(`--judge is a route: ${allRoutes.join(", ")}, not "${route}".`);
+  }
+  const { provider, id } = modelOf(found);
+  return aiModel(provider, id);
+}
+
 async function main() {
   const cases = goldenSet
     .parse(JSON.parse(await readFile(FILE, "utf8")))
     .filter((golden) => only === undefined || golden.kind === only);
   const prompt = await promptUnderTest();
   const label = promptLabel(prompt.name, prompt.version);
-  const answerer = chatModel();
-  const judgeModel = flags.judge
-    ? chatModel({ model: flags.judge })
-    : chatModel({ size: "small" });
+  const answerer = modelFor("chat");
+  const judgeModel = flags.judge ? judgeOf(flags.judge) : modelFor("judge");
   const idOf = (model: typeof answerer) =>
     typeof model === "string" ? model : model.modelId;
   console.log(`Answers on ${idOf(answerer)}, judged by ${idOf(judgeModel)}.`);
   if (idOf(answerer) === idOf(judgeModel)) {
     console.log(
-      `The judge is the model under test, so it grades its own answers: read its scores beside its reasons, or pass --judge with another model.`,
+      `The judge is the model under test, so it grades its own answers: read its scores beside its reasons, or pass --judge with another route.`,
     );
   }
   const started = new Date();

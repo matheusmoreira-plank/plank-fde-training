@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { chatModel } from "@/lib/chat";
+import { modelFor } from "@/lib/routing";
 import { summarize } from "@/lib/context";
 
 // Calls the real API (pnpm test:live) on the small model, Claude Haiku 5.5,
@@ -7,7 +7,7 @@ import { summarize } from "@/lib/context";
 
 describe("context, live", () => {
   test("summarizes 3 messages in under 150 words, keeping their facts", async () => {
-    const summary = await summarize(chatModel({ size: "small" }), [
+    const summary = await summarize(modelFor("summarize"), [
       {
         id: "u1",
         role: "user",

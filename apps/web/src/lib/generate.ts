@@ -6,7 +6,7 @@ import {
   type LanguageModel,
 } from "ai";
 import { catalog } from "@/lib/catalog";
-import { ChatSetupError, chatModel } from "@/lib/chat";
+import { ModelSetupError, modelFor } from "@/lib/routing";
 import { requestSummary, type RequestSummary } from "@/lib/requests";
 
 // Generated pages: the model builds a page from the catalog's components and
@@ -69,9 +69,9 @@ export async function streamPage(
 ): Promise<PageResult> {
   let model: LanguageModel;
   try {
-    model = options.model ?? chatModel();
+    model = options.model ?? modelFor("generate");
   } catch (error) {
-    if (error instanceof ChatSetupError) {
+    if (error instanceof ModelSetupError) {
       return { ok: false, status: 503, error: error.message };
     }
     throw error;

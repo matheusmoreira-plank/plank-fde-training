@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { refresh } from "next/cache";
 import { track } from "@/lib/analytics";
-import { chatModel } from "@/lib/chat";
+import { modelFor } from "@/lib/routing";
 import { config } from "@/lib/config";
 import { investigate } from "@/lib/investigate";
 import { customerSections } from "@/lib/knowledge-tools";
@@ -60,7 +60,7 @@ export async function investigateRequest(id: string): Promise<void> {
     () =>
       investigate(
         question,
-        { analyst: chatModel(), specialist: chatModel({ size: "small" }) },
+        { analyst: modelFor("research"), specialist: modelFor("read") },
         {
           sections: customerSections,
           limits: { analyst: { seconds: ANALYST_SECONDS } },
@@ -133,14 +133,18 @@ export async function attachRecording(
         .slice(0, 8)}`,
     );
     await writeFile(path, Buffer.from(await file.arrayBuffer()));
-    const model = chatModel({ size: "small" });
+    const reader = modelFor("read");
+    const summarizer = modelFor("summarize");
     seconds = await duration(path);
     const frames = await extractFrames(path, { every: frameInterval(seconds) });
     const { scenes, summary } = await withTrace(
       { tenant: TENANTS.admin, name: "requests/recording" },
       async () => {
-        const scenes = await describeFrames(frames, model);
-        return { scenes, summary: await summarize(scenes, model, { seconds }) };
+        const scenes = await describeFrames(frames, reader);
+        return {
+          scenes,
+          summary: await summarize(scenes, summarizer, { seconds }),
+        };
       },
     );
     await saveRecording({
@@ -190,8 +194,7 @@ export async function askAboutRecording(
   try {
     const answer = await withTrace(
       { tenant: TENANTS.admin, name: "requests/recording-question" },
-      () =>
-        askRecording(recording.scenes, question, chatModel({ size: "small" })),
+      () => askRecording(recording.scenes, question, modelFor("read")),
     );
     return { question, answer };
   } catch (cause) {

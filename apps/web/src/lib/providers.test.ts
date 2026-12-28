@@ -342,6 +342,15 @@ describe("small models", () => {
   });
 });
 
+describe("keys", () => {
+  test("each provider says whether it has a key, given or not", () => {
+    expect(anthropic({ apiKey: "key" }).hasKey).toBe(true);
+    expect(anthropic({ apiKey: "" }).hasKey).toBe(false);
+    expect(openai({ apiKey: "key" }).hasKey).toBe(true);
+    expect(openai({ apiKey: "" }).hasKey).toBe(false);
+  });
+});
+
 describe("openai", () => {
   function response(
     status: OpenAI.Responses.Response["status"],

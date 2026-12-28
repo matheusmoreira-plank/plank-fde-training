@@ -95,7 +95,7 @@ and supplier invoices read the most on every framework.
   - The least loop to write: the SDK owns the loop, the context and the cache.
   - A PreToolUse hook sees every tool call.
 - **Harder:**
-  - The SDK calls the model itself, past `chatModel()`, so WorkBot's tracing
+  - The SDK calls the model itself, past WorkBot's traced models, so its tracing
     had to be rebuilt by hand, over 16 review rounds:
     - each call's usage from the stream's events;
     - retries, refusals, aborted and broken streams, and fallback models, each
