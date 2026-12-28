@@ -440,6 +440,48 @@ describe("the Claude Agent SDK research agent", () => {
       ]);
     });
 
+    test("writes each call as it stops, so a killed run keeps it", async () => {
+      let midRun = -1;
+      const run = (() =>
+        (async function* () {
+          const { id, start, output } = responses[0];
+          yield {
+            type: "stream_event",
+            parent_tool_use_id: null,
+            ttft_ms: 700,
+            event: { type: "message_start", message: { id, usage: start } },
+          };
+          yield {
+            type: "stream_event",
+            parent_tool_use_id: null,
+            event: {
+              type: "message_delta",
+              delta: { stop_reason: "tool_use" },
+              usage: { output_tokens: output },
+            },
+          };
+          yield {
+            type: "stream_event",
+            parent_tool_use_id: null,
+            event: { type: "message_stop" },
+          };
+          // The process dies here, before the run's end.
+          midRun = (await traces()).length;
+          throw new Error("The process was killed.");
+        })()) as unknown as QueryRun;
+      await expect(
+        withTrace(traced, () =>
+          runClaude({
+            topic: "refunds",
+            question: "Who can approve a customer refund?",
+            tools,
+            run,
+          }),
+        ),
+      ).rejects.toThrow("killed");
+      expect(midRun).toBe(1);
+    });
+
     test("records an attempt the SDK tried again as a failed call", async () => {
       const retry = {
         type: "system",

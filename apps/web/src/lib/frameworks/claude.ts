@@ -3,6 +3,8 @@ import {
   type HookCallback,
   query,
   type SDKAPIRetryMessage,
+  type SDKAssistantMessage,
+  type SDKMessage,
   type SDKResultMessage,
   tool as sdkTool,
 } from "@anthropic-ai/claude-agent-sdk";
@@ -110,6 +112,8 @@ type Call = {
   ms: number | null;
   error?: unknown;
   terminal?: true;
+  // Written to the traces, which happens once.
+  recorded?: true;
 };
 
 // The time since a call was sent, or null when that isn't known.
@@ -139,40 +143,170 @@ function retryError(message: SDKAPIRetryMessage): Error {
   });
 }
 
-// A trace row per call, in order, each failed attempt among them. The run's
-// failure belongs to the call it cut off, one that started and never
-// stopped, or to the last call when the model declined to answer; with
-// neither, it is a row of its own, for a call that failed before it
-// started, as the SDK reports a failure for the run rather than a call.
-async function recordCalls(
-  context: TraceContext,
-  calls: Call[],
-  failure: unknown,
-): Promise<void> {
-  const cutOff =
-    failure === undefined
-      ? undefined
-      : calls.findLast((call) => !call.stopped && call.error === undefined);
-  for (const call of calls) {
+// The run's API calls, as the SDK's messages tell of them, by their
+// responses' ids: message_start carries a call's input and cache counts,
+// and message_delta its final output count, and any other count that
+// changed. The SDK's assistant messages carry only the start's, with the
+// first few output tokens. Each call is priced on its own, as a long prompt
+// costs more per token. The SDK calls the model itself, past chatModel()'s
+// tracing, so each call is written to the traces in the run's context once
+// it is settled, stopped or failed, and a run killed midway keeps the calls
+// it finished.
+class Calls {
+  private readonly all = new Map<string, Call>();
+  private current: Call | undefined;
+
+  constructor(private readonly context: TraceContext | undefined) {}
+
+  usages(): Usage[] {
+    return [...this.all.values()].map((call) => usageOf(call.usage));
+  }
+
+  async read(message: SDKMessage): Promise<void> {
+    if (message.type === "stream_event") {
+      const { event } = message;
+      const current = this.current;
+      if (event.type === "message_start") {
+        // The call was sent its time to first token before it started
+        // streaming, which the SDK gives on this event; without it, the
+        // call's time isn't known.
+        this.current = {
+          usage: event.message.usage,
+          started:
+            message.ttft_ms === undefined
+              ? null
+              : performance.now() - message.ttft_ms,
+          stopped: false,
+          ms: null,
+        };
+        this.all.set(event.message.id, this.current);
+      } else if (event.type === "message_delta" && current !== undefined) {
+        current.usage = merged(current.usage, event.usage);
+        if (event.delta.stop_reason === "refusal") {
+          current.error = declined();
+          current.terminal = true;
+        }
+      } else if (event.type === "message_stop" && current !== undefined) {
+        current.stopped = true;
+        current.ms = since(current);
+        await this.settle(current);
+      }
+    }
+    if (message.type === "assistant") await this.assistant(message);
+    // A failed attempt the SDK tries again: the call it cut off, if its
+    // stream had started, or one of its own.
+    if (message.type === "system" && message.subtype === "api_retry") {
+      const error = retryError(message);
+      const current = this.current;
+      if (current !== undefined && !current.stopped && !current.error) {
+        current.error = error;
+        current.stopped = true;
+        current.ms = since(current);
+        await this.settle(current);
+      } else {
+        const call: Call = {
+          usage: NO_TOKENS,
+          started: null,
+          stopped: true,
+          ms: null,
+          error,
+        };
+        this.all.set(`retry-${this.all.size}`, call);
+        await this.settle(call);
+      }
+      this.current = undefined;
+    }
+  }
+
+  private async assistant(message: SDKAssistantMessage): Promise<void> {
+    // The SDK's word for a call that failed, such as rate_limit, which it
+    // gave up on: the run's failure is this call's.
+    const failed =
+      message.error === undefined
+        ? undefined
+        : new UnansweredError(`The API call failed (${message.error}).`, []);
+    const known = this.all.get(message.message.id);
+    if (known !== undefined) {
+      // A streamed call's messages share its id, and count once.
+      if (failed && known.error === undefined && !known.recorded) {
+        known.error = failed;
+        known.terminal = true;
+      }
+      return;
+    }
+    // A stream that never stopped, given up for this response: a failed
+    // call, as its partial counts are billed and its answer lost.
+    const current = this.current;
+    if (current !== undefined && !current.stopped && !current.error) {
+      current.error = new UnansweredError(
+        "The stream broke off, and the SDK asked again.",
+        [],
+      );
+      current.stopped = true;
+      current.ms = since(current);
+      await this.settle(current);
+    }
+    // A response that came whole, without a stream, as when Claude Code
+    // falls back from a stream that failed, or the SDK's error: a call of
+    // its own, with its final counts.
+    const call: Call = {
+      usage: message.message.usage,
+      started: null,
+      stopped: true,
+      ms: null,
+      ...(message.message.stop_reason === "refusal" && {
+        error: declined(),
+        terminal: true as const,
+      }),
+      ...(failed && { error: failed, terminal: true as const }),
+    };
+    this.all.set(message.message.id, call);
+    this.current = undefined;
+    await this.settle(call);
+  }
+
+  // The calls not yet written, at the run's end. The run's failure belongs
+  // to the call it cut off, one that started and never stopped, or to the
+  // last call when its error was the run's; with neither, it is a row of its
+  // own, for a call that failed before it started, as the SDK reports a
+  // failure for the run rather than a call.
+  async finish(failure: unknown) {
+    const calls = [...this.all.values()];
+    const cutOff =
+      failure === undefined
+        ? undefined
+        : calls.findLast(
+            (call) => !call.stopped && !call.error && !call.recorded,
+          );
+    for (const call of calls) {
+      if (call === cutOff) call.error = failure;
+      await this.settle(call);
+    }
+    if (
+      failure !== undefined &&
+      cutOff === undefined &&
+      calls.at(-1)?.terminal !== true &&
+      this.context
+    ) {
+      await recordTrace({
+        ...this.context,
+        model: RESEARCH_MODEL,
+        usage: NO_USAGE,
+        ms: null,
+        error: failure,
+      });
+    }
+  }
+
+  private async settle(call: Call): Promise<void> {
+    if (!this.context || call.recorded) return;
+    call.recorded = true;
     await recordTrace({
-      ...context,
+      ...this.context,
       model: RESEARCH_MODEL,
       usage: usageOf(call.usage),
       ms: call.ms,
-      error: call.error ?? (call === cutOff ? failure : undefined),
-    });
-  }
-  if (
-    failure !== undefined &&
-    cutOff === undefined &&
-    calls.at(-1)?.terminal !== true
-  ) {
-    await recordTrace({
-      ...context,
-      model: RESEARCH_MODEL,
-      usage: NO_USAGE,
-      ms: null,
-      error: failure,
+      error: call.error,
     });
   }
 }
@@ -247,115 +381,12 @@ export async function runClaude({
     },
   });
 
-  // Each API call's counts, by its response's id, from the stream's events:
-  // message_start carries the call's input and cache counts, and
-  // message_delta its final output count, and any other count that changed.
-  // The SDK's assistant messages carry only the start's, with the first few
-  // output tokens. Each call is priced on its own, as a long prompt costs
-  // more per token, and timed from its start to its stop.
-  const calls = new Map<string, Call>();
-  let current: Call | undefined;
+  const calls = new Calls(currentTrace());
   let result: SDKResultMessage | undefined;
-  // The SDK calls the model itself, past chatModel()'s tracing, so the run
-  // records its calls in the trace context it was started in.
-  const context = currentTrace();
   let failure: unknown;
   try {
     for await (const message of messages) {
-      if (message.type === "stream_event") {
-        const { event } = message;
-        if (event.type === "message_start") {
-          // The call was sent its time to first token before it started
-          // streaming, which the SDK gives on this event; without it, the
-          // call's time isn't known.
-          current = {
-            usage: event.message.usage,
-            started:
-              message.ttft_ms === undefined
-                ? null
-                : performance.now() - message.ttft_ms,
-            stopped: false,
-            ms: null,
-          };
-          calls.set(event.message.id, current);
-        } else if (event.type === "message_delta" && current !== undefined) {
-          current.usage = merged(current.usage, event.usage);
-          if (event.delta.stop_reason === "refusal") {
-            current.error = declined();
-            current.terminal = true;
-          }
-        } else if (event.type === "message_stop" && current !== undefined) {
-          current.stopped = true;
-          current.ms = since(current);
-        }
-      }
-      if (message.type === "assistant") {
-        // The SDK's word for a call that failed, such as rate_limit, which
-        // it gave up on: the run's failure is this call's.
-        const failed =
-          message.error === undefined
-            ? undefined
-            : new UnansweredError(
-                `The API call failed (${message.error}).`,
-                [],
-              );
-        const known = calls.get(message.message.id);
-        // A stream that never stopped, given up for this response: a
-        // failed call, as its partial counts are billed and its answer lost.
-        if (
-          known === undefined &&
-          current !== undefined &&
-          !current.stopped &&
-          current.error === undefined
-        ) {
-          current.error = new UnansweredError(
-            "The stream broke off, and the SDK asked again.",
-            [],
-          );
-          current.stopped = true;
-          current.ms = since(current);
-        }
-        if (known === undefined) {
-          // A response that came whole, without a stream, as when Claude
-          // Code falls back from a stream that failed, or the SDK's error:
-          // a call of its own, with its final counts. A streamed call's
-          // messages share its id, and count once.
-          calls.set(message.message.id, {
-            usage: message.message.usage,
-            started: null,
-            stopped: true,
-            ms: null,
-            ...(message.message.stop_reason === "refusal" && {
-              error: declined(),
-              terminal: true as const,
-            }),
-            ...(failed && { error: failed, terminal: true as const }),
-          });
-          current = undefined;
-        } else if (failed && known.error === undefined) {
-          known.error = failed;
-          known.terminal = true;
-        }
-      }
-      // A failed attempt the SDK tries again: the call it cut off, if its
-      // stream had started, or one of its own.
-      if (message.type === "system" && message.subtype === "api_retry") {
-        const error = retryError(message);
-        if (current !== undefined && !current.stopped && !current.error) {
-          current.error = error;
-          current.stopped = true;
-          current.ms = since(current);
-        } else {
-          calls.set(`retry-${calls.size}`, {
-            usage: NO_TOKENS,
-            started: null,
-            stopped: true,
-            ms: null,
-            error,
-          });
-        }
-        current = undefined;
-      }
+      await calls.read(message);
       if (message.type === "result") result = message;
     }
     if (!result) {
@@ -375,11 +406,11 @@ export async function runClaude({
     failure = error;
     throw error;
   } finally {
-    if (context) await recordCalls(context, [...calls.values()], failure);
+    await calls.finish(failure);
   }
 
   const meter = new Meter();
-  for (const call of calls.values()) meter.add(usageOf(call.usage));
+  for (const usage of calls.usages()) meter.add(usage);
   return {
     framework: "claude",
     topic,
