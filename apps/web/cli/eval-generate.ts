@@ -272,6 +272,25 @@ async function extract(): Promise<string> {
   const labeled = await labeledDocuments();
   const folder = join(CANDIDATES, "documents");
   await mkdir(folder, { recursive: true });
+  // The earlier batches' labels stay beside their documents until the review
+  // takes them, and each new document's label is written with it, one at a
+  // time: a run adds to the manifest, never replaces it, and a call that
+  // fails leaves no document without its label.
+  const manifest = join(folder, "expected.json");
+  const labels = await readFile(manifest, "utf8").then(
+    (text) => JSON.parse(text) as Record<string, unknown>,
+    () => ({}) as Record<string, unknown>,
+  );
+  let saving: Promise<unknown> = Promise.resolve();
+  const save = (file: string, label: unknown, content: string) => {
+    const saved = saving.then(async () => {
+      await writeFile(join(folder, file), content);
+      labels[file] = label;
+      await writeFile(manifest, `${JSON.stringify(labels, null, 2)}\n`);
+    });
+    saving = saved.catch(() => undefined);
+    return saved;
+  };
   // Every file the set's folder and the candidates hold, so no number is
   // given twice.
   const files = [
@@ -322,21 +341,14 @@ async function extract(): Promise<string> {
           providerOptions: { openai: { store: false } },
         }),
       );
-      await writeFile(join(folder, file), `${output.content.trim()}\n`);
-      return [file, { kind, source: "synthetic", fields: output.record }];
+      await save(
+        file,
+        { kind, source: "synthetic", fields: output.record },
+        `${output.content.trim()}\n`,
+      );
+      return file;
     }),
     CONCURRENCY,
-  );
-  // The earlier batches' labels stay beside their documents until the review
-  // takes them: a run adds to the manifest, never replaces it.
-  const manifest = join(folder, "expected.json");
-  const earlier = await readFile(manifest, "utf8").then(
-    (text) => JSON.parse(text) as Record<string, unknown>,
-    () => ({}),
-  );
-  await writeFile(
-    manifest,
-    `${JSON.stringify({ ...earlier, ...Object.fromEntries(records) }, null, 2)}\n`,
   );
   return `${records.length} documents in content/eval/candidates/documents/`;
 }
