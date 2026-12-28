@@ -669,6 +669,8 @@ function refresh(state) {
       }
       continue;
     }
+    // A task that failed is done, so its issue isn't asked about again.
+    if (entry.failed !== undefined) continue;
     // A task that merged, or whose issue closed, is done: a branch pushed
     // after it gets no pull request. A closed one fails, so it frees its
     // slot and the loop can end, and the board shows it for a person.
@@ -690,7 +692,7 @@ function refresh(state) {
       entry.failed ??= `#${entry.issue} was closed before its pull request`;
     }
     if (collection !== "collect") continue;
-    if (entry.lane === undefined || entry.failed !== undefined) continue;
+    if (entry.lane === undefined) continue;
     const running =
       entry.lane === "local"
         ? entry.pid !== undefined && alive(entry.pid)
