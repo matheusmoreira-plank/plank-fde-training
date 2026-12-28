@@ -249,6 +249,8 @@ const PREAMBLE = new Set<string>([
   "response-metadata",
   "raw",
   "custom",
+  // A keep-alive, as Anthropic sends with pings on.
+  "ping",
 ]);
 
 // How long a failed stream is read on for its usage before it is handed on.

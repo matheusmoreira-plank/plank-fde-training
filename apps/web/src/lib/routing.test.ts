@@ -285,6 +285,8 @@ describe("chain", () => {
               kind: "anthropic.message_start",
               providerMetadata: { anthropic: { id: "msg-1" } },
             });
+            // A keep-alive, with pings on, still before any output.
+            controller.enqueue({ type: "ping" });
             controller.enqueue({ type: "error", error: overloadedPart });
           },
           // A cancel that never finishes its cleanup doesn't hold up the
