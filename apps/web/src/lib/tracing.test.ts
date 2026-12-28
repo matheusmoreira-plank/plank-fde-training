@@ -669,6 +669,28 @@ describe("failovers", () => {
     expect((await failovers()).failovers).toHaveLength(1);
   });
 
+  test("pairs no call that began before the failure, beside it", async () => {
+    await call("chat", "claude-haiku-5-5", {
+      error: { type: "overloaded_error" },
+      secondsAgo: 30,
+    });
+    // It began 40 s ago, before Haiku failed, and ended 25 s ago.
+    await recordTrace({
+      tenant: "visitor-1",
+      name: "chat",
+      prompt: "workbot/system@1",
+      model: "claude-opus-5-5",
+      usage: { inputTokens: 10, outputTokens: 10 },
+      ms: 15_000,
+    });
+    await query(
+      `update traces set time = now() - interval '25 seconds'
+       where seq = (select max(seq) from traces)`,
+    );
+
+    expect((await failovers()).failovers).toEqual([]);
+  });
+
   test("says when the list was cut at its limit", async () => {
     for (const secondsAgo of [50, 40, 30]) {
       await call("chat", "claude-haiku-5-5", {

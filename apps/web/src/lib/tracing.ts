@@ -491,8 +491,10 @@ export async function failovers(
      where not ok and next_model <> model
        -- From the failure to the next call's start: a trace is written when
        -- its call ends, so a slow fallback's own time doesn't count.
+       -- A call that began before the failure, give or take a second of
+       -- timing, ran beside it and wasn't its fallback.
        and next_time - make_interval(secs => coalesce(next_ms, 0) / 1000.0)
-         - time < interval '2 minutes'
+         - time between interval '-1 second' and interval '2 minutes'
      order by time desc
      limit $2`,
     // One past the limit, to tell a list that was cut from a whole one.
