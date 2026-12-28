@@ -689,7 +689,11 @@ function refresh(state) {
         ]).trim() === "CLOSED",
     );
     if (collection === "closed") {
-      entry.failed ??= `#${entry.issue} was closed before its pull request`;
+      // Failed, so it frees its slot, and for a person, so a pull request
+      // its agent opens late is never reviewed or merged by the queue.
+      const reason = `#${entry.issue} was closed before its pull request`;
+      entry.failed ??= reason;
+      entry.needsPerson ??= reason;
     }
     if (collection !== "collect") continue;
     if (entry.lane === undefined) continue;
