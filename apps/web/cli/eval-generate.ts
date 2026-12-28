@@ -353,9 +353,18 @@ async function extract(): Promise<string> {
   let saving: Promise<unknown> = Promise.resolve();
   const save = (file: string, label: unknown, content: string) => {
     const saved = saving.then(async () => {
-      await writeFile(join(folder, file), content);
+      const document = join(folder, file);
+      await writeFile(document, content);
       labels[file] = label;
-      await writeWhole(manifest, `${JSON.stringify(labels, null, 2)}\n`);
+      try {
+        await writeWhole(manifest, `${JSON.stringify(labels, null, 2)}\n`);
+      } catch (error) {
+        // A document whose label couldn't be saved goes too, so none is
+        // left without one.
+        delete labels[file];
+        await rm(document, { force: true });
+        throw error;
+      }
     });
     saving = saved.catch(() => undefined);
     return saved;
