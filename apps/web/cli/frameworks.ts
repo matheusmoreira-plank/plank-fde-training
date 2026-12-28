@@ -77,8 +77,14 @@ async function main() {
       `There is no topic "${flags.topic}". The topics are ${topics.map((topic) => topic.id).join(", ")}.`,
     );
   }
+  // --thread continues a LangGraph run, so alone it runs LangGraph only,
+  // and the printed command to continue a run starts no other paid run.
   const frameworks: readonly Framework[] =
-    flags.only !== undefined ? [frameworkOf(flags.only)] : FRAMEWORKS;
+    flags.only !== undefined
+      ? [frameworkOf(flags.only)]
+      : flags.thread !== undefined
+        ? ["langgraph"]
+        : FRAMEWORKS;
   const usesLangGraph = frameworks.includes("langgraph");
   if (flags.thread !== undefined && !usesLangGraph) {
     throw new Error(
