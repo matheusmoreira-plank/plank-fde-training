@@ -58,6 +58,29 @@ describe("the OpenAI Agents SDK research agent", () => {
     expect(model.doGenerateCalls).toHaveLength(0);
   });
 
+  test("prices each call at the run's own model", async () => {
+    const model = new MockLanguageModelV4({
+      modelId: "claude-sonnet-5-5",
+      doGenerate: async () => ({
+        content: [{ type: "text", text: "The sources don't answer it." }],
+        finishReason: { unified: "stop", raw: undefined },
+        usage,
+        warnings: [],
+      }),
+    });
+    const result = await runOpenAI({
+      topic: "refunds",
+      question: "Who can approve a customer refund?",
+      model,
+      tools,
+    });
+    // Sonnet's $2 in, $0.10 a cached million and $10 out.
+    expect(result.dollars).toBeCloseTo(
+      (800 * 2 + 200 * 0.1 + 100 * 10) / 1_000_000,
+      8,
+    );
+  });
+
   test("ends without a report, and without the Writer, when nothing is found", async () => {
     const model = new MockLanguageModelV4({
       modelId: "claude-haiku-5-5",

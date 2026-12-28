@@ -190,7 +190,8 @@ export async function runOpenAI({
   if (typeof model === "string") {
     throw new Error("The OpenAI Agents SDK's adapter needs a model object.");
   }
-  const meter = new Meter();
+  // At the run's model's prices, which needn't be Haiku's.
+  const meter = new Meter(model.modelId);
   const agentModel = aisdk(
     wrapLanguageModel({
       model,
