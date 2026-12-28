@@ -35,4 +35,18 @@ describe("pnpm eval's arguments", () => {
       expect(result.stderr).toMatch(/^Error: --prompt is a name and a version/);
     },
   );
+
+  it("refuses a task that isn't one", () => {
+    const result = evalWith("--task", "summarize");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(
+      /^Error: --task is chat, extract, triage or all, not "summarize"/,
+    );
+  });
+
+  it("refuses --prompt when --task leaves out the chat", () => {
+    const result = evalWith("--task", "triage", "--prompt", "workbot/system@1");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(/^Error: --prompt scores the chat/);
+  });
 });
