@@ -147,12 +147,15 @@ export function reportOf(
   results: readonly TaskResult[],
   result: GateResult,
   commit: string,
+  // What was asked for: the smoke subset or the full suite, and the --only
+  // filter, as the results alone can't tell, as when no task could run.
+  asked: { smoke: boolean; only?: string },
 ): string {
   const rows = results.map((entry) => {
     const { mean, n, margin } = summaryOf(entry);
     return `| ${entry.task} | ${entry.cases} | ${n} | ${n === 0 ? "—" : mean.toFixed(2)} | ${margin === null ? "—" : `±${margin.toFixed(2)}`} | ${entry.hardFailures.length} | ${entry.failedRuns} | ${entry.model} |`;
   });
-  const subset = results.some(({ smoke }) => smoke) ? "smoke subset" : "suite";
+  const subset = `${asked.smoke ? "smoke subset" : "full suite"}${asked.only === undefined ? "" : `, only ${asked.only}`}`;
   return [
     `## Evals on the ${subset} at ${commit}`,
     "",

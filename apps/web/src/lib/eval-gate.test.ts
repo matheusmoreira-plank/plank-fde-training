@@ -188,7 +188,9 @@ describe("reportOf", () => {
         { id: "off-topic-essay", reason: 'It says "Estates-General".' },
       ],
     };
-    const report = reportOf([failing], gate([failing], none), "abc1234");
+    const report = reportOf([failing], gate([failing], none), "abc1234", {
+      smoke: true,
+    });
     expect(report).toContain("## Evals on the smoke subset at abc1234");
     expect(report).toContain(
       "| chat | 2 | 4 | 0.95 | ±0.05 | 1 | 0 | claude-haiku-5-5 |",
@@ -198,5 +200,24 @@ describe("reportOf", () => {
       "",
       '- chat: off-topic-essay: It says "Estates-General".',
     ]);
+  });
+
+  test("names a filtered run, and the subset asked for with no result", () => {
+    const filtered = reportOf([passing], gate([passing], none), "abc1234", {
+      smoke: false,
+      only: "refund-share",
+    });
+    expect(filtered).toContain(
+      "## Evals on the full suite, only refund-share at abc1234",
+    );
+    const empty = reportOf(
+      [],
+      gate([], none, ["chat: it couldn't run"]),
+      "abc1234",
+      {
+        smoke: true,
+      },
+    );
+    expect(empty).toContain("## Evals on the smoke subset at abc1234");
   });
 });

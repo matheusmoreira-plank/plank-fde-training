@@ -569,7 +569,13 @@ async function gateAndRecord(
     verdict = result.verdict;
     if (flags.report !== undefined) {
       written = await artifact(`The report in ${flags.report}`, () =>
-        writeFile(flags.report ?? "", reportOf(results, result, commit)),
+        writeFile(
+          flags.report ?? "",
+          reportOf(results, result, commit, {
+            smoke: flags.smoke,
+            only: flags.only,
+          }),
+        ),
       );
       if (written) console.log(`The report is in ${flags.report}.`);
     }
