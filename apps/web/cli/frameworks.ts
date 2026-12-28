@@ -4,10 +4,12 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { chatModel } from "../src/lib/chat";
 import { closeDatabase } from "../src/lib/db";
+import { runClaude } from "../src/lib/frameworks/claude";
 import {
   openCheckpointer,
   runLangGraph,
 } from "../src/lib/frameworks/langgraph";
+import { runOpenAI } from "../src/lib/frameworks/openai";
 import {
   FRAMEWORKS,
   type Framework,
@@ -23,18 +25,15 @@ import { withTrace } from "../src/lib/tracing";
 // research agent on each framework (src/lib/frameworks/) and each topic in
 // content/eval/topics.json, prints a row per run and the totals per
 // framework, and keeps each run's report in .data/frameworks/, named for the
-// framework and the run. --thread names the run and its LangGraph thread, so
+// framework and the run. --thread names a LangGraph run and its thread, so
 // a run killed midway continues from its last checkpoint when it is started
 // again with the same --topic and --thread, if DATABASE_URL is a Postgres
 // address; without one, the checkpoints live in memory and end with the
 // run, so --thread is refused. A finished thread isn't run again: its saved
-// report is kept again.
+// report is kept again. The other frameworks keep no state between runs.
 
 const USAGE =
-  "Usage: pnpm frameworks [--only langgraph] [--topic id] [--thread id]";
-
-// The frameworks wired up so far.
-const RUNNERS: Partial<Record<Framework, true>> = { langgraph: true };
+  "Usage: pnpm frameworks [--only langgraph|claude|openai] [--topic id] [--thread id]";
 
 // For the flags, read before anything is opened; main throws instead.
 function fail(message: string): never {
@@ -78,16 +77,19 @@ async function main() {
       `There is no topic "${flags.topic}". The topics are ${topics.map((topic) => topic.id).join(", ")}.`,
     );
   }
-  const frameworks =
+  // --thread continues a LangGraph run, so alone it runs LangGraph only,
+  // and the printed command to continue a run starts no other paid run.
+  const frameworks: readonly Framework[] =
     flags.only !== undefined
-      ? [flags.only]
-      : FRAMEWORKS.filter((name) => RUNNERS[name]);
-  for (const name of frameworks) {
-    if (!(FRAMEWORKS as readonly string[]).includes(name)) {
-      throw new Error(`--only is ${FRAMEWORKS.join(", ")}, not "${name}".`);
-    }
-    if (!RUNNERS[name as Framework])
-      throw new Error(`${name} isn't wired up yet.`);
+      ? [frameworkOf(flags.only)]
+      : flags.thread !== undefined
+        ? ["langgraph"]
+        : FRAMEWORKS;
+  const usesLangGraph = frameworks.includes("langgraph");
+  if (flags.thread !== undefined && !usesLangGraph) {
+    throw new Error(
+      "--thread names a LangGraph thread, so it needs langgraph.",
+    );
   }
   if (flags.thread !== undefined && chosen.length > 1) {
     throw new Error("--thread names one run, so it needs --topic.");
@@ -106,16 +108,17 @@ async function main() {
   let made: ReturnType<typeof chatModel> | undefined;
   const model = () =>
     (made ??= chatModel({ provider: "anthropic", model: RESEARCH_MODEL }));
-  const { checkpointer, durable, hold, close } = await openCheckpointer();
+  // Only LangGraph keeps checkpoints, so only a run with it opens them.
+  const checkpoints = usesLangGraph ? await openCheckpointer() : undefined;
   // A thread outlives its run only in Postgres: in memory, a --thread
   // continues nothing, and its report would replace another run's.
-  if (flags.thread !== undefined && !durable) {
-    await close();
+  if (flags.thread !== undefined && checkpoints?.durable !== true) {
+    await checkpoints?.close();
     throw new Error(
       "--thread continues a run from Postgres's checkpoints, and DATABASE_URL isn't a Postgres address. Leave --thread out to start a new run.",
     );
   }
-  if (!durable && frameworks.includes("langgraph")) {
+  if (checkpoints !== undefined && !checkpoints.durable) {
     console.warn(
       "Warning: without a Postgres DATABASE_URL, LangGraph keeps its checkpoints in memory, so a run that stops can't be continued.",
     );
@@ -126,15 +129,15 @@ async function main() {
       "| Framework | Topic | Seconds | Tool calls | Tokens in | Tokens out | Dollars | Findings | Report |",
     );
     console.log("| --- | --- | --- | --- | --- | --- | --- | --- | --- |");
-    for (const framework of frameworks as Framework[]) {
+    for (const framework of frameworks) {
       for (const topic of chosen) {
         // The run's name, which LangGraph's thread takes too: each run keeps
         // its own report, and a run continued on its thread writes the same.
         // A new one is the topic, the time and 6 random hex digits, so 2
         // processes starting a topic in the same millisecond name 2 runs, in
-        // at most 61 characters.
+        // at most 61 characters. --thread names only LangGraph's run.
         const runId =
-          flags.thread ??
+          (framework === "langgraph" ? flags.thread : undefined) ??
           `${topic.id}-${Date.now()}-${randomBytes(3).toString("hex")}`;
         const result = await withTrace(
           { tenant: TENANTS.terminal, name: `frameworks/${framework}` },
@@ -146,7 +149,7 @@ async function main() {
       }
     }
   } finally {
-    await close();
+    await checkpoints?.close();
   }
   console.log("");
   for (const framework of new Set(results.map((result) => result.framework))) {
@@ -165,6 +168,10 @@ async function main() {
   ): Promise<ResearchResult> {
     switch (framework) {
       case "langgraph": {
+        if (checkpoints === undefined) {
+          throw new Error("LangGraph runs without its checkpoints.");
+        }
+        const { checkpointer, durable, hold } = checkpoints;
         // A generated thread is named before it starts, so a run killed
         // midway can be continued.
         if (durable && flags.thread === undefined) {
@@ -192,10 +199,33 @@ async function main() {
         }
         return result;
       }
-      default:
-        throw new Error(`${framework} isn't wired up yet.`);
+      case "claude": {
+        const result = await runClaude({
+          topic: topic.id,
+          question: topic.question,
+        });
+        // The SDK prices its run itself, which checks the meter's sum.
+        console.log(
+          `(${topic.id}: the Claude Agent SDK's own total is $${result.sdkDollars.toFixed(4)}, in ${result.turns} turns)`,
+        );
+        return result;
+      }
+      case "openai":
+        return runOpenAI({
+          topic: topic.id,
+          question: topic.question,
+          model: model(),
+        });
     }
   }
+}
+
+function frameworkOf(name: string): Framework {
+  const found = FRAMEWORKS.find((framework) => framework === name);
+  if (found === undefined) {
+    throw new Error(`--only is ${FRAMEWORKS.join(", ")}, not "${name}".`);
+  }
+  return found;
 }
 
 function row(result: ResearchResult): string {

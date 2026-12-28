@@ -62,10 +62,12 @@ export class Meter {
 
   constructor(private readonly model = RESEARCH_MODEL) {}
 
-  add(call: Partial<Usage>): void {
+  // A call, at its own model's prices when it ran on another model, as when
+  // Claude Code falls back from a refusal.
+  add(call: Partial<Usage>, model = this.model): void {
     const usage = addUsage(NO_USAGE, call);
     this.usage = addUsage(this.usage, usage);
-    this.dollars += costOf(this.model, usage);
+    this.dollars += costOf(model, usage);
     this.calls += 1;
   }
 }

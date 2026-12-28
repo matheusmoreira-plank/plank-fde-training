@@ -102,7 +102,7 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-91 | The fleet's numbers and retrospective   | S    |        | 22  | Done   |
 | WB-92 | Research tools for 3 frameworks         | S    |        | 23  | Done   |
 | WB-93 | The research agent on LangGraph.js      | M    |        | 23  | Done   |
-| WB-94 | The agent on the Claude and OpenAI SDKs | M    |        | 23  | Todo   |
+| WB-94 | The agent on the Claude and OpenAI SDKs | M    |        | 23  | Done   |
 | WB-95 | Measure the frameworks, and choose      | S    |        | 23  | Todo   |
 
 ## Acceptance criteria

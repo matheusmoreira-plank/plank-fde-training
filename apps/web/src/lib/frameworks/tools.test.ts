@@ -88,6 +88,12 @@ describe("the research tools", () => {
     expect(notebook.report).toBe(
       "Up to $500, any support agent. [Customer refunds]",
     );
+    // A second report doesn't replace the first.
+    const again = await call("write_report", { report: "Another report." });
+    expect(again.failed).toBe(true);
+    expect(notebook.report).toBe(
+      "Up to $500, any support agent. [Customer refunds]",
+    );
   });
 });
 
