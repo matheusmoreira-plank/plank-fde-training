@@ -476,6 +476,43 @@ describe("chain", () => {
       }).text,
     ).toBe("From behind an opened one.");
 
+    // The last model's stream, interrupted before any output, fails as an
+    // error, so the person sees why rather than an empty reply.
+    const lastInterrupted = () =>
+      new MockLanguageModelV4({
+        doStream: async () => ({
+          stream: simulateReadableStream({
+            chunks: [
+              { type: "stream-start", warnings: [] },
+              {
+                type: "finish",
+                finishReason: { unified: "interrupted", raw: undefined },
+                usage: answered("").usage,
+              },
+            ],
+          }),
+        }),
+      });
+    for (const model of [
+      chain([lastInterrupted()]),
+      chain([failing(503), lastInterrupted()]),
+    ]) {
+      const seen: unknown[] = [];
+      await streamText({
+        model,
+        prompt: "Hello",
+        maxRetries: 0,
+        onError: ({ error }) => {
+          seen.push(error);
+        },
+      }).consumeStream();
+      expect(seen).toEqual([
+        expect.objectContaining({
+          message: "The stream was interrupted before any output.",
+        }),
+      ]);
+    }
+
     // A bad request in the stream, before any output, stays its own.
     const refused = new MockLanguageModelV4({
       doStream: async () => ({

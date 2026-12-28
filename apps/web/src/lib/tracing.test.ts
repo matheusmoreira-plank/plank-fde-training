@@ -181,6 +181,29 @@ describe("traced", () => {
     ]);
   });
 
+  test("records a stream that finished as interrupted as failed", async () => {
+    const model = traced(
+      streaming([
+        { type: "stream-start", warnings: [] },
+        {
+          type: "finish",
+          finishReason: { unified: "interrupted", raw: undefined },
+          usage,
+        },
+      ]),
+    );
+    const result = withTrace({ tenant: "api", name: "generate" }, () =>
+      streamText({ model, prompt: "Hi", onError: () => {} }),
+    );
+    await result.consumeStream();
+    expect(await traces()).toEqual([
+      expect.objectContaining({
+        ok: false,
+        error: "The stream was interrupted.",
+      }),
+    ]);
+  });
+
   test("records a stream that ended with no finish as failed", async () => {
     const model = traced(streaming([{ type: "stream-start", warnings: [] }]));
     const result = withTrace({ tenant: "api", name: "generate" }, () =>

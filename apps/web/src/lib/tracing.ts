@@ -181,6 +181,11 @@ function unanswered(reason: FinishReason | undefined) {
   if (reason?.unified === "error") {
     return new UnansweredError("The model stopped with an error.", []);
   }
+  // A stream whose connection ended before it completed, as OpenAI's
+  // adapter reports it.
+  if (reason?.unified === "interrupted") {
+    return new UnansweredError("The stream was interrupted.", []);
+  }
   return undefined;
 }
 

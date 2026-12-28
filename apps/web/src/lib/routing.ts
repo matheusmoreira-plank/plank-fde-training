@@ -306,8 +306,12 @@ function replayed(
 // The model, handing a call that failed for a passing reason to the next
 // model with the same params. A stream is handed on only if it failed
 // before its first output, by rejecting or with an error part: once it has
-// output, part of the reply is on the page.
-function withFallback(model: Model, next: Model): Model {
+// output, part of the reply is on the page. The last model of a chain has
+// no next: its stream that ended or was interrupted before any output
+// fails as an error then, so the person sees why, not an empty reply.
+function withFallback(model: Model, next: Model | undefined): Model {
+  const nothing = () =>
+    new Error("The stream was interrupted before any output.");
   return wrapLanguageModel({
     model,
     middleware: {
@@ -316,7 +320,7 @@ function withFallback(model: Model, next: Model): Model {
         try {
           return await doGenerate();
         } catch (error) {
-          if (!passing(error)) throw error;
+          if (!passing(error) || !next) throw error;
           return next.doGenerate(params);
         }
       },
@@ -325,7 +329,7 @@ function withFallback(model: Model, next: Model): Model {
         try {
           streamed = await doStream();
         } catch (error) {
-          if (!passing(error)) throw error;
+          if (!passing(error) || !next) throw error;
           return next.doStream(params);
         }
         // A provider can also answer a busy request with an error inside a
@@ -340,7 +344,7 @@ function withFallback(model: Model, next: Model): Model {
           } catch (error) {
             // The stream broke before its first output: as a passing
             // failure, handed on like one it sent as a part.
-            if (!passing(error)) throw error;
+            if (!passing(error) || !next) throw error;
             return next.doStream(params);
           }
           // A stream that ended before any output, or finished as
@@ -348,20 +352,22 @@ function withFallback(model: Model, next: Model): Model {
           // without its completion, answered nothing: handed on, as a
           // dropped one is. An empty answer that finished as stopped isn't
           // one, and goes on as it is.
-          if (read.done) return next.doStream(params);
+          if (read.done) {
+            if (!next) throw nothing();
+            return next.doStream(params);
+          }
           const part = read.value;
           if (
             part.type === "finish" &&
             part.finishReason.unified === "interrupted"
           ) {
-            void reader
-              .cancel(
-                new Error("The stream was interrupted before any output."),
-              )
-              .catch(() => {});
+            const interrupted = nothing();
+            void reader.cancel(interrupted).catch(() => {});
+            if (!next) throw interrupted;
             return next.doStream(params);
           }
-          if (part.type === "error" && passing(part.error)) {
+          // The last model's error goes on in its stream, as its own.
+          if (part.type === "error" && passing(part.error) && next) {
             // A provider can send the failed attempt's usage after its
             // error, as OpenAI's response.failed does, so the stream is read
             // on to its finish, a moment at most, for the trace to count
@@ -406,7 +412,12 @@ function answering(model: Model): Model {
 // modelId is the first's, each answer names the model that gave it (see
 // answering), and each model writes its own trace row.
 export function chain(models: readonly [Model, ...Model[]]): Model {
-  return models.reduceRight((rest, model) => withFallback(model, rest));
+  const [first, ...rest] = models;
+  const behind = rest.reduceRight<Model | undefined>(
+    (next, model) => withFallback(model, next),
+    undefined,
+  );
+  return withFallback(first, behind);
 }
 
 // The model for a task: its routes' models, chained. The first must be
