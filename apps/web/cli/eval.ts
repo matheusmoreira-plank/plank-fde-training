@@ -1,6 +1,7 @@
 import { parseArgs } from "node:util";
 import type { LanguageModel } from "ai";
 import { type Browser, chromium, type Page } from "playwright-core";
+import { z } from "zod";
 import { closeDatabase, query } from "../src/lib/db";
 import { inPool, stats, type Verdict } from "../src/lib/eval";
 import {
@@ -352,11 +353,18 @@ async function main() {
       `No case${flags.smoke ? " of the smoke subset" : ""} matches${flags.only === undefined ? "" : ` --only ${flags.only}`} in ${tasks.join(", ")}.`,
     );
   }
-  const [spent] = await query<{ dollars: number }>(
+  // This run's own calls, by their names: pnpm eval:generate's are traced
+  // under eval too, and a generation running beside it isn't its cost.
+  const [row] = await query(
     `select coalesce(sum(dollars), 0)::float8 as dollars from traces
-     where tenant = $1 and time >= $2`,
-    [TENANTS.eval, started.toISOString()],
+     where tenant = $1 and name = any($2::text[]) and time >= $3`,
+    [
+      TENANTS.eval,
+      ["eval/answer", "eval/judge", "eval/extract", "eval/triage"],
+      started.toISOString(),
+    ],
   );
+  const spent = z.object({ dollars: z.number() }).parse(row);
   console.log(
     `Cost: $${spent.dollars.toFixed(2)}, the models under test and the judge together.`,
   );
