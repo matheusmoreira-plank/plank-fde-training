@@ -125,10 +125,15 @@ async function promptUnderTest() {
 }
 
 // The smallest change that isn't noise at this size, or why there is none:
-// fewer than 2 scored answers can't show how far a score moves.
+// fewer than 2 scored answers can't show how far a score moves, nor can
+// answers that all scored the same, whose spread of 0 would call any change
+// real.
 function noiseLine(spread: number, scored: number): string {
   if (scored < 2) {
     return `${scored} scored ${scored === 1 ? "answer" : "answers"} can't tell noise from a change`;
+  }
+  if (spread === 0) {
+    return `every answer scored the same, so this run can't tell noise from a change`;
   }
   return `a change under ${detectable(spread, scored).toFixed(2)} is noise at this size`;
 }
