@@ -26,7 +26,7 @@ import { TENANTS } from "../src/lib/trace-model";
 import type { TraceContext } from "../src/lib/tracing";
 
 // `pnpm eval [--task chat|extract|triage|all] [--prompt name@version]
-// [--runs n] [--only id|kind] [--smoke] [--judge route]`: scores each task's
+// [--runs n] [--only id|kind|source] [--smoke] [--judge route]`: scores each task's
 // suite (src/lib/eval-suite.ts) on its production route, the regression
 // suite to run before a change ships. The chat (the default task) answers the
 // golden set (content/eval/golden.json) on a prompt version with the chat's
@@ -55,7 +55,7 @@ function fail(message: string): never {
 }
 
 const USAGE =
-  "Usage: pnpm eval [--task chat|extract|triage|all] [--prompt name@version] [--runs n] [--only id|kind] [--smoke] [--judge route]";
+  "Usage: pnpm eval [--task chat|extract|triage|all] [--prompt name@version] [--runs n] [--only id|kind|source] [--smoke] [--judge route]";
 
 function readFlags() {
   try {
@@ -221,14 +221,16 @@ async function setUp(task: SuiteTask): Promise<{
   };
 }
 
-// The cases --smoke and --only keep.
+// The cases --smoke and --only keep: --only names an id, a kind or a
+// source, such as synthetic for the generated cases.
 function chosen(cases: Case[]): Case[] {
   return cases.filter(
     (entry) =>
       (!flags.smoke || entry.smoke) &&
       (flags.only === undefined ||
         entry.id === flags.only ||
-        entry.kind === flags.only),
+        entry.kind === flags.only ||
+        entry.source === flags.only),
   );
 }
 
