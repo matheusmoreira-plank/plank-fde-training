@@ -178,8 +178,9 @@ the cache. `/admin/traces` shows the live numbers.
   server then holds no message text, at the price of no history across
   devices and none for support or audit.
 - **Own loop over an agent framework** for the agents, because the 3
-  measured on Day 23 won on things the loop has or can take cheaply, such as
-  the prompt cache, and durable steps are Inngest's already (D15,
+  measured on Day 23 won on things the loop can take cheaply, such as the
+  prompt cache, which it doesn't set yet, and durable steps are Inngest's
+  already (D15,
   [`docs/frameworks.md`](frameworks.md)), at the price of writing a handoff,
   a guardrail or a checkpoint when an agent needs one.
 - **Own tables over Langfuse** for traces and prompts, because they need no

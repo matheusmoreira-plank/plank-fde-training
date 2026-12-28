@@ -124,10 +124,11 @@ D15 in `brain/architecture/decisions.md`.
 
 The 2 reasons that decided it:
 
-1. **What the frameworks won on, the loop already has or can take cheaply.**
-   The Claude Agent SDK was cheap because of the prompt cache, which the
-   loop gets from Anthropic's cache control, as the web chat already does.
-   A handoff or a guardrail is a few lines of code in the loop.
+1. **What the frameworks won on, the loop can take cheaply.** The Claude
+   Agent SDK was cheap because of the prompt cache. The loop doesn't set
+   Anthropic's cache control yet, but it takes the same provider option the
+   web chat already sets on its system prompt. A handoff or a guardrail is a
+   few lines of code in the loop.
 2. **What LangGraph.js adds, Inngest already does, and each framework had to
    be taught WorkBot's rules.** Inngest (D11) already provides durable steps
    and a pause for a person. Every framework needed its own tracing and

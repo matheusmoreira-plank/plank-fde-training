@@ -213,10 +213,11 @@ New decisions go at the end with the next number.
   copy into the loop. The comparison is
   [`docs/frameworks.md`](../../docs/frameworks.md).
 - **Why:** the same research agent, run on all 3 on 5 topics, showed 2
-  things. First, what the frameworks won on, the loop already has or can
-  take cheaply. The Claude Agent SDK cost half of LangGraph.js because of
-  the prompt cache, which the loop gets from Anthropic's cache control. A
-  handoff or a guardrail is a few lines of code in it. Second, what
+  things. First, what the frameworks won on, the loop can take cheaply.
+  The Claude Agent SDK cost half of LangGraph.js because of the prompt
+  cache. The loop doesn't set Anthropic's cache control yet, but it takes the
+  same provider option the web chat already sets. A handoff or a guardrail
+  is a few lines of code in it. Second, what
   LangGraph.js adds, durable state and a pause for a person, Inngest already
   does (D11). Each framework also had to be taught WorkBot's tracing and
   pricing rules, which took 30 review rounds, and 2 gaps are still named,
