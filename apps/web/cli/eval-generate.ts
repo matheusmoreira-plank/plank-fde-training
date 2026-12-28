@@ -23,7 +23,7 @@ import { customerSections } from "../src/lib/knowledge-tools";
 import { PRIORITIES, TEAMS } from "../src/lib/request-model";
 import { modelFor, modelOf, routesFor } from "../src/lib/routing";
 import { TENANTS } from "../src/lib/trace-model";
-import { withTrace } from "../src/lib/tracing";
+import { traceClock, withTrace } from "../src/lib/tracing";
 
 // `pnpm eval:generate --task chat|triage|extract --count n`: writes candidate
 // eval cases into content/eval/candidates/, which git ignores, for a person
@@ -470,9 +470,13 @@ async function main() {
       `Another pnpm eval:generate --task ${task} is running. If none is, one died: remove content/eval/candidates/${task}.lock.`,
     );
   });
-  const started = new Date();
+  let started: Date;
   let made: string;
   try {
+    // The database answers before any call is paid for, as each call's
+    // trace goes there and a lost trace is only logged; its clock dates
+    // them.
+    started = await traceClock();
     made =
       task === "chat"
         ? await chat()
