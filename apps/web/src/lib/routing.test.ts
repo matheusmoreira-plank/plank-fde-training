@@ -56,13 +56,24 @@ describe("ROUTES", () => {
   });
 
   test("replaces a task's first route and keeps the rest behind it", () => {
-    const table = routesWith({ chat: "anthropic/small" });
-    expect(table.chat[0]).toBe("anthropic/small");
-    expect(table.chat.slice(1)).toEqual(
-      routes.chat.slice(1).filter((route) => route !== "anthropic/small"),
-    );
+    const base = {
+      ...routes,
+      chat: ["anthropic/large", "anthropic/small", "openai/large"],
+    } as const;
+    expect(routesWith({ chat: "openai/small" }, base).chat).toEqual([
+      "openai/small",
+      "anthropic/small",
+      "openai/large",
+    ]);
+    // A route already behind the first moves up, once.
+    expect(routesWith({ chat: "openai/large" }, base).chat).toEqual([
+      "openai/large",
+      "anthropic/small",
+    ]);
     // The other tasks keep their own.
-    expect(table.generate).toEqual(routes.generate);
+    expect(routesWith({ chat: "openai/small" }, base).generate).toEqual(
+      routes.generate,
+    );
   });
 });
 

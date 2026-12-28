@@ -101,15 +101,16 @@ export function parseRoutes(
   return overrides;
 }
 
-// The table with the overrides: each replaces its task's first route and
-// keeps the rest behind it.
+// A table with the overrides: each replaces its task's first route and
+// keeps the rest behind it, in order, less the override itself.
 export function routesWith(
   overrides: Partial<Record<Task, Route>>,
+  base: Readonly<Record<Task, readonly Route[]>> = routes,
 ): Record<Task, readonly Route[]> {
   return Object.fromEntries(
     TASKS.map((task) => {
       const override = overrides[task];
-      const own = routes[task];
+      const own = base[task];
       return [
         task,
         override === undefined
