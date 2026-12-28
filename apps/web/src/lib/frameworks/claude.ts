@@ -229,11 +229,14 @@ class Calls {
   }
 
   private async assistant(message: SDKAssistantMessage): Promise<void> {
-    // The SDK's word for a call that failed, such as rate_limit.
+    // The SDK's word for a call that failed, such as rate_limit, or that it
+    // cut short, by an interrupt or a broken stream, before its stop.
     const failed =
-      message.error === undefined
-        ? undefined
-        : new UnansweredError(`The API call failed (${message.error}).`, []);
+      message.error !== undefined
+        ? new UnansweredError(`The API call failed (${message.error}).`, [])
+        : message.aborted
+          ? new UnansweredError("The response was cut short.", [])
+          : undefined;
     const known = this.all.get(message.message.id);
     if (known !== undefined) {
       // A streamed call's messages share its id, and count once.

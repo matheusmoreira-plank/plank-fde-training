@@ -558,6 +558,33 @@ describe("the Claude Agent SDK research agent", () => {
       expect(Number(rows[0].dollars)).toBeCloseTo(0.003, 8);
     });
 
+    test("records a response the SDK cut short as failed", async () => {
+      const aborted = {
+        type: "assistant",
+        parent_tool_use_id: null,
+        aborted: true,
+        message: {
+          id: "msg-0",
+          model: "claude-haiku-5-5",
+          content: [],
+          stop_reason: null,
+          usage: { input_tokens: 1_000, output_tokens: 20 },
+        },
+      };
+      const { run } = scripted(success, [], [aborted]);
+      await withTrace(traced, () =>
+        runClaude({
+          topic: "refunds",
+          question: "Who can approve a customer refund?",
+          tools,
+          run,
+        }),
+      );
+      expect(await traces()).toMatchObject([
+        { input: 1_000, ok: false, error: "The response was cut short." },
+      ]);
+    });
+
     test("records an attempt the SDK tried again as a failed call", async () => {
       const retry = {
         type: "system",
