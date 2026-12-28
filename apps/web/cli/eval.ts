@@ -474,20 +474,28 @@ async function main() {
     );
   }
   // This run's own calls, by their names: pnpm eval:generate's are traced
-  // under eval too, and a generation running beside it isn't its cost.
-  const [row] = await query(
-    `select coalesce(sum(dollars), 0)::float8 as dollars from traces
-     where tenant = $1 and name = any($2::text[]) and time >= $3`,
-    [
-      TENANTS.eval,
-      ["eval/answer", "eval/judge", "eval/extract", "eval/triage"],
-      started.toISOString(),
-    ],
-  );
-  const spent = z.object({ dollars: z.number() }).parse(row);
-  console.log(
-    `Cost: $${spent.dollars.toFixed(2)}, the models under test and the judge together.`,
-  );
+  // under eval too, and a generation running beside it isn't its cost. A
+  // cost that can't be read is its own error, and the gate still judges.
+  try {
+    const [row] = await query(
+      `select coalesce(sum(dollars), 0)::float8 as dollars from traces
+       where tenant = $1 and name = any($2::text[]) and time >= $3`,
+      [
+        TENANTS.eval,
+        ["eval/answer", "eval/judge", "eval/extract", "eval/triage"],
+        started.toISOString(),
+      ],
+    );
+    const spent = z.object({ dollars: z.number() }).parse(row);
+    console.log(
+      `Cost: $${spent.dollars.toFixed(2)}, the models under test and the judge together.`,
+    );
+  } catch (error) {
+    console.error(
+      `Error: the run's cost couldn't be read: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    if (!flags.gate) process.exitCode = 1;
+  }
   if (unmeasured.length > 0) {
     console.error(
       `Error: every run of ${unmeasured.join(" and ")} failed, so it measured nothing.`,
