@@ -1,9 +1,12 @@
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAI } from "@ai-sdk/openai";
-import type { LanguageModel } from "ai";
+import { APICallError, wrapLanguageModel } from "ai";
 import { config } from "@/lib/config";
 import { type ProviderName, providers } from "@/lib/providers";
-import { traced } from "@/lib/tracing";
+import { SIMULATED_OUTAGE, traced } from "@/lib/tracing";
+
+// A model as the AI SDK's middleware takes and gives it.
+type Model = ReturnType<typeof traced>;
 
 // Every model call in WorkBot names its task, and one table picks the model
 // for it. A route is a provider and a size, such as anthropic/small,
@@ -46,16 +49,19 @@ export const allRoutes: readonly Route[] = PROVIDER_NAMES.flatMap((name) =>
   SIZES.map((size): Route => `${name}/${size}`),
 );
 
-// Each task's routes, in order: the first answers.
+// Each task's routes, in order: the first answers, and each one behind it
+// takes a call the one before failed for a passing reason (chain, below):
+// the other size, then the other provider's, which is left out without a
+// key.
 export const routes: Readonly<Record<Task, readonly Route[]>> = {
-  chat: ["anthropic/large"],
-  generate: ["anthropic/large"],
-  research: ["anthropic/large"],
-  summarize: ["anthropic/small"],
-  extract: ["anthropic/small"],
-  triage: ["anthropic/small"],
-  read: ["anthropic/small"],
-  judge: ["anthropic/small"],
+  chat: ["anthropic/large", "anthropic/small", "openai/large"],
+  generate: ["anthropic/large", "anthropic/small", "openai/large"],
+  research: ["anthropic/large", "anthropic/small", "openai/large"],
+  summarize: ["anthropic/small", "anthropic/large", "openai/small"],
+  extract: ["anthropic/small", "anthropic/large", "openai/small"],
+  triage: ["anthropic/small", "anthropic/large", "openai/small"],
+  read: ["anthropic/small", "anthropic/large", "openai/small"],
+  judge: ["anthropic/small", "anthropic/large", "openai/small"],
 };
 
 // Why a model can't be made, such as a provider with no key. A route answers
@@ -143,14 +149,45 @@ export function routesFor(task: Task): readonly Route[] {
   return table[task];
 }
 
+// Whether OUTAGE names this model, by its id or its provider's name.
+function inOutage(provider: ProviderName, id: string): boolean {
+  return config.outage === provider || config.outage === id;
+}
+
+// A model whose every call fails before the network, as a 503 would, so the
+// fallback can be rehearsed on a development machine: the failure goes
+// through the trace like a real one.
+function withOutage(model: Model, id: string): Model {
+  const fail = (): never => {
+    throw new APICallError({
+      message: `Simulated outage of ${id}`,
+      url: `outage://${id}`,
+      requestBodyValues: {},
+      statusCode: 503,
+      isRetryable: true,
+      data: { type: SIMULATED_OUTAGE },
+    });
+  };
+  return wrapLanguageModel({
+    model,
+    middleware: {
+      specificationVersion: "v4",
+      wrapGenerate: async () => fail(),
+      wrapStream: async () => fail(),
+    },
+  });
+}
+
 // A model through its provider's AI SDK adapter, with the provider's key.
 // Every call it makes is traced (src/lib/tracing.ts), under the withTrace it
-// runs in.
+// runs in, a rehearsed outage's too.
 export function aiModel(
   provider: ProviderName,
   id: string,
   apiKey?: string,
-): LanguageModel {
+): Model {
+  const outage = (model: Model) =>
+    traced(inOutage(provider, id) ? withOutage(model, id) : model);
   if (provider === "anthropic") {
     const key = apiKey ?? config.anthropicApiKey;
     if (!key) {
@@ -158,7 +195,7 @@ export function aiModel(
         `${id} runs on Anthropic, and ANTHROPIC_API_KEY isn't set.`,
       );
     }
-    return traced(createAnthropic({ apiKey: key })(id));
+    return outage(createAnthropic({ apiKey: key })(id));
   }
   const key = apiKey ?? config.openaiApiKey;
   if (!key) {
@@ -166,12 +203,59 @@ export function aiModel(
       `${id} runs on OpenAI, and OPENAI_API_KEY isn't set.`,
     );
   }
-  return traced(createOpenAI({ apiKey: key })(id));
+  return outage(createOpenAI({ apiKey: key })(id));
 }
 
-// The model for a task: its first route's.
-export function modelFor(task: Task): LanguageModel {
-  const [first] = routesFor(task);
-  const { provider, id } = modelOf(first);
-  return aiModel(provider, id);
+// A failure the next model may answer: a provider that is down (5xx), busy
+// (429), slow (408) or out of reach, as the AI SDK's adapters mark them
+// retryable. A bad request (400) or key (401) would fail on any model.
+function transient(error: unknown): boolean {
+  return APICallError.isInstance(error) && error.isRetryable;
+}
+
+// The model, handing a call that failed for a passing reason to the next
+// model with the same params. A stream is handed on only if it failed
+// before it started: once it has, part of the reply is on the page.
+function withFallback(model: Model, next: Model): Model {
+  return wrapLanguageModel({
+    model,
+    middleware: {
+      specificationVersion: "v4",
+      async wrapGenerate({ doGenerate, params }) {
+        try {
+          return await doGenerate();
+        } catch (error) {
+          if (!transient(error)) throw error;
+          return next.doGenerate(params);
+        }
+      },
+      async wrapStream({ doStream, params }) {
+        try {
+          return await doStream();
+        } catch (error) {
+          if (!transient(error)) throw error;
+          return next.doStream(params);
+        }
+      },
+    },
+  });
+}
+
+// A route's models as one: each is the fallback of the one before. Its
+// modelId is the first's, and each model writes its own trace row.
+export function chain(models: readonly [Model, ...Model[]]): Model {
+  return models.reduceRight((rest, model) => withFallback(model, rest));
+}
+
+// The model for a task: its routes' models, chained. The first must be
+// made; a route behind it on a provider with no key is left out.
+export function modelFor(task: Task): Model {
+  const [first, ...rest] = routesFor(task).map(modelOf);
+  const behind = rest.filter(
+    ({ provider }) => providers[provider]().hasKey !== false,
+  );
+  return chain([
+    aiModel(first.provider, first.id),
+    ...behind.map(({ provider, id }) => aiModel(provider, id)),
+  ]);
 }

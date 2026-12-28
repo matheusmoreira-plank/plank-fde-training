@@ -36,6 +36,9 @@ export const config = {
   // task=provider/size pairs such as "chat=anthropic/small", each in place of
   // its task's first route.
   routes: process.env.ROUTES || undefined,
+  // A rehearsed outage (src/lib/routing.ts): a provider's name or a model id,
+  // whose every call then fails with a 503 before the network.
+  outage: process.env.OUTAGE || undefined,
   // The web chat (src/lib/chat.ts).
   chat: {
     // The history's token budget (src/lib/context.ts), when not the default.

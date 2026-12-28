@@ -86,6 +86,10 @@ function apiError(status: unknown, body: unknown): string {
   return `API error ${typeof status === "number" ? status : "without a status"}${type ? ` (${type})` : ""}`;
 }
 
+// The kind of a rehearsed outage's error (src/lib/routing.ts), so its trace
+// reads as one.
+export const SIMULATED_OUTAGE = "simulated_outage";
+
 // A failed call's error as its trace keeps it: what kind of failure it was,
 // never a message, because an SDK's message can quote the reply. The AI
 // SDK's JSONParseError holds the text that wasn't JSON, its
@@ -95,6 +99,14 @@ function apiError(status: unknown, body: unknown): string {
 // and its network code, such as ECONNRESET. A declined reply keeps the
 // message WorkBot wrote for it.
 export function traceError(error: unknown): string {
+  // A rehearsed outage (src/lib/routing.ts) keeps its message, which names
+  // the model, as WorkBot wrote it.
+  if (
+    APICallError.isInstance(error) &&
+    (error.data as { type?: unknown } | undefined)?.type === SIMULATED_OUTAGE
+  ) {
+    return error.message;
+  }
   if (APICallError.isInstance(error)) {
     return apiError(error.statusCode, error.data);
   }
