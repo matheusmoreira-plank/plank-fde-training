@@ -99,16 +99,22 @@ function usageOf(usage: RawUsage): Usage {
   };
 }
 
-// One API call: its counts so far, when it started, how long it took, known
-// at its stop, and what went wrong with it, if the API refused it or the
-// model declined to answer.
+// One API call: its counts so far, when it was sent, if known, whether it
+// stopped and how long it took, and what went wrong with it, if the API
+// refused it or the model declined to answer.
 type Call = {
   usage: RawUsage;
-  started: number;
+  started: number | null;
+  stopped: boolean;
   ms: number | null;
   error?: unknown;
   refused?: true;
 };
+
+// The time since a call was sent, or null when that isn't known.
+function since(call: Call): number | null {
+  return call.started === null ? null : performance.now() - call.started;
+}
 
 const NO_TOKENS: RawUsage = { input_tokens: 0, output_tokens: 0 };
 
@@ -140,7 +146,7 @@ async function recordCalls(
   const cutOff =
     failure === undefined
       ? undefined
-      : calls.findLast((call) => call.ms === null && call.error === undefined);
+      : calls.findLast((call) => !call.stopped && call.error === undefined);
   for (const call of calls) {
     await recordTrace({
       ...context,
@@ -253,9 +259,16 @@ export async function runClaude({
       if (message.type === "stream_event") {
         const { event } = message;
         if (event.type === "message_start") {
+          // The call was sent its time to first token before it started
+          // streaming, which the SDK gives on this event; without it, the
+          // call's time isn't known.
           current = {
             usage: event.message.usage,
-            started: performance.now(),
+            started:
+              message.ttft_ms === undefined
+                ? null
+                : performance.now() - message.ttft_ms,
+            stopped: false,
             ms: null,
           };
           calls.set(event.message.id, current);
@@ -269,20 +282,23 @@ export async function runClaude({
             current.refused = true;
           }
         } else if (event.type === "message_stop" && current !== undefined) {
-          current.ms = performance.now() - current.started;
+          current.stopped = true;
+          current.ms = since(current);
         }
       }
       // A failed attempt the SDK tries again: the call it cut off, if its
       // stream had started, or one of its own.
       if (message.type === "system" && message.subtype === "api_retry") {
         const error = retryError(message);
-        if (current?.ms === null && current.error === undefined) {
+        if (current !== undefined && !current.stopped && !current.error) {
           current.error = error;
-          current.ms = performance.now() - current.started;
+          current.stopped = true;
+          current.ms = since(current);
         } else {
           calls.set(`retry-${calls.size}`, {
             usage: NO_TOKENS,
-            started: performance.now(),
+            started: null,
+            stopped: true,
             ms: null,
             error,
           });

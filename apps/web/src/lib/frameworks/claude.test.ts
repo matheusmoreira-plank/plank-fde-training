@@ -85,9 +85,11 @@ function scripted(
         }
       }
       for (const { id, start, output, revised, stopReason } of script) {
+        // The SDK gives each call's time to first token on its start.
         yield {
           type: "stream_event",
           parent_tool_use_id: null,
+          ttft_ms: 700,
           event: { type: "message_start", message: { id, usage: start } },
         };
         for (let block = 0; block < 2; block += 1) {
@@ -269,6 +271,9 @@ describe("the Claude Agent SDK research agent", () => {
         }),
       );
       const row = { ...traced, model: "claude-haiku-5-5", timed: true };
+      // Each call's time counts its time to first token.
+      const times = await query("select ms from traces order by seq");
+      expect(times.every((time) => Number(time.ms) >= 700)).toBe(true);
       expect(await traces()).toEqual([
         {
           ...row,
