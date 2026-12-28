@@ -251,6 +251,30 @@ const PREAMBLE = new Set<string>([
   "custom",
 ]);
 
+// How long a failed stream is read on for its usage before it is handed on.
+const DRAIN_MS = 2_000;
+
+// The stream read on to its finish part or its end, at most DRAIN_MS, so the
+// layers inside, such as the trace, see what the attempt used.
+async function drained(
+  reader: ReadableStreamDefaultReader<StreamPart>,
+): Promise<void> {
+  const deadline = Date.now() + DRAIN_MS;
+  for (;;) {
+    const left = deadline - Date.now();
+    if (left <= 0) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<"late">((resolve) => {
+      timer = setTimeout(() => resolve("late"), left);
+    });
+    const read = await Promise.race([reader.read(), late]).catch(
+      () => "late" as const,
+    );
+    clearTimeout(timer);
+    if (read === "late" || read.done || read.value.type === "finish") return;
+  }
+}
+
 // The parts already read, then the rest of the stream as it comes.
 function replayed(
   held: readonly StreamPart[],
@@ -314,7 +338,12 @@ function withFallback(model: Model, next: Model): Model {
           if (read.done) break;
           const part = read.value;
           if (part.type === "error" && passing(part.error)) {
-            // The provider's error goes to its trace, not an abort's.
+            // A provider can send the failed attempt's usage after its
+            // error, as OpenAI's response.failed does, so the stream is read
+            // on to its finish, a moment at most, for the trace to count
+            // what was billed. Then the provider's error goes to the trace,
+            // not an abort's.
+            await drained(reader);
             await reader.cancel(part.error).catch(() => {});
             return next.doStream(params);
           }

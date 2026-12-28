@@ -7,6 +7,7 @@ import {
 import { MockLanguageModelV4 } from "ai/test";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { query } from "@/lib/db";
+import { traced, withTrace } from "@/lib/tracing";
 import { providers } from "@/lib/providers";
 import {
   aiModel,
@@ -423,6 +424,55 @@ describe("chain", () => {
     await halted.consumeStream();
     expect(errors).toHaveLength(1);
     expect(after.doStreamCalls).toHaveLength(0);
+  });
+});
+
+describe("a handed-on stream's trace", () => {
+  afterEach(async () => {
+    await query("delete from traces");
+  });
+
+  test("keeps the usage the failed attempt reported after its error", async () => {
+    // OpenAI's response.failed: an error part, then a finish with what the
+    // attempt used, before any output.
+    const failed = traced(
+      new MockLanguageModelV4({
+        modelId: "gpt-6-luna",
+        doStream: async () => ({
+          stream: simulateReadableStream({
+            chunks: [
+              { type: "stream-start", warnings: [] },
+              { type: "error", error: { code: "server_error" } },
+              {
+                type: "finish",
+                finishReason: { unified: "error", raw: undefined },
+                usage: {
+                  inputTokens: {
+                    total: 700,
+                    noCache: 700,
+                    cacheRead: undefined,
+                    cacheWrite: undefined,
+                  },
+                  outputTokens: { total: 0, text: 0, reasoning: undefined },
+                },
+              },
+            ],
+          }),
+        }),
+      }),
+    );
+    const result = await withTrace({ tenant: "test", name: "failed" }, () =>
+      streamText({
+        model: chain([failed, streaming("From the next model.")]),
+        prompt: "Hello",
+        maxRetries: 0,
+      }),
+    );
+    expect(await result.text).toBe("From the next model.");
+    const [row] = await query(
+      "select model, input, ok from traces order by seq",
+    );
+    expect(row).toEqual({ model: "gpt-6-luna", input: 700, ok: false });
   });
 });
 
