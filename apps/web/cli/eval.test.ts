@@ -147,4 +147,12 @@ describe("pnpm eval's arguments", () => {
     expect(result.stderr).toMatch(/^Error: .*isn't set/m);
     expect(result.status).toBe(2);
   });
+
+  it("refuses to record a part of a set with --only", () => {
+    const result = evalWith("--only", "refund-share", "--record");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(
+      /^Error: --record keeps the full suite or the smoke subset whole/,
+    );
+  });
 });

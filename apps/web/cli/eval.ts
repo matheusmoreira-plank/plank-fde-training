@@ -129,6 +129,13 @@ if (
 ) {
   fail("--prompt is a name and a version, such as workbot/system@2.");
 }
+// A recorded run is a whole suite or the whole smoke subset, which later
+// runs compare with: a part of one would pass for the whole.
+if (flags.record && flags.only !== undefined) {
+  fail(
+    "--record keeps the full suite or the smoke subset whole, and --only runs a part of one.",
+  );
+}
 if (promptFlag !== undefined && !tasks.includes("chat")) {
   fail("--prompt scores the chat, which --task leaves out.");
 }
@@ -480,8 +487,14 @@ async function gateAndRecord(results: TaskResult[]): Promise<void> {
     }),
   );
   if (flags.gate || flags.report !== undefined) {
+    // A run of a part of a set, under --only, has no recorded run to
+    // compare with.
     const result = gate(results, (task, smoke) =>
-      board.filter((line) => line.task === task && line.smoke === smoke).at(-1),
+      flags.only === undefined
+        ? board
+            .filter((line) => line.task === task && line.smoke === smoke)
+            .at(-1)
+        : undefined,
     );
     console.log(`\nGate: ${result.verdict}.`);
     for (const line of result.reasons) console.log(`- ${line}`);
