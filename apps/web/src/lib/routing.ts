@@ -143,6 +143,13 @@ export function routesFor(task: Task): readonly Route[] {
   return table[task];
 }
 
+// Whether the provider's key is set, so its models can be called.
+export function hasKey(provider: ProviderName): boolean {
+  return Boolean(
+    provider === "anthropic" ? config.anthropicApiKey : config.openaiApiKey,
+  );
+}
+
 // A model through its provider's AI SDK adapter, with the provider's key.
 // Every call it makes is traced (src/lib/tracing.ts), under the withTrace it
 // runs in.

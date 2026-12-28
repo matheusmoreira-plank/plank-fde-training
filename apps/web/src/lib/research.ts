@@ -9,7 +9,7 @@ import {
   UnansweredError,
   type Usage,
 } from "@/lib/providers";
-import { modelOf, routesFor } from "@/lib/routing";
+import { hasKey, modelOf, routesFor } from "@/lib/routing";
 import { type Page, readPage, type SearchResult, searchWeb } from "@/lib/web";
 
 // The research chain answers a question from the company's sources, with a
@@ -114,6 +114,17 @@ export async function research(
       on,
       onText,
     );
+
+  // A route on another provider than the session's needs its key, checked
+  // before the plan, so a run that can't finish pays for nothing.
+  for (const model of [models.small, models.large]) {
+    const other = providerFor(model);
+    if (other !== provider && !hasKey(other.name)) {
+      throw new Error(
+        `${model} runs on ${other.name}, whose key isn't set, so the research can't run.`,
+      );
+    }
+  }
 
   // 1. Plan.
   on.step(`Planning with ${models.small}`);

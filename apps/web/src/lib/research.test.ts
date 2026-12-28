@@ -93,8 +93,30 @@ const refundPlan =
   '{"policies": ["customer-refunds"], "searches": ["refund law"]}';
 
 describe("research", () => {
+  test("refuses a route on a provider with no key before the plan", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "");
+    vi.resetModules();
+    const { research } = await import("@/lib/research");
+    const { provider, calls } = scripted({ plan: [refundPlan] });
+    openai.asked.length = 0;
+    await expect(
+      research("Refund limit?", provider, recorder().on, {
+        models: { small: "small-model", large: "gpt-6-luna" },
+      }),
+    ).rejects.toThrow("gpt-6-luna runs on openai, whose key isn't set");
+    // Nothing was paid for: no plan on the session, nothing on OpenAI.
+    expect(calls).toEqual([]);
+    expect(openai.asked).toEqual([]);
+    vi.unstubAllEnvs();
+  });
+
   test("runs a step on the provider whose list holds its model", async () => {
-    // The session is on Anthropic; the routes put every step on OpenAI.
+    // The session is on Anthropic; the routes put every step on OpenAI,
+    // whose key is set. config reads it when imported, so the chain is
+    // imported again.
+    vi.stubEnv("OPENAI_API_KEY", "key");
+    vi.resetModules();
+    const { research } = await import("@/lib/research");
     const { provider, calls } = scripted({});
     openai.asked.length = 0;
     const { answer } = await research(
@@ -106,6 +128,7 @@ describe("research", () => {
     expect(answer).toContain("$500 [1]");
     expect(calls).toEqual([]);
     expect(openai.asked).toEqual(["gpt-6-luna", "gpt-6-luna", "gpt-6-luna"]);
+    vi.unstubAllEnvs();
   });
 
   test("runs the 4 steps, each on its model, and cites the sources", async () => {
