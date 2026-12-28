@@ -228,8 +228,11 @@ async function triage(): Promise<string> {
         [count, set.map(({ message }) => message)],
       ),
     );
+  // Every id the set, a candidate or this run holds: a sampled id is its
+  // request's first 8 characters, which 2 requests can share.
+  const taken = new Set(inSet);
   const sampled = rows.map((row): IntakeCase & { request: string } => ({
-    id: `request-${row.id.slice(0, 8)}`,
+    id: freeId(`request-${row.id.slice(0, 8)}`, taken),
     message: row.details,
     team: row.team,
     priority: row.priority,
@@ -242,7 +245,6 @@ async function triage(): Promise<string> {
   // hold, so a run starts where the last one left off, and the teams and
   // priorities interleave (pairOf).
   const start = set.filter(({ source }) => source === "synthetic").length;
-  const taken = new Set(inSet);
   const written = await inPool(
     Array.from({ length: count }, (_, index) => async () => {
       const { team, priority } = pairOf(start + index, TEAMS, PRIORITIES);
