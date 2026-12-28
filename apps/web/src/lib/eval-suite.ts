@@ -50,14 +50,16 @@ async function readJson(file: string): Promise<unknown> {
 // The golden set (content/eval/golden.json), answered on the prompt version
 // given with the chat's tools, then judged by the judge given under its own
 // context, so the judge's calls aren't on the bill of the model it judges.
-// The caller's context names the prompt version.
+// The prompt and the judge are asked for when a case first runs, so cases
+// chosen out need neither, and the caller's context names the prompt
+// version.
 export async function chatSuite({
   prompt,
   judge: judgeModel,
   judging,
 }: {
-  prompt: string;
-  judge: LanguageModel;
+  prompt: () => Promise<string>;
+  judge: () => Promise<LanguageModel>;
   judging: TraceContext;
 }): Promise<Case[]> {
   const cases = goldenSet.parse(await readJson("golden.json"));
@@ -68,10 +70,10 @@ export async function chatSuite({
     source: golden.source,
     smoke: golden.smoke,
     async run(model, context) {
-      const reply = await withTrace(context, () =>
-        answer(golden, prompt, model),
-      );
-      return withTrace(judging, () => judge(golden, reply, judgeModel));
+      const text = await prompt();
+      const reply = await withTrace(context, () => answer(golden, text, model));
+      const by = await judgeModel();
+      return withTrace(judging, () => judge(golden, reply, by));
     },
   }));
 }

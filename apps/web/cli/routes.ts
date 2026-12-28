@@ -191,8 +191,8 @@ const pageOf = () =>
 const suites: Record<EvalTask, () => Promise<Case[]>> = {
   chat: once(async () =>
     chatSuite({
-      prompt: (await livePrompt()).text,
-      judge: (await judgeModel()).model,
+      prompt: async () => (await livePrompt()).text,
+      judge: async () => (await judgeModel()).model,
       judging: JUDGING,
     }),
   ),

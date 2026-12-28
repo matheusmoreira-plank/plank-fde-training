@@ -153,10 +153,35 @@ const pageOf = () =>
     return (await chrome).newPage({ viewport: { width: 800, height: 600 } });
   })());
 
-// A task's cases, its model and the context its calls are traced under,
-// with a line that says what runs on what.
+// Made once, the first time it's needed.
+function once<T>(make: () => Promise<T>): () => Promise<T> {
+  let made: Promise<T> | undefined;
+  return () => (made ??= make());
+}
+
+// The chat's prompt version and judge, made when a chat case is chosen.
+const chatPrompt = once(promptUnderTest);
+const chatJudge = once(async () =>
+  flags.judge ? judgeOf(flags.judge) : modelFor("judge", { fallback: false }),
+);
+
+// A task's cases. Making them needs no model, key or prompt, so a task whose
+// cases --only or --smoke leaves out needs none of them.
+function casesOf(task: SuiteTask): Promise<Case[]> {
+  if (task === "chat") {
+    return chatSuite({
+      prompt: async () => (await chatPrompt()).text,
+      judge: chatJudge,
+      judging: { tenant: TENANTS.eval, name: "eval/judge" },
+    });
+  }
+  if (task === "extract") return extractSuite(pageOf);
+  return triageSuite();
+}
+
+// The model a task's chosen cases run on, the context its calls are traced
+// under, and a line that says what runs on what.
 async function setUp(task: SuiteTask): Promise<{
-  cases: Case[];
   model: LanguageModel;
   context: TraceContext;
   about: string;
@@ -165,20 +190,13 @@ async function setUp(task: SuiteTask): Promise<{
   // models it names, and a fallback could have the judge grade itself.
   const model = modelFor(task, { fallback: false });
   if (task === "chat") {
-    const prompt = await promptUnderTest();
-    const judgeModel = flags.judge
-      ? judgeOf(flags.judge)
-      : modelFor("judge", { fallback: false });
+    const prompt = await chatPrompt();
+    const judgeModel = await chatJudge();
     const self =
       idOf(model) === idOf(judgeModel)
         ? " The judge is the model under test, so it grades its own answers: read its scores beside its reasons, or pass --judge with another route."
         : "";
     return {
-      cases: await chatSuite({
-        prompt: prompt.text,
-        judge: judgeModel,
-        judging: { tenant: TENANTS.eval, name: "eval/judge" },
-      }),
       model,
       context: {
         tenant: TENANTS.eval,
@@ -190,14 +208,12 @@ async function setUp(task: SuiteTask): Promise<{
   }
   if (task === "extract") {
     return {
-      cases: await extractSuite(pageOf),
       model,
       context: { tenant: TENANTS.eval, name: "eval/extract" },
       about: `Extraction reads on ${idOf(model)}.`,
     };
   }
   return {
-    cases: await triageSuite(),
     model,
     context: { tenant: TENANTS.eval, name: "eval/triage" },
     about: `Triage runs on ${idOf(model)}.`,
@@ -207,8 +223,7 @@ async function setUp(task: SuiteTask): Promise<{
 // Runs a task's chosen cases and prints its table and summary. It returns
 // how many cases ran, so a filter that kept none can say so.
 async function score(task: SuiteTask): Promise<number> {
-  const { cases: all, model, context, about } = await setUp(task);
-  const cases = all.filter(
+  const cases = (await casesOf(task)).filter(
     (entry) =>
       (!flags.smoke || entry.smoke) &&
       (flags.only === undefined ||
@@ -216,6 +231,7 @@ async function score(task: SuiteTask): Promise<number> {
         entry.kind === flags.only),
   );
   if (cases.length === 0) return 0;
+  const { model, context, about } = await setUp(task);
   console.log(`${about}`);
   console.log(
     `Scoring ${task} on ${cases.length} ${cases.length === 1 ? "case" : "cases"}${flags.smoke ? " of the smoke subset" : ""}, ${runs} ${runs === 1 ? "run" : "runs"} each.\n`,

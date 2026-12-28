@@ -49,4 +49,13 @@ describe("pnpm eval's arguments", () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toMatch(/^Error: --prompt scores the chat/);
   });
+
+  it("chooses the cases before it makes a model, so an empty choice needs no key", () => {
+    // The test's model keys are empty: making any model would fail first.
+    const result = evalWith("--task", "all", "--only", "no-such-case");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(
+      /^Error: No case matches --only no-such-case in chat, extract, triage\./,
+    );
+  });
 });

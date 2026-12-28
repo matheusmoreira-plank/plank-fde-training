@@ -55,8 +55,8 @@ describe("chatSuite", () => {
       }),
     );
     const cases = await chatSuite({
-      prompt: "You are WorkBot.",
-      judge: judgeModel,
+      prompt: async () => "You are WorkBot.",
+      judge: async () => judgeModel,
       judging: { tenant: "eval", name: "eval/judge" },
     });
 
@@ -92,8 +92,8 @@ describe("chatSuite", () => {
       doGenerate: async () => reply("{}"),
     });
     const cases = await chatSuite({
-      prompt: "You are WorkBot.",
-      judge: judgeModel,
+      prompt: async () => "You are WorkBot.",
+      judge: async () => judgeModel,
       judging: { tenant: "eval", name: "eval/judge" },
     });
     const share = cases.find(({ id }) => id === "refund-share")!;
