@@ -539,9 +539,13 @@ export function isTransient(error: unknown): boolean {
   ) {
     return true;
   }
-  const status = (error as { status?: unknown } | null)?.status;
-  if (typeof status === "number") {
-    return status === 408 || status === 429 || status >= 500;
+  // The raw SDKs name it status, and the AI SDK's adapters statusCode on
+  // an error a stream sends.
+  const { status, statusCode } =
+    (error as { status?: unknown; statusCode?: unknown } | null) ?? {};
+  const code = typeof status === "number" ? status : statusCode;
+  if (typeof code === "number") {
+    return code === 408 || code === 429 || code >= 500;
   }
   return namesPassingError(error);
 }

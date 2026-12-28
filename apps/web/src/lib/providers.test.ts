@@ -352,6 +352,13 @@ describe("isTransient", () => {
     expect(isTransient(Object.assign(new Error("Bad"), { status: 400 }))).toBe(
       false,
     );
+    // The AI SDK adapters' error in a stream, with statusCode.
+    expect(
+      isTransient(Object.assign(new Error("Timeout"), { statusCode: 504 })),
+    ).toBe(true);
+    expect(
+      isTransient(Object.assign(new Error("Conflict"), { statusCode: 409 })),
+    ).toBe(false);
     // Anthropic's error in a stream: no status, its body's kind.
     const overloaded = new AnthropicSDK.APIError(
       undefined,
