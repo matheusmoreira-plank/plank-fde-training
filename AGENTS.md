@@ -104,15 +104,22 @@ Run from the repo root (pnpm workspace, pnpm only):
 - `pnpm eval:calibrate [--collect n]`: how far to trust the judge
   (`apps/web/cli/eval-calibrate.ts`). `--collect 20` answers 20 golden cases
   on the chat's route, the kinds in turn, and writes the replies to
-  `apps/web/content/eval/labels.json` with an empty `human` field. A person
-  scores each from 0 to 1 against its criteria, with a `note` where it isn't
-  1; collecting again refuses a file that holds a person's scores. Without
-  `--collect`, the judge task's model scores the same replies with no check
-  in code before it (`askJudge`), and it prints each pair and "Agreement k of
-  n": the replies where the judge came within 0.25 of the person, and its
-  average offset. The labels file is the only place a person's scores live,
-  and the judge never sees them. Each week, a person scores 10 more replies,
-  starting with those the judge scored lowest
+  `apps/web/content/eval/labels.json`, each with the model that answered and
+  an empty `human` field. A person scores each from 0 to 1 against its
+  criteria in `human`, with a `note` wherever it is under 1, which the file
+  refuses without. A model that stands in for a person puts its scores in
+  `standIn` instead, so a person's score is never taken for a model's. A
+  collection refuses a file that holds a person's scores, holds
+  `labels.json.lock` while it runs, and keeps the file it replaces beside it
+  as `labels.json.<id>.previous`. Without `--collect`, the judge task's model
+  scores every reply with no check in code before it (`askJudge`), and it
+  prints each pair, then "Agreement k of n" within 0.25 and the judge's
+  average offset, for people's scores and a stand-in's apart, never pooled.
+  It warns where the judge answered a reply itself, and lists the unscored
+  replies the judge's lowest first: each week, a person scores 10 of them in
+  that order. The labels file is the only place a person's scores live, and
+  the judge never sees them. The first 20, on 28 Dec, were scored by Claude
+  for Matheus, as `standIn`: 19 of 20 agreed, at +0.03
 - `pnpm eval:generate --task chat|triage|extract --count n`: write candidate
   cases into `apps/web/content/eval/candidates/`, which git ignores
   (`apps/web/cli/eval-generate.ts`), on the judge task's model, so the model
