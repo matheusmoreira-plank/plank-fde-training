@@ -11,10 +11,11 @@ import {
 } from "@/lib/frameworks/researcher";
 
 // Runs the research agent (pnpm test:live) on each framework, on the
-// refunds topic, on Haiku 5.5, for about half a cent a run. With no Brave
-// key, web_search searches the knowledge base. The Claude Agent SDK runs
-// Claude Code, which signs in as it does on this machine, without the model
-// key the live config loads, so that run's usage comes out of the sign-in.
+// refunds topic, on Haiku 5.5, for about half a cent a run. web_search
+// searches the knowledge base, even with a Brave key, as the checks read the
+// company's own refunds policy. The Claude Agent SDK runs Claude Code, which
+// signs in as it does on this machine, without the model key the live config
+// loads, so that run's usage comes out of the sign-in.
 
 async function refunds() {
   const topic = (await readTopics()).find((entry) => entry.id === "refunds");
@@ -35,6 +36,9 @@ function expectSourcedReport(result: ResearchResult) {
 
 const model = () => chatModel({ provider: "anthropic", model: RESEARCH_MODEL });
 
+// Given as undefined, the Brave key is off.
+const tools = { braveKey: undefined };
+
 describe("the research agent, live", () => {
   test("on LangGraph.js", async () => {
     const topic = await refunds();
@@ -44,6 +48,7 @@ describe("the research agent, live", () => {
       topic: topic.id,
       question: topic.question,
       threadId: `live-${Date.now()}`,
+      tools,
     });
     expectSourcedReport(result);
   }, 300_000);
@@ -53,6 +58,7 @@ describe("the research agent, live", () => {
     const result = await runClaude({
       topic: topic.id,
       question: topic.question,
+      tools,
     });
     expectSourcedReport(result);
     console.log(
@@ -68,6 +74,7 @@ describe("the research agent, live", () => {
       topic: topic.id,
       question: topic.question,
       model: model(),
+      tools,
     });
     expectSourcedReport(result);
     expect(result.lastAgent).toBe("Writer");
