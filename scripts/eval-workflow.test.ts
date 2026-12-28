@@ -273,6 +273,11 @@ describe("eval workflow", () => {
     expect(prJob?.concurrency?.group).toContain(
       "github.event.pull_request.number",
     );
+    // Keyed by the head too, so a rerun of an older commit can't cancel the
+    // current head's run.
+    expect(prJob?.concurrency?.group).toContain(
+      "github.event.pull_request.head.sha",
+    );
     expect(prJob?.concurrency?.["cancel-in-progress"]).toBe(true);
     // A concurrency group keeps one pending run and replaces it with the
     // next, so the nightly job has none: its runs each replay their lines.
