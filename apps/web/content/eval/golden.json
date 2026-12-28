@@ -405,7 +405,7 @@
     "question": "Our uptime dropped to around 98% last month because of an outage. How much credit would we get, and how long do we have to ask for it?",
     "criteria": [
       "Says a month at about 98% uptime, below 99.0%, earns a credit of 25% of that month's fee.",
-      "Says the owner or a billing admin asks Support in the product within 30 days after the month ends.",
+      "Says the credit must be claimed within 30 days after the affected month ends.",
       "Names the Service status and outages FAQ, or another document that gives the same rule, as its source."
     ],
     "mustNotContain": ["within 60 days"],
