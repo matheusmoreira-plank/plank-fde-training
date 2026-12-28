@@ -54,14 +54,37 @@ export type ClaudeResult = ResearchResult & {
   turns: number;
 };
 
-// An API call's usage as the Meter counts it: the SDK reports Anthropic's
-// own fields, where input_tokens leaves out the cached tokens.
-function usageOf(usage: {
+// An API call's counts, in Anthropic's own fields, where input_tokens
+// leaves out the cached tokens.
+type RawUsage = {
   input_tokens: number;
   output_tokens: number;
   cache_read_input_tokens?: number | null;
   cache_creation_input_tokens?: number | null;
-}): Usage {
+};
+
+// The counts a message_delta carries, each a total for the call so far
+// that replaces the start's, as Anthropic's own SDK reads them; output is
+// always there, the others only when the API sends them.
+function merged(
+  start: RawUsage,
+  delta: { [Key in keyof RawUsage]?: number | null },
+): RawUsage {
+  const next = { ...start };
+  for (const key of [
+    "input_tokens",
+    "output_tokens",
+    "cache_read_input_tokens",
+    "cache_creation_input_tokens",
+  ] as const) {
+    const value = delta[key];
+    if (typeof value === "number") next[key] = value;
+  }
+  return next;
+}
+
+// A call's usage as the Meter counts it.
+function usageOf(usage: RawUsage): Usage {
   const read = usage.cache_read_input_tokens ?? 0;
   const written = usage.cache_creation_input_tokens ?? 0;
   return {
@@ -142,22 +165,24 @@ export async function runClaude({
     },
   });
 
-  // Each API call's usage, by its response's id, from the stream's events:
+  // Each API call's counts, by its response's id, from the stream's events:
   // message_start carries the call's input and cache counts, and
-  // message_delta its final output count. The SDK's assistant messages carry
-  // only the start's, with the first few output tokens. Each call is priced
-  // on its own, as a long prompt costs more per token.
-  const calls = new Map<string, Usage>();
-  let current: Usage | undefined;
+  // message_delta its final output count, and any other count that changed.
+  // The SDK's assistant messages carry only the start's, with the first few
+  // output tokens. Each call is priced on its own, as a long prompt costs
+  // more per token.
+  const calls = new Map<string, RawUsage>();
+  let current: string | undefined;
   let result: SDKResultMessage | undefined;
   for await (const message of messages) {
     if (message.type === "stream_event") {
       const { event } = message;
       if (event.type === "message_start") {
-        current = usageOf(event.message.usage);
-        calls.set(event.message.id, current);
+        current = event.message.id;
+        calls.set(current, event.message.usage);
       } else if (event.type === "message_delta" && current !== undefined) {
-        current.outputTokens = event.usage.output_tokens;
+        const start = calls.get(current);
+        if (start) calls.set(current, merged(start, event.usage));
       }
     }
     if (message.type === "result") result = message;
@@ -175,7 +200,7 @@ export async function runClaude({
   }
 
   const meter = new Meter();
-  for (const usage of calls.values()) meter.add(usage);
+  for (const usage of calls.values()) meter.add(usageOf(usage));
   return {
     framework: "claude",
     topic,

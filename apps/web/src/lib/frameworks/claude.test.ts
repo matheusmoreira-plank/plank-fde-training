@@ -42,6 +42,8 @@ const responses = [
       cache_creation_input_tokens: 0,
     },
     output: 300,
+    // A count the delta revises, which replaces the start's.
+    revised: { cache_read_input_tokens: 100 },
   },
 ];
 
@@ -65,7 +67,7 @@ function scripted(result: Record<string, unknown>) {
           }
         }
       }
-      for (const { id, start, output } of responses) {
+      for (const { id, start, output, revised } of responses) {
         yield {
           type: "stream_event",
           parent_tool_use_id: null,
@@ -81,7 +83,10 @@ function scripted(result: Record<string, unknown>) {
         yield {
           type: "stream_event",
           parent_tool_use_id: null,
-          event: { type: "message_delta", usage: { output_tokens: output } },
+          event: {
+            type: "message_delta",
+            usage: { output_tokens: output, ...revised },
+          },
         };
       }
       yield { type: "result", ...result };
@@ -156,15 +161,20 @@ describe("the Claude Agent SDK research agent", () => {
     // Each call counted once, its input with its cached tokens and its
     // output from its last event, not the assistant messages' first tokens.
     expect(result.usage).toEqual({
-      inputTokens: 151_000,
+      inputTokens: 151_100,
       outputTokens: 350,
-      cacheReadTokens: 900,
+      cacheReadTokens: 1_000,
       cacheWriteTokens: 0,
     });
     // Each call at its own rates: the first's 50 output tokens at $0.50 a
     // million, the second's 150,000 in and 300 out at the long rates.
     expect(result.dollars).toBeCloseTo(
-      (100 * 0.1 + 900 * 0.01 + 50 * 0.5 + 150_000 * 0.5 + 300 * 2.5) /
+      (100 * 0.1 +
+        900 * 0.01 +
+        50 * 0.5 +
+        150_000 * 0.5 +
+        100 * 0.05 +
+        300 * 2.5) /
         1_000_000,
       8,
     );
