@@ -153,6 +153,31 @@ async function writeWhole(path: string, text: string): Promise<void> {
   await rename(draft, path);
 }
 
+// A candidates list a run adds to one candidate at a time, each write
+// whole, so a call that fails keeps the paid candidates before it. It
+// returns how many it took.
+function appender<Case>(file: string, start: Case[]) {
+  const all = [...start];
+  let saving: Promise<unknown> = Promise.resolve();
+  let taken = 0;
+  return {
+    add(cases: Case[]): Promise<void> {
+      if (cases.length === 0) return Promise.resolve();
+      const saved = saving.then(async () => {
+        all.push(...cases);
+        await writeWhole(
+          join(CANDIDATES, file),
+          `${JSON.stringify(all, null, 2)}\n`,
+        );
+        taken += cases.length;
+      });
+      saving = saved.catch(() => undefined);
+      return saved;
+    },
+    taken: () => taken,
+  };
+}
+
 // A file's text, or undefined when there is no file. Any other failure
 // stops the run: reading it as empty would have the run write over it.
 async function readMissing(path: string): Promise<string | undefined> {
@@ -217,7 +242,8 @@ async function chat(): Promise<string> {
     .sort((a, b) => a.made - b.made)
     .slice(0, count)
     .map(({ document }) => document);
-  const written = await inPool(
+  const candidates = appender("chat.json", earlier);
+  await inPool(
     documents.map((document) => async () => {
       const { output } = await withTrace(generating, () =>
         generateText({
@@ -230,7 +256,7 @@ async function chat(): Promise<string> {
           providerOptions: { openai: { store: false } },
         }),
       );
-      return {
+      const candidate = {
         id: freeId(`${document.section}-${document.slug}`, taken),
         kind: "answer",
         question: output.question,
@@ -242,15 +268,11 @@ async function chat(): Promise<string> {
         // For the review: the document it was written from.
         document: document.path,
       } satisfies Golden & { document: string };
+      await candidates.add(fitting([candidate], goldenCase));
     }),
     CONCURRENCY,
   );
-  const cases = fitting(written, goldenCase);
-  await writeWhole(
-    join(CANDIDATES, "chat.json"),
-    `${JSON.stringify([...earlier, ...cases], null, 2)}\n`,
-  );
-  return `${cases.length} chat cases in content/eval/candidates/chat.json`;
+  return `${candidates.taken()} chat cases in content/eval/candidates/chat.json`;
 }
 
 const message = z.object({
@@ -338,7 +360,11 @@ async function triage(): Promise<string> {
   // hold, so a run starts where the last one left off, and the teams and
   // priorities interleave (pairOf).
   const start = set.filter(({ source }) => source === "synthetic").length;
-  const written = await inPool(
+  // The sampled requests are saved first, then each written message as it
+  // comes.
+  const candidates = appender("intake.json", earlier);
+  await candidates.add(fitting(sampled, intakeCase));
+  await inPool(
     Array.from({ length: count }, (_, index) => async () => {
       const { team, priority } = pairOf(start + index, TEAMS, PRIORITIES);
       const voice = voices.length > 0 ? voices[index % voices.length] : "";
@@ -352,7 +378,7 @@ async function triage(): Promise<string> {
           providerOptions: { openai: { store: false } },
         }),
       );
-      return {
+      const written = {
         id: freeId(`${team}-${priority}`, taken),
         message: output.message,
         team,
@@ -360,15 +386,11 @@ async function triage(): Promise<string> {
         source: "synthetic",
         smoke: false,
       } satisfies IntakeCase;
+      await candidates.add(fitting([written], intakeCase));
     }),
     CONCURRENCY,
   );
-  const kept = fitting([...sampled, ...written], intakeCase);
-  await writeWhole(
-    join(CANDIDATES, "intake.json"),
-    `${JSON.stringify([...earlier, ...kept], null, 2)}\n`,
-  );
-  return `${kept.length} triage candidates, sampled and written, in content/eval/candidates/intake.json`;
+  return `${candidates.taken()} triage candidates, sampled and written, in content/eval/candidates/intake.json`;
 }
 
 // How each kind is written down: invoices and letters as pages Chrome
