@@ -6,6 +6,7 @@ import {
   openai,
   type Price,
   priceOf,
+  priceOfModel,
   type Provider,
   type ProviderName,
   type Usage,
@@ -265,7 +266,8 @@ async function runResearch(question: string): Promise<void> {
           session.recordFailure(error, model, { name: "research" });
         }
         spent.push(...usage);
-        const price = priceOf(session.provider, model);
+        // A step routed to another provider's model is priced from its list.
+        const price = priceOf(session.provider, model) ?? priceOfModel(model);
         if (price) {
           dollars += usage.reduce(
             (sum, request) => sum + costOf(price, request),
