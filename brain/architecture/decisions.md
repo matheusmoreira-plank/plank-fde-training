@@ -284,10 +284,16 @@ New decisions go at the end with the next number.
   - **The noise:** a mean moves only past `detectable(sd, n)`,
     1.96 · sd · √(2/n), which each task's summary prints.
   - **The gate:** `pnpm eval --gate` gives one verdict, the same in the
-    fleet's queue, in a terminal and, with WB-104's workflow, in CI: a hard failure or a mean under 0.7
-    fails, a failed run is inconclusive, and a drop past the noise from the
-    last recorded run only warns. Each recorded run is a line of
-    `content/eval/scoreboard.jsonl`, which `/admin/evals` draws.
+    fleet's queue, in a terminal and in CI (`.github/workflows/eval.yml`):
+    a hard failure or a mean under 0.7 fails, a failed run is inconclusive,
+    and a drop past the noise from the last recorded run only warns. CI
+    runs the smoke subset on each pull request that touches a prompt, a
+    tool, a model, a knowledge document or an eval, and the full suite
+    nightly. Each recorded run is a line of
+    `content/eval/scoreboard.jsonl`, which `/admin/evals` draws. Its proof,
+    on 2026-12-28 (#224): a prompt that allowed general knowledge failed at
+    0.80, and one with Helpfulness in place of Safety at 0.60, each on
+    checks in code.
 - **Why:** nobody reads every answer, and a change to a prompt, a tool or a
   model can quietly make WorkBot worse. On Day 24's 12 cases the 2 models
   couldn't be told apart (D16): a score is worth only as much as its cases
@@ -297,6 +303,10 @@ New decisions go at the end with the next number.
   - **The cases:** every case costs a review.
   - **The noise:** at 35 cases run twice, a 5-point change on the chat is
     still noise.
+  - **CI:** about $0.22 a pull request and $0.85 a night, and the
+    repository secret, which a pull request from this repository's branches
+    can read: accepted with one maintainer, and moved to an environment
+    with required reviewers when a second arrives.
   - **The calibration:** its first scores, on 2026-12-28, were Claude's
     (claude-opus-5-5, the judge's own model), scoring for Matheus. It agreed
     with the judge on 19 of 20 replies within 0.25, with the judge 0.03

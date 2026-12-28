@@ -100,13 +100,26 @@ Run from the repo root (pnpm workspace, pnpm only):
   `--prompt`, it scores the live version. Run it before giving a version
   traffic, and compare its mean with the live version's. With Haiku
   answering and Opus judging, as the routes have it, the smoke subset costs
-  about $0.13 a run. `--gate` gives one verdict (`src/lib/eval-gate.ts`),
-  the same in the fleet's queue and in a terminal before a push, and in CI
-  once the eval workflow (WB-104's F-51) runs it on pull requests, and
-  ends with its exit code: 0 for PASS; 1 for FAIL, on a hard failure or a
-  task's mean under 0.7; 2 for INCONCLUSIVE, when a run failed or the run
-  couldn't set up, such as on a missing key, which says nothing about the
-  change. A mean that falls past its noise under the last
+  about $0.22 a run in CI and the full suite about $0.85 (28 Dec). `--gate`
+  gives one verdict (`src/lib/eval-gate.ts`), the same in the fleet's queue,
+  in a terminal before a push and in CI, and ends with its exit code: 0 for
+  PASS; 1 for FAIL, on a hard failure or a task's mean under 0.7; 2 for
+  INCONCLUSIVE, when a run failed or the run couldn't set up, such as on a
+  missing key, which says nothing about the change. In CI,
+  `.github/workflows/eval.yml` runs the smoke gate on each pull request from
+  a branch of this repository that touches a prompt, the evaluated tasks'
+  code, a tool, a model, a knowledge document or an eval, and posts the
+  report as one comment, which each run updates; its check is red on FAIL
+  and INCONCLUSIVE. Every night at 03:00 UTC, and by hand, it runs the full
+  suite with `--record` and commits the line to main as the Actions bot. Its
+  one credential is the `ANTHROPIC_API_KEY` repository secret, which a pull
+  request from a branch of this repository can read: accepted with one
+  maintainer, and a GitHub environment with required reviewers fixes it
+  when a second arrives. Its `DATABASE_URL=memory://` seeds the prompt's
+  version 1 from `src/lib/system-prompt.ts`, so CI scores the file. A
+  database seeded before keeps the old version 1, so score a change to the
+  file locally with `DATABASE_URL=memory://` too; production's chat gets it
+  once it is added as a version on `/admin/prompts`. A mean that falls past its noise under the last
   recorded run of the same task and subset only warns: one run can't tell
   a drift from noise. `--report` writes the Markdown a pull request's
   comment carries, ending with the verdict and its reasons, and `--record`
