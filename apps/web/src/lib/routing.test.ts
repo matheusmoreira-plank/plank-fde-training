@@ -537,6 +537,40 @@ describe("chain", () => {
       }).text,
     ).toBe("From behind an empty block.");
 
+    // A reply interrupted after it started stays on its model, keeps its
+    // text, and ends with an error the chat can show.
+    const cutOff = new MockLanguageModelV4({
+      doStream: async () => ({
+        stream: simulateReadableStream({
+          chunks: [
+            { type: "stream-start", warnings: [] },
+            { type: "text-start", id: "t" },
+            { type: "text-delta", id: "t", delta: "Half a reply" },
+            {
+              type: "finish",
+              finishReason: { unified: "interrupted", raw: undefined },
+              usage: answered("").usage,
+            },
+          ],
+        }),
+      }),
+    });
+    const neverAfterCut = streaming("Never.");
+    const cutErrors: unknown[] = [];
+    const cut = streamText({
+      model: chain([cutOff, neverAfterCut]),
+      prompt: "Hello",
+      maxRetries: 0,
+      onError: ({ error }) => {
+        cutErrors.push(error);
+      },
+    });
+    expect(await cut.text).toBe("Half a reply");
+    expect(cutErrors).toEqual([
+      expect.objectContaining({ message: "The stream was interrupted." }),
+    ]);
+    expect(neverAfterCut.doStreamCalls).toHaveLength(0);
+
     // A bad request in the stream, before any output, stays its own.
     const refused = new MockLanguageModelV4({
       doStream: async () => ({

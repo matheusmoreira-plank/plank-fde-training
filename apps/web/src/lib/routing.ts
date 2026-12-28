@@ -298,8 +298,23 @@ function replayed(
     },
     async pull(controller) {
       const { done, value } = await reader.read();
-      if (done) controller.close();
-      else controller.enqueue(value);
+      if (done) {
+        controller.close();
+        return;
+      }
+      // A reply the connection cut off after it started finishes as
+      // interrupted, which the AI SDK takes for an end: an error part goes
+      // first, so the person sees why it stopped, with what had come kept.
+      if (
+        value.type === "finish" &&
+        value.finishReason.unified === "interrupted"
+      ) {
+        controller.enqueue({
+          type: "error",
+          error: new Error("The stream was interrupted."),
+        });
+      }
+      controller.enqueue(value);
     },
     cancel(reason) {
       return reader.cancel(reason);
