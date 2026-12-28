@@ -53,9 +53,10 @@ type Chains = { small: readonly string[]; large: readonly string[] };
 
 // A task's route as model ids, as the routing table (src/lib/routing.ts)
 // chains them: a model behind the first is left out when its provider has
-// no key.
+// no key, and all of them with FALLBACK off.
 function chainOf(task: Task): string[] {
   const [first, ...rest] = routesFor(task).map(modelOf);
+  if (!config.fallback) return [first.id];
   return [
     first.id,
     ...rest

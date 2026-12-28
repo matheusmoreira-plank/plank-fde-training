@@ -196,6 +196,21 @@ describe("research", () => {
     keys.anthropic = false;
   });
 
+  test("runs a step on its first model alone with FALLBACK off", async () => {
+    vi.stubEnv("FALLBACK", "off");
+    vi.resetModules();
+    const { research } = await import("@/lib/research");
+    const overloaded = Object.assign(new Error("Overloaded"), { status: 529 });
+    const { provider, calls } = scripted({ plan: [overloaded] });
+    openai.asked.length = 0;
+    await expect(
+      research("Refund limit?", provider, recorder().on),
+    ).rejects.toThrow("Overloaded");
+    expect(calls.map((call) => call.model)).toEqual(["claude-haiku-5-5"]);
+    expect(openai.asked).toEqual([]);
+    vi.unstubAllEnvs();
+  });
+
   test("reports a rehearsed outage, and the next model answers", async () => {
     vi.stubEnv("OUTAGE", "claude-haiku-5-5");
     vi.resetModules();
