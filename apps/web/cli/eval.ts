@@ -545,9 +545,12 @@ async function gateAndRecord(
     },
   );
   let board: ScoreLine[] = [];
+  // Whether the scoreboard read whole, which recording to it needs.
+  let boardRead = boardText !== undefined;
   try {
     board = parseScoreboard(boardText ?? "");
   } catch (error) {
+    boardRead = false;
     console.error(
       `Error: ${error instanceof Error ? error.message : String(error)}, so there is no drift comparison.`,
     );
@@ -609,15 +612,22 @@ async function gateAndRecord(
       boardText !== undefined && boardText !== "" && !boardText.endsWith("\n")
         ? "\n"
         : "";
-    const recorded = await artifact("The scoreboard's new lines", () =>
-      appendFile(
+    // A scoreboard that didn't read whole would hide every line, new ones
+    // too, on the page and from the gate: it is fixed first, by hand.
+    const recorded = await artifact("The scoreboard's new lines", async () => {
+      if (!boardRead) {
+        throw new Error(
+          "content/eval/scoreboard.jsonl didn't read whole, so nothing was added to it",
+        );
+      }
+      await appendFile(
         SCOREBOARD,
         separator +
           measured
             .map((result) => `${JSON.stringify(lineOf(result, at, commit))}\n`)
             .join(""),
-      ),
-    );
+      );
+    });
     written &&= recorded;
     if (recorded) {
       console.log(
