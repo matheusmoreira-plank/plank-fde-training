@@ -150,7 +150,25 @@ async function chat(): Promise<string> {
       ({ id }) => id,
     ),
   );
-  const documents = (await customerDocuments()).slice(0, count);
+  // The documents with the fewest generated cases come first, in the set
+  // and the candidates, so small batches cover every document in turn. A
+  // case's id is its document's, numbered when taken.
+  const generated = [
+    ...(await existing<{ id: string; source: string }[]>("golden.json")).filter(
+      ({ source }) => source === "synthetic",
+    ),
+    ...earlier,
+  ].map(({ id }) => id);
+  const casesOf = (base: string) =>
+    generated.filter((id) => new RegExp(`^${base}(-\\d+)?$`).test(id)).length;
+  const documents = (await customerDocuments())
+    .map((document) => ({
+      document,
+      made: casesOf(`${document.section}-${document.slug}`),
+    }))
+    .sort((a, b) => a.made - b.made)
+    .slice(0, count)
+    .map(({ document }) => document);
   const cases = await inPool(
     documents.map((document) => async () => {
       const { output } = await withTrace(generating, () =>
