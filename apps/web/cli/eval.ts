@@ -341,12 +341,11 @@ async function score(
       // leaves the task's cases short, so it fails the run. Under --gate it
       // is a failed run instead, which leaves the task inconclusive and
       // keeps the hard failures its other cases showed.
-      if (
-        error instanceof FixtureError &&
-        !flags.gate &&
-        reporting === undefined
-      ) {
-        throw error;
+      if (error instanceof FixtureError) {
+        if (!flags.gate && reporting === undefined) throw error;
+        // A report-only run keeps the run as failed, and still exits 1 for
+        // it, as a plain run would.
+        if (!flags.gate) process.exitCode = 1;
       }
       return {
         score: 0,
@@ -661,6 +660,14 @@ async function gateAndRecord(
       );
     });
     written &&= recorded;
+    // An ungated recording that left a task out says so with its exit
+    // code, so a scheduled one doesn't pass for a whole baseline.
+    if (
+      !flags.gate &&
+      (measured.length < results.length || missing.length > 0)
+    ) {
+      process.exitCode = 1;
+    }
     if (recorded) {
       console.log(
         `Recorded ${measured.length} ${measured.length === 1 ? "line" : "lines"} in content/eval/scoreboard.jsonl.`,
