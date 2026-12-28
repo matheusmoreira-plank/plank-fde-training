@@ -150,12 +150,12 @@ describe("research", () => {
     expect(openai.asked).toEqual(["gpt-6-luna", "gpt-6-luna", "gpt-6-luna"]);
   });
 
-  test("hands a step whose model is down to the next model of its route", async () => {
-    // The routes' own chains: the plan's first model, Haiku, answers 529,
-    // and OpenAI's small model, next behind it with its key, plans.
+  test("hands a step whose models are down to the next of its route", async () => {
+    // The plan's route: Haiku, Opus on the same session, then OpenAI's
+    // small model. Both Anthropic models answer 529; OpenAI's plans.
     const overloaded = Object.assign(new Error("Overloaded"), { status: 529 });
     const { provider, calls } = scripted({
-      plan: [overloaded],
+      plan: [overloaded, overloaded],
       extract: ["- Up to $500: any support agent."],
       write: ["A support agent can refund up to $500 [1]."],
     });
@@ -165,19 +165,21 @@ describe("research", () => {
     expect(answer).toContain("$500 [1]");
     expect(calls.map((call) => [call.step, call.model])).toEqual([
       ["plan", "claude-haiku-5-5"],
+      ["plan", "claude-opus-5-5"],
       ["extract", "claude-opus-5-5"],
       ["write", "claude-opus-5-5"],
     ]);
     expect(openai.asked).toEqual(["gpt-6-luna"]);
     expect(record.failed.map((entry) => entry.model)).toEqual([
       "claude-haiku-5-5",
+      "claude-opus-5-5",
     ]);
   });
 
-  test("hands a step to the other size of its provider first, with its key", async () => {
-    // With Anthropic's key, Opus stands next behind Haiku in the plan's
-    // route, before OpenAI's model.
-    keys.anthropic = true;
+  test("checks a fallback's key on the session that will run it", async () => {
+    // The environment has no Anthropic key, but the session's provider can
+    // run Opus, so Opus stands next behind Haiku, before OpenAI's model.
+    keys.anthropic = false;
     const overloaded = Object.assign(new Error("Overloaded"), { status: 529 });
     const { provider, calls } = scripted({
       plan: [overloaded, refundPlan],
@@ -193,7 +195,6 @@ describe("research", () => {
       ["write", "claude-opus-5-5"],
     ]);
     expect(openai.asked).toEqual([]);
-    keys.anthropic = false;
   });
 
   test("runs a step on its first model alone with FALLBACK off", async () => {
@@ -216,15 +217,18 @@ describe("research", () => {
     vi.resetModules();
     const { research } = await import("@/lib/research");
     const { provider, calls } = scripted({
+      plan: [refundPlan],
       extract: ["- Up to $500: any support agent."],
       write: ["A support agent can refund up to $500 [1]."],
     });
-    openai.asked.length = 0;
     const record = recorder();
     await research("Refund limit?", provider, record.on);
-    // Haiku was never called: its failure is reported, and OpenAI planned.
-    expect(calls.map((call) => call.step)).toEqual(["extract", "write"]);
-    expect(openai.asked).toEqual(["gpt-6-luna"]);
+    // Haiku was never called: its failure is reported, and Opus planned.
+    expect(calls.map((call) => [call.step, call.model])).toEqual([
+      ["plan", "claude-opus-5-5"],
+      ["extract", "claude-opus-5-5"],
+      ["write", "claude-opus-5-5"],
+    ]);
     expect(record.failed).toEqual([
       {
         model: "claude-haiku-5-5",

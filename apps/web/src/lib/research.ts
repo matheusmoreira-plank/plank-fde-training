@@ -52,23 +52,17 @@ export type ResearchModels = { small: string; large: string };
 type Chains = { small: readonly string[]; large: readonly string[] };
 
 // A task's route as model ids, as the routing table (src/lib/routing.ts)
-// chains them: a model behind the first is left out when its provider has
-// no key, and all of them with FALLBACK off.
-function chainOf(task: Task): string[] {
+// chains them: a model behind the first is left out when the provider that
+// would run it has no key, and all of them with FALLBACK off.
+function chainOf(task: Task, runnerOf: (model: string) => Provider): string[] {
   const [first, ...rest] = routesFor(task).map(modelOf);
   if (!config.fallback) return [first.id];
   return [
     first.id,
     ...rest
-      .filter(({ provider }) => providers[provider]().hasKey !== false)
+      .filter(({ id }) => runnerOf(id).hasKey !== false)
       .map(({ id }) => id),
   ];
-}
-
-// The chain's models from the routing table: the plan on the read task's
-// route, the facts and the answer on the research task's.
-export function researchChains(): Chains {
-  return { small: chainOf("read"), large: chainOf("research") };
 }
 
 export type ResearchOptions = {
@@ -95,10 +89,6 @@ export async function research(
   on: ResearchEvents,
   options: ResearchOptions = {},
 ): Promise<{ answer: string; sources: Source[] }> {
-  // Models given, as a test or the live suite pins them, run alone.
-  const chains: Chains = options.models
-    ? { small: [options.models.small], large: [options.models.large] }
-    : researchChains();
   const braveKey = options.braveKey ?? config.braveSearchKey;
   const search =
     options.search ??
@@ -120,6 +110,16 @@ export async function research(
     }
     return provider;
   };
+  // The plan on the read task's route, the facts and the answer on the
+  // research task's, each model's key checked on the provider that will
+  // run it, the session's own when its list holds the model. Models given,
+  // as a test or the live suite pins them, run alone.
+  const chains: Chains = options.models
+    ? { small: [options.models.small], large: [options.models.large] }
+    : {
+        small: chainOf("read", providerFor),
+        large: chainOf("research", providerFor),
+      };
   // A call on a step's models in turn: one that fails for a passing reason,
   // or in a rehearsed outage (OUTAGE), hands on to the next, as the routing
   // table's chain does for the AI SDK's calls, but not once its answer has
