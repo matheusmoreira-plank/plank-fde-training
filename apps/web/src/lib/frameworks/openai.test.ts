@@ -1,0 +1,130 @@
+import { InputGuardrailTripwireTriggered } from "@openai/agents";
+import { MockLanguageModelV4 } from "ai/test";
+import { describe, expect, test } from "vitest";
+import { remitOf, runOpenAI } from "@/lib/frameworks/openai";
+import { readTopics } from "@/lib/frameworks/researcher";
+
+type GenerateResult = Awaited<ReturnType<MockLanguageModelV4["doGenerate"]>>;
+
+const usage = {
+  inputTokens: {
+    total: 1_000,
+    noCache: 800,
+    cacheRead: 200,
+    cacheWrite: undefined,
+  },
+  outputTokens: { total: 100, text: 100, reasoning: undefined },
+};
+
+function call(toolName: string, input: object): GenerateResult {
+  return {
+    content: [
+      {
+        type: "tool-call",
+        toolCallId: `call-${toolName}`,
+        toolName,
+        input: JSON.stringify(input),
+      },
+    ],
+    finishReason: { unified: "tool-calls", raw: undefined },
+    usage,
+    warnings: [],
+  };
+}
+
+const tools = { braveKey: undefined, embedder: undefined };
+
+const FINDING = {
+  text: "Any support agent can approve a refund of up to $500.",
+  source: "Customer refunds",
+};
+const REPORT = "Any support agent can approve up to $500. [Customer refunds]";
+
+describe("the OpenAI Agents SDK research agent", () => {
+  test("refuses a question outside the remit before any model call", async () => {
+    const model = new MockLanguageModelV4({ modelId: "claude-haiku-5-5" });
+    await expect(
+      runOpenAI({
+        topic: "geography",
+        question: "What is the capital of France?",
+        model,
+        tools,
+      }),
+    ).rejects.toThrow(InputGuardrailTripwireTriggered);
+    expect(model.doGenerateCalls).toHaveLength(0);
+  });
+
+  test("reads the remit's subjects as whole words, in the plural too", async () => {
+    expect(remitOf("Which plans include priority support?")).toEqual([
+      "plan",
+      "support",
+    ]);
+    expect(remitOf("Late deliveries and refunds")).toEqual([
+      "delivery",
+      "refund",
+    ]);
+    expect(remitOf("How far away is the nearest planet?")).toEqual([]);
+    // Every topic the frameworks run on is within the remit.
+    for (const topic of await readTopics()) {
+      expect(remitOf(topic.question), topic.id).not.toEqual([]);
+    }
+  });
+
+  test("hands off from the Researcher to the Writer, who writes the report", async () => {
+    // The first call thinks before it calls, as Haiku 5.5 does.
+    const thinking = call("save_finding", FINDING);
+    thinking.content.unshift({
+      type: "reasoning",
+      text: "The policy names the limit.",
+      providerMetadata: { anthropic: { signature: "signed" } },
+    });
+    const script = [
+      thinking,
+      call("transfer_to_Writer", {}),
+      call("write_report", { report: REPORT }),
+    ];
+    let next = 0;
+    const model = new MockLanguageModelV4({
+      modelId: "claude-haiku-5-5",
+      doGenerate: async () => script[next++],
+    });
+    const result = await runOpenAI({
+      topic: "refunds",
+      question: "Who can approve a customer refund?",
+      model,
+      tools,
+    });
+    expect(result.lastAgent).toBe("Writer");
+    expect(result.findings).toEqual([FINDING]);
+    expect(result.report).toBe(REPORT);
+    // save_finding and write_report; the handoff isn't one of the 4 tools.
+    expect(result.toolCalls).toBe(2);
+    // The Writer got only write_report, and was made to call it.
+    const writerCall = model.doGenerateCalls[2];
+    expect(writerCall.tools?.map((entry) => entry.name)).toEqual([
+      "write_report",
+    ]);
+    expect(writerCall.toolChoice).toEqual({
+      type: "tool",
+      toolName: "write_report",
+    });
+    // The Researcher's next call keeps its thinking; the Writer's, with
+    // another prompt and tools, gets none, as Anthropic would refuse it.
+    const hasReasoning = (index: number) =>
+      model.doGenerateCalls[index].prompt.some(
+        (message) =>
+          message.role === "assistant" &&
+          message.content.some((part) => part.type === "reasoning"),
+      );
+    expect(hasReasoning(1)).toBe(true);
+    expect(hasReasoning(2)).toBe(false);
+    // Each call counted once, with its cached tokens.
+    expect(result.usage).toEqual({
+      inputTokens: 3_000,
+      outputTokens: 300,
+      cacheReadTokens: 600,
+      cacheWriteTokens: 0,
+    });
+    expect(result.dollars).toBeGreaterThan(0);
+  });
+});
