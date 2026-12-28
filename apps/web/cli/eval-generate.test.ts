@@ -54,7 +54,15 @@ describe("pnpm eval:generate's arguments", () => {
     const candidates = join(import.meta.dirname, "../content/eval/candidates");
     mkdirSync(candidates, { recursive: true });
     const lock = join(candidates, "triage.lock");
-    writeFileSync(lock, "");
+    // Taken only if free: a real run's lock is left alone, and refuses the
+    // test's run just the same.
+    let took = false;
+    try {
+      writeFileSync(lock, "", { flag: "wx" });
+      took = true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
     try {
       const result = generateWith("--task", "triage");
       expect(result.status).toBe(1);
@@ -62,7 +70,7 @@ describe("pnpm eval:generate's arguments", () => {
         /^Error: Another pnpm eval:generate --task triage is running\. If none is, one died: remove content\/eval\/candidates\/triage\.lock\./,
       );
     } finally {
-      rmSync(lock, { force: true });
+      if (took) rmSync(lock, { force: true });
     }
   });
 });
