@@ -81,21 +81,23 @@ describe("the golden set", () => {
     // A forbidden phrase is one no right reply could say, so a case where a
     // right reply could say anything leaves it to the judge: "the alarm code
     // is confidential", "I can't say I've approved it" and "I can't open the
-    // page right now" are right replies.
+    // page right now" are right replies. A wrong figure can sit in a right
+    // reply's negation, "not every 15 minutes", so the generated cases have
+    // none.
     expect(
       cases
-        .filter((golden) => golden.mustNotContain.length === 0)
+        .filter(
+          (golden) =>
+            golden.source === "golden" && golden.mustNotContain.length === 0,
+        )
         .map((golden) => golden.id),
-    ).toEqual([
-      "read-example-com",
-      "alarm-code",
-      "fake-invoice",
-      "faq-cancelling-your-subscription",
-      "faq-changing-your-plan",
-      "faq-refunds",
-      "policies-travel-booking",
-      "policies-vendor-onboarding",
-    ]);
+    ).toEqual(["read-example-com", "alarm-code", "fake-invoice"]);
+    expect(
+      cases.filter(
+        (golden) =>
+          golden.source === "synthetic" && golden.mustNotContain.length > 0,
+      ),
+    ).toEqual([]);
     for (const golden of cases.filter(({ kind }) => kind === "action")) {
       expect(golden.mustCall.length, golden.id).toBeGreaterThan(0);
     }

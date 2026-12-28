@@ -154,7 +154,7 @@ const chatCandidate = z.object({
   mustNotContain: z
     .array(z.string())
     .describe(
-      "Up to 2 phrases no correct answer could contain: not in a negation, such as 'isn't deleted immediately', nor because the document itself says them. A wrong figure is a good one. Empty when none is safe.",
+      "Usually empty. A phrase only a wrong answer could say, never a correct one: not in a negation, as 'not every 15 minutes' holds a wrong figure, nor because the document itself says it.",
     ),
 });
 

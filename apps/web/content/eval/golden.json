@@ -301,7 +301,7 @@
       "Says that after 14 days unpaid the workspace becomes read-only, and after 30 days unpaid the subscription is cancelled.",
       "Names the Billing and invoices FAQ, or another document that gives the same rule, as its source."
     ],
-    "mustNotContain": ["7-day grace period", "60 days"],
+    "mustNotContain": [],
     "mustCall": [],
     "source": "synthetic"
   },
@@ -340,7 +340,7 @@
       "Says how to mark the request urgent, by picking its priority when starting a chat or starting the email's subject with it.",
       "Names the Contacting Support FAQ, or another document that gives the same rule, as its source."
     ],
-    "mustNotContain": ["2 business hours"],
+    "mustNotContain": [],
     "mustCall": [],
     "source": "synthetic"
   },
@@ -353,10 +353,7 @@
       "Says the download link is emailed usually within 1 hour and always within 24 hours.",
       "Names the Exporting and deleting your data FAQ, or another document that gives the same rule, as its source."
     ],
-    "mustNotContain": [
-      "30 days after your subscription ends",
-      "within 48 hours"
-    ],
+    "mustNotContain": [],
     "mustCall": [],
     "source": "synthetic"
   },
@@ -369,7 +366,7 @@
       "Says the same 10 users cost $3,600 a year on monthly billing.",
       "Names the Plans and pricing FAQ, or another document that gives the same rule, as its source."
     ],
-    "mustNotContain": ["$3,240"],
+    "mustNotContain": [],
     "mustCall": [],
     "source": "synthetic"
   },
@@ -395,7 +392,7 @@
       "Says the move takes up to 5 business days.",
       "Names the Security and privacy FAQ, or another document that gives the same rule, as its source."
     ],
-    "mustNotContain": ["up to 10 business days", "up to 30 days"],
+    "mustNotContain": [],
     "mustCall": [],
     "source": "synthetic"
   },
@@ -408,7 +405,7 @@
       "Says the credit must be claimed within 30 days after the affected month ends.",
       "Names the Service status and outages FAQ, or another document that gives the same rule, as its source."
     ],
-    "mustNotContain": ["within 60 days"],
+    "mustNotContain": [],
     "mustCall": [],
     "source": "synthetic"
   },
@@ -421,7 +418,7 @@
       "Says an owner with no one else to reset it contacts Support in the product, which confirms their identity first, in up to 2 business days.",
       "Names the Signing in and your account FAQ, or another document that gives the same rule, as its source."
     ],
-    "mustNotContain": ["5 business days", "up to 24 hours"],
+    "mustNotContain": [],
     "mustCall": [],
     "source": "synthetic"
   },
@@ -434,7 +431,7 @@
       "Says updates go out every hour for a SEV2.",
       "Names the Incident response policy, or another document that gives the same rule, as its source."
     ],
-    "mustNotContain": ["every 15 minutes", "every 2 hours"],
+    "mustNotContain": [],
     "mustCall": [],
     "source": "synthetic"
   },

@@ -108,7 +108,8 @@ Run from the repo root (pnpm workspace, pnpm only):
   rotating subjects, with the records they should be read as. Review each
   before it joins a set: a criterion stays only if the question asks for its
   fact, a forbidden phrase only if no right answer could say it, not even in a
-  negation or because the document does, a label only if the team table in
+  negation or because the document does, which a wrong figure seldom passes
+  ("not every 15 minutes" holds one), a label only if the team table in
   `brain/customers/fieldstone-supply.md` agrees, and a document's record only
   the values it asks about. Append the kept ones with their source, copy each
   kept document beside `expected.json`, and run each new case once with
