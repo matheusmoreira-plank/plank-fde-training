@@ -14,7 +14,8 @@ Run from the repo root (pnpm workspace, pnpm only):
   (`*.test.tsx` beside the file it tests) and `scripts/`. `pnpm test scripts`
   runs only the scripts' tests, as Vitest filters by path
 - `pnpm test:live`: the live suite (`*.live.test.ts`), which calls the real
-  model APIs on the small models with the keys from `apps/web/.env.local`.
+  model APIs on the small models with the keys from `apps/web/.env.local`,
+  with no fallback to the large ones (`FALLBACK=off`).
   Run it after changing a provider or the system prompt; it costs a few cents.
   The reply pipeline's test and the frameworks' test also need Claude Code
   signed in on the machine, since the Agent SDK runs as Claude Code and never
@@ -254,7 +255,8 @@ assistant answers from.
   for a passing reason, a 5xx, 429, 408 or no connection, goes to the next
   model with the same params, the other size and then the other provider's,
   which is left out without its key. A 400 or 401 doesn't, nor does a stream
-  that has started. Each model writes its own trace row, and the AI SDK's
+  that has started. `FALLBACK=off` stands no route behind the first, as the
+  live suite runs. Each model writes its own trace row, and the AI SDK's
   retries wrap the whole chain. `OUTAGE`, a provider's name or a model id,
   rehearses an outage: that model's calls fail with a 503 before the network,
   traced as "Simulated outage of <model>". When every model of the chat's

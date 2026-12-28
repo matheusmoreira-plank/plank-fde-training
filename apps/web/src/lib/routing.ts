@@ -373,7 +373,7 @@ export function chain(models: readonly [Model, ...Model[]]): Model {
 // another model under the first's name.
 export function modelFor(
   task: Task,
-  { fallback = true }: { fallback?: boolean } = {},
+  { fallback = config.fallback }: { fallback?: boolean } = {},
 ): Model {
   const [first, ...rest] = routesFor(task).map(modelOf);
   const behind = fallback

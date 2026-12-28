@@ -39,6 +39,10 @@ export const config = {
   // A rehearsed outage (src/lib/routing.ts): a provider's name or a model id,
   // whose every call then fails with a 503 before the network.
   outage: process.env.OUTAGE || undefined,
+  // Whether a task's routes stand behind its first (src/lib/routing.ts), as
+  // they do unless FALLBACK is "off", as the live suite sets it so each test
+  // runs on the model it names.
+  fallback: process.env.FALLBACK !== "off",
   // The web chat (src/lib/chat.ts).
   chat: {
     // The history's token budget (src/lib/context.ts), when not the default.

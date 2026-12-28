@@ -467,6 +467,21 @@ describe("modelFor", () => {
     ).rejects.toThrow("Simulated outage of claude-opus-5-5");
   });
 
+  test("stands no route behind the first when FALLBACK is off", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "key");
+    vi.stubEnv("OUTAGE", "claude-opus-5-5");
+    vi.stubEnv("FALLBACK", "off");
+    vi.resetModules();
+    const fresh = await import("@/lib/routing");
+    await expect(
+      generateText({
+        model: fresh.modelFor("chat"),
+        prompt: "Hello",
+        maxRetries: 0,
+      }),
+    ).rejects.toThrow("Simulated outage of claude-opus-5-5");
+  });
+
   test("fails when the first route can't be made", async () => {
     vi.stubEnv("ANTHROPIC_API_KEY", "");
     vi.resetModules();

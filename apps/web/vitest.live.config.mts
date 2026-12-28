@@ -26,6 +26,8 @@ export default defineConfig({
       ...readEnvFile(new URL("./.env.local", import.meta.url)),
       ROUTES:
         "chat=anthropic/small generate=anthropic/small research=anthropic/small",
+      // Each test on the small model it names, with no fallback to the large.
+      FALLBACK: "off",
       DATABASE_URL: "memory://",
     },
     // From Day 7, a turn that calls tools can take minutes.
