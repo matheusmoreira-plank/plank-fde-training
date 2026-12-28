@@ -217,13 +217,13 @@ async function triage(): Promise<string> {
       await query(
         `select id, details, team, priority from (
            select distinct on (details) id::text, details, team, priority,
-             created_at
+             created_at, seq
            from requests
            where btrim(details) <> ''
              and details <> all($2::text[])
-           order by details, created_at desc
+           order by details, created_at desc, seq desc
          ) latest
-         order by created_at desc
+         order by created_at desc, seq desc
          limit $1`,
         [count, set.map(({ message }) => message)],
       ),
