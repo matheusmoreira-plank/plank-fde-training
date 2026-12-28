@@ -21,6 +21,7 @@ export const scoreLine = z.object({
   sd: z.number(),
   // The 95% margin of the mean, 1.96 · sd / √n, or null under 2 answers.
   margin: z.number().nullable(),
+  // The cases a check in code failed, on any of their runs.
   hardFailures: z.number().int(),
   failedRuns: z.number().int(),
   model: z.string(),

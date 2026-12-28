@@ -94,7 +94,7 @@ export function EvalScoreboard({ lines }: { lines: readonly ScoreLine[] }) {
             <TableHead>Recorded (UTC)</TableHead>
             <TableHead>Run</TableHead>
             <TableHead className="text-right">Mean</TableHead>
-            <TableHead className="text-right">Hard failures</TableHead>
+            <TableHead className="text-right">Cases failing a check</TableHead>
             <TableHead>Models</TableHead>
           </TableRow>
         </TableHeader>

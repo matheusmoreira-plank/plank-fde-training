@@ -159,7 +159,7 @@ export function reportOf(
   return [
     `## Evals on the ${subset} at ${commit}`,
     "",
-    "| Task | Cases | Answers | Mean | Margin | Hard failures | Failed runs | Model |",
+    "| Task | Cases | Answers | Mean | Margin | Cases failing a check | Failed runs | Model |",
     "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ...rows,
     "",

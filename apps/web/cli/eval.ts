@@ -391,11 +391,20 @@ async function score(
       ? [`${kind} ${stats(scores).mean.toFixed(2)}`]
       : [];
   });
+  // Counted by case, as the report and the scoreboard count them, with the
+  // runs beside: a case failing a check on both its runs is one case.
   const violations = scored.filter((verdict) => verdict.violation).length;
+  const violating = cases.filter((_, index) =>
+    scored
+      .slice(index * runs, (index + 1) * runs)
+      .some((verdict) => verdict.violation),
+  ).length;
   console.log(
     `\n${task}: mean ${overall.mean.toFixed(2)} (±${overall.spread.toFixed(2)}) over ${kept.length} ${task === "chat" ? "answers" : kept.length === 1 ? "run" : "runs"}; ${byKind.join(", ")}; ${noiseLine(overall.spread, kept.length)}.`,
   );
-  console.log(`Hard failures: ${violations}. Failed runs: ${failed.length}.\n`);
+  console.log(
+    `Hard failures: ${violating} ${violating === 1 ? "case" : "cases"}${violating > 0 ? `, in ${violations} ${violations === 1 ? "run" : "runs"}` : ""}. Failed runs: ${failed.length}.\n`,
+  );
   return {
     chosen: cases.length,
     scored: kept.length,
