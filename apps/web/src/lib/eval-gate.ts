@@ -74,7 +74,10 @@ export function gate(
         `${result.task}: ${result.failedRuns} ${result.failedRuns === 1 ? "run" : "runs"} failed, so the gate couldn't check ${result.failedRuns === 1 ? "it" : "them"}: run it again.`,
       );
     }
-    if (n === 0) continue;
+    // A task some of whose runs failed has a mean of what was left, which
+    // says nothing about the floor or the drift: only its hard failures,
+    // each seen, count.
+    if (n === 0 || result.failedRuns > 0) continue;
     // Within float residue of the floor is at it: 20 scores of 0.7 have a
     // mean of 0.6999999999999997.
     if (mean < GATE_FLOOR - 1e-9) {

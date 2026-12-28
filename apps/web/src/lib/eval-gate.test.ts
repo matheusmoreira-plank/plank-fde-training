@@ -72,6 +72,28 @@ describe("gate", () => {
     ).toBe("PASS");
   });
 
+  test("judges no floor on a task some of whose runs failed, but its hard failures still fail", () => {
+    // 7 of 8 runs failed; the 1 left scored 0.5.
+    const partial = {
+      ...passing,
+      task: "triage" as const,
+      scores: [0.5],
+      failedRuns: 7,
+    };
+    expect(gate([partial], none).verdict).toBe("INCONCLUSIVE");
+    expect(
+      gate(
+        [
+          {
+            ...partial,
+            hardFailures: [{ id: "x", reason: "A check failed." }],
+          },
+        ],
+        none,
+      ).verdict,
+    ).toBe("FAIL");
+  });
+
   test("is inconclusive when a run failed, and fail still wins", () => {
     expect(gate([{ ...passing, failedRuns: 1 }], none).verdict).toBe(
       "INCONCLUSIVE",
