@@ -80,29 +80,29 @@ Run from the repo root (pnpm workspace, pnpm only):
 - `pnpm frameworks [--only langgraph|claude|openai] [--topic id] [--thread id]`:
   run the Day 11 research agent on LangGraph.js, the Claude Agent SDK and the
   OpenAI Agents SDK (`src/lib/frameworks/`) for each of the 5 topics in
-  `apps/web/content/eval/topics.json` (`apps/web/cli/frameworks.ts`), on
-  Haiku 5.5, printing a row per run (seconds, tool calls, tokens, dollars,
-  findings) and keeping each run's report in `apps/web/.data/frameworks/`,
-  as `<framework>-<run>.md`. Every row is priced with `costOf`. The Claude
-  Agent SDK's run also prints the SDK's own total, which is higher, as Claude
-  Code writes its cache for an hour; that run's usage comes out of Claude
-  Code's sign-in, as `pnpm explain`'s does. The OpenAI Agents SDK runs on the
-  same model through its AI SDK adapter, and its guardrail refuses a question
+  `apps/web/content/eval/topics.json` (`apps/web/cli/frameworks.ts`), on Haiku
+  5.5, printing a row per run (seconds, tool calls, tokens, dollars, findings)
+  and keeping each run's report in `apps/web/.data/frameworks/`, as
+  `<framework>-<run>.md`. Every row is priced with `costOf`. The Claude Agent
+  SDK's run also prints the SDK's own total, which is higher, as Claude Code
+  writes its cache for an hour; that run's usage comes out of Claude Code's
+  sign-in, as `pnpm explain`'s does. The OpenAI Agents SDK runs on the same
+  model through its AI SDK adapter, and its guardrail refuses a question
   outside the research desk's 20 subjects (`REMIT` in `openai.ts`) before any
   model call; the 7 with another everyday sense, such as order and plan, need
-  a second subject. `--thread` is LangGraph's alone, and without `--only` it runs
-  LangGraph only. On LangGraph.js, a run killed midway continues from its
-  last checkpoint when started again with the same `--topic` and
-  `--thread`, if `DATABASE_URL` is a Postgres address; it prints each new
-  thread's name before its run. A finished thread isn't run again, but its
-  saved report is kept again. Without Postgres, the checkpoints live in memory
-  and end with the run: it warns so, and refuses `--thread`. A run holds its
-  thread with a Postgres advisory lock, in a transaction on a connection of
-  its own, and every checkpoint write checks the lock first. The checkpointer
-  writes on other connections, so a lock lost in the instant between that
-  check and a write still lets that one write land; closing that gap would
-  need a fencing token in the checkpointer's own SQL. A run started again on
-  such a thread may need a new `--thread`
+  a second subject. `--thread` is LangGraph's alone, and without `--only` it
+  runs LangGraph only. On LangGraph.js, a run killed midway continues from its
+  last checkpoint when started again with the same `--topic` and `--thread`,
+  if `DATABASE_URL` is a Postgres address; it prints each new thread's name
+  before its run. A finished thread isn't run again, but its saved report is
+  kept again. Without Postgres, the checkpoints live in memory and end with
+  the run: it warns so, and refuses `--thread`. A run holds its thread with a
+  Postgres advisory lock, in a transaction on a connection of its own, and
+  every checkpoint write checks the lock first. The checkpointer writes on
+  other connections, so a lock lost in the instant between that check and a
+  write still lets that one write land; closing that gap would need a fencing
+  token in the checkpointer's own SQL. A run started again on such a thread
+  may need a new `--thread`
 - `pnpm lint`: ESLint, zero warnings; also enforces the atomic layers and
   the config module, then lints `scripts/`
 - `pnpm format`: format everything with Prettier
