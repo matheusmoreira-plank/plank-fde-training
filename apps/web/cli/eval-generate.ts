@@ -331,9 +331,16 @@ async function extract(): Promise<string> {
     }),
     CONCURRENCY,
   );
+  // The earlier batches' labels stay beside their documents until the review
+  // takes them: a run adds to the manifest, never replaces it.
+  const manifest = join(folder, "expected.json");
+  const earlier = await readFile(manifest, "utf8").then(
+    (text) => JSON.parse(text) as Record<string, unknown>,
+    () => ({}),
+  );
   await writeFile(
-    join(folder, "expected.json"),
-    `${JSON.stringify(Object.fromEntries(records), null, 2)}\n`,
+    manifest,
+    `${JSON.stringify({ ...earlier, ...Object.fromEntries(records) }, null, 2)}\n`,
   );
   return `${records.length} documents in content/eval/candidates/documents/`;
 }
