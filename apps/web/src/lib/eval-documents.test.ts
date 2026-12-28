@@ -149,6 +149,30 @@ describe("scoreDocument and extractionScore", () => {
     expect(extractionScore(document, result)).toBe(0);
   });
 
+  test("still fails on a provider's error after a wrong kind", async () => {
+    let calls = 0;
+    const model = new MockLanguageModelV4({
+      doGenerate: async () => {
+        calls += 1;
+        if (calls === 1) {
+          return reply({
+            data: { kind: "letter" },
+            confidence: [{ field: "kind", score: 0.6 }],
+          });
+        }
+        throw new Error("Overloaded.");
+      },
+    });
+
+    await expect(
+      scoreDocument(
+        document,
+        { kind: "text", text: "From: Dana Ortiz" },
+        model,
+      ),
+    ).rejects.toThrow("Overloaded.");
+  });
+
   test("still fails when the kind was right and the extraction fails", async () => {
     const model = new MockLanguageModelV4({
       doGenerate: [

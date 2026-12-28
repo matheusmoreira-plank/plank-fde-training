@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import type { LanguageModel } from "ai";
+import { type LanguageModel, NoObjectGeneratedError } from "ai";
 import type { Page } from "playwright-core";
 import { z } from "zod";
 import {
@@ -120,9 +120,15 @@ export async function scoreDocument(
     const { data } = await extract(source, schemas[document.kind], model);
     record = data as Record<string, unknown>;
   } catch (error) {
-    // A wrong kind scores 0 whatever its fields, so an extraction that fails
-    // after it leaves every field wrong rather than losing the kind.
-    if (classified === document.kind) throw error;
+    // A wrong kind scores 0 whatever its fields, so a record that never fit
+    // the schema after it leaves every field wrong rather than losing the
+    // kind. Any other failure, such as a provider's, measured nothing.
+    if (
+      classified === document.kind ||
+      !NoObjectGeneratedError.isInstance(error)
+    ) {
+      throw error;
+    }
     record = {};
   }
   return {
