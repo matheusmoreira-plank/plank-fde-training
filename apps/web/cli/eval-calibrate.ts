@@ -88,11 +88,7 @@ async function gather(n: number): Promise<void> {
   // so would a run that replaced scores saved while it ran.
   const before = await labelsText();
   // A model's stand-in scores may be replaced; a person's are refused.
-  if (
-    (await labels())?.some(
-      ({ human, by }) => human !== null && by?.kind !== "model",
-    )
-  ) {
+  if ((await labels())?.some(({ human }) => human !== null)) {
     fail(
       "content/eval/labels.json holds a person's scores. Move it aside before collecting new replies.",
     );
@@ -208,6 +204,24 @@ async function collectInto(
   );
 }
 
+// A reply's score: a person's when there is one, else a model's that stood
+// in for a person, else none.
+function scoreOf(
+  entry: LabelEntry,
+): { score: number; note: string; by: "person" | "model" } | undefined {
+  if (entry.human !== null) {
+    return { score: entry.human, note: entry.note, by: "person" };
+  }
+  if (entry.standIn) {
+    return {
+      score: entry.standIn.score,
+      note: entry.standIn.note,
+      by: "model",
+    };
+  }
+  return undefined;
+}
+
 async function calibrate(): Promise<void> {
   const entries = await labels();
   if (!entries || entries.length === 0) {
@@ -215,18 +229,18 @@ async function calibrate(): Promise<void> {
       "There is no content/eval/labels.json to calibrate on: run pnpm eval:calibrate --collect 20 first.",
     );
   }
-  const unscored = entries.filter(({ human }) => human === null);
+  const unscored = entries.filter((entry) => !scoreOf(entry));
   if (unscored.length > 0) {
     fail(
-      `${unscored.length} of ${entries.length} replies have no person's score yet: ${unscored.map((entry) => entry.case).join(", ")}.`,
+      `${unscored.length} of ${entries.length} replies have no score yet: ${unscored.map((entry) => entry.case).join(", ")}.`,
     );
   }
   const judgeModel = modelFor("judge", { fallback: false });
   console.log(`The judge is ${judgeModel.modelId}.`);
   // A label with no scorer named is taken as a person's, as the file asks.
-  const byModel = (entry: LabelEntry) => entry.by?.kind === "model";
+  const byModel = (entry: LabelEntry) => scoreOf(entry)?.by === "model";
   const stand = [
-    ...new Set(entries.filter(byModel).map(({ by }) => by?.name ?? "")),
+    ...new Set(entries.filter(byModel).map(({ standIn }) => standIn?.by ?? "")),
   ];
   if (stand.length > 0) {
     console.log(
@@ -259,9 +273,10 @@ async function calibrate(): Promise<void> {
   );
   console.log("| --- | --- | --- | --- | --- | --- | --- |");
   for (const { entry, judge, reason } of judged) {
-    const apart = agrees(entry.human ?? 0, judge) ? "" : " **";
+    const scored = scoreOf(entry);
+    const apart = agrees(scored?.score ?? 0, judge) ? "" : " **";
     console.log(
-      `| ${entry.case} | ${entry.kind} | ${byModel(entry) ? "model" : "person"} | ${entry.human?.toFixed(2)} | ${judge.toFixed(2)}${apart} | ${oneLine(entry.note) || "—"} | ${oneLine(reason)} |`,
+      `| ${entry.case} | ${entry.kind} | ${scored?.by} | ${scored?.score.toFixed(2)} | ${judge.toFixed(2)}${apart} | ${oneLine(scored?.note ?? "") || "—"} | ${oneLine(reason)} |`,
     );
   }
   // A person's scores and a model's are never pooled into one rate.
@@ -279,9 +294,14 @@ async function calibrate(): Promise<void> {
   for (const { label, rows } of groups) {
     if (rows.length === 0) continue;
     const { agree, of, offset } = agreement(
-      rows.map(({ entry, judge }) => ({ human: entry.human ?? 0, judge })),
+      rows.map(({ entry, judge }) => ({
+        human: scoreOf(entry)?.score ?? 0,
+        judge,
+      })),
     );
-    const partial = rows.filter(({ entry }) => (entry.human ?? 0) < 1).length;
+    const partial = rows.filter(
+      ({ entry }) => (scoreOf(entry)?.score ?? 0) < 1,
+    ).length;
     console.log(
       `Agreement ${agree} of ${of}, ${label}: the judge came within 0.25 on ${agree} of ${of} replies, and scores ${offset >= 0 ? "+" : ""}${offset.toFixed(2)} from them on average. ${partial} of them got less than full marks, where the judge is tested most.`,
     );

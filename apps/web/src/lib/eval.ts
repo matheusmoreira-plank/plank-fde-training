@@ -372,10 +372,15 @@ export const labelEntry = z.object({
   model: z.string().optional(),
   human: z.number().min(0).max(1).nullable(),
   note: z.string(),
-  // Who scored it: a person, or a model that stood in for one. A model's
-  // scores aren't a person's, so the calibration reports them apart.
-  by: z
-    .object({ kind: z.enum(["person", "model"]), name: z.string() })
+  // A model's scores, when one stood in for a person: kept apart from
+  // human, which only a person fills, so a person's score is never taken
+  // for a model's, nor written over as one.
+  standIn: z
+    .object({
+      by: z.string(),
+      score: z.number().min(0).max(1),
+      note: z.string(),
+    })
     .optional(),
 });
 export type LabelEntry = z.infer<typeof labelEntry>;
