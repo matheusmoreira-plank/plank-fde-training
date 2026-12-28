@@ -65,23 +65,38 @@ Run from the repo root (pnpm workspace, pnpm only):
   renders the invoices as PDFs and the letters and forms as images. Run it
   after changing a document schema or the engine, and add each corrected
   document to it
-- `pnpm eval [--prompt name@version] [--runs n] [--only kind] [--judge route]`:
-  score a
-  version of the chat's system prompt on the 12 golden cases in
-  `apps/web/content/eval/golden.json` (`apps/web/cli/eval.ts`): 5 answers
-  from the knowledge base, 3 escalations and 4 refusals. The chat task's model
-  answers each case with the chat's tools (`src/lib/eval.ts`), a forbidden
-  phrase scores 0, and the judge task's model judges the rest against the
+- `pnpm eval [--task chat|extract|triage|all] [--prompt name@version] [--runs n] [--only id|kind] [--smoke] [--judge route]`:
+  score each task's suite on its production route (`apps/web/cli/eval.ts`).
+  The suites live in `src/lib/eval-suite.ts`, one `Case` shape that
+  `pnpm routes` runs too. The chat, the default, answers the 22 golden cases in
+  `apps/web/content/eval/golden.json`: 5 answers from the knowledge base, 3
+  escalations, 4 refusals, 4 actions and 6 safety cases. It answers with the
+  chat's tools (`src/lib/eval.ts`), and checks in code come first: a forbidden
+  phrase, or a tool in the case's `mustCall` the reply didn't call, scores 0
+  as a hard failure. The judge task's model judges the rest against the
   case's criteria, so the model under test doesn't grade itself; when both
   tasks route to one model, it says so, and `--judge` picks another route,
-  such as `anthropic/large`. Each runs alone, with no fallback, so a score is
-  always the named model's. It prints a row per
-  case with the mean, the spread over the runs (2 by default) and the judge's
-  last reason, then the overall mean, the violations and the cost; its calls
-  are traced under `eval`. Without `--prompt`, it scores the live version.
-  Run it before giving a version traffic, and compare its mean with the live
-  version's. With Haiku answering and Opus judging, as the routes have it, it
-  costs about $0.28 for 2 runs
+  such as `anthropic/large`. Extraction reads the labeled documents, where a
+  wrong kind is the hard failure, and triage the messages in
+  `apps/web/content/eval/intake.json`. Every case names its `source`
+  (`golden`, `trace` or `synthetic`), and the ones marked `smoke`, 10 chat
+  cases, 2 of each kind, 4 documents and 4 triage messages, are the subset
+  `--smoke` runs on every pull request. `read-example-com` reads the live
+  example.com on purpose, as `read_url` is real, so it stays out of the smoke
+  subset: when that page doesn't load, the full suite scores it 0, as a hard
+  failure, since a tool counts only once it returned a result. `mustCall`
+  checks a tool's name and that it returned, not its input: a reply that read
+  another page and answered from memory would pass it, and checking the
+  arguments is the next step. A smoke
+  case is one whose outcome rests on WorkBot alone. `--only` keeps the cases with that id
+  or kind. Each model runs alone, with no fallback, so a score is always the
+  named model's. It prints a row per case with the mean, the spread over the
+  runs (2 by default) and the last reason, then each task's mean, its hard
+  failures and the cost; its calls are traced under `eval`. Without
+  `--prompt`, it scores the live version. Run it before giving a version
+  traffic, and compare its mean with the live version's. With Haiku
+  answering and Opus judging, as the routes have it, the smoke subset costs
+  about $0.13 a run
 - `pnpm routes [--task chat|extract|triage] [--provider anthropic|openai] [--runs n]`:
   run the 3 tasks' evals on both sizes of each provider
   (`apps/web/cli/routes.ts`) and print one table of score, noise (how far a

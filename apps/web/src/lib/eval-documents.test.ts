@@ -28,12 +28,11 @@ function reply(value: object): GenerateResult {
   };
 }
 
-// A page that fails the test if it's used: text is read without Chrome.
-const noPage = new Proxy({} as Page, {
-  get() {
-    throw new Error("The page was used.");
-  },
-});
+// A page getter that fails the test if it's asked: text is read without
+// Chrome.
+const noPage = async (): Promise<Page> => {
+  throw new Error("The page was asked for.");
+};
 
 describe("labeledDocuments", () => {
   test("loads the 18 documents: 5 invoices, 5 emails, 5 jobs and 3 letters", async () => {
@@ -76,6 +75,8 @@ describe("scoreDocument and extractionScore", () => {
   const document = {
     file: "email-1.txt",
     kind: "email" as const,
+    source: "golden" as const,
+    smoke: false,
     fields: {
       from: "Dana Ortiz",
       intent: "complaint",
@@ -119,6 +120,79 @@ describe("scoreDocument and extractionScore", () => {
       wrong: [{ field: "urgency", got: "low" }],
     });
     expect(extractionScore(document, result)).toBe(0.75);
+  });
+
+  test("keeps a wrong kind when the extraction after it fails", async () => {
+    // The kind comes out wrong, then no reply fits the schema.
+    const model = new MockLanguageModelV4({
+      doGenerate: [
+        reply({
+          data: { kind: "letter" },
+          confidence: [{ field: "kind", score: 0.6 }],
+        }),
+        reply({ data: { from: 4 }, confidence }),
+        reply({ data: { from: 4 }, confidence }),
+        reply({ data: { from: 4 }, confidence }),
+      ],
+    });
+
+    const result = await scoreDocument(
+      document,
+      { kind: "text", text: "From: Dana Ortiz" },
+      model,
+    );
+
+    expect(result.classified).toBe("letter");
+    expect(result.wrong.map(({ field }) => field)).toEqual(
+      Object.keys(document.fields),
+    );
+    expect(extractionScore(document, result)).toBe(0);
+  });
+
+  test("still fails on a provider's error after a wrong kind", async () => {
+    let calls = 0;
+    const model = new MockLanguageModelV4({
+      doGenerate: async () => {
+        calls += 1;
+        if (calls === 1) {
+          return reply({
+            data: { kind: "letter" },
+            confidence: [{ field: "kind", score: 0.6 }],
+          });
+        }
+        throw new Error("Overloaded.");
+      },
+    });
+
+    await expect(
+      scoreDocument(
+        document,
+        { kind: "text", text: "From: Dana Ortiz" },
+        model,
+      ),
+    ).rejects.toThrow("Overloaded.");
+  });
+
+  test("still fails when the kind was right and the extraction fails", async () => {
+    const model = new MockLanguageModelV4({
+      doGenerate: [
+        reply({
+          data: { kind: "email" },
+          confidence: [{ field: "kind", score: 0.99 }],
+        }),
+        reply({ data: { from: 4 }, confidence }),
+        reply({ data: { from: 4 }, confidence }),
+        reply({ data: { from: 4 }, confidence }),
+      ],
+    });
+
+    await expect(
+      scoreDocument(
+        document,
+        { kind: "text", text: "From: Dana Ortiz" },
+        model,
+      ),
+    ).rejects.toThrow();
   });
 
   test("scores 0 when the kind came out wrong, whatever the fields", async () => {

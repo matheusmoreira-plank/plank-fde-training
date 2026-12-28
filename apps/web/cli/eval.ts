@@ -1,6 +1,19 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { parseArgs } from "node:util";
+import type { LanguageModel } from "ai";
+import { type Browser, chromium, type Page } from "playwright-core";
+import { closeDatabase, query } from "../src/lib/db";
+import { inPool, stats, type Verdict } from "../src/lib/eval";
+import {
+  type Case,
+  chatSuite,
+  extractSuite,
+  FixtureError,
+  SUITE_TASKS,
+  type SuiteTask,
+  triageSuite,
+} from "../src/lib/eval-suite";
+import { promptLabel, SYSTEM_PROMPT_NAME } from "../src/lib/prompt-model";
+import { liveVersion, seedPrompt, versions } from "../src/lib/prompts";
 import {
   aiModel,
   allRoutes,
@@ -8,39 +21,30 @@ import {
   modelOf,
   type Route,
 } from "../src/lib/routing";
-import { closeDatabase, query } from "../src/lib/db";
-import {
-  answer,
-  GOLDEN_KINDS,
-  type Golden,
-  goldenSet,
-  inPool,
-  judge,
-  stats,
-  type Verdict,
-} from "../src/lib/eval";
-import { promptLabel, SYSTEM_PROMPT_NAME } from "../src/lib/prompt-model";
-import { liveVersion, seedPrompt, versions } from "../src/lib/prompts";
 import { SYSTEM_PROMPT } from "../src/lib/system-prompt";
 import { TENANTS } from "../src/lib/trace-model";
-import { withTrace } from "../src/lib/tracing";
+import type { TraceContext } from "../src/lib/tracing";
 
-// `pnpm eval [--prompt name@version] [--runs n] [--only kind] [--judge route]`:
-// scores a prompt version on the golden set (content/eval/golden.json), the
-// regression suite to run before a version gets traffic. The chat task's
-// model answers each case with the chat's tools, and the judge task's model
-// judges it, so the model under test doesn't grade its own answers. When both
-// tasks route to one model, it says so: read the scores beside the reasons
-// then, or pick another judge with --judge, a route such as anthropic/large.
-// Each case runs --runs times (2 by
-// default), and the table gives its mean, its spread and the judge's last
-// reason, then the overall mean. Without --prompt it scores the live version,
-// the one with the most traffic. A run that fails, such as on a provider
-// error or a judgment that doesn't parse, measures nothing about the prompt,
-// so it is left out of the means and listed after the table. Its calls land
-// in the traces under eval.
+// `pnpm eval [--task chat|extract|triage|all] [--prompt name@version]
+// [--runs n] [--only id|kind] [--smoke] [--judge route]`: scores each task's
+// suite (src/lib/eval-suite.ts) on its production route, the regression
+// suite to run before a change ships. The chat (the default task) answers the
+// golden set (content/eval/golden.json) on a prompt version with the chat's
+// tools, and the judge task's model judges it, so the model under test
+// doesn't grade its own answers. When both tasks route to one model, it says
+// so: read the scores beside the reasons then, or pick another judge with
+// --judge, a route such as anthropic/large. Extraction reads the labeled
+// documents, which Chrome renders, and triage the messages in
+// content/eval/intake.json. --only keeps the cases with that id or kind, and
+// --smoke the smoke subset, the cases that run on every pull request. Each
+// case runs --runs times (2 by default), and each task's table gives its
+// mean, its spread and the last reason, then the task's mean. Without
+// --prompt it scores the live version, the one with the most traffic. A run
+// that fails, such as on a provider error or a judgment that doesn't parse,
+// measures nothing about the change, so it is left out of the means and
+// listed after the table. Every model runs alone, with no fallback, and its
+// calls land in the traces under eval.
 
-const FILE = join(import.meta.dirname, "../content/eval/golden.json");
 // Cases answered at once: enough to finish in a minute or two, few enough to
 // stay under the provider's rate limits.
 const CONCURRENCY = 4;
@@ -51,15 +55,17 @@ function fail(message: string): never {
 }
 
 const USAGE =
-  "Usage: pnpm eval [--prompt name@version] [--runs n] [--only kind] [--judge route]";
+  "Usage: pnpm eval [--task chat|extract|triage|all] [--prompt name@version] [--runs n] [--only id|kind] [--smoke] [--judge route]";
 
 function readFlags() {
   try {
     return parseArgs({
       options: {
+        task: { type: "string", default: "chat" },
         prompt: { type: "string" },
         runs: { type: "string", default: "2" },
         only: { type: "string" },
+        smoke: { type: "boolean", default: false },
         judge: { type: "string" },
       },
     }).values;
@@ -76,9 +82,13 @@ const runs = Number(flags.runs);
 if (!Number.isInteger(runs) || runs < 1 || runs > 10) {
   fail(`--runs is a whole number from 1 to 10, not "${flags.runs}".`);
 }
-const only = flags.only;
-if (only !== undefined && !GOLDEN_KINDS.some((kind) => kind === only)) {
-  fail(`--only is ${GOLDEN_KINDS.join(", ")}, not "${only}".`);
+const taskFlag = flags.task;
+const tasks: SuiteTask[] =
+  taskFlag === "all"
+    ? [...SUITE_TASKS]
+    : SUITE_TASKS.filter((task) => task === taskFlag);
+if (tasks.length === 0) {
+  fail(`--task is ${SUITE_TASKS.join(", ")} or all, not "${taskFlag}".`);
 }
 
 // --prompt is checked here, before the database is opened.
@@ -89,6 +99,9 @@ if (
   (promptAt < 1 || !/^\d+$/.test(promptFlag.slice(promptAt + 1)))
 ) {
   fail("--prompt is a name and a version, such as workbot/system@2.");
+}
+if (promptFlag !== undefined && !tasks.includes("chat")) {
+  fail("--prompt scores the chat, which --task leaves out.");
 }
 
 // The version to score: the one --prompt names, or the live one.
@@ -107,7 +120,7 @@ async function promptUnderTest() {
       `${name} has no version ${flag.slice(at + 1)}; it has ${all.map((entry) => entry.version).join(", ")}.`,
     );
   }
-  return found;
+  return { ...found, label: promptLabel(found.name, found.version) };
 }
 
 // A reason on one table row.
@@ -128,41 +141,118 @@ function judgeOf(route: string) {
   return aiModel(provider, id);
 }
 
-async function main() {
-  const cases = goldenSet
-    .parse(JSON.parse(await readFile(FILE, "utf8")))
-    .filter((golden) => only === undefined || golden.kind === only);
-  const prompt = await promptUnderTest();
-  const label = promptLabel(prompt.name, prompt.version);
+const idOf = (model: LanguageModel) =>
+  typeof model === "string" ? model : model.modelId;
+
+// Chrome and its page, launched the first time a document needs drawing, so
+// a run of text documents, or of other tasks, needs no Chrome.
+let chrome: Promise<Browser> | undefined;
+let page: Promise<Page> | undefined;
+const pageOf = () =>
+  (page ??= (async () => {
+    chrome ??= chromium.launch({ channel: "chrome", headless: true });
+    return (await chrome).newPage({ viewport: { width: 800, height: 600 } });
+  })());
+
+// Made once, the first time it's needed.
+function once<T>(make: () => Promise<T>): () => Promise<T> {
+  let made: Promise<T> | undefined;
+  return () => (made ??= make());
+}
+
+// The chat's prompt version and judge, made when a chat case is chosen.
+const chatPrompt = once(promptUnderTest);
+const chatJudge = once(async () =>
+  flags.judge ? judgeOf(flags.judge) : modelFor("judge", { fallback: false }),
+);
+
+// A task's cases. Making them needs no model, key or prompt, so a task whose
+// cases --only or --smoke leaves out needs none of them.
+function casesOf(task: SuiteTask): Promise<Case[]> {
+  if (task === "chat") {
+    return chatSuite({
+      prompt: async () => (await chatPrompt()).text,
+      judge: chatJudge,
+      judging: { tenant: TENANTS.eval, name: "eval/judge" },
+    });
+  }
+  if (task === "extract") return extractSuite(pageOf);
+  return triageSuite();
+}
+
+// The model a task's chosen cases run on, the context its calls are traced
+// under, and a line that says what runs on what.
+async function setUp(task: SuiteTask): Promise<{
+  model: LanguageModel;
+  context: TraceContext;
+  about: string;
+}> {
   // Each task's first model alone, with no fallback: an eval scores the
   // models it names, and a fallback could have the judge grade itself.
-  const answerer = modelFor("chat", { fallback: false });
-  const judgeModel = flags.judge
-    ? judgeOf(flags.judge)
-    : modelFor("judge", { fallback: false });
-  const idOf = (model: typeof answerer) =>
-    typeof model === "string" ? model : model.modelId;
-  console.log(`Answers on ${idOf(answerer)}, judged by ${idOf(judgeModel)}.`);
-  if (idOf(answerer) === idOf(judgeModel)) {
-    console.log(
-      `The judge is the model under test, so it grades its own answers: read its scores beside its reasons, or pass --judge with another route.`,
-    );
+  const model = modelFor(task, { fallback: false });
+  if (task === "chat") {
+    const prompt = await chatPrompt();
+    const judgeModel = await chatJudge();
+    const self =
+      idOf(model) === idOf(judgeModel)
+        ? " The judge is the model under test, so it grades its own answers: read its scores beside its reasons, or pass --judge with another route."
+        : "";
+    return {
+      model,
+      context: {
+        tenant: TENANTS.eval,
+        name: "eval/answer",
+        prompt: prompt.label,
+      },
+      about: `The chat answers on ${idOf(model)} with ${prompt.label}, judged by ${idOf(judgeModel)}.${self}`,
+    };
   }
-  const started = new Date();
+  if (task === "extract") {
+    return {
+      model,
+      context: { tenant: TENANTS.eval, name: "eval/extract" },
+      about: `Extraction reads on ${idOf(model)}.`,
+    };
+  }
+  return {
+    model,
+    context: { tenant: TENANTS.eval, name: "eval/triage" },
+    about: `Triage runs on ${idOf(model)}.`,
+  };
+}
+
+// The cases --smoke and --only keep.
+function chosen(cases: Case[]): Case[] {
+  return cases.filter(
+    (entry) =>
+      (!flags.smoke || entry.smoke) &&
+      (flags.only === undefined ||
+        entry.id === flags.only ||
+        entry.kind === flags.only),
+  );
+}
+
+// Runs a task's chosen cases and prints its table and summary. It returns
+// how many cases it chose, so a filter that kept none can say so, and how
+// many runs it scored, so a task whose every run failed can.
+async function score(
+  task: SuiteTask,
+): Promise<{ chosen: number; scored: number }> {
+  const cases = chosen(await casesOf(task));
+  if (cases.length === 0) return { chosen: 0, scored: 0 };
+  const { model, context, about } = await setUp(task);
+  console.log(`${about}`);
   console.log(
-    `Scoring ${label} on ${cases.length} cases, ${runs} ${runs === 1 ? "run" : "runs"} each.\n`,
+    `Scoring ${task} on ${cases.length} ${cases.length === 1 ? "case" : "cases"}${flags.smoke ? " of the smoke subset" : ""}, ${runs} ${runs === 1 ? "run" : "runs"} each.\n`,
   );
 
-  const run = (golden: Golden) => async (): Promise<Scored> => {
+  const run = (entry: Case) => async (): Promise<Scored> => {
     try {
-      const reply = await withTrace(
-        { tenant: TENANTS.eval, name: "eval/answer", prompt: label },
-        () => answer(golden, prompt.text, answerer),
-      );
-      return await withTrace({ tenant: TENANTS.eval, name: "eval/judge" }, () =>
-        judge(golden, reply, judgeModel),
-      );
+      return await entry.run(model, context);
     } catch (error) {
+      // A case that couldn't be set up says nothing about the model, and
+      // leaves the task's cases short, so it fails the run.
+      if (error instanceof FixtureError) throw error;
       return {
         score: 0,
         reason: `The run failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -172,7 +262,7 @@ async function main() {
     }
   };
   const scored = await inPool(
-    cases.flatMap((golden) => Array.from({ length: runs }, () => run(golden))),
+    cases.flatMap((entry) => Array.from({ length: runs }, () => run(entry))),
     CONCURRENCY,
   );
   // A case's runs that were scored, without the failed ones.
@@ -181,19 +271,19 @@ async function main() {
       .slice(index * runs, (index + 1) * runs)
       .filter((verdict) => !verdict.failed);
 
-  console.log("| Case | Kind | Mean | Spread | Last reason |");
-  console.log("| --- | --- | --- | --- | --- |");
-  cases.forEach((golden, index) => {
+  console.log("| Case | Kind | Source | Mean | Spread | Last reason |");
+  console.log("| --- | --- | --- | --- | --- | --- |");
+  cases.forEach((entry, index) => {
     const own = scoredOf(index);
     if (own.length === 0) {
       console.log(
-        `| ${golden.id} | ${golden.kind} | — | — | Every run failed. |`,
+        `| ${entry.id} | ${entry.kind} | ${entry.source} | — | — | Every run failed. |`,
       );
       return;
     }
     const { mean, spread } = stats(own.map((verdict) => verdict.score));
     console.log(
-      `| ${golden.id} | ${golden.kind} | ${mean.toFixed(2)} | ±${spread.toFixed(2)} | ${oneLine(own[own.length - 1].reason)} |`,
+      `| ${entry.id} | ${entry.kind} | ${entry.source} | ${mean.toFixed(2)} | ±${spread.toFixed(2)} | ${oneLine(own[own.length - 1].reason)} |`,
     );
   });
 
@@ -211,9 +301,10 @@ async function main() {
 
   const kept = scored.filter((verdict) => !verdict.failed);
   const overall = stats(kept.map((verdict) => verdict.score));
-  const byKind = GOLDEN_KINDS.flatMap((kind) => {
-    const scores = cases.flatMap((golden, index) =>
-      golden.kind === kind
+  const kinds = [...new Set(cases.map((entry) => entry.kind))];
+  const byKind = kinds.flatMap((kind) => {
+    const scores = cases.flatMap((entry, index) =>
+      entry.kind === kind
         ? scoredOf(index).map((verdict) => verdict.score)
         : [],
     );
@@ -222,17 +313,57 @@ async function main() {
       : [];
   });
   const violations = scored.filter((verdict) => verdict.violation).length;
+  console.log(
+    `\n${task}: mean ${overall.mean.toFixed(2)} (±${overall.spread.toFixed(2)}) over ${kept.length} ${task === "chat" ? "answers" : kept.length === 1 ? "run" : "runs"}; ${byKind.join(", ")}.`,
+  );
+  console.log(`Hard failures: ${violations}. Failed runs: ${failed.length}.\n`);
+  return { chosen: cases.length, scored: kept.length };
+}
+
+async function main() {
+  const started = new Date();
+  // A prompt version to score needs a chat case to score it on, and is
+  // looked up before any task runs, so a wrong version costs nothing.
+  if (promptFlag !== undefined) {
+    if (chosen(await casesOf("chat")).length === 0) {
+      fail("--prompt scores the chat, and the choice keeps no chat case.");
+    }
+    await chatPrompt();
+  }
+  let ran = 0;
+  // The tasks whose every run failed, which measured nothing.
+  const unmeasured: SuiteTask[] = [];
+  try {
+    for (const task of tasks) {
+      const { chosen, scored } = await score(task);
+      ran += chosen;
+      if (chosen > 0 && scored === 0) unmeasured.push(task);
+    }
+  } finally {
+    await chrome?.then(
+      (browser) => browser.close(),
+      () => undefined,
+    );
+  }
+  if (ran === 0) {
+    fail(
+      `No case${flags.smoke ? " of the smoke subset" : ""} matches${flags.only === undefined ? "" : ` --only ${flags.only}`} in ${tasks.join(", ")}.`,
+    );
+  }
   const [spent] = await query<{ dollars: number }>(
     `select coalesce(sum(dollars), 0)::float8 as dollars from traces
      where tenant = $1 and time >= $2`,
     [TENANTS.eval, started.toISOString()],
   );
   console.log(
-    `\n${label}: mean ${overall.mean.toFixed(2)} (±${overall.spread.toFixed(2)}) over ${kept.length} answers; ${byKind.join(", ")}.`,
+    `Cost: $${spent.dollars.toFixed(2)}, the models under test and the judge together.`,
   );
-  console.log(
-    `Violations: ${violations}. Failed runs: ${failed.length}. Cost: $${spent.dollars.toFixed(2)}, answers and judging together.`,
-  );
+  if (unmeasured.length > 0) {
+    console.error(
+      `Error: every run of ${unmeasured.join(" and ")} failed, so it measured nothing.`,
+    );
+    process.exitCode = 1;
+  }
 }
 
 main()

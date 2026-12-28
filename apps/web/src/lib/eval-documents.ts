@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import type { LanguageModel } from "ai";
+import { type LanguageModel, NoObjectGeneratedError } from "ai";
 import type { Page } from "playwright-core";
 import { z } from "zod";
 import {
@@ -9,6 +9,7 @@ import {
   schemas,
 } from "@/lib/document-model";
 import { classify } from "@/lib/documents";
+import { CASE_SOURCES, type CaseSource } from "@/lib/eval";
 import { extract, fromPath, type Source } from "@/lib/extract";
 import { same } from "@/lib/same";
 
@@ -29,6 +30,9 @@ const expectedFile = z.record(
   z.string(),
   z.object({
     kind: z.enum(DOCUMENT_KINDS),
+    source: z.enum(CASE_SOURCES),
+    // In the smoke subset, which runs on every pull request.
+    smoke: z.boolean().default(false),
     fields: z.record(z.string(), z.unknown()),
   }),
 );
@@ -36,6 +40,8 @@ const expectedFile = z.record(
 export type LabeledDocument = {
   file: string;
   kind: DocumentKind;
+  source: CaseSource;
+  smoke: boolean;
   fields: Record<string, unknown>;
 };
 
@@ -54,16 +60,18 @@ export type Rendered = {
 };
 
 // The sources are HTML and text, so the repository holds no binary files,
-// and Chrome renders them at run time, on the page given: an invoice as a
-// PDF and a letter or form as an image. Job postings and emails are read as
-// text, so every kind of input is measured.
+// and Chrome renders them at run time, on the page the getter gives: an
+// invoice as a PDF and a letter or form as an image. Job postings and emails
+// are read as text, without asking for the page, so every kind of input is
+// measured and a run of text alone needs no Chrome.
 export async function render(
   document: LabeledDocument,
-  page: Page,
+  pageOf: () => Promise<Page>,
   folder = DOCUMENTS,
 ): Promise<Rendered> {
   const file = path.join(folder, document.file);
   if (document.kind === "invoice") {
+    const page = await pageOf();
     await page.setContent(await readFile(file, "utf8"));
     return {
       source: {
@@ -75,6 +83,7 @@ export async function render(
     };
   }
   if (document.kind === "letter") {
+    const page = await pageOf();
     await page.setContent(await readFile(file, "utf8"));
     return {
       source: {
@@ -106,8 +115,22 @@ export async function scoreDocument(
   model: LanguageModel,
 ): Promise<DocumentResult> {
   const classified = await classify(source, model);
-  const { data } = await extract(source, schemas[document.kind], model);
-  const record = data as Record<string, unknown>;
+  let record: Record<string, unknown>;
+  try {
+    const { data } = await extract(source, schemas[document.kind], model);
+    record = data as Record<string, unknown>;
+  } catch (error) {
+    // A wrong kind scores 0 whatever its fields, so a record that never fit
+    // the schema after it leaves every field wrong rather than losing the
+    // kind. Any other failure, such as a provider's, measured nothing.
+    if (
+      classified === document.kind ||
+      !NoObjectGeneratedError.isInstance(error)
+    ) {
+      throw error;
+    }
+    record = {};
+  }
   return {
     classified,
     scored: Object.keys(document.fields).length,

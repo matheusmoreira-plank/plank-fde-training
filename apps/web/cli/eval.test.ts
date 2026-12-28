@@ -35,4 +35,76 @@ describe("pnpm eval's arguments", () => {
       expect(result.stderr).toMatch(/^Error: --prompt is a name and a version/);
     },
   );
+
+  it("refuses a task that isn't one", () => {
+    const result = evalWith("--task", "summarize");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(
+      /^Error: --task is chat, extract, triage or all, not "summarize"/,
+    );
+  });
+
+  it("refuses --prompt when --task leaves out the chat", () => {
+    const result = evalWith("--task", "triage", "--prompt", "workbot/system@1");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(/^Error: --prompt scores the chat/);
+  });
+
+  it("refuses --prompt when the choice keeps no chat case", () => {
+    const result = evalWith(
+      "--task",
+      "all",
+      "--only",
+      "invoice",
+      "--prompt",
+      "workbot/system@1",
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(
+      /^Error: --prompt scores the chat, and the choice keeps no chat case\./,
+    );
+  });
+
+  it("chooses the cases before it makes a model, so an empty choice needs no key", () => {
+    // The test's model keys are empty: making any model would fail first.
+    const result = evalWith("--task", "all", "--only", "no-such-case");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(
+      /^Error: No case matches --only no-such-case in chat, extract, triage\./,
+    );
+  });
+
+  it("exits 1 when every run of a task failed, as it measured nothing", () => {
+    // A rehearsed outage fails each call before the network, so the key is
+    // never sent.
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--import",
+        "tsx",
+        "cli/eval.ts",
+        "--task",
+        "triage",
+        "--only",
+        "it-low",
+        "--runs",
+        "1",
+      ],
+      {
+        cwd: import.meta.dirname + "/..",
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          ANTHROPIC_API_KEY: "never-sent",
+          OUTAGE: "anthropic",
+        },
+        timeout: 60_000,
+      },
+    );
+    expect(result.stdout).toContain("Failed runs: 1.");
+    expect(result.stderr).toContain(
+      "Error: every run of triage failed, so it measured nothing.",
+    );
+    expect(result.status).toBe(1);
+  }, 60_000);
 });

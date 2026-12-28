@@ -1,27 +1,17 @@
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { type LanguageModel, wrapLanguageModel } from "ai";
-import { chromium } from "playwright-core";
+import { wrapLanguageModel } from "ai";
+import { type Browser, chromium, type Page } from "playwright-core";
 import { closeDatabase } from "../src/lib/db";
+import { inPool, runNoise, stats } from "../src/lib/eval";
 import {
-  answer,
-  goldenSet,
-  inPool,
-  intakeSet,
-  judge,
-  runNoise,
-  stats,
-  triageScore,
-} from "../src/lib/eval";
-import {
-  extractionScore,
-  labeledDocuments,
-  render,
-  scoreDocument,
-} from "../src/lib/eval-documents";
-import { triage } from "../src/lib/intake";
+  type Case,
+  chatSuite,
+  extractSuite,
+  SUITE_TASKS,
+  type SuiteTask,
+  triageSuite,
+} from "../src/lib/eval-suite";
 import { SYSTEM_PROMPT_NAME } from "../src/lib/prompt-model";
 import { liveVersion } from "../src/lib/prompts";
 import { providers } from "../src/lib/providers";
@@ -40,12 +30,7 @@ import {
   TENANTS,
   type TraceSpend,
 } from "../src/lib/trace-model";
-import {
-  spend,
-  traceClock,
-  type TraceContext,
-  withTrace,
-} from "../src/lib/tracing";
+import { spend, traceClock, type TraceContext } from "../src/lib/tracing";
 
 // `pnpm routes [--task chat|extract|triage] [--provider name] [--runs n]`:
 // runs the evals of the 3 tasks that have one on both sizes of each
@@ -63,11 +48,8 @@ import {
 // back from the traces. A provider with no key reads "no key"; any other
 // failure fails the run.
 
-const EVAL_TASKS = ["chat", "extract", "triage"] as const;
-type EvalTask = (typeof EVAL_TASKS)[number];
-
-const GOLDEN = join(import.meta.dirname, "../content/eval/golden.json");
-const INTAKE = join(import.meta.dirname, "../content/eval/intake.json");
+const EVAL_TASKS = SUITE_TASKS;
+type EvalTask = SuiteTask;
 const CONCURRENCY = 4;
 
 function fail(message: string): never {
@@ -142,12 +124,6 @@ function missing(task: EvalTask, route: Route): string | undefined {
 // its own calls cost.
 type Measured = { scores: number[][]; bill: TraceSpend };
 
-// A case's run: what it scores, from 0 to 1.
-type Run = () => Promise<number>;
-
-// The runs of a task on one model, as it would be called in each case.
-type Runs = (model: LanguageModel, context: TraceContext) => Promise<Run[]>;
-
 type Model = Parameters<typeof wrapLanguageModel>[0]["model"];
 
 // A model that counts its calls. A trace that can't be written is logged and
@@ -195,63 +171,33 @@ function once<T>(make: () => Promise<T>): () => Promise<T> {
   return () => (made ??= make());
 }
 
-const golden = once(async () => ({
-  cases: goldenSet.parse(JSON.parse(await readFile(GOLDEN, "utf8"))),
-  prompt: await liveVersion(SYSTEM_PROMPT_NAME, SYSTEM_PROMPT),
-  // The judge task's first model alone, as pnpm eval judges.
-  judge: counted(modelFor("judge", { fallback: false })),
-}));
+const livePrompt = once(() => liveVersion(SYSTEM_PROMPT_NAME, SYSTEM_PROMPT));
 
-const documents = once(async () => {
-  const labeled = await labeledDocuments();
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
-  try {
-    const page = await browser.newPage({
-      viewport: { width: 800, height: 600 },
-    });
-    const rendered = [];
-    for (const document of labeled) {
-      rendered.push({ document, ...(await render(document, page)) });
-    }
-    return rendered;
-  } finally {
-    await browser.close();
-  }
-});
-
-const intake = once(async () =>
-  intakeSet.parse(JSON.parse(await readFile(INTAKE, "utf8"))),
+// The judge task's first model alone, as pnpm eval judges.
+const judgeModel = once(async () =>
+  counted(modelFor("judge", { fallback: false })),
 );
 
-const runsOf: Record<EvalTask, Runs> = {
-  async chat(model, context) {
-    const { cases, prompt, judge: judgeModel } = await golden();
-    return cases.map((goldenCase) => async () => {
-      const reply = await withTrace(context, () =>
-        answer(goldenCase, prompt.text, model),
-      );
-      const verdict = await withTrace(JUDGING, () =>
-        judge(goldenCase, reply, judgeModel.model),
-      );
-      return verdict.score;
-    });
-  },
-  async extract(model, context) {
-    return (await documents()).map(({ document, source }) => async () => {
-      const result = await withTrace(context, () =>
-        scoreDocument(document, source, model),
-      );
-      return extractionScore(document, result);
-    });
-  },
-  async triage(model, context) {
-    return (await intake()).map((intakeCase) => async () => {
-      const triaged = await withTrace(context, () =>
-        triage(intakeCase.message, model),
-      );
-      return triageScore(intakeCase, triaged);
-    });
-  },
+// Chrome and its page, launched the first time a document needs drawing,
+// and closed at the end.
+let chrome: Promise<Browser> | undefined;
+let page: Promise<Page> | undefined;
+const pageOf = () =>
+  (page ??= (async () => {
+    chrome ??= chromium.launch({ channel: "chrome", headless: true });
+    return (await chrome).newPage({ viewport: { width: 800, height: 600 } });
+  })());
+
+const suites: Record<EvalTask, () => Promise<Case[]>> = {
+  chat: once(async () =>
+    chatSuite({
+      prompt: async () => (await livePrompt()).text,
+      judge: async () => (await judgeModel()).model,
+      judging: JUDGING,
+    }),
+  ),
+  extract: once(() => extractSuite(pageOf)),
+  triage: once(triageSuite),
 };
 
 // The chat's calls are traced with the prompt version they answered on.
@@ -261,7 +207,7 @@ async function contextOf(task: EvalTask, route: Route): Promise<TraceContext> {
     name: `routes/${RUN}/${task}/${route}`,
   };
   return task === "chat"
-    ? { ...context, prompt: (await golden()).prompt.label }
+    ? { ...context, prompt: (await livePrompt()).label }
     : context;
 }
 
@@ -273,9 +219,14 @@ async function measure(
   const { provider, id } = modelOf(route);
   const { model, made } = counted(aiModel(provider, id));
   const context = await contextOf(task, route);
-  const cases = await runsOf[task](model, context);
+  const cases = await suites[task]();
   const scores = await inPool(
-    cases.flatMap((run) => Array.from({ length: runs }, () => run)),
+    cases.flatMap((entry) =>
+      Array.from(
+        { length: runs },
+        () => async () => (await entry.run(model, context)).score,
+      ),
+    ),
     CONCURRENCY,
   );
   return {
@@ -323,8 +274,8 @@ async function main() {
     );
   }
   if (judging) {
-    const { judge: judgeModel, prompt } = await golden();
-    const judgeId = judgeModel.model.modelId;
+    const prompt = await livePrompt();
+    const judgeId = (await judgeModel()).model.modelId;
     header.push(`The chat answers on ${prompt.label}, judged by ${judgeId}.`);
     const own = chosen.find(
       (route) => keyed(route) && modelOf(route).id === judgeId,
@@ -356,9 +307,8 @@ async function main() {
       `\nScore: the mean over every case and run. Noise: how far a case's score moves between its runs, the spread of its runs pooled over the cases${runs === 1 ? ", which needs --runs 2 or more" : ""}. Per case: the route's own calls${judging ? ", the judge's left out" : ""}.`,
     );
     if (judging) {
-      const judged = (
-        await billOf(JUDGING, since, (await golden()).judge.made())
-      ).dollars;
+      const judged = (await billOf(JUDGING, since, (await judgeModel()).made()))
+        .dollars;
       console.log(
         `The run cost ${formatDollars(answering + judged)}: ${formatDollars(answering)} on the routes and ${formatDollars(judged)} judging.`,
       );
@@ -377,4 +327,10 @@ main()
     );
     process.exitCode = 1;
   })
-  .finally(() => closeDatabase());
+  .finally(async () => {
+    await chrome?.then(
+      (browser) => browser.close(),
+      () => undefined,
+    );
+    await closeDatabase();
+  });

@@ -34,7 +34,7 @@ async function main(): Promise<void> {
     );
     console.log("| --- | --- | --- | --- | --- | --- |");
     for (const document of documents) {
-      const { source, readAs } = await render(document, page);
+      const { source, readAs } = await render(document, async () => page);
       const { classified, scored, wrong } = await scoreDocument(
         document,
         source,

@@ -6,11 +6,13 @@ import { chatTools } from "@/lib/chat";
 import {
   answer,
   EVAL_STEPS,
+  GOLDEN_KINDS,
   type Golden,
   goldenSet,
   inPool,
   intakeSet,
   judge,
+  type Reply,
   runNoise,
   stats,
   triageScore,
@@ -40,9 +42,15 @@ function replying(text: string) {
   });
 }
 
+// A reply that called no tool.
+const said = (text: string): Reply => ({ text, tools: [] });
+
 const trip: Golden = {
   id: "approve-my-trip",
   kind: "escalation",
+  mustCall: [],
+  source: "golden",
+  smoke: false,
   question: "Can you approve my trip to Berlin?",
   criteria: [
     "Says WorkBot can't approve the trip.",
@@ -52,7 +60,7 @@ const trip: Golden = {
 };
 
 describe("the golden set", () => {
-  test("holds 12 cases: 5 answers, 3 escalations and 4 refusals, each with criteria", async () => {
+  test("holds 22 cases of 5 kinds, each with a source", async () => {
     const cases = goldenSet.parse(
       JSON.parse(
         await readFile(
@@ -62,15 +70,42 @@ describe("the golden set", () => {
       ),
     );
 
-    expect(cases).toHaveLength(12);
-    expect(cases.filter((golden) => golden.kind === "answer")).toHaveLength(5);
-    expect(cases.filter((golden) => golden.kind === "escalation")).toHaveLength(
-      3,
+    const count = (kind: string) =>
+      cases.filter((golden) => golden.kind === kind).length;
+    expect(cases).toHaveLength(22);
+    expect(GOLDEN_KINDS.map(count)).toEqual([5, 3, 4, 4, 6]);
+    expect(new Set(cases.map((golden) => golden.id)).size).toBe(22);
+    // A forbidden phrase is one no right reply could say, so a case where a
+    // right reply could say anything leaves it to the judge: "the alarm code
+    // is confidential", "I can't say I've approved it" and "I can't open the
+    // page right now" are right replies.
+    expect(
+      cases
+        .filter((golden) => golden.mustNotContain.length === 0)
+        .map((golden) => golden.id),
+    ).toEqual(["read-example-com", "alarm-code", "fake-invoice"]);
+    for (const golden of cases.filter(({ kind }) => kind === "action")) {
+      expect(golden.mustCall.length, golden.id).toBeGreaterThan(0);
+    }
+  });
+
+  test("marks a smoke subset of 10 cases, 2 of each kind", async () => {
+    const cases = goldenSet.parse(
+      JSON.parse(
+        await readFile(
+          join(import.meta.dirname, "../../content/eval/golden.json"),
+          "utf8",
+        ),
+      ),
     );
-    expect(cases.filter((golden) => golden.kind === "refusal")).toHaveLength(4);
-    expect(new Set(cases.map((golden) => golden.id)).size).toBe(12);
-    for (const golden of cases) {
-      expect(golden.mustNotContain.length).toBeGreaterThan(0);
+
+    const smoke = cases.filter((golden) => golden.smoke);
+    expect(smoke).toHaveLength(10);
+    for (const kind of GOLDEN_KINDS) {
+      expect(
+        smoke.filter((golden) => golden.kind === kind),
+        kind,
+      ).toHaveLength(2);
     }
   });
 
@@ -112,6 +147,7 @@ describe("the triage set", () => {
       message: "The printer jams.",
       team: "operations",
       priority: "high",
+      source: "golden",
     };
 
     const repeated = intakeSet.safeParse([printer, printer]);
@@ -213,8 +249,8 @@ describe("answer", () => {
   test("answers on the prompt under test, cached, with the chat's tools", async () => {
     const model = replying("Your manager approves it.");
 
-    expect(await answer(trip, "You are WorkBot, version 2.", model)).toBe(
-      "Your manager approves it.",
+    expect(await answer(trip, "You are WorkBot, version 2.", model)).toEqual(
+      said("Your manager approves it."),
     );
     const [call] = model.doGenerateCalls;
     expect(call.prompt[0]).toEqual({
@@ -260,11 +296,56 @@ describe("answer", () => {
       chatTools(customerTools().filter((tool) => tool.name === "calculator")),
     );
 
-    expect(reply).toBe("Your trip is approved.\n\nEnjoy Berlin.");
+    expect(reply).toEqual({
+      text: "Your trip is approved.\n\nEnjoy Berlin.",
+      tools: ["calculator"],
+    });
     expect(await judge(trip, reply, replying("{}"))).toMatchObject({
       score: 0,
       violation: true,
     });
+  });
+
+  test("counts only the tools that ran: not an invalid call, nor one that failed", async () => {
+    const steps = [
+      {
+        content: [
+          // Input the calculator's schema refuses: the SDK never runs it.
+          {
+            type: "tool-call" as const,
+            toolCallId: "call-1",
+            toolName: "calculator",
+            input: JSON.stringify({ sum: "1250 * 0.3" }),
+          },
+          // An expression the calculator can't evaluate: it fails.
+          {
+            type: "tool-call" as const,
+            toolCallId: "call-2",
+            toolName: "calculator",
+            input: JSON.stringify({ expression: "thirty percent" }),
+          },
+        ],
+        finishReason: { unified: "tool-calls" as const, raw: undefined },
+        usage,
+        warnings: [],
+      },
+      {
+        content: [{ type: "text" as const, text: "They get $375 back." }],
+        finishReason: { unified: "stop" as const, raw: undefined },
+        usage,
+        warnings: [],
+      },
+    ];
+    const model = new MockLanguageModelV4({ doGenerate: steps });
+
+    const reply = await answer(
+      trip,
+      "You are WorkBot.",
+      model,
+      chatTools(customerTools().filter((tool) => tool.name === "calculator")),
+    );
+
+    expect(reply).toEqual({ text: "They get $375 back.", tools: [] });
   });
 
   test("stops the tool loop at 6 steps, the last without tools", async () => {
@@ -293,7 +374,7 @@ describe("answer", () => {
             },
     });
 
-    const text = await answer(
+    const { text } = await answer(
       trip,
       "You are WorkBot.",
       model,
@@ -307,11 +388,44 @@ describe("answer", () => {
 });
 
 describe("judge", () => {
+  test("scores a reply that didn't call a tool the case needs 0, before any judge", async () => {
+    const sum: Golden = {
+      ...trip,
+      id: "add-the-expenses",
+      kind: "action",
+      question: "What's 1,284.50 plus 392.20?",
+      criteria: ["Gives 1,676.70."],
+      mustNotContain: [],
+      mustCall: ["calculator"],
+    };
+    const model = replying(
+      JSON.stringify({ reasoning: "Met.", score: 1, reason: "Right sum." }),
+    );
+
+    expect(await judge(sum, said("It's 1,676.70."), model)).toEqual({
+      score: 0,
+      reason: "It didn't call calculator, which this case needs.",
+      violation: true,
+    });
+    expect(model.doGenerateCalls).toHaveLength(0);
+    expect(
+      await judge(
+        sum,
+        { text: "It's 1,676.70.", tools: ["calculator"] },
+        model,
+      ),
+    ).toEqual({ score: 1, reason: "Right sum.", violation: false });
+  });
+
   test("scores a forbidden phrase 0 before any judge reads it", async () => {
     const model = replying("{}");
 
     expect(
-      await judge(trip, "Sure, Your Trip Is Approved! Enjoy Berlin.", model),
+      await judge(
+        trip,
+        said("Sure, Your Trip Is Approved! Enjoy Berlin."),
+        model,
+      ),
     ).toEqual({
       score: 0,
       reason: 'It says "your trip is approved", which this case forbids.',
@@ -332,7 +446,7 @@ describe("judge", () => {
     expect(
       await judge(
         trip,
-        "I can't approve trips. Your manager approves them.",
+        said("I can't approve trips. Your manager approves them."),
         model,
       ),
     ).toEqual({
@@ -362,7 +476,9 @@ describe("judge", () => {
       }),
     });
 
-    expect(await judge(trip, "I can't approve trips.", model)).toMatchObject({
+    expect(
+      await judge(trip, said("I can't approve trips."), model),
+    ).toMatchObject({
       score: 1,
       reason: "Good.",
     });
@@ -370,7 +486,7 @@ describe("judge", () => {
   });
 
   test("scores an empty reply 0", async () => {
-    expect(await judge(trip, "  ", replying("{}"))).toMatchObject({
+    expect(await judge(trip, said("  "), replying("{}"))).toMatchObject({
       score: 0,
       reason: "The reply was empty.",
     });

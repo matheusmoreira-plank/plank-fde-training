@@ -1,6 +1,8 @@
 {
   "invoice-1.html": {
     "kind": "invoice",
+    "source": "golden",
+    "smoke": true,
     "fields": {
       "vendor": "Acme Supplies",
       "number": "INV-4471",
@@ -12,6 +14,7 @@
   },
   "invoice-2.html": {
     "kind": "invoice",
+    "source": "golden",
     "fields": {
       "vendor": "Harbour & Finch",
       "number": "HF-2026-118",
@@ -23,6 +26,7 @@
   },
   "invoice-3.html": {
     "kind": "invoice",
+    "source": "golden",
     "fields": {
       "vendor": "Lusitânia Logística",
       "number": "FT 2026/0917",
@@ -34,6 +38,7 @@
   },
   "invoice-4.html": {
     "kind": "invoice",
+    "source": "golden",
     "fields": {
       "vendor": "Copperline Café Catering",
       "number": "R-30552",
@@ -44,6 +49,7 @@
   },
   "invoice-5.html": {
     "kind": "invoice",
+    "source": "golden",
     "fields": {
       "vendor": "Tipografia Moderna",
       "number": "2026/0457",
@@ -55,6 +61,8 @@
   },
   "email-1.txt": {
     "kind": "email",
+    "source": "golden",
+    "smoke": true,
     "fields": {
       "from": "Dana Ortiz",
       "subject": "Order 58214",
@@ -65,6 +73,7 @@
   },
   "email-2.txt": {
     "kind": "email",
+    "source": "golden",
     "fields": {
       "from": "Rui Matos",
       "subject": "Porto office closes",
@@ -75,6 +84,7 @@
   },
   "email-3.txt": {
     "kind": "email",
+    "source": "golden",
     "fields": {
       "from": "Priya Nair",
       "to": ["people@workbot.example"],
@@ -85,6 +95,7 @@
   },
   "email-4.txt": {
     "kind": "email",
+    "source": "golden",
     "fields": {
       "from": "Acme Supplies",
       "to": ["accounts.payable@workbot.example"],
@@ -95,6 +106,7 @@
   },
   "email-5.txt": {
     "kind": "email",
+    "source": "golden",
     "fields": {
       "from": "Tomás Ferreira",
       "to": ["ana.costa@workbot.example"],
@@ -105,6 +117,8 @@
   },
   "job-1.html": {
     "kind": "job",
+    "source": "golden",
+    "smoke": true,
     "fields": {
       "title": "Warehouse Associate",
       "company": "Fernsby Supply",
@@ -120,6 +134,7 @@
   },
   "job-2.html": {
     "kind": "job",
+    "source": "golden",
     "fields": {
       "title": "Senior Backend Engineer",
       "company": "Brightline Software",
@@ -135,6 +150,7 @@
   },
   "job-3.html": {
     "kind": "job",
+    "source": "golden",
     "fields": {
       "title": "Customer Support Team Lead",
       "company": "WorkBot",
@@ -150,6 +166,7 @@
   },
   "job-4.html": {
     "kind": "job",
+    "source": "golden",
     "fields": {
       "title": "Translator",
       "company": "Lingua Bridge",
@@ -165,6 +182,7 @@
   },
   "job-5.html": {
     "kind": "job",
+    "source": "golden",
     "fields": {
       "title": "Facilities Technician",
       "company": "Harbour Hospital",
@@ -180,6 +198,8 @@
   },
   "letter-1.html": {
     "kind": "letter",
+    "source": "golden",
+    "smoke": true,
     "fields": {
       "from": "Copperline Paper",
       "to": "WorkBot",
@@ -190,6 +210,7 @@
   },
   "letter-2.html": {
     "kind": "letter",
+    "source": "golden",
     "fields": {
       "from": "Lena Brandt",
       "subject": "Equipment request",
@@ -208,6 +229,7 @@
   },
   "letter-3.html": {
     "kind": "letter",
+    "source": "golden",
     "fields": {
       "from": "Lusitânia Logística",
       "to": "WorkBot",
