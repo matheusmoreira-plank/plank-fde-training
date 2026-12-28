@@ -9,6 +9,8 @@ import { z } from "zod";
 import { query } from "@/lib/db";
 import { costOf, UnansweredError, type Usage } from "@/lib/providers";
 import {
+  type Failover,
+  failover,
   promptSpend,
   type TraceSpend,
   type TraceSummary,
@@ -449,4 +451,34 @@ export async function spend(
     [context.tenant, context.name, context.prompt ?? null, since.toISOString()],
   );
   return traceSpend.parse(row);
+}
+
+// The last hours' failovers, the latest first: each failed call that the
+// next call under the same tenant, name and prompt answered on another
+// model, within 2 minutes, as a chain's fallback does. The traces keep no
+// link between the two, so 2 calls in parallel under one name can pair a
+// failure with a call that wasn't its fallback.
+export async function failovers(hours = 24, limit = 50): Promise<Failover[]> {
+  await io();
+  const rows = await query(
+    `select ${at("time")} as time, tenant, name, model as "from",
+       next_model as "to", error
+     from (
+       select time, tenant, name, model, ok, error,
+         lead(model) over calls as next_model,
+         lead(ok) over calls as next_ok,
+         lead(time) over calls as next_time
+       from traces
+       where time > now() - make_interval(hours => $1)
+       window calls as (
+         partition by tenant, name, coalesce(prompt, '') order by time, seq
+       )
+     ) paired
+     where not ok and next_ok and next_model <> model
+       and next_time - time < interval '2 minutes'
+     order by time desc
+     limit $2`,
+    [hours, limit],
+  );
+  return rows.map((row) => failover.parse(row));
 }

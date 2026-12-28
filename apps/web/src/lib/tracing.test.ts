@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { query } from "@/lib/db";
 import { UnansweredError } from "@/lib/providers";
 import {
+  failovers,
   recordTrace,
   spend,
   traceClock,
@@ -569,6 +570,64 @@ describe("spend", () => {
     expect(
       await spend({ tenant: "routes", name: "routes/extract" }, since),
     ).toEqual({ calls: 0, dollars: 0, p95: null });
+  });
+});
+
+describe("failovers", () => {
+  async function call(
+    name: string,
+    model: string,
+    options: { error?: unknown; tenant?: string; secondsAgo?: number } = {},
+  ) {
+    await recordTrace({
+      tenant: options.tenant ?? "visitor-1",
+      name,
+      prompt: name === "chat" ? "workbot/system@1" : undefined,
+      model,
+      usage: { inputTokens: 10, outputTokens: 10 },
+      ms: 100,
+      error: options.error,
+    });
+    if (options.secondsAgo) {
+      await query(
+        `update traces set time = now() - make_interval(secs => $1)
+         where seq = (select max(seq) from traces)`,
+        [options.secondsAgo],
+      );
+    }
+  }
+
+  test("pairs a failed call with the next call that answered on another model", async () => {
+    // Handed on: Haiku was overloaded, Opus answered.
+    await call("chat", "claude-haiku-5-5", {
+      error: { type: "overloaded_error" },
+      secondsAgo: 30,
+    });
+    await call("chat", "claude-opus-5-5", { secondsAgo: 28 });
+    // Not handed on: a failure the same model answered after, a failure
+    // no one answered, and a pair 10 minutes apart.
+    await call("intake", "claude-haiku-5-5", {
+      error: { type: "api_error" },
+      secondsAgo: 20,
+    });
+    await call("intake", "claude-haiku-5-5", { secondsAgo: 19 });
+    await call("memory", "claude-haiku-5-5", { error: { type: "api_error" } });
+    await call("summary", "claude-haiku-5-5", {
+      error: { type: "api_error" },
+      secondsAgo: 700,
+    });
+    await call("summary", "claude-opus-5-5", { secondsAgo: 100 });
+
+    expect(await failovers()).toEqual([
+      {
+        time: expect.any(String),
+        tenant: "visitor-1",
+        name: "chat",
+        from: "claude-haiku-5-5",
+        to: "claude-opus-5-5",
+        error: "overloaded_error",
+      },
+    ]);
   });
 });
 
