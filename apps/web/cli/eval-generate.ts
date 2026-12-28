@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -33,7 +34,7 @@ import { withTrace } from "../src/lib/tracing";
 //
 // The candidates are written by the judge task's model, not the chat's, so
 // the model under test doesn't write its own exam, and its calls are traced
-// under eval, as eval/generate.
+// under eval, as eval/generate/<run>.
 
 const EVAL = join(import.meta.dirname, "../content/eval");
 const CANDIDATES = join(EVAL, "candidates");
@@ -72,7 +73,11 @@ if (!Number.isInteger(count) || count < 1 || count > 40) {
 }
 
 const model = () => modelFor("judge", { fallback: false });
-const generating = { tenant: TENANTS.eval, name: "eval/generate" };
+// This run's calls, named with its id, so its cost leaves out another run's.
+const generating = {
+  tenant: TENANTS.eval,
+  name: `eval/generate/${randomUUID().slice(0, 8)}`,
+};
 
 async function existing<T>(file: string): Promise<T> {
   return JSON.parse(await readFile(join(EVAL, file), "utf8")) as T;
