@@ -24,6 +24,7 @@ import {
   reportOf,
   setupReportOf,
   type TaskResult,
+  type Verdict as GateVerdict,
 } from "../src/lib/eval-gate";
 import { parseScoreboard, type ScoreLine } from "../src/lib/eval-model";
 import { promptLabel, SYSTEM_PROMPT_NAME } from "../src/lib/prompt-model";
@@ -521,6 +522,8 @@ async function gateAndRecord(
 ): Promise<void> {
   if (!flags.gate && flags.report === undefined && !flags.record) return;
   const commit = commitOf();
+  let verdict: GateVerdict | undefined;
+  let written = true;
   // The scoreboard serves only the drift warning and the record: one that
   // can't be read is an error of its own, and the gate still judges what
   // this run saw.
@@ -563,11 +566,13 @@ async function gateAndRecord(
     console.log(`\nGate: ${result.verdict}.`);
     for (const line of result.reasons) console.log(`- ${line}`);
     for (const line of result.warnings) console.log(`Warning: ${line}`);
+    verdict = result.verdict;
     if (flags.report !== undefined) {
-      await writeFile(flags.report, reportOf(results, result, commit));
-      console.log(`The report is in ${flags.report}.`);
+      written = await artifact(`The report in ${flags.report}`, () =>
+        writeFile(flags.report ?? "", reportOf(results, result, commit)),
+      );
+      if (written) console.log(`The report is in ${flags.report}.`);
     }
-    if (flags.gate) process.exitCode = EXIT_CODES[result.verdict];
   }
   if (flags.record) {
     const at = new Date().toISOString();
@@ -590,16 +595,51 @@ async function gateAndRecord(
       boardText !== undefined && boardText !== "" && !boardText.endsWith("\n")
         ? "\n"
         : "";
-    await appendFile(
-      SCOREBOARD,
-      separator +
-        measured
-          .map((result) => `${JSON.stringify(lineOf(result, at, commit))}\n`)
-          .join(""),
+    const recorded = await artifact("The scoreboard's new lines", () =>
+      appendFile(
+        SCOREBOARD,
+        separator +
+          measured
+            .map((result) => `${JSON.stringify(lineOf(result, at, commit))}\n`)
+            .join(""),
+      ),
     );
-    console.log(
-      `Recorded ${measured.length} ${measured.length === 1 ? "line" : "lines"} in content/eval/scoreboard.jsonl.`,
+    written &&= recorded;
+    if (recorded) {
+      console.log(
+        `Recorded ${measured.length} ${measured.length === 1 ? "line" : "lines"} in content/eval/scoreboard.jsonl.`,
+      );
+    }
+  }
+  // A file that couldn't be written is its own error, and never replaces
+  // the verdict: a FAIL stays 1, and a pass with a file missing is 2, as the
+  // run's output is incomplete.
+  if (flags.gate && verdict !== undefined) {
+    process.exitCode =
+      verdict === "FAIL"
+        ? EXIT_CODES.FAIL
+        : written
+          ? EXIT_CODES[verdict]
+          : EXIT_CODES.INCONCLUSIVE;
+  } else if (!written) {
+    process.exitCode = 1;
+  }
+}
+
+// Writes one of the run's files, and says so when it can't, rather than
+// throwing past the verdict.
+async function artifact(
+  what: string,
+  write: () => Promise<void>,
+): Promise<boolean> {
+  try {
+    await write();
+    return true;
+  } catch (error) {
+    console.error(
+      `Error: ${what} couldn't be written: ${error instanceof Error ? error.message : String(error)}`,
     );
+    return false;
   }
 }
 
