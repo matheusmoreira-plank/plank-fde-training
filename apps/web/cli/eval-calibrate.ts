@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { link, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -133,6 +134,9 @@ async function collectInto(
   chosen: Golden[],
   before: string | undefined,
 ): Promise<void> {
+  // This run's own name for its draft and for the file it sets aside: a
+  // process id can come back, and would write over a file kept before.
+  const runId = randomUUID().slice(0, 8);
   const prompt = await liveVersion(SYSTEM_PROMPT_NAME, SYSTEM_PROMPT);
   const model = modelFor("chat", { fallback: false });
   const entries = await inPool(
@@ -161,17 +165,17 @@ async function collectInto(
   // Written whole, beside itself first under this run's own name, so a
   // cut-off run leaves no half file, and only over the file as it was when
   // the run began.
-  const draft = `${LABELS}.${process.pid}.tmp`;
+  const draft = `${LABELS}.${runId}.tmp`;
   await writeFile(draft, `${JSON.stringify(entries, null, 2)}\n`);
   if ((await labelsText()) !== before) {
     throw new Error(
-      `content/eval/labels.json changed while the replies were collected, so it was left as it is; the new replies are in content/eval/labels.json.${process.pid}.tmp.`,
+      `content/eval/labels.json changed while the replies were collected, so it was left as it is; the new replies are in content/eval/labels.json.${runId}.tmp.`,
     );
   }
   // The file it replaces is set aside first and kept unless it is the one
   // the run began with, so scores saved in the instant before the swap
   // aren't lost.
-  const replaced = `${LABELS}.${process.pid}.replaced`;
+  const replaced = `${LABELS}.${runId}.replaced`;
   const setAside = await rename(LABELS, replaced).then(
     () => true,
     (error: unknown) => {
@@ -186,7 +190,7 @@ async function collectInto(
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
     throw new Error(
-      `content/eval/labels.json was saved while the new replies were put in, so it was left as it is; the new replies are in content/eval/labels.json.${process.pid}.tmp${setAside ? `, and the version before in content/eval/labels.json.${process.pid}.replaced` : ""}.`,
+      `content/eval/labels.json was saved while the new replies were put in, so it was left as it is; the new replies are in content/eval/labels.json.${runId}.tmp${setAside ? `, and the version before in content/eval/labels.json.${runId}.replaced` : ""}.`,
     );
   }
   await rm(draft, { force: true });
@@ -195,7 +199,7 @@ async function collectInto(
       await rm(replaced, { force: true });
     } else {
       console.error(
-        `content/eval/labels.json changed just before the new replies took its place; the version they replaced is kept in content/eval/labels.json.${process.pid}.replaced.`,
+        `content/eval/labels.json changed just before the new replies took its place; the version they replaced is kept in content/eval/labels.json.${runId}.replaced.`,
       );
     }
   }
