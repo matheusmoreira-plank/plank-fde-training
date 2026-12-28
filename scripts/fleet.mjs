@@ -653,6 +653,17 @@ function refresh(state) {
       ])
     ).map((issue) => issue.number),
   );
+  /** @param {number} issue */
+  const isClosed = (issue) =>
+    run("gh", [
+      "issue",
+      "view",
+      String(issue),
+      "--json",
+      "state",
+      "--jq",
+      ".state",
+    ]).trim() === "CLOSED";
   for (const entry of Object.values(state.tasks)) {
     const branch = branchOf(entry.issue);
     const pr = prs.get(branch);
@@ -667,6 +678,16 @@ function refresh(state) {
       if (pr.state === "CLOSED") {
         entry.needsPerson ??= `#${pr.number} was closed without merging`;
       }
+      // An open pull request whose issue closed, as when its agent opened it
+      // after the task was called off, is left for a person, never merged.
+      if (
+        pr.state === "OPEN" &&
+        !entry.mergedAt &&
+        entry.needsPerson === undefined &&
+        collectionOf(entry, openIssues, isClosed) === "closed"
+      ) {
+        entry.needsPerson = `#${entry.issue} is closed, so #${pr.number} is left for a person`;
+      }
       continue;
     }
     // A task that failed is done, so its issue isn't asked about again.
@@ -674,20 +695,7 @@ function refresh(state) {
     // A task that merged, or whose issue closed, is done: a branch pushed
     // after it gets no pull request. A closed one fails, so it frees its
     // slot and the loop can end, and the board shows it for a person.
-    const collection = collectionOf(
-      entry,
-      openIssues,
-      (issue) =>
-        run("gh", [
-          "issue",
-          "view",
-          String(issue),
-          "--json",
-          "state",
-          "--jq",
-          ".state",
-        ]).trim() === "CLOSED",
-    );
+    const collection = collectionOf(entry, openIssues, isClosed);
     if (collection === "closed") {
       // Failed, so it frees its slot, and for a person, so a pull request
       // its agent opens late is never reviewed or merged by the queue.
