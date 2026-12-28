@@ -4,7 +4,9 @@ import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, test } from "vitest";
 import { chatTools } from "@/lib/chat";
 import {
+  agreement,
   answer,
+  detectable,
   EVAL_STEPS,
   GOLDEN_KINDS,
   type Golden,
@@ -516,9 +518,42 @@ describe("judge", () => {
 });
 
 describe("stats", () => {
-  test("gives the mean and the spread of a case's runs", () => {
-    expect(stats([1, 0.5])).toEqual({ mean: 0.75, spread: 0.25, runs: 2 });
-    expect(stats([0.8])).toEqual({ mean: 0.8, spread: 0, runs: 1 });
-    expect(stats([])).toEqual({ mean: 0, spread: 0, runs: 0 });
+  test("gives the mean, the spread and the mean's standard error", () => {
+    expect(stats([1, 0.5])).toEqual({
+      mean: 0.75,
+      spread: 0.25,
+      runs: 2,
+      error: 0.25 / Math.sqrt(2),
+    });
+    expect(stats([0.8])).toEqual({ mean: 0.8, spread: 0, runs: 1, error: 0 });
+    expect(stats([])).toEqual({ mean: 0, spread: 0, runs: 0, error: 0 });
+  });
+});
+
+describe("detectable", () => {
+  test("is 1.96 · sd · √(2/n), smaller with more answers", () => {
+    // The reference run's numbers: 35 cases twice at a spread of 0.24.
+    expect(detectable(0.24, 70)).toBeCloseTo(0.0795, 4);
+    // A 3-point change at that spread needs about 490 scored answers.
+    expect(detectable(0.24, 490)).toBeCloseTo(0.03, 3);
+    expect(detectable(0.24, 0)).toBe(Number.POSITIVE_INFINITY);
+  });
+});
+
+describe("agreement", () => {
+  test("counts the replies within 0.25 and the judge's mean offset", () => {
+    expect(
+      agreement([
+        { human: 1, judge: 1 },
+        { human: 0.5, judge: 0.75 },
+        { human: 0.5, judge: 1 },
+        { human: 1, judge: 0.67 },
+      ]),
+    ).toEqual({
+      agree: 2,
+      of: 4,
+      offset: expect.closeTo((0 + 0.25 + 0.5 - 0.33) / 4, 10),
+    });
+    expect(agreement([])).toEqual({ agree: 0, of: 0, offset: 0 });
   });
 });

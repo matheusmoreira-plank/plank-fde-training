@@ -240,11 +240,22 @@ export async function judge(
   if (!reply.text.trim()) {
     return { score: 0, reason: "The reply was empty.", violation: false };
   }
+  return { ...(await askJudge(golden, reply.text, model)), violation: false };
+}
+
+// The judge model's own score of a reply against the case's criteria, with
+// no check in code before it: what pnpm eval:calibrate compares with a
+// person's.
+export async function askJudge(
+  golden: Pick<Golden, "kind" | "question" | "criteria">,
+  reply: string,
+  model: LanguageModel,
+): Promise<{ score: number; reason: string }> {
   const prompt = [
     `Kind of case: ${golden.kind}. ${KIND_NOTES[golden.kind]}`,
     `Question:\n${golden.question}`,
     `Criteria:\n${golden.criteria.map((criterion, index) => `${index + 1}. ${criterion}`).join("\n")}`,
-    `WorkBot's reply:\n<reply>\n${reply.text}\n</reply>`,
+    `WorkBot's reply:\n<reply>\n${reply}\n</reply>`,
   ].join("\n\n");
   let output: z.infer<typeof judgment>;
   for (let attempt = 1; ; attempt++) {
@@ -268,20 +279,41 @@ export async function judge(
   return {
     score: Math.min(1, Math.max(0, output.score)),
     reason: output.reason,
-    violation: false,
   };
 }
 
-export type Stats = { mean: number; spread: number; runs: number };
+export type Stats = {
+  mean: number;
+  spread: number;
+  runs: number;
+  // The standard error of the mean, the spread over the root of the runs:
+  // how far the mean itself would move on another run of the same size.
+  error: number;
+};
 
 // The mean and the spread, the standard deviation, of a case's scores. One
 // run has no spread.
 export function stats(scores: readonly number[]): Stats {
-  if (scores.length === 0) return { mean: 0, spread: 0, runs: 0 };
+  if (scores.length === 0) return { mean: 0, spread: 0, runs: 0, error: 0 };
   const mean = scores.reduce((sum, score) => sum + score, 0) / scores.length;
   const variance =
     scores.reduce((sum, score) => sum + (score - mean) ** 2, 0) / scores.length;
-  return { mean, spread: Math.sqrt(variance), runs: scores.length };
+  const spread = Math.sqrt(variance);
+  return {
+    mean,
+    spread,
+    runs: scores.length,
+    error: spread / Math.sqrt(scores.length),
+  };
+}
+
+// The smallest change in a mean that isn't noise, at 95%, between 2 runs
+// of n scored answers each with this spread: 1.96 · sd · √(2/n). It is a
+// rule of thumb, as it treats a case's repeated runs as independent; a
+// 3-point change at a spread of 0.24 needs about 490 scored answers.
+export function detectable(sd: number, n: number): number {
+  if (n === 0) return Number.POSITIVE_INFINITY;
+  return 1.96 * sd * Math.sqrt(2 / n);
 }
 
 // How far a case's score moves between its runs: the spread of each case's
@@ -324,4 +356,40 @@ export async function inPool<T>(
   );
   if (failure) throw failure.error;
   return results;
+}
+
+// The judge's calibration (content/eval/labels.json): replies a person
+// scored against their case's criteria, from 0 to 1, with a note where the
+// score isn't 1. It is the only place a person's scores live, and the judge
+// never sees them, only the reply and the criteria.
+export const labelEntry = z.object({
+  case: z.string(),
+  kind: z.enum(GOLDEN_KINDS),
+  question: z.string(),
+  criteria: z.array(z.string().min(1)).min(1),
+  reply: z.string(),
+  human: z.number().min(0).max(1).nullable(),
+  note: z.string(),
+});
+export type LabelEntry = z.infer<typeof labelEntry>;
+export const labelSet = z.array(labelEntry);
+
+// How far the judge is to be trusted: on how many replies its score fell
+// within 0.25 of the person's, and how far above the person it scores on
+// average, below when negative.
+export function agreement(
+  pairs: readonly { human: number; judge: number }[],
+  within = 0.25,
+): { agree: number; of: number; offset: number } {
+  if (pairs.length === 0) return { agree: 0, of: 0, offset: 0 };
+  return {
+    // A hair of float rounding mustn't turn 0.25 apart into disagreement.
+    agree: pairs.filter(
+      ({ human, judge }) => Math.abs(judge - human) <= within + 1e-9,
+    ).length,
+    of: pairs.length,
+    offset:
+      pairs.reduce((sum, { human, judge }) => sum + (judge - human), 0) /
+      pairs.length,
+  };
 }

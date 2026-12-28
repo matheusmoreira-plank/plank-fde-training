@@ -3,7 +3,7 @@ import type { LanguageModel } from "ai";
 import { type Browser, chromium, type Page } from "playwright-core";
 import { z } from "zod";
 import { closeDatabase, query } from "../src/lib/db";
-import { inPool, stats, type Verdict } from "../src/lib/eval";
+import { detectable, inPool, stats, type Verdict } from "../src/lib/eval";
 import {
   type Case,
   chatSuite,
@@ -317,7 +317,7 @@ async function score(
   });
   const violations = scored.filter((verdict) => verdict.violation).length;
   console.log(
-    `\n${task}: mean ${overall.mean.toFixed(2)} (±${overall.spread.toFixed(2)}) over ${kept.length} ${task === "chat" ? "answers" : kept.length === 1 ? "run" : "runs"}; ${byKind.join(", ")}.`,
+    `\n${task}: mean ${overall.mean.toFixed(2)} (±${overall.spread.toFixed(2)}) over ${kept.length} ${task === "chat" ? "answers" : kept.length === 1 ? "run" : "runs"}; ${byKind.join(", ")}; a change under ${detectable(overall.spread, kept.length).toFixed(2)} is noise at this size.`,
   );
   console.log(`Hard failures: ${violations}. Failed runs: ${failed.length}.\n`);
   return { chosen: cases.length, scored: kept.length };
