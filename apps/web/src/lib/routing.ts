@@ -224,9 +224,17 @@ export function aiModel(
 // error and a dropped connection's included. A bad request (400) or key
 // (401) would fail on any model, and a deliberate abort is no failure.
 function passing(error: unknown): boolean {
-  return (
-    (APICallError.isInstance(error) && error.isRetryable) || isTransient(error)
-  );
+  if (APICallError.isInstance(error)) {
+    // By its status when it has one: the AI SDK's own retry policy marks a
+    // 409 retryable too, which no other model would answer differently.
+    const status = error.statusCode;
+    if (typeof status === "number") {
+      return status === 408 || status === 429 || status >= 500;
+    }
+    // None means the request never got an answer, such as no connection.
+    return error.isRetryable;
+  }
+  return isTransient(error);
 }
 
 type Streamed = Awaited<ReturnType<Model["doStream"]>>;

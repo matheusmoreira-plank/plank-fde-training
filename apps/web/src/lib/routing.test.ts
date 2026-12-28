@@ -235,8 +235,9 @@ describe("chain", () => {
     ).toBe("Streamed by the next.");
   });
 
-  test("keeps a 400 or a 401, which would fail on any model", async () => {
-    for (const status of [400, 401]) {
+  test("keeps a 400, a 401 or a 409, which would fail on any model", async () => {
+    // The AI SDK marks a 409 retryable; no other model would answer it.
+    for (const status of [400, 401, 409]) {
       const next = new MockLanguageModelV4({
         doGenerate: async () => answered("Never."),
       });
