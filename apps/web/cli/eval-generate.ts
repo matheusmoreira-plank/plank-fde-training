@@ -271,6 +271,29 @@ async function triage(): Promise<string> {
         [count, set.map(({ message }) => message)],
       ),
     );
+  // How people write, for the written messages: the most recent bodies,
+  // whether or not the set holds them, so a set that has taken every
+  // request still has their voice.
+  const voices = z
+    .array(z.object({ details: z.string() }))
+    .parse(
+      await query(
+        `select details from (
+           select distinct on (details) details, created_at, seq
+           from requests where btrim(details) <> ''
+           order by details, created_at desc, seq desc
+         ) latest
+         order by created_at desc, seq desc
+         limit $1`,
+        [count],
+      ),
+    )
+    .map(({ details }) => details);
+  if (voices.length === 0) {
+    console.error(
+      "No request has a body to take a voice from, so the messages are written in none: review them with that in mind.",
+    );
+  }
   // Every id the set, a candidate or this run holds: a sampled id is its
   // request's first 8 characters, which 2 requests can share.
   const taken = new Set(inSet);
@@ -291,7 +314,7 @@ async function triage(): Promise<string> {
   const written = await inPool(
     Array.from({ length: count }, (_, index) => async () => {
       const { team, priority } = pairOf(start + index, TEAMS, PRIORITIES);
-      const voice = rows.length > 0 ? rows[index % rows.length].details : "";
+      const voice = voices.length > 0 ? voices[index % voices.length] : "";
       const { output } = await withTrace(generating, () =>
         generateText({
           model: model(),
