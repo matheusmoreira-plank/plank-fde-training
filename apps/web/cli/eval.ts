@@ -1,6 +1,6 @@
 import { parseArgs } from "node:util";
 import type { LanguageModel } from "ai";
-import { type Browser, chromium } from "playwright-core";
+import { type Browser, chromium, type Page } from "playwright-core";
 import { closeDatabase, query } from "../src/lib/db";
 import { inPool, stats, type Verdict } from "../src/lib/eval";
 import {
@@ -143,8 +143,15 @@ function judgeOf(route: string) {
 const idOf = (model: LanguageModel) =>
   typeof model === "string" ? model : model.modelId;
 
-// Chrome, launched the first time a document needs it.
-let browser: Browser | undefined;
+// Chrome and its page, launched the first time a document needs drawing, so
+// a run of text documents, or of other tasks, needs no Chrome.
+let chrome: Promise<Browser> | undefined;
+let page: Promise<Page> | undefined;
+const pageOf = () =>
+  (page ??= (async () => {
+    chrome ??= chromium.launch({ channel: "chrome", headless: true });
+    return (await chrome).newPage({ viewport: { width: 800, height: 600 } });
+  })());
 
 // A task's cases, its model and the context its calls are traced under,
 // with a line that says what runs on what.
@@ -182,12 +189,8 @@ async function setUp(task: SuiteTask): Promise<{
     };
   }
   if (task === "extract") {
-    browser ??= await chromium.launch({ channel: "chrome", headless: true });
-    const page = await browser.newPage({
-      viewport: { width: 800, height: 600 },
-    });
     return {
-      cases: await extractSuite(page),
+      cases: await extractSuite(pageOf),
       model,
       context: { tenant: TENANTS.eval, name: "eval/extract" },
       about: `Extraction reads on ${idOf(model)}.`,
@@ -295,7 +298,10 @@ async function main() {
   try {
     for (const task of tasks) ran += await score(task);
   } finally {
-    await browser?.close();
+    await chrome?.then(
+      (browser) => browser.close(),
+      () => undefined,
+    );
   }
   if (ran === 0) {
     fail(

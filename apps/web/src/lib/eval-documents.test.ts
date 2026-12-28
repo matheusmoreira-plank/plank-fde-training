@@ -28,12 +28,11 @@ function reply(value: object): GenerateResult {
   };
 }
 
-// A page that fails the test if it's used: text is read without Chrome.
-const noPage = new Proxy({} as Page, {
-  get() {
-    throw new Error("The page was used.");
-  },
-});
+// A page getter that fails the test if it's asked: text is read without
+// Chrome.
+const noPage = async (): Promise<Page> => {
+  throw new Error("The page was asked for.");
+};
 
 describe("labeledDocuments", () => {
   test("loads the 18 documents: 5 invoices, 5 emails, 5 jobs and 3 letters", async () => {

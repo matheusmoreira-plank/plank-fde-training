@@ -60,16 +60,18 @@ export type Rendered = {
 };
 
 // The sources are HTML and text, so the repository holds no binary files,
-// and Chrome renders them at run time, on the page given: an invoice as a
-// PDF and a letter or form as an image. Job postings and emails are read as
-// text, so every kind of input is measured.
+// and Chrome renders them at run time, on the page the getter gives: an
+// invoice as a PDF and a letter or form as an image. Job postings and emails
+// are read as text, without asking for the page, so every kind of input is
+// measured and a run of text alone needs no Chrome.
 export async function render(
   document: LabeledDocument,
-  page: Page,
+  pageOf: () => Promise<Page>,
   folder = DOCUMENTS,
 ): Promise<Rendered> {
   const file = path.join(folder, document.file);
   if (document.kind === "invoice") {
+    const page = await pageOf();
     await page.setContent(await readFile(file, "utf8"));
     return {
       source: {
@@ -81,6 +83,7 @@ export async function render(
     };
   }
   if (document.kind === "letter") {
+    const page = await pageOf();
     await page.setContent(await readFile(file, "utf8"));
     return {
       source: {

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { parseArgs } from "node:util";
 import { wrapLanguageModel } from "ai";
-import { type Browser, chromium } from "playwright-core";
+import { type Browser, chromium, type Page } from "playwright-core";
 import { closeDatabase } from "../src/lib/db";
 import { inPool, runNoise, stats } from "../src/lib/eval";
 import {
@@ -178,9 +178,15 @@ const judgeModel = once(async () =>
   counted(modelFor("judge", { fallback: false })),
 );
 
-// Chrome, launched the first time a document needs it, and closed at the
-// end.
-let browser: Browser | undefined;
+// Chrome and its page, launched the first time a document needs drawing,
+// and closed at the end.
+let chrome: Promise<Browser> | undefined;
+let page: Promise<Page> | undefined;
+const pageOf = () =>
+  (page ??= (async () => {
+    chrome ??= chromium.launch({ channel: "chrome", headless: true });
+    return (await chrome).newPage({ viewport: { width: 800, height: 600 } });
+  })());
 
 const suites: Record<EvalTask, () => Promise<Case[]>> = {
   chat: once(async () =>
@@ -190,12 +196,7 @@ const suites: Record<EvalTask, () => Promise<Case[]>> = {
       judging: JUDGING,
     }),
   ),
-  extract: once(async () => {
-    browser ??= await chromium.launch({ channel: "chrome", headless: true });
-    return extractSuite(
-      await browser.newPage({ viewport: { width: 800, height: 600 } }),
-    );
-  }),
+  extract: once(() => extractSuite(pageOf)),
   triage: once(triageSuite),
 };
 
@@ -327,6 +328,9 @@ main()
     process.exitCode = 1;
   })
   .finally(async () => {
-    await browser?.close();
+    await chrome?.then(
+      (browser) => browser.close(),
+      () => undefined,
+    );
     await closeDatabase();
   });

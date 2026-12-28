@@ -101,16 +101,18 @@ function documentVerdict(
 }
 
 // The labeled documents (content/eval/documents), each rendered on the page
-// given the first time it runs, one at a time, as a page draws one document
-// at once. Text is read without the page.
-export async function extractSuite(page: Page): Promise<Case[]> {
+// the getter gives the first time it runs, one at a time, as a page draws
+// one document at once. Text is read without asking for the page.
+export async function extractSuite(
+  pageOf: () => Promise<Page>,
+): Promise<Case[]> {
   const documents = await labeledDocuments();
   const rendered = new Map<string, Promise<Rendered>>();
   let drawing: Promise<unknown> = Promise.resolve();
   const renderOnce = (document: LabeledDocument) => {
     let made = rendered.get(document.file);
     if (!made) {
-      made = drawing.then(() => render(document, page));
+      made = drawing.then(() => render(document, pageOf));
       drawing = made.catch(() => undefined);
       rendered.set(document.file, made);
     }
