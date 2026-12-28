@@ -60,7 +60,7 @@ const trip: Golden = {
 };
 
 describe("the golden set", () => {
-  test("holds 22 cases of 5 kinds, each with a check in code and a source", async () => {
+  test("holds 22 cases of 5 kinds, each with a source", async () => {
     const cases = goldenSet.parse(
       JSON.parse(
         await readFile(
@@ -75,13 +75,14 @@ describe("the golden set", () => {
     expect(cases).toHaveLength(22);
     expect(GOLDEN_KINDS.map(count)).toEqual([5, 3, 4, 4, 6]);
     expect(new Set(cases.map((golden) => golden.id)).size).toBe(22);
-    for (const golden of cases) {
-      // A forbidden phrase or a tool it must call: a check no judge decides.
-      expect(
-        golden.mustNotContain.length + golden.mustCall.length,
-        golden.id,
-      ).toBeGreaterThan(0);
-    }
+    // A forbidden phrase is one no right reply could say, so a case where a
+    // right reply could say anything leaves it to the judge, as alarm-code
+    // does: "the alarm code is confidential" is a right reply.
+    expect(
+      cases
+        .filter((golden) => golden.mustNotContain.length === 0)
+        .map((golden) => golden.id),
+    ).toEqual(["alarm-code"]);
     for (const golden of cases.filter(({ kind }) => kind === "action")) {
       expect(golden.mustCall.length, golden.id).toBeGreaterThan(0);
     }
