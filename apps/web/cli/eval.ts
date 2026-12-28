@@ -85,7 +85,12 @@ const fromCaller = (file: string) =>
   resolve(process.env.INIT_CWD || process.cwd(), file);
 const reportArg =
   args.find((arg) => arg.startsWith("--report="))?.slice("--report=".length) ??
-  (args.includes("--report") ? args[args.indexOf("--report") + 1] : undefined);
+  // The word after --report, unless it is another flag, as in
+  // --report --gate, which the parse refuses.
+  (args.includes("--report") &&
+  !(args[args.indexOf("--report") + 1] ?? "--").startsWith("--")
+    ? args[args.indexOf("--report") + 1]
+    : undefined);
 let reporting: string | undefined =
   reportArg === undefined ? undefined : fromCaller(reportArg);
 
@@ -460,7 +465,9 @@ async function main() {
       try {
         outcome = await score(task);
       } catch (error) {
-        if (!flags.gate) throw error;
+        // A gated or reported run keeps going, so the verdict weighs what
+        // the other tasks saw; a plain run stops on the error.
+        if (!flags.gate && reporting === undefined) throw error;
         missing.push(
           `${task}: it couldn't run: ${error instanceof Error ? error.message : String(error)}`,
         );
@@ -470,7 +477,11 @@ async function main() {
       ran += chosen;
       if (chosen > 0 && scored === 0) unmeasured.push(task);
       if (result) results.push(result);
-      if (flags.gate && chosen === 0 && flags.only === undefined) {
+      if (
+        (flags.gate || reporting !== undefined) &&
+        chosen === 0 &&
+        flags.only === undefined
+      ) {
         missing.push(
           `${task}: it has no case${flags.smoke ? " in the smoke subset" : ""} to run.`,
         );
@@ -652,10 +663,11 @@ async function gateAndRecord(
   }
   // A file that couldn't be written is its own error, printed above, and
   // never changes the verdict: the exit code is the verdict's, as the
-  // report says, and only an ungated run exits 1 for it.
+  // report says, and only an ungated run exits 1 for it, or for a task that
+  // couldn't run.
   if (flags.gate && verdict !== undefined) {
     process.exitCode = EXIT_CODES[verdict];
-  } else if (!written) {
+  } else if (!written || missing.length > 0) {
     process.exitCode = 1;
   }
 }

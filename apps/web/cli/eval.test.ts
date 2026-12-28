@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -209,5 +209,27 @@ describe("pnpm eval's arguments", () => {
     const result = evalWith("--report", report, "--unknown");
     expect(result.status).toBe(1);
     expect(readFileSync(report, "utf8")).toContain("**INCONCLUSIVE**");
+  });
+
+  it("writes no file named after a flag given as the report's path", () => {
+    const dir = mkdtempSync(join(tmpdir(), "eval-report-"));
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--import",
+        "tsx",
+        join(import.meta.dirname, "eval.ts"),
+        "--report",
+        "--gate",
+      ],
+      {
+        cwd: import.meta.dirname + "/..",
+        encoding: "utf8",
+        env: { ...process.env, INIT_CWD: dir },
+        timeout: 25_000,
+      },
+    );
+    expect(result.status).not.toBe(0);
+    expect(readdirSync(dir)).toEqual([]);
   });
 });
