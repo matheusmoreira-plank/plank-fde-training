@@ -368,8 +368,13 @@ async function main() {
   }
 }
 
+// A failure sets the exit code rather than exiting, so the database closes
+// after the calls still running are traced.
 main()
-  .catch((error: unknown) =>
-    fail(error instanceof Error ? error.message : String(error)),
-  )
+  .catch((error: unknown) => {
+    console.error(
+      `Error: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    process.exitCode = 1;
+  })
   .finally(() => closeDatabase());

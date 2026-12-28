@@ -246,20 +246,28 @@ export function runNoise(cases: readonly (readonly number[])[]): number | null {
 
 // Runs the tasks a few at a time, and returns their results in order: enough
 // at once to finish an eval in a minute or two, few enough to stay under the
-// provider's rate limits.
+// provider's rate limits. A task that fails stops the pool taking new ones,
+// and the ones already running finish, so their calls are traced, before the
+// first failure is thrown.
 export async function inPool<T>(
   tasks: (() => Promise<T>)[],
   size: number,
 ): Promise<T[]> {
   const results: T[] = new Array(tasks.length);
   let next = 0;
+  let failure: { error: unknown } | undefined;
   await Promise.all(
     Array.from({ length: Math.min(size, tasks.length) }, async () => {
-      while (next < tasks.length) {
+      while (next < tasks.length && !failure) {
         const index = next++;
-        results[index] = await tasks[index]();
+        try {
+          results[index] = await tasks[index]();
+        } catch (error) {
+          failure ??= { error };
+        }
       }
     }),
   );
+  if (failure) throw failure.error;
   return results;
 }

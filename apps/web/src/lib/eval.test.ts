@@ -181,6 +181,32 @@ describe("inPool", () => {
     expect(await inPool(tasks, 2)).toEqual([0, 1, 2, 3, 4]);
     expect(most).toBe(2);
   });
+
+  test("on a failure, lets the running tasks finish, starts no more and throws the first", async () => {
+    const finished: number[] = [];
+    const started: number[] = [];
+    const tasks = [
+      async () => {
+        started.push(0);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        throw new Error("The first failure.");
+      },
+      async () => {
+        started.push(1);
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        finished.push(1);
+        return 1;
+      },
+      async () => {
+        started.push(2);
+        return 2;
+      },
+    ];
+
+    await expect(inPool(tasks, 2)).rejects.toThrow("The first failure.");
+    expect(finished).toEqual([1]);
+    expect(started).toEqual([0, 1]);
+  });
 });
 
 describe("answer", () => {
