@@ -31,7 +31,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   brief,
-  collects,
+  collectionOf,
   gateOf,
   issueBody,
   overlaps,
@@ -670,8 +670,13 @@ function refresh(state) {
       continue;
     }
     // A task that merged, or whose issue closed, is done: a branch pushed
-    // after it gets no pull request, and its session no verdict.
-    if (!collects(entry, openIssues)) continue;
+    // after it gets no pull request. A closed one fails, so it frees its
+    // slot and the loop can end, and the board shows it for a person.
+    const collection = collectionOf(entry, openIssues);
+    if (collection === "closed") {
+      entry.failed ??= `#${entry.issue} was closed before its pull request`;
+    }
+    if (collection !== "collect") continue;
     if (entry.lane === undefined || entry.failed !== undefined) continue;
     const running =
       entry.lane === "local"

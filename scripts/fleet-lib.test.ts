@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   brief,
-  collects,
+  collectionOf,
   gateOf,
   issueBody,
   overlaps,
@@ -159,17 +159,20 @@ describe("verdictOf", () => {
   });
 });
 
-describe("collects", () => {
-  it("opens a pull request only for an open task that hasn't merged", () => {
+describe("collectionOf", () => {
+  it("collects only an open task that hasn't merged", () => {
     const open = new Set([210, 211]);
-    expect(collects({ issue: 210 }, open)).toBe(true);
+    expect(collectionOf({ issue: 210 }, open)).toBe("collect");
     // An earlier day's task, its issue closed, whose branch a cloud session
-    // pushed late.
-    expect(collects({ issue: 150 }, open)).toBe(false);
+    // pushed late: no pull request, and out of the queue.
+    expect(collectionOf({ issue: 150 }, open)).toBe("closed");
     // Merged, though its issue is still open until the day's branch lands.
     expect(
-      collects({ issue: 211, mergedAt: "2026-12-28T22:00:00Z" }, open),
-    ).toBe(false);
+      collectionOf({ issue: 211, mergedAt: "2026-12-28T22:00:00Z" }, open),
+    ).toBe("merged");
+    expect(
+      collectionOf({ issue: 150, mergedAt: "2026-12-24T12:00:00Z" }, open),
+    ).toBe("merged");
   });
 });
 

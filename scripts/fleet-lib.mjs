@@ -159,17 +159,20 @@ export function verdictOf(review) {
 }
 
 /**
- * Whether the collector opens a pull request for a task's branch that has
- * none into the base: only for a task that hasn't merged and whose issue is
- * still open. A cloud session can push after its task closed, such as an
- * earlier day's into that day's branch, and that branch gets none.
+ * What the collector does with a task's branch that has no pull request into
+ * the base. A task that merged is done ("merged"). One whose issue closed
+ * before its pull request is done with too ("closed"): a cloud session can
+ * push after its task closed, such as an earlier day's into that day's
+ * branch, and that branch gets none, while the task leaves the queue and
+ * frees its slot. Any other is collected ("collect").
  *
  * @param {{ issue: number, mergedAt?: string }} entry
  * @param {ReadonlySet<number>} openIssues the fleet's open issues
- * @returns {boolean}
+ * @returns {"collect" | "merged" | "closed"}
  */
-export function collects(entry, openIssues) {
-  return entry.mergedAt === undefined && openIssues.has(entry.issue);
+export function collectionOf(entry, openIssues) {
+  if (entry.mergedAt !== undefined) return "merged";
+  return openIssues.has(entry.issue) ? "collect" : "closed";
 }
 
 /**

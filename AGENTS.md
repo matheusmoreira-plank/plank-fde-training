@@ -247,7 +247,9 @@ Run from the repo root (pnpm workspace, pnpm only):
   next round. Its pull requests go into `--base`, the day's branch
   (`day-25`), which the root checkout must have checked out. Its collector
   opens a pull request only for a task that hasn't merged and whose issue
-  is open, so a branch pushed after its task closed gets none. No agent's
+  is open, so a branch pushed after its task closed gets none, and a task
+  whose issue closed before its pull request fails, for a person, freeing
+  its slot. No agent's
   worktree holds a model key, so no agent runs the evals: a task that needs
   a measurement names the maintainer who runs it
 - `pnpm build`: production build
