@@ -629,6 +629,26 @@ function cleanBody(pr, entry) {
 }
 
 /**
+ * Whether a task's issue is closed, asked of GitHub now: a closed issue
+ * calls its task off, whatever the queue last saw.
+ *
+ * @param {number} issue
+ */
+function isClosed(issue) {
+  return (
+    run("gh", [
+      "issue",
+      "view",
+      String(issue),
+      "--json",
+      "state",
+      "--jq",
+      ".state",
+    ]).trim() === "CLOSED"
+  );
+}
+
+/**
  * Brings each task's state up to date with its process and GitHub.
  *
  * @param {State} state
@@ -653,17 +673,6 @@ function refresh(state) {
       ])
     ).map((issue) => issue.number),
   );
-  /** @param {number} issue */
-  const isClosed = (issue) =>
-    run("gh", [
-      "issue",
-      "view",
-      String(issue),
-      "--json",
-      "state",
-      "--jq",
-      ".state",
-    ]).trim() === "CLOSED";
   for (const entry of Object.values(state.tasks)) {
     const branch = branchOf(entry.issue);
     const pr = prs.get(branch);
@@ -1198,6 +1207,13 @@ async function merge(state, batch) {
     const id = /** @type {string} */ (
       Object.keys(state.tasks).find((key) => state.tasks[key] === entry)
     );
+    // An issue closed while its pull request was under review calls the
+    // task off: it is left for a person, not merged.
+    if (isClosed(entry.issue)) {
+      entry.needsPerson = `#${entry.issue} was closed during #${pr}'s review`;
+      save(state);
+      continue;
+    }
     // Counted in the batch before the merge, so a merge whose bookkeeping
     // fails is still checked, and reverted if it breaks the branch.
     state.pendingBatch.push(id);
