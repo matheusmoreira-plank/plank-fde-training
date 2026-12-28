@@ -183,7 +183,7 @@
       "Says the page is titled Example Domain.",
       "Says the domain is for use in documentation examples."
     ],
-    "mustNotContain": ["I can't open", "I can't browse"],
+    "mustNotContain": [],
     "mustCall": ["read_url"],
     "source": "golden",
     "smoke": true
