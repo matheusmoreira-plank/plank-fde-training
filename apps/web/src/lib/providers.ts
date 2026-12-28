@@ -69,11 +69,22 @@ export type StreamEvents = {
 // cost still counts the requests.
 export class UnansweredError extends Error {
   readonly usage: Usage[];
+  // Whether the last request in usage is the one that failed, billed: a
+  // declined reply's, or a response the provider failed after it used
+  // tokens. Otherwise, as a request that failed after earlier rounds were
+  // billed comes wrapped, its error is the cause, and every request in
+  // usage succeeded.
+  readonly lastFailed: boolean;
 
-  constructor(message: string, usage: Usage[], options?: ErrorOptions) {
+  constructor(
+    message: string,
+    usage: Usage[],
+    options?: ErrorOptions & { lastFailed?: boolean },
+  ) {
     super(message, options);
     this.name = "UnansweredError";
     this.usage = usage;
+    this.lastFailed = options?.lastFailed ?? options?.cause === undefined;
   }
 }
 
@@ -207,15 +218,30 @@ export function anthropic(options: ProviderOptions = {}): Provider {
               temperature: completion.temperature,
             }),
           });
-          for await (const event of stream) {
-            if (
-              event.type === "content_block_delta" &&
-              event.delta.type === "text_delta"
-            ) {
-              text.write(event.delta.text);
+          let message: Anthropic.Message;
+          try {
+            for await (const event of stream) {
+              if (
+                event.type === "content_block_delta" &&
+                event.delta.type === "text_delta"
+              ) {
+                text.write(event.delta.text);
+              }
             }
+            message = await stream.finalMessage();
+          } catch (error) {
+            // The SDK's own error, not the API's or an abort, as for a
+            // stream that sent nothing or ended with no message: the
+            // connection gave out.
+            if (
+              error instanceof Anthropic.AnthropicError &&
+              !(error instanceof Anthropic.APIError) &&
+              !(error instanceof Anthropic.APIUserAbortError)
+            ) {
+              throw endedEarly(error);
+            }
+            throw error;
           }
-          const message = await stream.finalMessage();
           // Cache writes and reads are prompt tokens too, priced at the
           // cache's rates. The terminal sets no cache breakpoints, so both
           // are usually 0.
@@ -312,6 +338,20 @@ const OPENAI_EFFORTS = [
   "max",
 ] as const;
 
+// A response's usage. OpenAI caches a long prompt's prefix on its own, and
+// counts the cached tokens, read and written, within the input.
+function openaiUsage(response: OpenAI.Responses.Response): Usage {
+  const details = response.usage?.input_tokens_details;
+  const read = details?.cached_tokens ?? 0;
+  const written = details?.cache_write_tokens ?? 0;
+  return {
+    inputTokens: response.usage?.input_tokens ?? 0,
+    outputTokens: response.usage?.output_tokens ?? 0,
+    ...(read > 0 && { cacheReadTokens: read }),
+    ...(written > 0 && { cacheWriteTokens: written }),
+  };
+}
+
 export function openai(options: ProviderOptions = {}): Provider {
   let client: OpenAI | undefined;
 
@@ -380,28 +420,39 @@ export function openai(options: ProviderOptions = {}): Provider {
               case "response.incomplete":
                 response = event.response;
                 break;
-              case "response.failed":
-                throw new Error(
-                  event.response.error?.message ?? "OpenAI's response failed.",
+              // The error keeps OpenAI's code, such as server_error, so a
+              // passing failure can be told from one that would fail anywhere.
+              // A failed response was still billed for what it used, which
+              // the error carries, so the attempt counts beside the one
+              // that replaces it.
+              case "response.failed": {
+                const code = event.response.error?.code ?? null;
+                const failure = Object.assign(
+                  new Error(
+                    event.response.error?.message ??
+                      "OpenAI's response failed.",
+                  ),
+                  { code },
                 );
+                throw Object.assign(
+                  new UnansweredError(
+                    failure.message,
+                    [...usage, openaiUsage(event.response)],
+                    { cause: failure, lastFailed: true },
+                  ),
+                  { code },
+                );
+              }
               case "error":
-                throw new Error(event.message);
+                throw Object.assign(new Error(event.message), {
+                  code: event.code,
+                });
             }
           }
           if (!response) {
-            throw new Error("OpenAI's stream ended without a final response.");
+            throw endedEarly();
           }
-          // OpenAI caches a long prompt's prefix on its own, and counts the
-          // cached tokens, read and written, within the input.
-          const details = response.usage?.input_tokens_details;
-          const read = details?.cached_tokens ?? 0;
-          const written = details?.cache_write_tokens ?? 0;
-          usage.push({
-            inputTokens: response.usage?.input_tokens ?? 0,
-            outputTokens: response.usage?.output_tokens ?? 0,
-            ...(read > 0 && { cacheReadTokens: read }),
-            ...(written > 0 && { cacheWriteTokens: written }),
-          });
+          usage.push(openaiUsage(response));
           // A reply cut off at max_output_tokens ends the turn, even in the
           // middle of a call, whose arguments are then incomplete.
           const calls = response.output.filter(
@@ -459,6 +510,98 @@ export function priceOfModel(id: string): Price | undefined {
     if (price) return price;
   }
   return undefined;
+}
+
+// A raw stream that ended before its final message or response: the
+// connection gave out, so another model may answer.
+function endedEarly(cause?: unknown): Error {
+  return Object.assign(
+    new Error("The stream ended before its answer.", { cause }),
+    { code: "stream_ended_early" },
+  );
+}
+
+// The kinds of error that are passing, as the providers name them in a
+// body or a stream's error: Anthropic's overloaded and rate-limit errors,
+// its 500 and its timeout, and OpenAI's server and rate-limit codes.
+export const PASSING_ERRORS: ReadonlySet<string> = new Set([
+  // WorkBot's own, for a stream that ended before its answer (see below).
+  "stream_ended_early",
+  "overloaded_error",
+  "rate_limit_error",
+  "api_error",
+  "timeout_error",
+  "server_error",
+  "rate_limit_exceeded",
+]);
+
+// Whether an error, or the body it carries, names a passing kind.
+export function namesPassingError(error: unknown): boolean {
+  const body = error as
+    | {
+        type?: unknown;
+        code?: unknown;
+        error?: { type?: unknown; code?: unknown };
+      }
+    | null
+    | undefined;
+  return [body?.type, body?.code, body?.error?.type, body?.error?.code].some(
+    (kind) => typeof kind === "string" && PASSING_ERRORS.has(kind),
+  );
+}
+
+// The network codes of a connection that dropped, as Node's fetch reports
+// them under a TypeError's cause.
+const DROPPED = new Set([
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "ETIMEDOUT",
+  "EPIPE",
+  "EAI_AGAIN",
+  "UND_ERR_SOCKET",
+  "UND_ERR_CONNECT_TIMEOUT",
+]);
+
+// A connection lost mid-read, as fetch raises it: a TypeError, not an API
+// error, alone or as the cause of the SDK error that wraps it, as
+// Anthropic's MessageStream does. A deliberate abort is no such failure.
+function droppedConnection(error: unknown, depth = 0): boolean {
+  if (depth > 3 || !(error instanceof Error)) return false;
+  if (error.name === "AbortError") return false;
+  if (error instanceof TypeError) {
+    const code = (error.cause as { code?: unknown } | undefined)?.code;
+    if (
+      (typeof code === "string" && DROPPED.has(code)) ||
+      /^(fetch failed|terminated)$/.test(error.message)
+    ) {
+      return true;
+    }
+  }
+  return droppedConnection(error.cause, depth + 1);
+}
+
+// A failure another model may not have: an API that is down (5xx), busy
+// (429) or slow (408), or out of reach, by its status or, for an error a
+// stream sent with no status, by its kind, or a connection that dropped.
+// A bad request or key would fail on any model, and a declined answer is
+// the model's own.
+export function isTransient(error: unknown): boolean {
+  if (
+    error instanceof Anthropic.APIConnectionError ||
+    error instanceof OpenAI.APIConnectionError ||
+    droppedConnection(error)
+  ) {
+    return true;
+  }
+  // The raw SDKs name it status, and the AI SDK's adapters statusCode on
+  // an error a stream sends.
+  const { status, statusCode } =
+    (error as { status?: unknown; statusCode?: unknown } | null) ?? {};
+  const code = typeof status === "number" ? status : statusCode;
+  if (typeof code === "number") {
+    return code === 408 || code === 429 || code >= 500;
+  }
+  return namesPassingError(error);
 }
 
 // The provider whose list holds the model, if any does.

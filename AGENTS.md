@@ -14,7 +14,8 @@ Run from the repo root (pnpm workspace, pnpm only):
   (`*.test.tsx` beside the file it tests) and `scripts/`. `pnpm test scripts`
   runs only the scripts' tests, as Vitest filters by path
 - `pnpm test:live`: the live suite (`*.live.test.ts`), which calls the real
-  model APIs on the small models with the keys from `apps/web/.env.local`.
+  model APIs on the small models with the keys from `apps/web/.env.local`,
+  with no fallback to the large ones (`FALLBACK=off`).
   Run it after changing a provider or the system prompt; it costs a few cents.
   The reply pipeline's test and the frameworks' test also need Claude Code
   signed in on the machine, since the Agent SDK runs as Claude Code and never
@@ -72,7 +73,8 @@ Run from the repo root (pnpm workspace, pnpm only):
   phrase scores 0, and the judge task's model judges the rest against the
   case's criteria, so the model under test doesn't grade itself; when both
   tasks route to one model, it says so, and `--judge` picks another route,
-  such as `anthropic/large`. It prints a row per
+  such as `anthropic/large`. Each runs alone, with no fallback, so a score is
+  always the named model's. It prints a row per
   case with the mean, the spread over the runs (2 by default) and the judge's
   last reason, then the overall mean, the violations and the cost; its calls
   are traced under `eval`. Without `--prompt`, it scores the live version.
@@ -249,13 +251,31 @@ assistant answers from.
   names a model id. `ROUTES` replaces a task's first route with
   `task=provider/size` pairs, such as `chat=anthropic/small`, and a pair that
   names no task or route fails the first call that needs a model, with the
-  lists of both. `aiModel(provider, id)` makes a model by its id for the calls
-  off the table: the framework comparison and `pnpm compare:retrieval`, which
-  run one model on purpose, and the terminal chat's analyst, which follows
+  lists of both. A task's routes form a chain (`chain`): a call that fails
+  for a passing reason, a 5xx, 429, 408 or no connection, goes to the next
+  model with the same params, the other size and then the other provider's,
+  which is left out without its key. A 400 or 401 doesn't, nor does a stream
+  that has started: a reply cut off after its first text ends with an error
+  on its own model. A stream counts as started at its first part that isn't
+  preamble (`PREAMBLE`: stream-start, metadata, pings, raw and custom parts,
+  and a block's start or end with no text between), from the parts the
+  Anthropic and OpenAI adapters send today, so a new adapter, or a new part
+  in one, may need adding there. `FALLBACK=off` stands no route behind the first, as the
+  live suite runs. Each model writes its own trace row, and the AI SDK's
+  retries wrap the whole chain. `OUTAGE`, a provider's name or a model id,
+  rehearses an outage: that model's calls fail with a 503 before the network,
+  traced as "Simulated outage of <model>". When every model of the chat's
+  route fails, the chat says one sentence, "WorkBot cannot reach its model
+  right now. Try again in a minute.", beside Try again.
+  `aiModel(provider, id)` makes a model by its id for the calls off the
+  table: the framework comparison and `pnpm compare:retrieval`, which run one
+  model on purpose, and the terminal chat's analyst, which follows
   `/model`. The terminal's `/research` chain (`src/lib/research.ts`) plans on
   the read task's route and reads and writes on the research task's, each
-  call on the provider whose list holds its model. The web chat in `src/lib/chat.ts` (`/api/chat`) answers on chat,
-  with the same tools, and generated pages in `src/lib/generate.ts`
+  call on the provider whose list holds its model. It runs on the raw SDKs,
+  so it hands a failed step to the next model of its route itself, as the
+  chain does, and honors `OUTAGE` the same way. The web chat in
+  `src/lib/chat.ts` (`/api/chat`) answers on chat, with the same tools, and generated pages in `src/lib/generate.ts`
   (`/api/generate`) on generate. The web chat's side tasks run on extract,
   the memories in `src/lib/memory.ts`, and summarize, a history cut to its
   budget in `src/lib/context.ts`. The scraper in `src/lib/scrape.ts` takes the

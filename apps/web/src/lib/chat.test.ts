@@ -1,8 +1,8 @@
-import { simulateReadableStream } from "ai";
+import { APICallError, simulateReadableStream } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { after } from "next/server";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { chatTools, learn, streamChat } from "@/lib/chat";
+import { CHAT_FAILURE, chatTools, learn, streamChat } from "@/lib/chat";
 import { query } from "@/lib/db";
 import { listMemories, remember } from "@/lib/memory";
 import { SYSTEM_PROMPT } from "@/lib/system-prompt";
@@ -445,6 +445,35 @@ describe("memory", () => {
       "What you remember about the person from earlier conversations:\n- The person wants short answers.",
     );
     expect(memory).not.toHaveProperty("providerOptions.anthropic");
+  });
+
+  test("answers a turn whose models all failed with one sentence, and learns nothing", async () => {
+    const down = new MockLanguageModelV4({
+      doStream: async () => {
+        throw new APICallError({
+          message: "Overloaded: the provider's own words",
+          url: "https://api.anthropic.com/v1/messages",
+          requestBodyValues: {},
+          statusCode: 529,
+        });
+      },
+    });
+    const sideModel = extractor([]);
+    // The AI SDK tries the call 3 times, with backoff, before the sentence
+    // goes out: about 6 seconds.
+    const result = await streamChat(told, {
+      model: down,
+      sideModel,
+      visitor,
+    });
+    if (!result.ok) throw new Error(result.error);
+    const body = await result.response.text();
+
+    expect(body).toContain(CHAT_FAILURE);
+    expect(body).not.toContain("the provider's own words");
+    // A turn with no reply goes to no memory extraction.
+    expect(pending).toHaveLength(0);
+    expect(sideModel.doGenerateCalls).toHaveLength(0);
   });
 
   test("after the reply, extracts the exchange's facts and stores them", async () => {

@@ -25,9 +25,11 @@ describe("describeError", () => {
   test("keeps a message that isn't JSON", () => {
     expect(
       describeError(
-        new Error("WorkBot couldn't finish this reply. Try again in a moment."),
+        new Error(
+          "WorkBot cannot reach its model right now. Try again in a minute.",
+        ),
       ),
-    ).toBe("WorkBot couldn't finish this reply. Try again in a moment.");
+    ).toBe("WorkBot cannot reach its model right now. Try again in a minute.");
     expect(describeError(new Error(""))).toBe("Something went wrong.");
   });
 });

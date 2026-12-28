@@ -4,10 +4,19 @@ export default defineConfig({
   test: {
     alias: { "@/": new URL("./src/", import.meta.url).pathname },
     setupFiles: ["./vitest.setup.ts"],
-    // Each test file gets its own in-memory database (src/lib/db.ts), and the
-    // routing table's own routes, whatever ROUTES the shell has; a test that
-    // wants an override stubs it.
-    env: { DATABASE_URL: "memory://", ROUTES: "" },
+    // Each test file gets its own in-memory database (src/lib/db.ts), the
+    // routing table's own routes with their fallbacks, no rehearsed outage
+    // and no model keys, whatever the shell has, so a run is the same on
+    // every machine and calls no model; a test that wants one of them stubs
+    // it.
+    env: {
+      DATABASE_URL: "memory://",
+      ROUTES: "",
+      FALLBACK: "",
+      OUTAGE: "",
+      ANTHROPIC_API_KEY: "",
+      OPENAI_API_KEY: "",
+    },
     // That database is PGlite, Postgres compiled to WebAssembly. Alone it
     // boots in under a second, but in a full run about 10 files boot one at
     // once and the first query takes about 5 seconds, so a test or hook that

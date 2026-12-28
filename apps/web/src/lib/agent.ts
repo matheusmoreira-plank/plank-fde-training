@@ -164,8 +164,11 @@ export async function runAgent(options: AgentOptions): Promise<AgentRun> {
     };
     usage.inputTokens += spent.inputTokens;
     usage.outputTokens += spent.outputTokens;
-    dollars += costOf(modelId, spent);
-    options.on?.spend?.(spent, modelId);
+    // Priced as the model that answered, which a route's fallback can make
+    // another than the first (src/lib/routing.ts).
+    const answeredBy = result.response.modelId || modelId;
+    dollars += costOf(answeredBy, spent);
+    options.on?.spend?.(spent, answeredBy);
     // The assistant's message, with its tool calls. For an invalid call the
     // SDK adds a tool message of its own; this loop answers every call
     // itself, once, below.

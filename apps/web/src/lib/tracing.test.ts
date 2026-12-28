@@ -5,6 +5,7 @@ import {
   streamText,
   TypeValidationError,
 } from "ai";
+import { createOpenAI } from "@ai-sdk/openai";
 import Anthropic from "@anthropic-ai/sdk";
 import { MockLanguageModelV4 } from "ai/test";
 import { beforeEach, describe, expect, test, vi } from "vitest";
@@ -176,6 +177,43 @@ describe("traced", () => {
         name: "generate",
         ok: false,
         error: "Error",
+      }),
+    ]);
+  });
+
+  test("records a stream that finished as interrupted as failed", async () => {
+    const model = traced(
+      streaming([
+        { type: "stream-start", warnings: [] },
+        {
+          type: "finish",
+          finishReason: { unified: "interrupted", raw: undefined },
+          usage,
+        },
+      ]),
+    );
+    const result = withTrace({ tenant: "api", name: "generate" }, () =>
+      streamText({ model, prompt: "Hi", onError: () => {} }),
+    );
+    await result.consumeStream();
+    expect(await traces()).toEqual([
+      expect.objectContaining({
+        ok: false,
+        error: "The stream was interrupted.",
+      }),
+    ]);
+  });
+
+  test("records a stream that ended with no finish as failed", async () => {
+    const model = traced(streaming([{ type: "stream-start", warnings: [] }]));
+    const result = withTrace({ tenant: "api", name: "generate" }, () =>
+      streamText({ model, prompt: "Hi", onError: () => {} }),
+    );
+    await result.consumeStream();
+    expect(await traces()).toEqual([
+      expect.objectContaining({
+        ok: false,
+        error: "The stream ended before it finished.",
       }),
     ]);
   });
@@ -460,5 +498,47 @@ describe("traceSummary", () => {
       p50: null,
       p95: null,
     });
+  });
+});
+
+describe("a call OpenAI failed before its stream", () => {
+  test("keeps the usage its response.failed reported", async () => {
+    // The first frame is response.failed, with what the attempt used: the
+    // adapter fails doStream with that frame as the error's data.
+    const frame = {
+      type: "response.failed",
+      sequence_number: 0,
+      response: {
+        id: "resp_1",
+        object: "response",
+        created_at: 0,
+        model: "gpt-6-luna",
+        status: "failed",
+        output: [],
+        error: { code: "server_error", message: "The model crashed." },
+        incomplete_details: null,
+        usage: {
+          input_tokens: 300,
+          input_tokens_details: { cached_tokens: 0 },
+          output_tokens: 0,
+          output_tokens_details: { reasoning_tokens: 0 },
+          total_tokens: 300,
+        },
+      },
+    };
+    const fetch = async () =>
+      new Response(`data: ${JSON.stringify(frame)}\n\n`, {
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+      });
+    const model = traced(createOpenAI({ apiKey: "key", fetch })("gpt-6-luna"));
+
+    await withTrace({ tenant: "test", name: "failed" }, async () => {
+      const result = streamText({ model, prompt: "Hello", maxRetries: 0 });
+      await result.consumeStream({ onError: () => {} });
+    });
+
+    const [row] = await traces();
+    expect(row).toMatchObject({ model: "gpt-6-luna", input: 300, ok: false });
   });
 });

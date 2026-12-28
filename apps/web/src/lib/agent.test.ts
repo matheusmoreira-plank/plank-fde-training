@@ -281,6 +281,29 @@ describe("limits", () => {
     expect(spent).toEqual(["claude-opus-5-5", "claude-opus-5-5"]);
   });
 
+  test("bills each step to the model that answered it", async () => {
+    // A route whose first model, Haiku, was down: Opus answered, and says so.
+    const model = new MockLanguageModelV4({
+      modelId: "claude-haiku-5-5",
+      doGenerate: async () => ({
+        ...step("Done.", ["finish", { answer: "Done." }]),
+        response: { modelId: "claude-opus-5-5" },
+      }),
+    });
+    const spent: string[] = [];
+    const run = await runAgent({
+      model,
+      system: "You define words.",
+      task: "Define nothing.",
+      tools,
+      done: "finish",
+      on: { spend: (_usage, id) => spent.push(id) },
+    });
+    expect(spent).toEqual(["claude-opus-5-5"]);
+    // 100 tokens in and 20 out at Opus's $4 and $20 a million, not Haiku's.
+    expect(run.dollars).toBeCloseTo((100 * 4 + 20 * 20) / 1_000_000, 8);
+  });
+
   test("counts what its tools spent on models of their own against the dollar limit", async () => {
     // $0.0008 a step, as above, and a tool whose own model call costs $0.0005.
     const model = new MockLanguageModelV4({

@@ -1,4 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import AnthropicSDK from "@anthropic-ai/sdk";
 import type OpenAI from "openai";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
@@ -7,11 +8,13 @@ import {
   anthropic,
   type Completion,
   costOf,
+  isTransient,
   MAX_ROUNDS,
   openai,
   priceOf,
   priceOfModel,
   type ToolCall,
+  UnansweredError,
 } from "@/lib/providers";
 import { tool } from "@/lib/tool";
 
@@ -342,6 +345,87 @@ describe("small models", () => {
   });
 });
 
+describe("isTransient", () => {
+  test("knows a passing failure by its status, or a stream's by its kind", () => {
+    expect(isTransient(Object.assign(new Error("Busy"), { status: 529 }))).toBe(
+      true,
+    );
+    expect(isTransient(Object.assign(new Error("Bad"), { status: 400 }))).toBe(
+      false,
+    );
+    // The AI SDK adapters' error in a stream, with statusCode.
+    expect(
+      isTransient(Object.assign(new Error("Timeout"), { statusCode: 504 })),
+    ).toBe(true);
+    expect(
+      isTransient(Object.assign(new Error("Conflict"), { statusCode: 409 })),
+    ).toBe(false);
+    // Anthropic's error in a stream: no status, its body's kind.
+    const overloaded = new AnthropicSDK.APIError(
+      undefined,
+      { type: "error", error: { type: "overloaded_error", message: "Busy" } },
+      "Overloaded",
+      undefined,
+    );
+    expect(isTransient(overloaded)).toBe(true);
+    const invalid = new AnthropicSDK.APIError(
+      undefined,
+      {
+        type: "error",
+        error: { type: "invalid_request_error", message: "No" },
+      },
+      "Invalid",
+      undefined,
+    );
+    expect(isTransient(invalid)).toBe(false);
+    // OpenAI's, with the code the stream gave.
+    expect(
+      isTransient(Object.assign(new Error("Down"), { code: "server_error" })),
+    ).toBe(true);
+    expect(
+      isTransient(Object.assign(new Error("No"), { code: "invalid_prompt" })),
+    ).toBe(false);
+    // A connection that dropped, as fetch raises it, but not an abort.
+    expect(
+      isTransient(
+        new TypeError("terminated", { cause: { code: "UND_ERR_SOCKET" } }),
+      ),
+    ).toBe(true);
+    expect(isTransient(new TypeError("fetch failed"))).toBe(true);
+    expect(isTransient(new DOMException("Stopped.", "AbortError"))).toBe(false);
+    // Anthropic's stream wraps it in an error of its own, as the cause.
+    const wrapped = Object.assign(
+      new AnthropicSDK.AnthropicError("terminated"),
+      {
+        cause: new TypeError("terminated", { cause: { code: "ECONNRESET" } }),
+      },
+    );
+    expect(isTransient(wrapped)).toBe(true);
+    const abortWrapped = Object.assign(
+      new AnthropicSDK.AnthropicError("Stopped."),
+      { cause: new DOMException("Stopped.", "AbortError") },
+    );
+    expect(isTransient(abortWrapped)).toBe(false);
+  });
+});
+
+describe("a stream that ends before its answer", () => {
+  test("fails as passing on both providers, so the next model may answer", async () => {
+    // The connection gave out before any event: no message, no response.
+    for (const make of [anthropic, openai]) {
+      const { fetch } = fakeFetch(() => serverSentEvents([]));
+      const failed = await make({ apiKey: "test", fetch })
+        .stream(completion, quiet)
+        .catch((error: unknown) => error);
+      expect(failed).toMatchObject({
+        message: "The stream ended before its answer.",
+        code: "stream_ended_early",
+      });
+      expect(isTransient(failed)).toBe(true);
+    }
+  });
+});
+
 describe("keys", () => {
   test("each provider says whether it has a key, given or not", () => {
     expect(anthropic({ apiKey: "key" }).hasKey).toBe(true);
@@ -518,9 +602,17 @@ describe("openai", () => {
       ]),
     );
 
-    await expect(
-      openai({ apiKey: "test", fetch }).stream(completion, quiet),
-    ).rejects.toThrow("The model crashed.");
+    const failed = await openai({ apiKey: "test", fetch })
+      .stream(completion, quiet)
+      .catch((error: unknown) => error);
+    expect(failed).toBeInstanceOf(UnansweredError);
+    expect((failed as Error).message).toBe("The model crashed.");
+    // What the failed response used, billed, and a passing failure, so
+    // another model may take the call.
+    expect((failed as UnansweredError).usage).toEqual([
+      { inputTokens: 40, outputTokens: 9 },
+    ]);
+    expect(isTransient(failed)).toBe(true);
   });
 
   test("retries a rate limit 3 times, then gives up", async () => {

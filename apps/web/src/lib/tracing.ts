@@ -86,6 +86,10 @@ function apiError(status: unknown, body: unknown): string {
   return `API error ${typeof status === "number" ? status : "without a status"}${type ? ` (${type})` : ""}`;
 }
 
+// The kind of a rehearsed outage's error (src/lib/routing.ts), so its trace
+// reads as one.
+export const SIMULATED_OUTAGE = "simulated_outage";
+
 // A failed call's error as its trace keeps it: what kind of failure it was,
 // never a message, because an SDK's message can quote the reply. The AI
 // SDK's JSONParseError holds the text that wasn't JSON, its
@@ -95,6 +99,14 @@ function apiError(status: unknown, body: unknown): string {
 // and its network code, such as ECONNRESET. A declined reply keeps the
 // message WorkBot wrote for it.
 export function traceError(error: unknown): string {
+  // A rehearsed outage (src/lib/routing.ts) keeps its message, which names
+  // the model, as WorkBot wrote it.
+  if (
+    APICallError.isInstance(error) &&
+    (error.data as { type?: unknown } | undefined)?.type === SIMULATED_OUTAGE
+  ) {
+    return error.message;
+  }
   if (APICallError.isInstance(error)) {
     return apiError(error.statusCode, error.data);
   }
@@ -169,11 +181,47 @@ function unanswered(reason: FinishReason | undefined) {
   if (reason?.unified === "error") {
     return new UnansweredError("The model stopped with an error.", []);
   }
+  // A stream whose connection ended before it completed, as OpenAI's
+  // adapter reports it.
+  if (reason?.unified === "interrupted") {
+    return new UnansweredError("The stream was interrupted.", []);
+  }
   return undefined;
 }
 
 // The call's tokens in the shape the prices take. The input's total counts
 // the cache's tokens, read and written.
+// What a call that failed before it answered still used, as an API error
+// can report it: OpenAI's adapter fails a stream whose first frame is
+// response.failed with that frame as the error's data, the failed
+// response's usage in it. Nothing for any other error.
+function usageInError(error: unknown): Usage | undefined {
+  if (!APICallError.isInstance(error)) return undefined;
+  const frame = error.data as
+    | {
+        response?: {
+          usage?: {
+            input_tokens?: unknown;
+            output_tokens?: unknown;
+            input_tokens_details?: {
+              cached_tokens?: unknown;
+              cache_write_tokens?: unknown;
+            };
+          };
+        };
+      }
+    | undefined;
+  const used = frame?.response?.usage;
+  if (typeof used?.input_tokens !== "number") return undefined;
+  const count = (value: unknown) => (typeof value === "number" ? value : 0);
+  return {
+    inputTokens: used.input_tokens,
+    outputTokens: count(used.output_tokens),
+    cacheReadTokens: count(used.input_tokens_details?.cached_tokens),
+    cacheWriteTokens: count(used.input_tokens_details?.cache_write_tokens),
+  };
+}
+
 function tokensOf(usage: ModelUsage | undefined): Usage {
   return {
     inputTokens: usage?.inputTokens.total ?? 0,
@@ -203,7 +251,7 @@ export function traced(model: Model): ReturnType<typeof wrapLanguageModel> {
     await recordTrace({
       ...context,
       model: model.modelId,
-      usage: tokensOf(usage),
+      usage: (usage === undefined && usageInError(failure)) || tokensOf(usage),
       ms: performance.now() - started,
       error: failure,
     });
@@ -270,7 +318,17 @@ export function traced(model: Model): ReturnType<typeof wrapLanguageModel> {
               return;
             }
             if (next.done) {
-              await settle();
+              // A stream that ended with no finish part and no error of its
+              // own answered nothing, as when the connection dropped: a
+              // failed call.
+              await settle(
+                finish === undefined && failure === undefined
+                  ? new UnansweredError(
+                      "The stream ended before it finished.",
+                      [],
+                    )
+                  : undefined,
+              );
               controller.close();
               return;
             }

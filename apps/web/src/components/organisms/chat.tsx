@@ -151,9 +151,9 @@ export function Chat({
               role="alert"
               className="flex flex-wrap items-center gap-3 rounded-lg border border-destructive/40 px-3 py-2 text-sm"
             >
-              <p className="flex-1 text-destructive">
-                WorkBot couldn&apos;t answer: {describeError(error)}
-              </p>
+              {/* One sentence, the route's: a failed turn's says WorkBot
+                  can't reach its model, and a refused one why. */}
+              <p className="flex-1 text-destructive">{describeError(error)}</p>
               <Button
                 type="button"
                 variant="outline"
