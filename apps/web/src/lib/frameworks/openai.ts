@@ -90,7 +90,7 @@ export const remitGuardrail: InputGuardrail = {
 // the report itself rather than transfer.
 const RESEARCHER_INSTRUCTIONS = `${RESEARCH_INSTRUCTIONS}
 
-You have no write_report. When the findings answer the question, or the sources hold no more, call transfer_to_Writer, and the Writer writes the report from your findings. Don't write the report in a message. With no finding saved, there is no transfer_to_Writer: say in one line that the sources don't answer the question.`;
+You have no write_report. When the findings answer the question, or the sources hold no more, call transfer_to_Writer, and the Writer writes the report from your findings. Don't write the report in a message. With no finding saved, don't transfer: say in one line that the sources don't answer the question.`;
 
 const WRITER_INSTRUCTIONS = `You write the report that answers the question, from the researcher's saved findings only, with write_report: a few short paragraphs, each fact followed by its [source]. Say plainly what the findings don't cover.`;
 
@@ -195,32 +195,33 @@ export async function runOpenAI({
     tools: agentTools(["write_report"]),
     // Made to call write_report on every turn, so a refused report is
     // written again rather than answered in a message, and done once it is
-    // saved.
+    // saved. With no finding, write_report refuses every report, so the
+    // Writer stops after its first try rather than at the turn limit.
     modelSettings: { toolChoice: "write_report", maxTokens: MAX_OUTPUT_TOKENS },
     resetToolChoice: false,
     toolUseBehavior: () =>
-      notebook.report === undefined
-        ? { isFinalOutput: false, isInterrupted: undefined }
-        : {
+      notebook.report !== undefined
+        ? {
             isFinalOutput: true,
             isInterrupted: undefined,
             finalOutput: notebook.report,
-          },
+          }
+        : notebook.findings.length === 0
+          ? {
+              isFinalOutput: true,
+              isInterrupted: undefined,
+              finalOutput: "No finding was saved, so there is no report.",
+            }
+          : { isFinalOutput: false, isInterrupted: undefined },
   });
   const researcher = new Agent({
     name: "Researcher",
     instructions: RESEARCHER_INSTRUCTIONS,
     model: agentModel,
     tools: agentTools(["web_search", "read_url", "save_finding"]),
-    handoffs: [
-      handoff(writer, {
-        inputFilter: withoutReasoning,
-        // Offered once a finding is saved: write_report refuses a report
-        // with none, and the Writer, made to call it, would try to the turn
-        // limit.
-        isEnabled: () => notebook.findings.length > 0,
-      }),
-    ],
+    // Offered on every call, as Anthropic binds the Researcher's thinking
+    // to its tool list, and a list that grew mid-run would void it.
+    handoffs: [handoff(writer, { inputFilter: withoutReasoning })],
     inputGuardrails: [remitGuardrail],
     modelSettings: { maxTokens: MAX_OUTPUT_TOKENS },
   });

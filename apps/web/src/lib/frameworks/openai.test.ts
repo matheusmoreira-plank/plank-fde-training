@@ -77,6 +77,28 @@ describe("the OpenAI Agents SDK research agent", () => {
     expect(result.report).toBeUndefined();
   });
 
+  test("stops the Writer after one try when no finding was saved", async () => {
+    const script = [
+      call("transfer_to_Writer", {}),
+      call("write_report", { report: REPORT }),
+    ];
+    let next = 0;
+    const model = new MockLanguageModelV4({
+      modelId: "claude-haiku-5-5",
+      doGenerate: async () => script[next++] ?? call("write_report", {}),
+    });
+    const result = await runOpenAI({
+      topic: "refunds",
+      question: "Who can approve a customer refund?",
+      model,
+      tools,
+    });
+    // The handoff and one refused report, not 20 turns.
+    expect(model.doGenerateCalls).toHaveLength(2);
+    expect(result.lastAgent).toBe("Writer");
+    expect(result.report).toBeUndefined();
+  });
+
   test("reads the remit's subjects as whole words, in the plural too", async () => {
     expect(remitOf("Which plans include priority support?")).toEqual([
       "plan",
@@ -119,11 +141,12 @@ describe("the OpenAI Agents SDK research agent", () => {
       tools,
     });
     expect(result.lastAgent).toBe("Writer");
-    // The handoff was offered only once a finding was saved.
+    // The Researcher had the same tools on each call, the handoff too, as
+    // Anthropic binds its thinking to the tool list.
     const toolNames = (index: number) =>
       model.doGenerateCalls[index].tools?.map((entry) => entry.name);
-    expect(toolNames(0)).not.toContain("transfer_to_Writer");
-    expect(toolNames(1)).toContain("transfer_to_Writer");
+    expect(toolNames(0)).toContain("transfer_to_Writer");
+    expect(toolNames(1)).toEqual(toolNames(0));
     expect(result.findings).toEqual([FINDING]);
     expect(result.report).toBe(REPORT);
     // save_finding and write_report; the handoff isn't one of the 4 tools.
