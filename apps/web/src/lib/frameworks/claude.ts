@@ -118,6 +118,11 @@ function since(call: Call): number | null {
 
 const NO_TOKENS: RawUsage = { input_tokens: 0, output_tokens: 0 };
 
+// A declined answer, as traced() records one from the AI SDK.
+function declined(): UnansweredError {
+  return new UnansweredError("The model declined to answer (refusal).", []);
+}
+
 // A failed attempt the SDK tries again, as its trace keeps it: the API's
 // status and the kind of error, such as "API error 529 (overloaded)".
 function retryError(message: SDKAPIRetryMessage): Error {
@@ -275,16 +280,29 @@ export async function runClaude({
         } else if (event.type === "message_delta" && current !== undefined) {
           current.usage = merged(current.usage, event.usage);
           if (event.delta.stop_reason === "refusal") {
-            current.error = new UnansweredError(
-              "The model declined to answer (refusal).",
-              [],
-            );
+            current.error = declined();
             current.refused = true;
           }
         } else if (event.type === "message_stop" && current !== undefined) {
           current.stopped = true;
           current.ms = since(current);
         }
+      }
+      // A response that came whole, without a stream, as when Claude Code
+      // falls back from a stream that failed: a call of its own, with its
+      // final counts. A streamed call's messages share its id, and count once.
+      if (message.type === "assistant" && !calls.has(message.message.id)) {
+        calls.set(message.message.id, {
+          usage: message.message.usage,
+          started: null,
+          stopped: true,
+          ms: null,
+          ...(message.message.stop_reason === "refusal" && {
+            error: declined(),
+            refused: true as const,
+          }),
+        });
+        current = undefined;
       }
       // A failed attempt the SDK tries again: the call it cut off, if its
       // stream had started, or one of its own.

@@ -323,6 +323,37 @@ describe("the Claude Agent SDK research agent", () => {
       expect(await traces()).toEqual([]);
     });
 
+    test("counts a response that came whole, without a stream", async () => {
+      const whole = {
+        type: "assistant",
+        parent_tool_use_id: null,
+        message: {
+          id: "msg-0",
+          content: [],
+          stop_reason: "tool_use",
+          usage: { input_tokens: 500, output_tokens: 80 },
+        },
+      };
+      const { run } = scripted(success, responses, [whole]);
+      const result = await withTrace(traced, () =>
+        runClaude({
+          topic: "refunds",
+          question: "Who can approve a customer refund?",
+          tools,
+          run,
+        }),
+      );
+      expect(result.usage.inputTokens).toBe(500 + 1_000 + 150_100);
+      expect(result.usage.outputTokens).toBe(80 + 50 + 300);
+      const rows = await traces();
+      // Its row has no time, as nothing marked when it was sent.
+      expect(rows.map((row) => [row.input, row.timed])).toEqual([
+        [500, false],
+        [1_000, true],
+        [150_100, true],
+      ]);
+    });
+
     test("records an attempt the SDK tried again as a failed call", async () => {
       const retry = {
         type: "system",
