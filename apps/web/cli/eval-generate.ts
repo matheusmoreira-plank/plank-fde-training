@@ -148,15 +148,11 @@ const message = z.object({
 });
 
 async function triage(): Promise<string> {
-  const inSet = (await existing<{ id: string }[]>("intake.json")).map(
-    ({ id }) => id,
-  );
-  // The requests sampled into the set already, by their id's first part.
-  const sampledBefore = inSet
-    .filter((id) => id.startsWith("request-"))
-    .map((id) => id.slice("request-".length));
+  const set = await existing<{ id: string; message: string }[]>("intake.json");
+  const inSet = set.map(({ id }) => id);
   // The most recent requests with a body, one per body, as people wrote them,
-  // leaving out those in the set.
+  // leaving out the bodies the set holds: an older request with the same
+  // body would add the same message twice.
   const rows = z
     .array(
       z.object({
@@ -174,12 +170,12 @@ async function triage(): Promise<string> {
              created_at
            from requests
            where length(details) > 40
-             and left(id::text, 8) <> all($2::text[])
+             and details <> all($2::text[])
            order by details, created_at desc
          ) latest
          order by created_at desc
          limit $1`,
-        [count, sampledBefore],
+        [count, set.map(({ message }) => message)],
       ),
     );
   const sampled = rows.map((row): IntakeCase & { request: string } => ({
