@@ -231,11 +231,18 @@ describe("eval workflow", () => {
     const MINE = '{"at":"2026-12-29T03:20:00.000Z","run":"mine"}';
     const NEWER = '{"at":"2026-12-29T03:30:00.000Z","run":"newer"}';
     const step = nightly?.steps.find((s) => s.run?.includes(BOARD))?.run ?? "";
+    // No global or system Git config, so a developer's commit signing or
+    // hooks can't reach the fixture's commits or the step's.
+    const gitEnv = {
+      ...process.env,
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_CONFIG_NOSYSTEM: "1",
+    };
     const git = (cwd: string, ...args: string[]) =>
       execFileSync(
         "git",
         ["-c", "user.name=t", "-c", "user.email=t@t", ...args],
-        { cwd, encoding: "utf8" },
+        { cwd, encoding: "utf8", env: gitEnv },
       );
 
     // A remote whose main holds the board, a shallow clone of it as
@@ -268,6 +275,7 @@ describe("eval workflow", () => {
       const result = spawnSync("bash", ["-e", "-c", step], {
         cwd: ci,
         encoding: "utf8",
+        env: gitEnv,
       });
       return {
         status: result.status,
