@@ -377,6 +377,14 @@ describe("isTransient", () => {
     expect(
       isTransient(Object.assign(new Error("No"), { code: "invalid_prompt" })),
     ).toBe(false);
+    // A connection that dropped, as fetch raises it, but not an abort.
+    expect(
+      isTransient(
+        new TypeError("terminated", { cause: { code: "UND_ERR_SOCKET" } }),
+      ),
+    ).toBe(true);
+    expect(isTransient(new TypeError("fetch failed"))).toBe(true);
+    expect(isTransient(new DOMException("Stopped.", "AbortError"))).toBe(false);
   });
 });
 

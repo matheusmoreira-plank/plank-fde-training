@@ -496,14 +496,39 @@ export function namesPassingError(error: unknown): boolean {
   );
 }
 
+// The network codes of a connection that dropped, as Node's fetch reports
+// them under a TypeError's cause.
+const DROPPED = new Set([
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "ETIMEDOUT",
+  "EPIPE",
+  "EAI_AGAIN",
+  "UND_ERR_SOCKET",
+  "UND_ERR_CONNECT_TIMEOUT",
+]);
+
+// A connection lost mid-read, as fetch raises it: a TypeError, not an API
+// error. A deliberate abort is no such failure.
+function droppedConnection(error: unknown): boolean {
+  if (!(error instanceof TypeError)) return false;
+  const code = (error.cause as { code?: unknown } | undefined)?.code;
+  return (
+    (typeof code === "string" && DROPPED.has(code)) ||
+    /^(fetch failed|terminated)$/.test(error.message)
+  );
+}
+
 // A failure another model may not have: an API that is down (5xx), busy
 // (429) or slow (408), or out of reach, by its status or, for an error a
-// stream sent with no status, by its kind. A bad request or key would fail
-// on any model, and a declined answer is the model's own.
+// stream sent with no status, by its kind, or a connection that dropped.
+// A bad request or key would fail on any model, and a declined answer is
+// the model's own.
 export function isTransient(error: unknown): boolean {
   if (
     error instanceof Anthropic.APIConnectionError ||
-    error instanceof OpenAI.APIConnectionError
+    error instanceof OpenAI.APIConnectionError ||
+    droppedConnection(error)
   ) {
     return true;
   }
