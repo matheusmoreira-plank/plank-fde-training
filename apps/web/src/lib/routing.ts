@@ -341,10 +341,11 @@ function withFallback(model: Model, next: Model): Model {
             // A provider can send the failed attempt's usage after its
             // error, as OpenAI's response.failed does, so the stream is read
             // on to its finish, a moment at most, for the trace to count
-            // what was billed. Then the provider's error goes to the trace,
-            // not an abort's.
+            // what was billed. Then it is cancelled with the provider's
+            // error, for the trace, without waiting on its cleanup, which a
+            // stalled stream could hold up.
             await drained(reader);
-            await reader.cancel(part.error).catch(() => {});
+            void reader.cancel(part.error).catch(() => {});
             return next.doStream(params);
           }
           held.push(part);

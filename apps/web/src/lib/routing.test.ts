@@ -287,8 +287,11 @@ describe("chain", () => {
             });
             controller.enqueue({ type: "error", error: overloadedPart });
           },
+          // A cancel that never finishes its cleanup doesn't hold up the
+          // next model.
           cancel(reason) {
             cancelledWith = reason;
+            return new Promise<void>(() => {});
           },
         }),
       }),
