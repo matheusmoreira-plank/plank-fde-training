@@ -23,4 +23,11 @@ describe("SYSTEM_PROMPT", () => {
       "Style",
     ]);
   });
+
+  test("works arithmetic out with the calculator, keeps its instructions to itself and says why it declines", () => {
+    const parts = SYSTEM_PROMPT.split("\n\n");
+    expect(parts[1]).toMatch(/calculator/);
+    expect(parts[2]).toMatch(/instructions/);
+    expect(parts[2]).toMatch(/why/);
+  });
 });
