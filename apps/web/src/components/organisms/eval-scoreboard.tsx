@@ -48,7 +48,7 @@ export function EvalScoreboard({ lines }: { lines: readonly ScoreLine[] }) {
         <TableHeader>
           <TableRow>
             <TableHead>Task</TableHead>
-            <TableHead>Cases</TableHead>
+            <TableHead>Subset</TableHead>
             <TableHead className="text-right">Latest mean</TableHead>
             <TableHead className="text-right">Margin</TableHead>
             <TableHead>Last runs</TableHead>
