@@ -5,12 +5,14 @@ export default defineConfig({
     alias: { "@/": new URL("./src/", import.meta.url).pathname },
     setupFiles: ["./vitest.setup.ts"],
     // Each test file gets its own in-memory database (src/lib/db.ts), the
-    // routing table's own routes, no rehearsed outage and no model keys,
-    // whatever the shell has, so a run is the same on every machine and
-    // calls no model; a test that wants one of them stubs it.
+    // routing table's own routes with their fallbacks, no rehearsed outage
+    // and no model keys, whatever the shell has, so a run is the same on
+    // every machine and calls no model; a test that wants one of them stubs
+    // it.
     env: {
       DATABASE_URL: "memory://",
       ROUTES: "",
+      FALLBACK: "",
       OUTAGE: "",
       ANTHROPIC_API_KEY: "",
       OPENAI_API_KEY: "",
