@@ -76,6 +76,8 @@ describe("scoreDocument and extractionScore", () => {
   const document = {
     file: "email-1.txt",
     kind: "email" as const,
+    source: "golden" as const,
+    smoke: false,
     fields: {
       from: "Dana Ortiz",
       intent: "complaint",

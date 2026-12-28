@@ -9,6 +9,7 @@ import {
   schemas,
 } from "@/lib/document-model";
 import { classify } from "@/lib/documents";
+import { CASE_SOURCES, type CaseSource } from "@/lib/eval";
 import { extract, fromPath, type Source } from "@/lib/extract";
 import { same } from "@/lib/same";
 
@@ -29,6 +30,9 @@ const expectedFile = z.record(
   z.string(),
   z.object({
     kind: z.enum(DOCUMENT_KINDS),
+    source: z.enum(CASE_SOURCES),
+    // In the smoke subset, which runs on every pull request.
+    smoke: z.boolean().default(false),
     fields: z.record(z.string(), z.unknown()),
   }),
 );
@@ -36,6 +40,8 @@ const expectedFile = z.record(
 export type LabeledDocument = {
   file: string;
   kind: DocumentKind;
+  source: CaseSource;
+  smoke: boolean;
   fields: Record<string, unknown>;
 };
 
