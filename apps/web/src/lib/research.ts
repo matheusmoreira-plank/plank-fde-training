@@ -5,12 +5,11 @@ import {
   type Message,
   type Provider,
   type ProviderName,
-  providerOfModel,
   providers,
   UnansweredError,
   type Usage,
 } from "@/lib/providers";
-import { hasKey, modelOf, routesFor } from "@/lib/routing";
+import { modelOf, routesFor } from "@/lib/routing";
 import { type Page, readPage, type SearchResult, searchWeb } from "@/lib/web";
 
 // The research chain answers a question from the company's sources, with a
@@ -116,14 +115,15 @@ export async function research(
       onText,
     );
 
-  // Each model's provider needs its key, the session's too, checked before
-  // the plan, so a run that can't finish pays for nothing. A model on no
-  // provider's list, as a test injects, isn't checked.
+  // Each step's provider needs its key, the session's too, checked before
+  // the plan, so a run that can't finish pays for nothing. A provider says
+  // whether it has one, given or from the environment; one a test scripts
+  // doesn't say, and isn't checked.
   for (const model of [models.small, models.large]) {
-    const name = providerOfModel(model);
-    if (name !== undefined && !hasKey(name)) {
+    const runner = providerFor(model);
+    if (runner.hasKey === false) {
       throw new Error(
-        `${model} runs on ${name}, whose key isn't set, so the research can't run.`,
+        `${model} runs on ${runner.name}, whose key isn't set, so the research can't run.`,
       );
     }
   }

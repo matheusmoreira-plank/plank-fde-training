@@ -1,11 +1,16 @@
 import { describe, expect, test, vi } from "vitest";
-import type { Completion, Provider, Usage } from "@/lib/providers";
+import {
+  anthropic,
+  type Completion,
+  type Provider,
+  type Usage,
+} from "@/lib/providers";
 import { research, type ResearchEvents } from "@/lib/research";
 
 // OpenAI's provider, scripted: the models it was asked for, and an answer
 // for each step. A route can put a step on it while the session is on
 // Anthropic's.
-const openai = vi.hoisted(() => ({ asked: [] as string[] }));
+const openai = vi.hoisted(() => ({ asked: [] as string[], hasKey: true }));
 vi.mock("@/lib/providers", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/providers")>();
   const scriptedOpenAI = (): Provider => ({
@@ -13,6 +18,7 @@ vi.mock("@/lib/providers", async (importOriginal) => {
     models: [{ id: "gpt-6-luna", price: { input: 1, output: 1 } }],
     small: "gpt-6-luna",
     efforts: [],
+    hasKey: openai.hasKey,
     async stream(completion, events) {
       openai.asked.push(completion.model);
       events.text(
@@ -94,11 +100,9 @@ const refundPlan =
 
 describe("research", () => {
   test("refuses a route on a provider with no key before the plan", async () => {
-    vi.stubEnv("OPENAI_API_KEY", "");
-    vi.resetModules();
-    const { research } = await import("@/lib/research");
     const { provider, calls } = scripted({ plan: [refundPlan] });
     openai.asked.length = 0;
+    openai.hasKey = false;
     await expect(
       research("Refund limit?", provider, recorder().on, {
         models: { small: "small-model", large: "gpt-6-luna" },
@@ -107,33 +111,23 @@ describe("research", () => {
     // Nothing was paid for: no plan on the session, nothing on OpenAI.
     expect(calls).toEqual([]);
     expect(openai.asked).toEqual([]);
-    vi.unstubAllEnvs();
+    openai.hasKey = true;
   });
 
   test("refuses a run whose session provider has no key before the plan", async () => {
-    // The plan on OpenAI, with its key; the rest on Anthropic, without.
-    vi.stubEnv("OPENAI_API_KEY", "key");
-    vi.stubEnv("ANTHROPIC_API_KEY", "");
-    vi.resetModules();
-    const { research } = await import("@/lib/research");
-    const { provider } = scripted({});
+    // The plan on OpenAI, with its key; the rest on the session's Anthropic,
+    // made with an empty key.
     openai.asked.length = 0;
     await expect(
-      research("Refund limit?", provider, recorder().on, {
+      research("Refund limit?", anthropic({ apiKey: "" }), recorder().on, {
         models: { small: "gpt-6-luna", large: "claude-opus-5-5" },
       }),
     ).rejects.toThrow("claude-opus-5-5 runs on anthropic, whose key isn't set");
     expect(openai.asked).toEqual([]);
-    vi.unstubAllEnvs();
   });
 
   test("runs a step on the provider whose list holds its model", async () => {
-    // The session is on Anthropic; the routes put every step on OpenAI,
-    // whose key is set. config reads it when imported, so the chain is
-    // imported again.
-    vi.stubEnv("OPENAI_API_KEY", "key");
-    vi.resetModules();
-    const { research } = await import("@/lib/research");
+    // The session is on Anthropic; the routes put every step on OpenAI.
     const { provider, calls } = scripted({});
     openai.asked.length = 0;
     const { answer } = await research(
@@ -145,7 +139,6 @@ describe("research", () => {
     expect(answer).toContain("$500 [1]");
     expect(calls).toEqual([]);
     expect(openai.asked).toEqual(["gpt-6-luna", "gpt-6-luna", "gpt-6-luna"]);
-    vi.unstubAllEnvs();
   });
 
   test("runs the 4 steps, each on its model, and cites the sources", async () => {

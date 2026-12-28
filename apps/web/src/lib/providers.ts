@@ -85,6 +85,9 @@ export type Provider = {
   // and summarizing history, while the default answers.
   small: Model["id"];
   efforts: readonly string[];
+  // Whether its key is set, given or from the environment, so its models can
+  // be called. A provider a test scripts leaves it out.
+  hasKey?: boolean;
   // Streams the reply to events.text, runs the tools the model asks for,
   // and resolves with the usage of each request it made.
   stream(completion: Completion, events: StreamEvents): Promise<Usage[]>;
@@ -165,6 +168,7 @@ export function anthropic(options: ProviderOptions = {}): Provider {
     models: ANTHROPIC_MODELS,
     small: "claude-haiku-5-5",
     efforts: ANTHROPIC_EFFORTS,
+    hasKey: Boolean(options.apiKey ?? config.anthropicApiKey),
     async stream(completion, events) {
       client ??= new Anthropic({
         apiKey: options.apiKey ?? config.anthropicApiKey,
@@ -316,6 +320,7 @@ export function openai(options: ProviderOptions = {}): Provider {
     models: OPENAI_MODELS,
     small: "gpt-6-luna",
     efforts: OPENAI_EFFORTS,
+    hasKey: Boolean(options.apiKey ?? config.openaiApiKey),
     async stream(completion, events) {
       client ??= new OpenAI({
         apiKey: options.apiKey ?? config.openaiApiKey,
