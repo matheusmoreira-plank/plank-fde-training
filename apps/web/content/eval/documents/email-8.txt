@@ -1,0 +1,23 @@
+From: Credit Control, Northfield Timber & Board Ltd. <credit@northfieldtimber.example>
+To: payables@harrowbuild.example, j.okafor@harrowbuild.example
+Date: Thu, 14 May 2026 10:15:00 +0100
+Subject: Overdue: invoices NTB-20817 and NTB-20852 now 38 days late
+
+Dear Ms Okafor,
+
+I'm writing again about two invoices that remain unpaid despite our reminders of 21 April and 5 May:
+
+  NTB-20817  GBP 4,236.90  due 6 April 2026
+  NTB-20852  GBP 1,118.50  due 6 April 2026
+
+The total outstanding is GBP 5,355.40. We have had no reply to either reminder, and frankly this is disappointing given that we rushed the second delivery to meet your site deadline at Kingsmead Road.
+
+Please settle the full balance by Friday 15 May, or send me a remittance advice if payment has already been made. If there is a dispute with either invoice, tell me which lines and why so we can resolve it.
+
+If we do not receive payment or a response by end of day tomorrow, your account will be placed on stop and the delivery of birch ply scheduled for 18 May will not be dispatched.
+
+Regards,
+Daniel Price
+Credit Controller
+Northfield Timber & Board Ltd.
+01632 960 418

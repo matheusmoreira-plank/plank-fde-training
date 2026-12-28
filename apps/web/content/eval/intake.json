@@ -86,5 +86,145 @@
     "priority": "low",
     "source": "golden",
     "smoke": true
+  },
+  {
+    "id": "request-2648b193",
+    "message": "The meeting room screen in Lisbon room 3 shows no signal from any laptop. We have client calls all day and moved them to room 4, which is small. Please file it.",
+    "team": "operations",
+    "priority": "high",
+    "source": "trace"
+  },
+  {
+    "id": "request-855cfe54",
+    "message": "The scanner on the 2nd floor of the Porto office stopped sending scans to email this morning. Nobody on the floor can scan contracts, so they drive them to Lisbon.",
+    "team": "operations",
+    "priority": "high",
+    "source": "trace"
+  },
+  {
+    "id": "request-619621a6",
+    "message": "The shared printer on the second floor of the Lisbon office jams on every page since this morning. The whole finance team can't print here. We walk to the third floor printer, which is slow, and invoices are due Friday.",
+    "team": "operations",
+    "priority": "high",
+    "source": "trace"
+  },
+  {
+    "id": "operations-low-2",
+    "message": "Could we get a second coat rack for the Porto office entrance, near the meeting rooms? The one there has been overflowing since the new hires started last month, so jackets end up on chairs, but nothing is blocked and there's no rush.",
+    "team": "operations",
+    "priority": "low",
+    "source": "synthetic"
+  },
+  {
+    "id": "operations-normal-2",
+    "message": "The shared printer on the 2nd floor of the Porto office keeps jamming on double-sided jobs since Monday, so we're printing single-sided for now. Could someone from the vendor take a look sometime in the next couple of weeks?",
+    "team": "operations",
+    "priority": "normal",
+    "source": "synthetic"
+  },
+  {
+    "id": "operations-high-2",
+    "message": "The large-format printer on the 2nd floor of the Porto office has been jamming on every job since Monday morning, so we're sending client proofs to the Lisbon office and waiting for couriers to bring them back. We need it fixed before Thursday's review with the Harbour & Finch team, when we have about 40 boards to print.",
+    "team": "operations",
+    "priority": "high",
+    "source": "synthetic"
+  },
+  {
+    "id": "operations-urgent-2",
+    "message": "The fire exit door on the ground floor of the Porto warehouse has been jammed shut since this morning, and the loading bay is blocked by a pallet delivery the vendor left there, so there's no safe second way out for the team working inside. We've stopped all work on the floor until it's fixed. Please get someone out today.",
+    "team": "operations",
+    "priority": "urgent",
+    "source": "synthetic"
+  },
+  {
+    "id": "finance-low-2",
+    "message": "Could we add a column for the vendor's payment terms (Net 30, Net 60, etc.) to the monthly invoice summary report finance sends out from Lisbon? Right now I check each PDF to see when things are due, which works fine, so there's no rush, it would just save a few minutes now and then.",
+    "team": "finance",
+    "priority": "low",
+    "source": "synthetic"
+  },
+  {
+    "id": "finance-urgent-2",
+    "message": "The bank payment batch for Porto suppliers has failed with an authorization error every time we've submitted it since 9 am, and there's no other way for us to send payments, so the whole accounts payable team is stuck. Twelve invoices are due by end of day today, and two of them carry late fees.",
+    "team": "finance",
+    "priority": "urgent",
+    "source": "synthetic"
+  },
+  {
+    "id": "support-low-2",
+    "message": "A customer mentioned on their ticket last week that it would be nice if our support replies included a link to the relevant help article, so they don't have to search for it themselves. No rush on this, just something to consider when there's time.",
+    "team": "support",
+    "priority": "low",
+    "source": "synthetic"
+  },
+  {
+    "id": "support-normal-2",
+    "message": "A customer, Marisol Ferreira at Quinta Logistics, says the order export we promised her last week still isn't showing up in her account, and she's emailed twice asking for an update. Nothing is blocked on her side for now. Could someone from support follow up with her?",
+    "team": "support",
+    "priority": "normal",
+    "source": "synthetic"
+  },
+  {
+    "id": "support-high-2",
+    "message": "A customer, Marlow Logistics, can't download their monthly usage reports from our portal since yesterday afternoon, and their ticket has been escalated twice. Our support team in Porto is pulling the reports by hand and emailing them, which takes ages, and the customer needs them for an audit on Thursday.",
+    "team": "support",
+    "priority": "high",
+    "source": "synthetic"
+  },
+  {
+    "id": "people-low-2",
+    "message": "Could we look at adding a short FAQ page on the intranet about how parental leave and holiday carry-over work for people in the Porto office? Nothing urgent and no deadline, it would just save a few of us from asking HR the same questions each year.",
+    "team": "people",
+    "priority": "low",
+    "source": "synthetic"
+  },
+  {
+    "id": "people-normal-2",
+    "message": "Submitted my parental leave request for 3–21 June in the HR portal last Tuesday and it still shows as 'pending' with no approver assigned. I'm in the Porto office and nothing's blocked yet, but I'd like it confirmed sometime in the next few weeks so I can sort out handover with my team.",
+    "team": "people",
+    "priority": "normal",
+    "source": "synthetic"
+  },
+  {
+    "id": "people-high-2",
+    "message": "My first payslip after joining in Porto on 2 November is missing the meal allowance in my offer letter, about EUR 180 short. I'm covering rent and bills from savings for now, but my bank needs a corrected payslip by Friday to finish my mortgage application.",
+    "team": "people",
+    "priority": "high",
+    "source": "synthetic"
+  },
+  {
+    "id": "people-urgent-2",
+    "message": "December payroll for the Lisbon office can't be submitted: the provider has rejected the whole batch since yesterday afternoon and there's no manual way to push it through. Nobody in Lisbon gets paid unless it goes out by 2026-12-18.",
+    "team": "people",
+    "priority": "urgent",
+    "source": "synthetic"
+  },
+  {
+    "id": "it-low-2",
+    "message": "Could we get a dark theme option added to the internal wiki in the Porto office? Bright pages are a bit harsh late in the day, but it's just a nice-to-have and there's no rush on it.",
+    "team": "it",
+    "priority": "low",
+    "source": "synthetic"
+  },
+  {
+    "id": "it-normal-2",
+    "message": "Could I get Figma installed on my laptop in the Porto office? I've started picking up some of the UI mockup reviews this month and right now I'm just looking at exported PNGs, so it's not blocking anything, but I'd like it sometime in the next couple of weeks.",
+    "team": "it",
+    "priority": "normal",
+    "source": "synthetic"
+  },
+  {
+    "id": "it-high-2",
+    "message": "My laptop's VPN client has kept dropping the connection to the Porto office network every few minutes since yesterday morning, so I can't reach the shared drive and I'm copying files over by email as a slow workaround. I need it sorted before Friday, when the quarterly release files are due.",
+    "team": "it",
+    "priority": "high",
+    "source": "synthetic"
+  },
+  {
+    "id": "it-urgent-2",
+    "message": "Since about 9:30 this morning nobody on the finance floor in the Porto office can sign in to their laptops, because every login fails with an \"account locked\" error. The whole team is completely stuck with no other machines to use, and month-end close is due Friday.",
+    "team": "it",
+    "priority": "urgent",
+    "source": "synthetic"
   }
 ]

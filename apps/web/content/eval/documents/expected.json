@@ -242,5 +242,162 @@
         }
       ]
     }
+  },
+  "invoice-6.html": {
+    "kind": "invoice",
+    "source": "synthetic",
+    "fields": {
+      "vendor": "Brightwell Commercial Cleaning",
+      "number": "BCC-0342",
+      "currency": "GBP",
+      "total": 2064,
+      "due": "2027-04-30",
+      "paid": false
+    }
+  },
+  "email-6.txt": {
+    "kind": "email",
+    "source": "synthetic",
+    "fields": {
+      "from": "Amara Okafor",
+      "subject": "credit balance",
+      "intent": "question",
+      "urgency": "low",
+      "actions": ["credit"]
+    }
+  },
+  "letter-4.html": {
+    "kind": "letter",
+    "source": "synthetic",
+    "fields": {
+      "from": "Tomasz Wieczorek",
+      "date": "2026-05-19",
+      "subject": "equipment request",
+      "fields": [
+        {
+          "name": "Team",
+          "value": "Geotechnical"
+        },
+        {
+          "name": "Cost centre",
+          "value": "GT-418"
+        }
+      ],
+      "requested": ["GPS", "tablet"]
+    }
+  },
+  "job-6.html": {
+    "kind": "job",
+    "source": "synthetic",
+    "fields": {
+      "title": "Warehouse Supervisor",
+      "company": "Harrow & Pike Logistics",
+      "location": "Leicester",
+      "workplace": "onsite",
+      "salary": {
+        "min": 34500,
+        "max": 38000,
+        "currency": "GBP",
+        "period": "year"
+      },
+      "requirements": ["IOSH"]
+    }
+  },
+  "invoice-7.html": {
+    "kind": "invoice",
+    "source": "synthetic",
+    "fields": {
+      "vendor": "Kestrel Cloud Tools",
+      "number": "KCT-24518",
+      "currency": "GBP",
+      "total": 620.4,
+      "due": "2026-04-02",
+      "paid": false
+    }
+  },
+  "email-7.txt": {
+    "kind": "email",
+    "source": "synthetic",
+    "fields": {
+      "from": "Tomasz Wierzbicki",
+      "subject": "Leave request",
+      "intent": "request",
+      "actions": ["approve"]
+    }
+  },
+  "letter-5.html": {
+    "kind": "letter",
+    "source": "synthetic",
+    "fields": {
+      "from": "Helen Ashby",
+      "date": "2027-03-03",
+      "subject": "changes to the terms"
+    }
+  },
+  "job-7.html": {
+    "kind": "job",
+    "source": "synthetic",
+    "fields": {
+      "title": "Customer Support Agent",
+      "company": "Tidewell Software",
+      "workplace": "remote",
+      "salary": {
+        "min": 21,
+        "max": 26,
+        "currency": "USD",
+        "period": "hour"
+      },
+      "requirements": ["25 Mbps"]
+    }
+  },
+  "invoice-8.html": {
+    "kind": "invoice",
+    "source": "synthetic",
+    "fields": {
+      "vendor": "Harbourside Kitchen",
+      "number": "HK-2027-0118",
+      "currency": "GBP",
+      "total": 3030,
+      "due": "2027-03-05",
+      "paid": false
+    }
+  },
+  "email-8.txt": {
+    "kind": "email",
+    "source": "synthetic",
+    "fields": {
+      "from": "Northfield Timber",
+      "subject": "Overdue",
+      "intent": "complaint",
+      "urgency": "high",
+      "actions": ["remittance"]
+    }
+  },
+  "letter-6.html": {
+    "kind": "letter",
+    "source": "synthetic",
+    "fields": {
+      "from": "Daniel Okafor",
+      "date": "2027-03-18",
+      "subject": "rent increase",
+      "requested": ["standing order", "acknowledgement"]
+    }
+  },
+  "job-8.html": {
+    "kind": "job",
+    "source": "synthetic",
+    "fields": {
+      "title": "Senior Accountant",
+      "company": "Harrowgate Freight",
+      "location": "Leeds",
+      "workplace": "hybrid",
+      "salary": {
+        "min": 52000,
+        "max": 60000,
+        "currency": "GBP",
+        "period": "year"
+      },
+      "requirements": ["FRS 102"]
+    }
   }
 }

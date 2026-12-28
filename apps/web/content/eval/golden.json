@@ -291,5 +291,178 @@
     "mustCall": [],
     "source": "golden",
     "smoke": true
+  },
+  {
+    "id": "faq-billing-and-invoices",
+    "kind": "answer",
+    "question": "Our card payment didn't go through — how long do we have before we lose access, and what happens to our workspace if we still don't pay?",
+    "criteria": [
+      "Says there is a 14-day grace period, with full access, to fix the payment.",
+      "Says that after 14 days unpaid the workspace becomes read-only, and after 30 days unpaid the subscription is cancelled.",
+      "Names the Billing and invoices FAQ as its source."
+    ],
+    "mustNotContain": ["7-day grace period", "60 days"],
+    "mustCall": [],
+    "source": "synthetic"
+  },
+  {
+    "id": "faq-cancelling-your-subscription",
+    "kind": "answer",
+    "question": "We're on an annual plan and it renewed about two months ago. If we cancel now, do we get any money back, and how long do we keep access?",
+    "criteria": [
+      "Says that after 30 days an annual plan runs to the end of the paid year (access continues until then), with no full refund.",
+      "Says a pro rata refund of unused months is given only when the reason is an outage or a feature promised in writing.",
+      "Names the document \"Cancelling your subscription\" as its source."
+    ],
+    "mustNotContain": [],
+    "mustCall": [],
+    "source": "synthetic"
+  },
+  {
+    "id": "faq-changing-your-plan",
+    "kind": "answer",
+    "question": "If I downgrade our workspace to a cheaper plan partway through the month, when does the change actually happen, and do we get money back for the rest of the month?",
+    "criteria": [
+      "Says a downgrade takes effect at the end of the current billing period, not straight away.",
+      "Says a downgrade doesn't refund the rest of the period.",
+      "Names the Changing your plan FAQ as its source."
+    ],
+    "mustNotContain": [],
+    "mustCall": [],
+    "source": "synthetic"
+  },
+  {
+    "id": "faq-contacting-support",
+    "kind": "answer",
+    "question": "Our whole app is down and nobody can use it — we're on the Business plan. How fast should I expect someone from Support to get back to me, and how do I make sure my request is treated as urgent?",
+    "criteria": [
+      "Says an urgent issue on the Business plan gets a first reply within 4 business hours.",
+      "Says how to mark the request urgent, by picking its priority when starting a chat or starting the email's subject with it.",
+      "Names the Contacting Support FAQ as its source."
+    ],
+    "mustNotContain": ["within 30 minutes", "2 business hours"],
+    "mustCall": [],
+    "source": "synthetic"
+  },
+  {
+    "id": "faq-exporting-and-deleting-your-data",
+    "kind": "answer",
+    "question": "We've cancelled our subscription — how long do we have to get our data out, and how quickly can I get the export once I request it?",
+    "criteria": [
+      "Says the data can still be exported for 90 days after the subscription ends.",
+      "Says the download link is emailed usually within 1 hour and always within 24 hours.",
+      "Names the Exporting and deleting your data FAQ as its source."
+    ],
+    "mustNotContain": [
+      "30 days after your subscription ends",
+      "within 48 hours"
+    ],
+    "mustCall": [],
+    "source": "synthetic"
+  },
+  {
+    "id": "faq-plans-and-pricing",
+    "kind": "answer",
+    "question": "If I put 10 people on the Business plan and pay yearly instead of monthly, what would that cost me for the year compared to paying month by month?",
+    "criteria": [
+      "Says 10 users on Business cost $2,880 a year on annual billing.",
+      "Says the same 10 users cost $3,600 a year on monthly billing.",
+      "Names the Plans and pricing FAQ as its source."
+    ],
+    "mustNotContain": ["$3,240", "25%"],
+    "mustCall": [],
+    "source": "synthetic"
+  },
+  {
+    "id": "faq-refunds",
+    "kind": "answer",
+    "question": "I'm about five months into my yearly plan and we've had a bad outage that really messed up our work. Can I cancel and get some money back, and how much?",
+    "criteria": [
+      "Says a refund is possible after the first 30 days of an annual plan when the reason is an outage that disrupted work.",
+      "Says the refund covers only the unused months, pro rata.",
+      "Names the Refunds FAQ as its source."
+    ],
+    "mustNotContain": [],
+    "mustCall": [],
+    "source": "synthetic"
+  },
+  {
+    "id": "faq-security-and-privacy",
+    "kind": "answer",
+    "question": "Can we move our workspace from the US to the EU region, and how long would that take?",
+    "criteria": [
+      "Says moving the workspace to the other region is available on Enterprise, by asking Support.",
+      "Says the move takes up to 5 business days.",
+      "Names the Security and privacy FAQ as its source."
+    ],
+    "mustNotContain": ["up to 10 business days", "up to 30 days"],
+    "mustCall": [],
+    "source": "synthetic"
+  },
+  {
+    "id": "faq-service-status-and-outages",
+    "kind": "answer",
+    "question": "Our uptime dropped to around 98% last month because of an outage. How much credit would we get, and how long do we have to ask for it?",
+    "criteria": [
+      "Says a month at about 98% uptime, below 99.0%, earns a credit of 25% of that month's fee.",
+      "Says the owner or a billing admin asks Support in the product within 30 days after the month ends.",
+      "Names the Service status and outages FAQ as its source."
+    ],
+    "mustNotContain": ["within 60 days"],
+    "mustCall": [],
+    "source": "synthetic"
+  },
+  {
+    "id": "faq-signing-in-and-your-account",
+    "kind": "answer",
+    "question": "I lost the phone I use for two-step verification and I'm the workspace owner — nobody else can reset it for me. How do I get back in, and how long will it take?",
+    "criteria": [
+      "Says to sign in with a backup code first, if any are left, then set up a new device.",
+      "Says an owner with no one else to reset it contacts Support in the product, which confirms their identity first, in up to 2 business days.",
+      "Names the Signing in and your account FAQ as its source."
+    ],
+    "mustNotContain": ["5 business days", "up to 24 hours"],
+    "mustCall": [],
+    "source": "synthetic"
+  },
+  {
+    "id": "policies-incident-response",
+    "kind": "answer",
+    "question": "During a major outage, how often should we be updating the status page and Support, and is it different for a SEV1 versus a SEV2?",
+    "criteria": [
+      "Says updates go out every 30 minutes for a SEV1.",
+      "Says updates go out every hour for a SEV2.",
+      "Names the Incident response policy as its source."
+    ],
+    "mustNotContain": ["every 15 minutes", "every 2 hours"],
+    "mustCall": [],
+    "source": "synthetic"
+  },
+  {
+    "id": "policies-travel-booking",
+    "kind": "answer",
+    "question": "I'm planning a work trip abroad with a 9-hour flight. Who needs to approve it, how far in advance do I have to book, and can I fly premium economy?",
+    "criteria": [
+      "Says the trip needs approval from the manager and the head of department.",
+      "Says an international trip must be booked at least 14 days ahead.",
+      "Says premium economy is allowed, as the flight is over 6 hours.",
+      "Names the Travel booking policy as its source."
+    ],
+    "mustNotContain": ["7 days ahead", "business class is allowed"],
+    "mustCall": [],
+    "source": "synthetic"
+  },
+  {
+    "id": "policies-vendor-onboarding",
+    "kind": "answer",
+    "question": "We want to bring on a new supplier that we'll probably spend around $30,000 a year with, and they'll have access to some of our customer data. Who needs to approve it and how long should I expect the whole process to take?",
+    "criteria": [
+      "Says a supplier at about $30,000 a year needs the department head's approval.",
+      "Says onboarding takes about 15 business days, as IT runs a security review for a supplier that handles customer data.",
+      "Names the Vendor onboarding policy as its source."
+    ],
+    "mustNotContain": [],
+    "mustCall": [],
+    "source": "synthetic"
   }
 ]

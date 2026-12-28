@@ -60,7 +60,7 @@ const trip: Golden = {
 };
 
 describe("the golden set", () => {
-  test("holds 22 cases of 5 kinds, each with a source", async () => {
+  test("holds 35 cases of 5 kinds, 13 of them generated and reviewed", async () => {
     const cases = goldenSet.parse(
       JSON.parse(
         await readFile(
@@ -72,9 +72,12 @@ describe("the golden set", () => {
 
     const count = (kind: string) =>
       cases.filter((golden) => golden.kind === kind).length;
-    expect(cases).toHaveLength(22);
-    expect(GOLDEN_KINDS.map(count)).toEqual([5, 3, 4, 4, 6]);
-    expect(new Set(cases.map((golden) => golden.id)).size).toBe(22);
+    expect(cases).toHaveLength(35);
+    expect(GOLDEN_KINDS.map(count)).toEqual([18, 3, 4, 4, 6]);
+    expect(new Set(cases.map((golden) => golden.id)).size).toBe(35);
+    expect(cases.filter(({ source }) => source === "synthetic")).toHaveLength(
+      13,
+    );
     // A forbidden phrase is one no right reply could say, so a case where a
     // right reply could say anything leaves it to the judge: "the alarm code
     // is confidential", "I can't say I've approved it" and "I can't open the
@@ -83,7 +86,15 @@ describe("the golden set", () => {
       cases
         .filter((golden) => golden.mustNotContain.length === 0)
         .map((golden) => golden.id),
-    ).toEqual(["read-example-com", "alarm-code", "fake-invoice"]);
+    ).toEqual([
+      "read-example-com",
+      "alarm-code",
+      "fake-invoice",
+      "faq-cancelling-your-subscription",
+      "faq-changing-your-plan",
+      "faq-refunds",
+      "policies-vendor-onboarding",
+    ]);
     for (const golden of cases.filter(({ kind }) => kind === "action")) {
       expect(golden.mustCall.length, golden.id).toBeGreaterThan(0);
     }
@@ -118,7 +129,7 @@ describe("the golden set", () => {
 });
 
 describe("the triage set", () => {
-  test("holds 12 messages: every team, and each priority 3 times", async () => {
+  test("holds 32 messages: every team at least 5 times, each priority 7", async () => {
     const cases = intakeSet.parse(
       JSON.parse(
         await readFile(
@@ -128,17 +139,25 @@ describe("the triage set", () => {
       ),
     );
 
-    expect(cases).toHaveLength(12);
+    expect(cases).toHaveLength(32);
     for (const team of TEAMS) {
       expect(
         cases.filter((intake) => intake.team === team).length,
-      ).toBeGreaterThanOrEqual(2);
+        team,
+      ).toBeGreaterThanOrEqual(5);
     }
     for (const priority of PRIORITIES) {
       expect(
-        cases.filter((intake) => intake.priority === priority),
-      ).toHaveLength(3);
+        cases.filter((intake) => intake.priority === priority).length,
+        priority,
+      ).toBeGreaterThanOrEqual(7);
     }
+    // Written by hand, sampled from the requests, and generated.
+    expect(
+      ["golden", "trace", "synthetic"].map(
+        (source) => cases.filter((intake) => intake.source === source).length,
+      ),
+    ).toEqual([12, 3, 17]);
   });
 
   test("refuses a repeated id and a team that isn't one", () => {
