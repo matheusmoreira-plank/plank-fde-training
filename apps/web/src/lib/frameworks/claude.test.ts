@@ -294,7 +294,7 @@ describe("the Claude Agent SDK research agent", () => {
       ]);
     });
 
-    test("records a failed run too, and nothing outside a trace", async () => {
+    test("records a failed run's calls, and nothing outside a trace", async () => {
       const failed = {
         subtype: "error_during_execution",
         is_error: true,
@@ -313,10 +313,10 @@ describe("the Claude Agent SDK research agent", () => {
           runClaude({ ...options, run: scripted(failed).run }),
         ),
       ).rejects.toThrow("The API is down.");
+      // The 2 calls that were made, and no row for the run's failure, which
+      // no call holds.
       const rows = await traces();
-      expect(rows.map((row) => row.ok)).toEqual([true, true, false]);
-      // The kind of failure, never its message.
-      expect(rows[2]).toMatchObject({ input: 0, timed: false, error: "Error" });
+      expect(rows.map((row) => row.ok)).toEqual([true, true]);
 
       await query("delete from traces");
       await runClaude({ ...options, run: scripted(success).run });
@@ -480,6 +480,8 @@ describe("the Claude Agent SDK research agent", () => {
         ),
       ).rejects.toThrow("killed");
       expect(midRun).toBe(1);
+      // And the death adds no row: it was no model call.
+      expect(await traces()).toHaveLength(1);
     });
 
     test("writes no row for a run that failed before Claude Code started", async () => {

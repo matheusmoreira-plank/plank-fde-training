@@ -12,7 +12,6 @@ import { config } from "@/lib/config";
 import {
   MAX_STEPS,
   Meter,
-  NO_USAGE,
   RESEARCH_INSTRUCTIONS,
   RESEARCH_MODEL,
   type ResearchResult,
@@ -103,15 +102,13 @@ function usageOf(usage: RawUsage): Usage {
 
 // One API call: its counts so far, when it was sent, if known, whether it
 // stopped and how long it took, and what went wrong with it, if the API
-// refused it or the model declined to answer. A terminal call's error is
-// the run's, such as a declined answer or an error the SDK gave up on.
+// refused it or the model declined to answer.
 type Call = {
   usage: RawUsage;
   started: number | null;
   stopped: boolean;
   ms: number | null;
   error?: unknown;
-  terminal?: true;
   // Written to the traces, which happens once.
   recorded?: true;
 };
@@ -184,7 +181,6 @@ class Calls {
         current.usage = merged(current.usage, event.usage);
         if (event.delta.stop_reason === "refusal") {
           current.error = declined();
-          current.terminal = true;
         }
       } else if (event.type === "message_stop" && current !== undefined) {
         current.stopped = true;
@@ -219,8 +215,7 @@ class Calls {
   }
 
   private async assistant(message: SDKAssistantMessage): Promise<void> {
-    // The SDK's word for a call that failed, such as rate_limit, which it
-    // gave up on: the run's failure is this call's.
+    // The SDK's word for a call that failed, such as rate_limit.
     const failed =
       message.error === undefined
         ? undefined
@@ -230,7 +225,6 @@ class Calls {
       // A streamed call's messages share its id, and count once.
       if (failed && known.error === undefined && !known.recorded) {
         known.error = failed;
-        known.terminal = true;
       }
       return;
     }
@@ -254,11 +248,8 @@ class Calls {
       started: null,
       stopped: true,
       ms: null,
-      ...(message.message.stop_reason === "refusal" && {
-        error: declined(),
-        terminal: true as const,
-      }),
-      ...(failed && { error: failed, terminal: true as const }),
+      ...(message.message.stop_reason === "refusal" && { error: declined() }),
+      ...(failed && { error: failed }),
     };
     this.all.set(message.message.id, call);
     this.current = undefined;
@@ -266,38 +257,19 @@ class Calls {
   }
 
   // The calls not yet written, at the run's end. The run's failure belongs
-  // to the call it cut off, one that started and never stopped, or to the
-  // last call when its error was the run's; with neither, it is a row of its
-  // own, for a call that failed before it started, as the SDK reports a
-  // failure for the run rather than a call. A failure before Claude Code
-  // started made no call, and makes no row.
-  async finish(failure: unknown, { startup }: { startup: boolean }) {
-    const calls = [...this.all.values()];
+  // to the call it cut off, one that started and never stopped. A failure
+  // with no such call writes no row: the SDK reports a failed API call
+  // itself, as an error message, a retry or a broken stream, and any other
+  // failure, such as Claude Code exiting or failing to start, made no call.
+  async finish(failure: unknown) {
     const cutOff =
       failure === undefined
         ? undefined
-        : calls.findLast(
+        : [...this.all.values()].findLast(
             (call) => !call.stopped && !call.error && !call.recorded,
           );
-    for (const call of calls) {
-      if (call === cutOff) call.error = failure;
-      await this.settle(call);
-    }
-    if (
-      failure !== undefined &&
-      cutOff === undefined &&
-      !startup &&
-      calls.at(-1)?.terminal !== true &&
-      this.context
-    ) {
-      await recordTrace({
-        ...this.context,
-        model: RESEARCH_MODEL,
-        usage: NO_USAGE,
-        ms: null,
-        error: failure,
-      });
-    }
+    if (cutOff) cutOff.error = failure;
+    for (const call of this.all.values()) await this.settle(call);
   }
 
   private async settle(call: Call): Promise<void> {
@@ -408,11 +380,7 @@ export async function runClaude({
     failure = error;
     throw error;
   } finally {
-    await calls.finish(failure, {
-      startup:
-        result?.subtype === "error_during_execution" &&
-        result.startup_failure_reason !== undefined,
-    });
+    await calls.finish(failure);
   }
 
   const meter = new Meter();
