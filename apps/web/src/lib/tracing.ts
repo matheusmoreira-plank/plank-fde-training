@@ -463,7 +463,10 @@ export async function spend(
 // the two, so 2 calls in parallel under one name can pair a failure with a
 // call that wasn't its fallback, and a whole chain the AI SDK retried after
 // every model failed shows its return to the first model as one more
-// handoff. A chain-attempt id on each trace would tell them apart.
+// handoff. A chain-attempt id on each trace would tell them apart. The
+// terminal chat's turns are left out too: its Session calls the model
+// /model picked, with no chain, so a failure and a retry on another model
+// are the person's switch.
 export async function failovers(
   hours = 24,
   limit = 50,
@@ -479,6 +482,7 @@ export async function failovers(
        from traces
        where time > now() - make_interval(hours => $1)
          and tenant <> all($3::text[])
+         and not (tenant = $4 and name = 'chat')
        window calls as (
          partition by tenant, name, coalesce(prompt, '') order by time, seq
        )
@@ -488,7 +492,7 @@ export async function failovers(
      order by time desc
      limit $2`,
     // One past the limit, to tell a list that was cut from a whole one.
-    [hours, limit + 1, [TENANTS.eval, TENANTS.routes]],
+    [hours, limit + 1, [TENANTS.eval, TENANTS.routes], TENANTS.terminal],
   );
   const parsed = rows.map((row) => failover.parse(row));
   return { failovers: parsed.slice(0, limit), more: parsed.length > limit };

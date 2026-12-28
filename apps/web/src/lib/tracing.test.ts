@@ -627,6 +627,13 @@ describe("failovers", () => {
       tenant: "eval",
       secondsAgo: 9,
     });
+    // The terminal chat's /model switch after a failure: not a fallback.
+    await call("chat", "claude-haiku-5-5", {
+      error: { type: "api_error" },
+      tenant: "terminal",
+      secondsAgo: 8,
+    });
+    await call("chat", "gpt-6-luna", { tenant: "terminal", secondsAgo: 7 });
 
     expect((await failovers()).failovers).toEqual([
       {
