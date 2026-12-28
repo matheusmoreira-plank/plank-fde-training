@@ -495,7 +495,7 @@ export async function failovers(
        -- but a 408 or 429, a refusal, a stop. What follows it is the next
        -- step of the same work, such as an analyst after its specialist.
        and coalesce(error, '') !~ '^API error 4(?!08|29)[0-9]{2}'
-       and coalesce(error, '') not like 'The model declined%'
+       and coalesce(error, '') !~* 'declined to answer'
        and coalesce(error, '') <> 'Stopped before it ended.'
        -- From the failure to the next call's start: a trace is written when
        -- its call ends, so a slow fallback's own time doesn't count.
