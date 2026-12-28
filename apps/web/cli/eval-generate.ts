@@ -4,6 +4,7 @@ import {
   open,
   readdir,
   readFile,
+  rename,
   rm,
   writeFile,
 } from "node:fs/promises";
@@ -96,6 +97,14 @@ async function pending<T>(file: string): Promise<T[]> {
   return JSON.parse((await readMissing(join(CANDIDATES, file))) ?? "[]") as T[];
 }
 
+// Writes a candidates file whole or not at all: to a file beside it, then
+// renamed over it, so a run cut off mid-write leaves the earlier one.
+async function writeWhole(path: string, text: string): Promise<void> {
+  const draft = `${path}.${process.pid}.tmp`;
+  await writeFile(draft, text);
+  await rename(draft, path);
+}
+
 // A file's text, or undefined when there is no file. Any other failure
 // stops the run: reading it as empty would have the run write over it.
 async function readMissing(path: string): Promise<string | undefined> {
@@ -170,7 +179,7 @@ async function chat(): Promise<string> {
     }),
     CONCURRENCY,
   );
-  await writeFile(
+  await writeWhole(
     join(CANDIDATES, "chat.json"),
     `${JSON.stringify([...earlier, ...cases], null, 2)}\n`,
   );
@@ -259,7 +268,7 @@ async function triage(): Promise<string> {
     }),
     CONCURRENCY,
   );
-  await writeFile(
+  await writeWhole(
     join(CANDIDATES, "intake.json"),
     `${JSON.stringify([...earlier, ...sampled, ...written], null, 2)}\n`,
   );
@@ -326,7 +335,7 @@ async function extract(): Promise<string> {
     const saved = saving.then(async () => {
       await writeFile(join(folder, file), content);
       labels[file] = label;
-      await writeFile(manifest, `${JSON.stringify(labels, null, 2)}\n`);
+      await writeWhole(manifest, `${JSON.stringify(labels, null, 2)}\n`);
     });
     saving = saved.catch(() => undefined);
     return saved;
