@@ -101,22 +101,29 @@ function usageOf(usage: RawUsage): Usage {
 // known at its stop.
 type Call = { usage: RawUsage; started: number; ms: number | null };
 
-// A trace row per call, in order, and one for a run that failed, as the SDK
-// reports a failure for the run rather than for a call.
+// A trace row per call, in order. A failure belongs to the call it cut off,
+// one that started and never stopped; with none, it is a row of its own,
+// for a call that failed before it started, as the SDK reports a failure
+// for the run rather than for a call.
 async function recordCalls(
   context: TraceContext,
   calls: Call[],
   failure: unknown,
 ): Promise<void> {
+  const cutOff =
+    failure === undefined
+      ? undefined
+      : calls.findLast((call) => call.ms === null);
   for (const call of calls) {
     await recordTrace({
       ...context,
       model: RESEARCH_MODEL,
       usage: usageOf(call.usage),
       ms: call.ms,
+      error: call === cutOff ? failure : undefined,
     });
   }
-  if (failure !== undefined) {
+  if (failure !== undefined && cutOff === undefined) {
     await recordTrace({
       ...context,
       model: RESEARCH_MODEL,

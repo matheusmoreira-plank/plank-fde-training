@@ -302,5 +302,43 @@ describe("the Claude Agent SDK research agent", () => {
       await runClaude({ ...options, run: scripted(success).run });
       expect(await traces()).toEqual([]);
     });
+
+    test("records a call cut off mid-stream as its own failure", async () => {
+      const run = (() =>
+        (async function* () {
+          yield {
+            type: "stream_event",
+            parent_tool_use_id: null,
+            event: {
+              type: "message_start",
+              message: { id: "msg-1", usage: responses[0].start },
+            },
+          };
+          throw new Error("The connection closed.");
+        })()) as unknown as QueryRun;
+      await expect(
+        withTrace(traced, () =>
+          runClaude({
+            topic: "refunds",
+            question: "Who can approve a customer refund?",
+            tools,
+            run,
+          }),
+        ),
+      ).rejects.toThrow("The connection closed.");
+      // One call, one row: the call, failed, with what it had counted.
+      expect(await traces()).toEqual([
+        {
+          ...traced,
+          model: "claude-haiku-5-5",
+          input: 1_000,
+          output: 1,
+          cached: 900,
+          timed: false,
+          ok: false,
+          error: "Error",
+        },
+      ]);
+    });
   });
 });
