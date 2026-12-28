@@ -59,10 +59,11 @@ and supplier invoices read the most on every framework.
 - **LangGraph.js** cost twice as much as the other 2. It made half as many
   calls again: a plan node, a separate write node, and a research turn for
   each round of tools. None of its calls used the prompt cache.
-- **The Claude Agent SDK** read 78% of its input from Anthropic's cache, at a
-  tenth of the price. Its own total for the 5 runs, $0.0154, is higher than
-  the meter's, because Claude Code writes its cache for an hour. Those writes
-  cost $0.20 a million, where the meter charges the 5-minute $0.125.
+- **The Claude Agent SDK** read three quarters of its input, 108,370 of
+  144,724 tokens, from Anthropic's cache, at a tenth of the price. Its own
+  total for the 5 runs, $0.0154, is higher than the meter's, because Claude
+  Code writes its cache for an hour. Those writes cost $0.20 a million, where
+  the meter charges the 5-minute $0.125.
 - **The OpenAI Agents SDK** sent the fewest tokens. Its Writer starts from a
   history with the Researcher's thinking taken out.
 
