@@ -8,7 +8,7 @@ import { closeDatabase, query } from "../src/lib/db";
 import { DOCUMENT_KINDS, schemas } from "../src/lib/document-model";
 import { type Golden, inPool, type IntakeCase } from "../src/lib/eval";
 import { labeledDocuments } from "../src/lib/eval-documents";
-import { freeId, nextNumber } from "../src/lib/eval-names";
+import { freeId, nextNumber, pairOf } from "../src/lib/eval-names";
 import { triageSchema } from "../src/lib/intake";
 import { listDocuments } from "../src/lib/knowledge";
 import { customerSections } from "../src/lib/knowledge-tools";
@@ -167,11 +167,9 @@ const message = z.object({
 
 async function triage(): Promise<string> {
   // The set and the candidates no review has taken yet.
-  const earlier = await pending<{ id: string; message: string }>("intake.json");
-  const set = [
-    ...(await existing<{ id: string; message: string }[]>("intake.json")),
-    ...earlier,
-  ];
+  type Held = { id: string; message: string; source: string };
+  const earlier = await pending<Held>("intake.json");
+  const set = [...(await existing<Held[]>("intake.json")), ...earlier];
   const inSet = set.map(({ id }) => id);
   // The most recent requests with a body, one per body, as people wrote them,
   // leaving out the bodies the set or a candidate holds: an older request
@@ -211,15 +209,14 @@ async function triage(): Promise<string> {
     // For the review: the request it was sampled from.
     request: row.id,
   }));
-  // Each team with each priority, in order, so the messages cover them
-  // evenly.
-  const pairs = TEAMS.flatMap((team) =>
-    PRIORITIES.map((priority) => ({ team, priority })),
-  );
+  // The turns go on from the written messages the set and the candidates
+  // hold, so a run starts where the last one left off, and the teams and
+  // priorities interleave (pairOf).
+  const start = set.filter(({ source }) => source === "synthetic").length;
   const taken = new Set(inSet);
   const written = await inPool(
     Array.from({ length: count }, (_, index) => async () => {
-      const { team, priority } = pairs[index % pairs.length];
+      const { team, priority } = pairOf(start + index, TEAMS, PRIORITIES);
       const voice = rows.length > 0 ? rows[index % rows.length].details : "";
       const { output } = await withTrace(generating, () =>
         generateText({

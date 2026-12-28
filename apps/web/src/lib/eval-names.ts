@@ -22,3 +22,18 @@ export function nextNumber(kind: string, files: Iterable<string>): number {
   }
   return highest + 1;
 }
+
+// The team and priority of a generated triage message by its turn: with 5
+// teams and 4 priorities, turn n takes team n mod 5 and priority n mod 4, so
+// any 20 turns in a row give every pair once, and any 12 every team at
+// least twice and every priority 3 times.
+export function pairOf<Team, Priority>(
+  turn: number,
+  teams: readonly Team[],
+  priorities: readonly Priority[],
+): { team: Team; priority: Priority } {
+  return {
+    team: teams[turn % teams.length],
+    priority: priorities[turn % priorities.length],
+  };
+}

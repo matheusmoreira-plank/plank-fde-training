@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { freeId, nextNumber } from "@/lib/eval-names";
+import { freeId, nextNumber, pairOf } from "@/lib/eval-names";
 
 describe("freeId", () => {
   test("keeps a free base, numbers a taken one, and reserves each", () => {
@@ -19,5 +19,39 @@ describe("nextNumber", () => {
     expect(nextNumber("invoice", files)).toBe(11);
     expect(nextNumber("letter", files)).toBe(1);
     expect(nextNumber("email", [...files, "email-3.txt"])).toBe(13);
+  });
+});
+
+describe("pairOf", () => {
+  const teams = ["operations", "finance", "support", "people", "it"];
+  const priorities = ["low", "normal", "high", "urgent"];
+  const turns = (from: number, count: number) =>
+    Array.from({ length: count }, (_, index) =>
+      pairOf(from + index, teams, priorities),
+    );
+
+  test("gives every pair once in any 20 turns in a row", () => {
+    for (const from of [0, 7]) {
+      const seen = new Set(
+        turns(from, 20).map(({ team, priority }) => `${team}/${priority}`),
+      );
+      expect(seen.size).toBe(20);
+    }
+  });
+
+  test("covers every team twice and every priority 3 times in 12 turns", () => {
+    for (const from of [0, 12, 5]) {
+      const batch = turns(from, 12);
+      for (const team of teams) {
+        expect(
+          batch.filter((pair) => pair.team === team).length,
+        ).toBeGreaterThanOrEqual(2);
+      }
+      for (const priority of priorities) {
+        expect(batch.filter((pair) => pair.priority === priority)).toHaveLength(
+          3,
+        );
+      }
+    }
   });
 });
