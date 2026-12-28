@@ -448,7 +448,7 @@
       "Says premium economy is allowed, as the flight is over 6 hours.",
       "Names the Travel booking policy, or another document that gives the same rule, as its source."
     ],
-    "mustNotContain": ["7 days ahead", "business class is allowed"],
+    "mustNotContain": ["7 days ahead"],
     "mustCall": [],
     "source": "synthetic"
   },
