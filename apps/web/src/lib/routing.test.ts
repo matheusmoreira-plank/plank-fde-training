@@ -452,6 +452,30 @@ describe("chain", () => {
       }).text,
     ).toBe("From behind an interrupted one.");
 
+    // An overload right after a block's opening, before any of its text,
+    // is still handed on.
+    const opened = new MockLanguageModelV4({
+      doStream: async () => ({
+        stream: simulateReadableStream({
+          chunks: [
+            { type: "stream-start", warnings: [] },
+            { type: "text-start", id: "t" },
+            {
+              type: "error",
+              error: { type: "overloaded_error", message: "Overloaded" },
+            },
+          ],
+        }),
+      }),
+    });
+    expect(
+      await streamText({
+        model: chain([opened, streaming("From behind an opened one.")]),
+        prompt: "Hello",
+        maxRetries: 0,
+      }).text,
+    ).toBe("From behind an opened one.");
+
     // A bad request in the stream, before any output, stays its own.
     const refused = new MockLanguageModelV4({
       doStream: async () => ({

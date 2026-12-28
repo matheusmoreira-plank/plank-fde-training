@@ -253,6 +253,10 @@ const PREAMBLE = new Set<string>([
   "custom",
   // A keep-alive, as Anthropic sends with pings on.
   "ping",
+  // A block's opening, before any of its text: the Anthropic adapter sends
+  // it on content_block_start.
+  "text-start",
+  "reasoning-start",
 ]);
 
 // How long a failed stream is read on for its usage before it is handed on.
