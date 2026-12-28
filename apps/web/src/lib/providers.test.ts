@@ -385,6 +385,19 @@ describe("isTransient", () => {
     ).toBe(true);
     expect(isTransient(new TypeError("fetch failed"))).toBe(true);
     expect(isTransient(new DOMException("Stopped.", "AbortError"))).toBe(false);
+    // Anthropic's stream wraps it in an error of its own, as the cause.
+    const wrapped = Object.assign(
+      new AnthropicSDK.AnthropicError("terminated"),
+      {
+        cause: new TypeError("terminated", { cause: { code: "ECONNRESET" } }),
+      },
+    );
+    expect(isTransient(wrapped)).toBe(true);
+    const abortWrapped = Object.assign(
+      new AnthropicSDK.AnthropicError("Stopped."),
+      { cause: new DOMException("Stopped.", "AbortError") },
+    );
+    expect(isTransient(abortWrapped)).toBe(false);
   });
 });
 

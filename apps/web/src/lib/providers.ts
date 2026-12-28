@@ -509,14 +509,21 @@ const DROPPED = new Set([
 ]);
 
 // A connection lost mid-read, as fetch raises it: a TypeError, not an API
-// error. A deliberate abort is no such failure.
-function droppedConnection(error: unknown): boolean {
-  if (!(error instanceof TypeError)) return false;
-  const code = (error.cause as { code?: unknown } | undefined)?.code;
-  return (
-    (typeof code === "string" && DROPPED.has(code)) ||
-    /^(fetch failed|terminated)$/.test(error.message)
-  );
+// error, alone or as the cause of the SDK error that wraps it, as
+// Anthropic's MessageStream does. A deliberate abort is no such failure.
+function droppedConnection(error: unknown, depth = 0): boolean {
+  if (depth > 3 || !(error instanceof Error)) return false;
+  if (error.name === "AbortError") return false;
+  if (error instanceof TypeError) {
+    const code = (error.cause as { code?: unknown } | undefined)?.code;
+    if (
+      (typeof code === "string" && DROPPED.has(code)) ||
+      /^(fetch failed|terminated)$/.test(error.message)
+    ) {
+      return true;
+    }
+  }
+  return droppedConnection(error.cause, depth + 1);
 }
 
 // A failure another model may not have: an API that is down (5xx), busy
