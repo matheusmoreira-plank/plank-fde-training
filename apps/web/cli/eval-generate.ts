@@ -1,5 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  open,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { generateText, Output } from "ai";
@@ -385,13 +392,28 @@ async function main() {
     );
   }
   await mkdir(CANDIDATES, { recursive: true });
+  // One run per task at a time: 2 would read the same candidates and
+  // overwrite each other's. A run that died leaves its lock behind.
+  const lock = join(CANDIDATES, `${task}.lock`);
+  const held = await open(lock, "wx").catch((error: unknown) => {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    return fail(
+      `Another pnpm eval:generate --task ${task} is running. If none is, one died: remove content/eval/candidates/${task}.lock.`,
+    );
+  });
   const started = new Date();
-  const made =
-    task === "chat"
-      ? await chat()
-      : task === "triage"
-        ? await triage()
-        : await extract();
+  let made: string;
+  try {
+    made =
+      task === "chat"
+        ? await chat()
+        : task === "triage"
+          ? await triage()
+          : await extract();
+  } finally {
+    await held.close();
+    await rm(lock, { force: true });
+  }
   const [spent] = await query<{ dollars: number }>(
     `select coalesce(sum(dollars), 0)::float8 as dollars from traces
      where tenant = $1 and name = $2 and time >= $3`,

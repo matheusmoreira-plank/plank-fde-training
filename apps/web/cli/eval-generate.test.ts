@@ -1,4 +1,6 @@
 import { spawnSync } from "node:child_process";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // Runs the program with arguments that it must refuse before it opens the
@@ -46,5 +48,21 @@ describe("pnpm eval:generate's arguments", () => {
     expect(result.stderr).toMatch(
       /^Error: --count is a whole number from 1 to 40/,
     );
+  });
+
+  it("refuses a second run of a task while one holds its lock", () => {
+    const candidates = join(import.meta.dirname, "../content/eval/candidates");
+    mkdirSync(candidates, { recursive: true });
+    const lock = join(candidates, "triage.lock");
+    writeFileSync(lock, "");
+    try {
+      const result = generateWith("--task", "triage");
+      expect(result.status).toBe(1);
+      expect(result.stderr).toMatch(
+        /^Error: Another pnpm eval:generate --task triage is running\. If none is, one died: remove content\/eval\/candidates\/triage\.lock\./,
+      );
+    } finally {
+      rmSync(lock, { force: true });
+    }
   });
 });
