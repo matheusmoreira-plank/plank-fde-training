@@ -129,6 +129,8 @@ export async function runClaude({
       allowedTools: tools.map((entry) => sdkName(entry.name)),
       permissionMode: "dontAsk",
       hooks: { PreToolUse: [{ hooks: [count] }] },
+      // The stream's events, for each call's final usage.
+      includePartialMessages: true,
       maxTurns: MAX_STEPS,
       model: RESEARCH_MODEL,
       // No settings, CLAUDE.md or session files from the machine.
@@ -140,16 +142,23 @@ export async function runClaude({
     },
   });
 
-  // The SDK streams an API response's blocks as separate messages that share
-  // its id, each with the usage the response started with: the call's input
-  // and cache counts, but only its first few output tokens. So each call's
-  // input counts once, from its messages, and the run's output comes from
-  // the result's total, on the last call.
+  // Each API call's usage, by its response's id, from the stream's events:
+  // message_start carries the call's input and cache counts, and
+  // message_delta its final output count. The SDK's assistant messages carry
+  // only the start's, with the first few output tokens. Each call is priced
+  // on its own, as a long prompt costs more per token.
   const calls = new Map<string, Usage>();
+  let current: Usage | undefined;
   let result: SDKResultMessage | undefined;
   for await (const message of messages) {
-    if (message.type === "assistant") {
-      calls.set(message.message.id, usageOf(message.message.usage));
+    if (message.type === "stream_event") {
+      const { event } = message;
+      if (event.type === "message_start") {
+        current = usageOf(event.message.usage);
+        calls.set(event.message.id, current);
+      } else if (event.type === "message_delta" && current !== undefined) {
+        current.outputTokens = event.usage.output_tokens;
+      }
     }
     if (message.type === "result") result = message;
   }
@@ -166,13 +175,7 @@ export async function runClaude({
   }
 
   const meter = new Meter();
-  const each = [...calls.values()];
-  each.forEach((usage, index) =>
-    meter.add({
-      ...usage,
-      outputTokens: index === each.length - 1 ? result.usage.output_tokens : 0,
-    }),
-  );
+  for (const usage of calls.values()) meter.add(usage);
   return {
     framework: "claude",
     topic,

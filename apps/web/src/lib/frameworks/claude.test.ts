@@ -19,16 +19,36 @@ function before(toolName: string, toolInput: object): HookInput {
   };
 }
 
-const callUsage = {
-  input_tokens: 100,
-  output_tokens: 50,
-  cache_read_input_tokens: 900,
-  cache_creation_input_tokens: 0,
-};
+// 2 API calls as the stream reports them: the usage each starts with, and
+// its final output count. The second's prompt is past Haiku's 100,000
+// tokens, where every token of that call costs 5 times as much.
+const responses = [
+  {
+    id: "msg-1",
+    start: {
+      input_tokens: 100,
+      output_tokens: 1,
+      cache_read_input_tokens: 900,
+      cache_creation_input_tokens: 0,
+    },
+    output: 50,
+  },
+  {
+    id: "msg-2",
+    start: {
+      input_tokens: 150_000,
+      output_tokens: 1,
+      cache_read_input_tokens: 0,
+      cache_creation_input_tokens: 0,
+    },
+    output: 300,
+  },
+];
 
 // A scripted run in place of the SDK's query: it fires the PreToolUse hooks
-// for 2 calls, as the SDK would before each, then yields 2 API responses,
-// the first streamed as 2 messages with one id, and the result.
+// for 2 calls, as the SDK would before each, then streams the 2 responses,
+// each with its events and its blocks as 2 assistant messages that share
+// its id and its starting usage, and the result.
 function scripted(result: Record<string, unknown>) {
   const seen: Params[] = [];
   const run = ((params: Params) => {
@@ -45,11 +65,23 @@ function scripted(result: Record<string, unknown>) {
           }
         }
       }
-      for (const id of ["msg-1", "msg-1", "msg-2"]) {
+      for (const { id, start, output } of responses) {
         yield {
-          type: "assistant",
+          type: "stream_event",
           parent_tool_use_id: null,
-          message: { id, content: [], usage: callUsage },
+          event: { type: "message_start", message: { id, usage: start } },
+        };
+        for (let block = 0; block < 2; block += 1) {
+          yield {
+            type: "assistant",
+            parent_tool_use_id: null,
+            message: { id, content: [], usage: start },
+          };
+        }
+        yield {
+          type: "stream_event",
+          parent_tool_use_id: null,
+          event: { type: "message_delta", usage: { output_tokens: output } },
         };
       }
       yield { type: "result", ...result };
@@ -59,8 +91,6 @@ function scripted(result: Record<string, unknown>) {
   return { run, seen };
 }
 
-// The result's usage, whose output count is the run's; the streamed
-// messages carry only the first few output tokens of each response.
 const resultUsage = {
   input_tokens: 200,
   output_tokens: 400,
@@ -101,6 +131,7 @@ describe("the Claude Agent SDK research agent", () => {
     ]);
     expect(options?.permissionMode).toBe("dontAsk");
     expect(options?.maxTurns).toBe(20);
+    expect(options?.includePartialMessages).toBe(true);
     expect(options?.model).toBe("claude-haiku-5-5");
     expect(Object.keys(options?.mcpServers ?? {})).toEqual(["research"]);
   });
@@ -122,14 +153,21 @@ describe("the Claude Agent SDK research agent", () => {
     expect(seenCalls).toEqual(["web_search", "save_finding"]);
     expect(result.log[0].input).toEqual({ query: "refund approval" });
     expect(result.toolCalls).toBe(2);
-    // 2 API calls, msg-1 streamed twice: input counts the cached tokens, and
-    // the output is the result's.
+    // Each call counted once, its input with its cached tokens and its
+    // output from its last event, not the assistant messages' first tokens.
     expect(result.usage).toEqual({
-      inputTokens: 2_000,
-      outputTokens: 400,
-      cacheReadTokens: 1_800,
+      inputTokens: 151_000,
+      outputTokens: 350,
+      cacheReadTokens: 900,
       cacheWriteTokens: 0,
     });
+    // Each call at its own rates: the first's 50 output tokens at $0.50 a
+    // million, the second's 150,000 in and 300 out at the long rates.
+    expect(result.dollars).toBeCloseTo(
+      (100 * 0.1 + 900 * 0.01 + 50 * 0.5 + 150_000 * 0.5 + 300 * 2.5) /
+        1_000_000,
+      8,
+    );
     expect(result.sdkDollars).toBe(0.0021);
     expect(result.turns).toBe(2);
   });
