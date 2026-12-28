@@ -1,4 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import AnthropicSDK from "@anthropic-ai/sdk";
 import type OpenAI from "openai";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
@@ -7,6 +8,7 @@ import {
   anthropic,
   type Completion,
   costOf,
+  isTransient,
   MAX_ROUNDS,
   openai,
   priceOf,
@@ -339,6 +341,42 @@ describe("small models", () => {
     }
     expect(anthropic().small).toBe("claude-haiku-5-5");
     expect(openai().small).toBe("gpt-6-luna");
+  });
+});
+
+describe("isTransient", () => {
+  test("knows a passing failure by its status, or a stream's by its kind", () => {
+    expect(isTransient(Object.assign(new Error("Busy"), { status: 529 }))).toBe(
+      true,
+    );
+    expect(isTransient(Object.assign(new Error("Bad"), { status: 400 }))).toBe(
+      false,
+    );
+    // Anthropic's error in a stream: no status, its body's kind.
+    const overloaded = new AnthropicSDK.APIError(
+      undefined,
+      { type: "error", error: { type: "overloaded_error", message: "Busy" } },
+      "Overloaded",
+      undefined,
+    );
+    expect(isTransient(overloaded)).toBe(true);
+    const invalid = new AnthropicSDK.APIError(
+      undefined,
+      {
+        type: "error",
+        error: { type: "invalid_request_error", message: "No" },
+      },
+      "Invalid",
+      undefined,
+    );
+    expect(isTransient(invalid)).toBe(false);
+    // OpenAI's, with the code the stream gave.
+    expect(
+      isTransient(Object.assign(new Error("Down"), { code: "server_error" })),
+    ).toBe(true);
+    expect(
+      isTransient(Object.assign(new Error("No"), { code: "invalid_prompt" })),
+    ).toBe(false);
   });
 });
 

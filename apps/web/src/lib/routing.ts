@@ -2,7 +2,11 @@ import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAI } from "@ai-sdk/openai";
 import { APICallError, wrapLanguageModel } from "ai";
 import { config } from "@/lib/config";
-import { type ProviderName, providers } from "@/lib/providers";
+import {
+  namesPassingError,
+  type ProviderName,
+  providers,
+} from "@/lib/providers";
 import { SIMULATED_OUTAGE, traced } from "@/lib/tracing";
 
 // A model as the AI SDK's middleware takes and gives it.
@@ -232,30 +236,8 @@ type StreamPart =
 // The parts a stream sends before its output, which carry no reply yet.
 const PREAMBLE = new Set<string>(["stream-start", "response-metadata", "raw"]);
 
-// The kinds of a stream's error that are passing, as the providers name
-// them: Anthropic's overloaded and rate-limit errors, its 500, and
-// OpenAI's server and rate-limit codes.
-const PASSING = new Set([
-  "overloaded_error",
-  "rate_limit_error",
-  "api_error",
-  "server_error",
-  "rate_limit_exceeded",
-]);
-
 function transientPart(error: unknown): boolean {
-  if (transient(error)) return true;
-  const body = error as
-    | {
-        type?: unknown;
-        code?: unknown;
-        error?: { type?: unknown; code?: unknown };
-      }
-    | null
-    | undefined;
-  return [body?.type, body?.code, body?.error?.type, body?.error?.code].some(
-    (kind) => typeof kind === "string" && PASSING.has(kind),
-  );
+  return transient(error) || namesPassingError(error);
 }
 
 // The parts already read, then the rest of the stream as it comes.

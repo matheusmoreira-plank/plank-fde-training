@@ -380,12 +380,20 @@ export function openai(options: ProviderOptions = {}): Provider {
               case "response.incomplete":
                 response = event.response;
                 break;
+              // The error keeps OpenAI's code, such as server_error, so a
+              // passing failure can be told from one that would fail anywhere.
               case "response.failed":
-                throw new Error(
-                  event.response.error?.message ?? "OpenAI's response failed.",
+                throw Object.assign(
+                  new Error(
+                    event.response.error?.message ??
+                      "OpenAI's response failed.",
+                  ),
+                  { code: event.response.error?.code ?? null },
                 );
               case "error":
-                throw new Error(event.message);
+                throw Object.assign(new Error(event.message), {
+                  code: event.code,
+                });
             }
           }
           if (!response) {
@@ -461,9 +469,37 @@ export function priceOfModel(id: string): Price | undefined {
   return undefined;
 }
 
+// The kinds of error that are passing, as the providers name them in a
+// body or a stream's error: Anthropic's overloaded and rate-limit errors,
+// its 500 and its timeout, and OpenAI's server and rate-limit codes.
+export const PASSING_ERRORS: ReadonlySet<string> = new Set([
+  "overloaded_error",
+  "rate_limit_error",
+  "api_error",
+  "timeout_error",
+  "server_error",
+  "rate_limit_exceeded",
+]);
+
+// Whether an error, or the body it carries, names a passing kind.
+export function namesPassingError(error: unknown): boolean {
+  const body = error as
+    | {
+        type?: unknown;
+        code?: unknown;
+        error?: { type?: unknown; code?: unknown };
+      }
+    | null
+    | undefined;
+  return [body?.type, body?.code, body?.error?.type, body?.error?.code].some(
+    (kind) => typeof kind === "string" && PASSING_ERRORS.has(kind),
+  );
+}
+
 // A failure another model may not have: an API that is down (5xx), busy
-// (429) or slow (408), or out of reach. A bad request or key would fail on
-// any model, and a declined answer is the model's own.
+// (429) or slow (408), or out of reach, by its status or, for an error a
+// stream sent with no status, by its kind. A bad request or key would fail
+// on any model, and a declined answer is the model's own.
 export function isTransient(error: unknown): boolean {
   if (
     error instanceof Anthropic.APIConnectionError ||
@@ -472,10 +508,10 @@ export function isTransient(error: unknown): boolean {
     return true;
   }
   const status = (error as { status?: unknown } | null)?.status;
-  return (
-    typeof status === "number" &&
-    (status === 408 || status === 429 || status >= 500)
-  );
+  if (typeof status === "number") {
+    return status === 408 || status === 429 || status >= 500;
+  }
+  return namesPassingError(error);
 }
 
 // The provider whose list holds the model, if any does.
