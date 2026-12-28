@@ -54,7 +54,20 @@ const responses = [
 // for 2 calls, as the SDK would before each, then streams the 2 responses,
 // each with its events and its blocks as 2 assistant messages that share
 // its id and its starting usage, and the result.
-function scripted(result: Record<string, unknown>) {
+type Response = {
+  id: string;
+  start: (typeof responses)[number]["start"];
+  output: number;
+  revised?: { cache_read_input_tokens: number };
+  stopReason?: string;
+};
+
+function scripted(
+  result: Record<string, unknown>,
+  script: Response[] = responses,
+  // Events the SDK sends before the responses, such as a retry's.
+  first: object[] = [],
+) {
   const seen: Params[] = [];
   const run = ((params: Params) => {
     seen.push(params);
@@ -63,6 +76,7 @@ function scripted(result: Record<string, unknown>) {
         ["mcp__research__web_search", { query: "refund approval" }],
         ["mcp__research__save_finding", { text: "A fact.", source: "Refunds" }],
       ];
+      yield* first;
       for (const [name, input] of calls) {
         for (const matcher of params.options?.hooks?.PreToolUse ?? []) {
           for (const hook of matcher.hooks) {
@@ -70,7 +84,7 @@ function scripted(result: Record<string, unknown>) {
           }
         }
       }
-      for (const { id, start, output, revised } of responses) {
+      for (const { id, start, output, revised, stopReason } of script) {
         yield {
           type: "stream_event",
           parent_tool_use_id: null,
@@ -88,6 +102,7 @@ function scripted(result: Record<string, unknown>) {
           parent_tool_use_id: null,
           event: {
             type: "message_delta",
+            delta: { stop_reason: stopReason ?? "tool_use" },
             usage: { output_tokens: output, ...revised },
           },
         };
@@ -301,6 +316,33 @@ describe("the Claude Agent SDK research agent", () => {
       await query("delete from traces");
       await runClaude({ ...options, run: scripted(success).run });
       expect(await traces()).toEqual([]);
+    });
+
+    test("records an attempt the SDK tried again as a failed call", async () => {
+      const retry = {
+        type: "system",
+        subtype: "api_retry",
+        attempt: 1,
+        max_retries: 10,
+        retry_delay_ms: 500,
+        error_status: 529,
+        error: "overloaded",
+      };
+      const { run } = scripted(success, responses, [retry]);
+      await withTrace(traced, () =>
+        runClaude({
+          topic: "refunds",
+          question: "Who can approve a customer refund?",
+          tools,
+          run,
+        }),
+      );
+      const rows = await traces();
+      expect(rows.map((row) => row.ok)).toEqual([false, true, true]);
+      expect(rows[0]).toMatchObject({
+        input: 0,
+        error: "API error 529 (overloaded)",
+      });
     });
 
     test("records a call cut off mid-stream as its own failure", async () => {

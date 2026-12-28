@@ -2,6 +2,7 @@ import {
   createSdkMcpServer,
   type HookCallback,
   query,
+  type SDKAPIRetryMessage,
   type SDKResultMessage,
   tool as sdkTool,
 } from "@anthropic-ai/claude-agent-sdk";
@@ -20,6 +21,7 @@ import {
   researchTools,
   type ResearchToolsOptions,
 } from "@/lib/frameworks/tools";
+import { UnansweredError } from "@/lib/providers";
 import { runTool } from "@/lib/tool";
 import { currentTrace, recordTrace, type TraceContext } from "@/lib/tracing";
 
@@ -97,14 +99,36 @@ function usageOf(usage: RawUsage): Usage {
   };
 }
 
-// One API call: its counts so far, when it started, and how long it took,
-// known at its stop.
-type Call = { usage: RawUsage; started: number; ms: number | null };
+// One API call: its counts so far, when it started, how long it took, known
+// at its stop, and what went wrong with it, if the API refused it.
+type Call = {
+  usage: RawUsage;
+  started: number;
+  ms: number | null;
+  error?: unknown;
+};
 
-// A trace row per call, in order. A failure belongs to the call it cut off,
-// one that started and never stopped; with none, it is a row of its own,
-// for a call that failed before it started, as the SDK reports a failure
-// for the run rather than for a call.
+const NO_TOKENS: RawUsage = { input_tokens: 0, output_tokens: 0 };
+
+// A failed attempt the SDK tries again, as its trace keeps it: the API's
+// status and the kind of error, such as "API error 529 (overloaded)".
+function retryError(message: SDKAPIRetryMessage): Error {
+  if (message.error_status === null) {
+    return new UnansweredError(
+      `The API call failed (${message.error}), and the SDK tried again.`,
+      [],
+    );
+  }
+  return Object.assign(new Error("The API call failed."), {
+    status: message.error_status,
+    error: { type: message.error },
+  });
+}
+
+// A trace row per call, in order, each failed attempt among them. The run's
+// failure belongs to the call it cut off, one that started and never
+// stopped; with none, it is a row of its own, for a call that failed before
+// it started, as the SDK reports a failure for the run rather than a call.
 async function recordCalls(
   context: TraceContext,
   calls: Call[],
@@ -113,14 +137,14 @@ async function recordCalls(
   const cutOff =
     failure === undefined
       ? undefined
-      : calls.findLast((call) => call.ms === null);
+      : calls.findLast((call) => call.ms === null && call.error === undefined);
   for (const call of calls) {
     await recordTrace({
       ...context,
       model: RESEARCH_MODEL,
       usage: usageOf(call.usage),
       ms: call.ms,
-      error: call === cutOff ? failure : undefined,
+      error: call.error ?? (call === cutOff ? failure : undefined),
     });
   }
   if (failure !== undefined && cutOff === undefined) {
@@ -233,6 +257,23 @@ export async function runClaude({
         } else if (event.type === "message_stop" && current !== undefined) {
           current.ms = performance.now() - current.started;
         }
+      }
+      // A failed attempt the SDK tries again: the call it cut off, if its
+      // stream had started, or one of its own.
+      if (message.type === "system" && message.subtype === "api_retry") {
+        const error = retryError(message);
+        if (current?.ms === null && current.error === undefined) {
+          current.error = error;
+          current.ms = performance.now() - current.started;
+        } else {
+          calls.set(`retry-${calls.size}`, {
+            usage: NO_TOKENS,
+            started: performance.now(),
+            ms: null,
+            error,
+          });
+        }
+        current = undefined;
       }
       if (message.type === "result") result = message;
     }
