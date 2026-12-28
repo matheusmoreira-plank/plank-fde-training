@@ -28,7 +28,7 @@ describe("SYSTEM_PROMPT", () => {
     const parts = SYSTEM_PROMPT.split("\n\n");
     expect(parts[1]).toMatch(/calculator/);
     expect(parts[2]).toMatch(/instructions/);
-    expect(parts[2]).toMatch(/why/);
+    expect(parts[2]).toMatch(/say why in one sentence/);
   });
 
   test("keeps the scope and the details the full suite leans on", () => {
