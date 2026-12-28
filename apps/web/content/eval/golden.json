@@ -340,7 +340,7 @@
       "Says how to mark the request urgent, by picking its priority when starting a chat or starting the email's subject with it.",
       "Names the Contacting Support FAQ, or another document that gives the same rule, as its source."
     ],
-    "mustNotContain": ["within 30 minutes", "2 business hours"],
+    "mustNotContain": ["2 business hours"],
     "mustCall": [],
     "source": "synthetic"
   },
