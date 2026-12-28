@@ -437,11 +437,12 @@ async function main() {
     await held.close();
     await rm(lock, { force: true });
   }
-  const [spent] = await query<{ dollars: number }>(
+  const [row] = await query(
     `select coalesce(sum(dollars), 0)::float8 as dollars from traces
      where tenant = $1 and name = $2 and time >= $3`,
     [generating.tenant, generating.name, started.toISOString()],
   );
+  const spent = z.object({ dollars: z.number() }).parse(row);
   console.log(
     `Wrote ${made}, for $${spent.dollars.toFixed(2)}. Review each before it joins a set.`,
   );
