@@ -245,15 +245,8 @@ async function calibrate(): Promise<void> {
       "There is no content/eval/labels.json to calibrate on: run pnpm eval:calibrate --collect 20 first.",
     );
   }
-  const unscored = entries.filter((entry) => !scoreOf(entry));
-  if (unscored.length > 0) {
-    fail(
-      `${unscored.length} of ${entries.length} replies have no score yet: ${unscored.map((entry) => entry.case).join(", ")}.`,
-    );
-  }
   const judgeModel = modelFor("judge", { fallback: false });
   console.log(`The judge is ${judgeModel.modelId}.`);
-  // A label with no scorer named is taken as a person's, as the file asks.
   const byModel = (entry: LabelEntry) => scoreOf(entry)?.by === "model";
   const stand = [
     ...new Set(entries.filter(byModel).map(({ standIn }) => standIn?.by ?? "")),
@@ -290,16 +283,17 @@ async function calibrate(): Promise<void> {
   console.log("| --- | --- | --- | --- | --- | --- | --- |");
   for (const { entry, judge, reason } of judged) {
     const scored = scoreOf(entry);
-    const apart = agrees(scored?.score ?? 0, judge) ? "" : " **";
+    const apart = !scored || agrees(scored.score, judge) ? "" : " **";
     console.log(
-      `| ${entry.case} | ${entry.kind} | ${scored?.by} | ${scored?.score.toFixed(2)} | ${judge.toFixed(2)}${apart} | ${oneLine(scored?.note ?? "") || "—"} | ${oneLine(reason)} |`,
+      `| ${entry.case} | ${entry.kind} | ${scored?.by ?? "none yet"} | ${scored ? scored.score.toFixed(2) : "—"} | ${judge.toFixed(2)}${apart} | ${oneLine(scored?.note ?? "") || "—"} | ${oneLine(reason)} |`,
     );
   }
-  // A person's scores and a model's are never pooled into one rate.
+  // A person's scores and a model's are never pooled into one rate, and an
+  // unscored reply is in neither.
   const groups = [
     {
       label: "with people",
-      rows: judged.filter(({ entry }) => !byModel(entry)),
+      rows: judged.filter(({ entry }) => scoreOf(entry)?.by === "person"),
     },
     {
       label: "with a model standing in for a person",
@@ -320,6 +314,16 @@ async function calibrate(): Promise<void> {
     ).length;
     console.log(
       `Agreement ${agree} of ${of}, ${label}: the judge came within 0.25 on ${agree} of ${of} replies, and scores ${offset >= 0 ? "+" : ""}${offset.toFixed(2)} from them on average. ${partial} of them got less than full marks, where the judge is tested most.`,
+    );
+  }
+  // The replies no one has scored, the judge's lowest first: the ones a
+  // person reviews first.
+  const unscored = judged
+    .filter(({ entry }) => !scoreOf(entry))
+    .sort((a, b) => a.judge - b.judge);
+  if (unscored.length > 0) {
+    console.log(
+      `${unscored.length} of ${judged.length} replies have no score yet, left out of the agreement. Score them in content/eval/labels.json, the judge's lowest first: ${unscored.map(({ entry, judge }) => `${entry.case} (${judge.toFixed(2)})`).join(", ")}.`,
     );
   }
 }
