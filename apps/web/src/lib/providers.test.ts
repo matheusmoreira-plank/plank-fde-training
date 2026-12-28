@@ -409,6 +409,23 @@ describe("isTransient", () => {
   });
 });
 
+describe("a stream that ends before its answer", () => {
+  test("fails as passing on both providers, so the next model may answer", async () => {
+    // The connection gave out before any event: no message, no response.
+    for (const make of [anthropic, openai]) {
+      const { fetch } = fakeFetch(() => serverSentEvents([]));
+      const failed = await make({ apiKey: "test", fetch })
+        .stream(completion, quiet)
+        .catch((error: unknown) => error);
+      expect(failed).toMatchObject({
+        message: "The stream ended before its answer.",
+        code: "stream_ended_early",
+      });
+      expect(isTransient(failed)).toBe(true);
+    }
+  });
+});
+
 describe("keys", () => {
   test("each provider says whether it has a key, given or not", () => {
     expect(anthropic({ apiKey: "key" }).hasKey).toBe(true);

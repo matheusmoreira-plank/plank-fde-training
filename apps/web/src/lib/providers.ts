@@ -218,15 +218,30 @@ export function anthropic(options: ProviderOptions = {}): Provider {
               temperature: completion.temperature,
             }),
           });
-          for await (const event of stream) {
-            if (
-              event.type === "content_block_delta" &&
-              event.delta.type === "text_delta"
-            ) {
-              text.write(event.delta.text);
+          let message: Anthropic.Message;
+          try {
+            for await (const event of stream) {
+              if (
+                event.type === "content_block_delta" &&
+                event.delta.type === "text_delta"
+              ) {
+                text.write(event.delta.text);
+              }
             }
+            message = await stream.finalMessage();
+          } catch (error) {
+            // The SDK's own error, not the API's or an abort, as for a
+            // stream that sent nothing or ended with no message: the
+            // connection gave out.
+            if (
+              error instanceof Anthropic.AnthropicError &&
+              !(error instanceof Anthropic.APIError) &&
+              !(error instanceof Anthropic.APIUserAbortError)
+            ) {
+              throw endedEarly(error);
+            }
+            throw error;
           }
-          const message = await stream.finalMessage();
           // Cache writes and reads are prompt tokens too, priced at the
           // cache's rates. The terminal sets no cache breakpoints, so both
           // are usually 0.
@@ -435,7 +450,7 @@ export function openai(options: ProviderOptions = {}): Provider {
             }
           }
           if (!response) {
-            throw new Error("OpenAI's stream ended without a final response.");
+            throw endedEarly();
           }
           usage.push(openaiUsage(response));
           // A reply cut off at max_output_tokens ends the turn, even in the
@@ -497,10 +512,21 @@ export function priceOfModel(id: string): Price | undefined {
   return undefined;
 }
 
+// A raw stream that ended before its final message or response: the
+// connection gave out, so another model may answer.
+function endedEarly(cause?: unknown): Error {
+  return Object.assign(
+    new Error("The stream ended before its answer.", { cause }),
+    { code: "stream_ended_early" },
+  );
+}
+
 // The kinds of error that are passing, as the providers name them in a
 // body or a stream's error: Anthropic's overloaded and rate-limit errors,
 // its 500 and its timeout, and OpenAI's server and rate-limit codes.
 export const PASSING_ERRORS: ReadonlySet<string> = new Set([
+  // WorkBot's own, for a stream that ended before its answer (see below).
+  "stream_ended_early",
   "overloaded_error",
   "rate_limit_error",
   "api_error",
