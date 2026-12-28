@@ -117,6 +117,10 @@ describe("eval workflow", () => {
     expect(comment?.run).toContain("gh ");
     expect(comment?.run).toContain("eval-report.md");
     expect(comment?.run).toMatch(/PATCH/);
+    // The lookup stands alone, so a failed one stops the step under bash -e
+    // instead of reading as no comment, through a pipe, and posting another.
+    expect(comment?.run).toMatch(/^\s*ids=\$\(gh api --paginate /m);
+    expect(comment?.run).not.toMatch(/gh api --paginate[^)]*\|\s*head/);
     expect(comment?.env?.GH_TOKEN).toBe("${{ github.token }}");
     // A run started again after a newer push posts nothing over the
     // current head's verdict.

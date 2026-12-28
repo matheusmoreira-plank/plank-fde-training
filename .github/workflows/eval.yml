@@ -85,8 +85,11 @@ jobs:
           else
             echo "The eval wrote no report. See the [run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)." >> "$body"
           fi
-          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
-            --jq '.[] | select(.body | startswith("<!-- workbot-eval -->")) | .id' | head -n 1)
+          # The lookup on its own, so under bash -e a failed one stops the
+          # step rather than reading as no comment and posting a second.
+          ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
+            --jq '.[] | select(.body | startswith("<!-- workbot-eval -->")) | .id')
+          id=$(printf '%s\n' "$ids" | head -n 1)
           if [ -n "$id" ]; then
             gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$body"
           else
