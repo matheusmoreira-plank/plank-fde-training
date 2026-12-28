@@ -112,7 +112,8 @@ Run from the repo root (pnpm workspace, pnpm only):
   `brain/customers/fieldstone-supply.md` agrees, and a document's record only
   the values it asks about. Append the kept ones with their source, copy each
   kept document beside `expected.json`, and run each new case once with
-  `pnpm eval --task <task> --only synthetic --runs 1`. Never edit a case to
+  `pnpm eval --task <task> --only synthetic --runs 1`, and the sampled requests
+  with `pnpm eval --task triage --only trace --runs 1`. Never edit a case to
   make a prompt pass
 - `pnpm routes [--task chat|extract|triage] [--provider anthropic|openai] [--runs n]`:
   run the 3 tasks' evals on both sizes of each provider
