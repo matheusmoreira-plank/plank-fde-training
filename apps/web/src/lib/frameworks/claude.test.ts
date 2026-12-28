@@ -164,6 +164,7 @@ describe("the Claude Agent SDK research agent", () => {
     expect(options?.includePartialMessages).toBe(true);
     expect(options?.model).toBe("claude-haiku-5-5");
     expect(Object.keys(options?.mcpServers ?? {})).toEqual(["research"]);
+    expect(options?.strictMcpConfig).toBe(true);
   });
 
   test("logs and counts each tool call, and counts each API call once", async () => {

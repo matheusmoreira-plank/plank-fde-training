@@ -362,6 +362,8 @@ export async function runClaude({
       // A string replaces the SDK's own system prompt.
       systemPrompt: RESEARCH_INSTRUCTIONS,
       mcpServers: { [RESEARCH_SERVER]: server },
+      // That server alone, whatever other servers the machine configures.
+      strictMcpConfig: true,
       // No built-in tool, such as the file and shell tools, and only the
       // server's 4 allowed: dontAsk refuses anything else without asking.
       tools: [],
