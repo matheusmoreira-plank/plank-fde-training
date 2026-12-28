@@ -9,6 +9,9 @@ import { z } from "zod";
 import { query } from "@/lib/db";
 import { costOf, UnansweredError, type Usage } from "@/lib/providers";
 import {
+  type Failover,
+  failover,
+  TENANTS,
   promptSpend,
   type TraceSpend,
   type TraceSummary,
@@ -93,6 +96,12 @@ function apiError(status: unknown, body: unknown): string {
 // reads as one.
 export const SIMULATED_OUTAGE = "simulated_outage";
 
+// The errors of a call the chain never hands on, as its trace keeps them:
+// an abort, and a reply that finished with an error rather than throwing
+// one. The failovers leave them out.
+const STOPPED = "Stopped before it ended.";
+const ERROR_FINISH = "The model stopped with an error.";
+
 // A failed call's error as its trace keeps it: what kind of failure it was,
 // never a message, because an SDK's message can quote the reply. The AI
 // SDK's JSONParseError holds the text that wasn't JSON, its
@@ -123,7 +132,7 @@ export function traceError(error: unknown): string {
       error?: unknown;
     };
     if (typeof status === "number") return apiError(status, body ?? error);
-    if (error.name === "AbortError") return "Stopped before it ended.";
+    if (error.name === "AbortError") return STOPPED;
     const code = (error.cause as { code?: unknown } | undefined)?.code;
     return typeof code === "string" ? `${error.name} (${code})` : error.name;
   }
@@ -182,7 +191,7 @@ function unanswered(reason: FinishReason | undefined) {
     );
   }
   if (reason?.unified === "error") {
-    return new UnansweredError("The model stopped with an error.", []);
+    return new UnansweredError(ERROR_FINISH, []);
   }
   // A stream whose connection ended before it completed, as OpenAI's
   // adapter reports it.
@@ -449,4 +458,73 @@ export async function spend(
     [context.tenant, context.name, context.prompt ?? null, since.toISOString()],
   );
   return traceSpend.parse(row);
+}
+
+// The last hours' failovers, the latest first: each failed call followed,
+// within 2 minutes, by the next call under the same tenant, name and prompt
+// on another model, as a chain's fallback does, whether that one answered or
+// failed in turn, so every handoff of a 3-model chain shows. The evals' calls are
+// left out: pnpm eval and pnpm routes run each model alone, with no
+// fallback, so a pair of theirs is 2 runs. The traces keep no link between
+// the two, so 2 calls in parallel under one name can pair a failure with a
+// call that wasn't its fallback, a whole chain the AI SDK retried after
+// every model failed shows its return to the first model as one more
+// handoff, and an agent's next step on another model, after a step that
+// failed for a passing reason, reads as one too. The query leaves out the
+// failures the chain never hands on by their traced error, but that text
+// keeps less than the chain's passing() decides on, so a failure of another
+// kind it doesn't name, such as a reply that didn't fit its schema, followed
+// by the next step on another model, reads as one as well. A chain-attempt
+// id on each trace, set when the chain hands a call on, would tell them all
+// apart. The terminal chat's turns are left out too: its Session calls the model
+// /model picked, with no chain, so a failure and a retry on another model
+// are the person's switch.
+export async function failovers(
+  hours = 24,
+  limit = 50,
+): Promise<{ failovers: Failover[]; more: boolean }> {
+  await io();
+  const rows = await query(
+    `select ${at("time")} as time, tenant, name, model as "from",
+       next_model as "to", error
+     from (
+       select time, tenant, name, model, ok, error,
+         lead(model) over calls as next_model,
+         lead(time) over calls as next_time,
+         lead(ms) over calls as next_ms
+       from traces
+       where time > now() - make_interval(hours => $1)
+         and tenant <> all($3::text[])
+         and not (tenant = $4 and name = 'chat')
+       window calls as (
+         partition by tenant, name, coalesce(prompt, '') order by time, seq
+       )
+     ) paired
+     where not ok and next_model <> model
+       -- A failure the chain never hands on, as traceError writes it: a 4xx
+       -- but a 408 or 429, a refusal, a stop, a reply that finished with an
+       -- error. What follows it is the next step of the same work, such as
+       -- an analyst after its specialist.
+       and coalesce(error, '') !~ '^API error 4(?!08|29)[0-9]{2}'
+       and coalesce(error, '') !~* 'declined to answer'
+       and coalesce(error, '') <> all($5::text[])
+       -- From the failure to the next call's start: a trace is written when
+       -- its call ends, so a slow fallback's own time doesn't count.
+       -- A call that began before the failure, give or take a second of
+       -- timing, ran beside it and wasn't its fallback.
+       and next_time - make_interval(secs => coalesce(next_ms, 0) / 1000.0)
+         - time between interval '-1 second' and interval '2 minutes'
+     order by time desc
+     limit $2`,
+    // One past the limit, to tell a list that was cut from a whole one.
+    [
+      hours,
+      limit + 1,
+      [TENANTS.eval, TENANTS.routes],
+      TENANTS.terminal,
+      [STOPPED, ERROR_FINISH],
+    ],
+  );
+  const parsed = rows.map((row) => failover.parse(row));
+  return { failovers: parsed.slice(0, limit), more: parsed.length > limit };
 }

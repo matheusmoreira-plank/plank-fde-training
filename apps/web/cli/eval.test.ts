@@ -1,4 +1,7 @@
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // Runs the program with arguments that it must refuse before it opens the
@@ -106,5 +109,163 @@ describe("pnpm eval's arguments", () => {
       "Error: every run of triage failed, so it measured nothing.",
     );
     expect(result.status).toBe(1);
+  }, 60_000);
+
+  it("ends a gated run whose runs failed with 2, inconclusive, not a fail", () => {
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--import",
+        "tsx",
+        "cli/eval.ts",
+        "--task",
+        "triage",
+        "--only",
+        "it-low",
+        "--runs",
+        "1",
+        "--gate",
+      ],
+      {
+        cwd: import.meta.dirname + "/..",
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          ANTHROPIC_API_KEY: "never-sent",
+          OUTAGE: "anthropic",
+        },
+        timeout: 60_000,
+      },
+    );
+    expect(result.stdout).toContain("Gate: INCONCLUSIVE.");
+    expect(result.stdout).toContain(
+      "- triage: 1 run failed, so the gate couldn't check it: run it again.",
+    );
+    expect(result.status).toBe(2);
+  }, 60_000);
+
+  it("ends a gated run that couldn't set up with 2, as it gave no verdict", () => {
+    // The test's model keys are empty, so the triage model can't be made.
+    const result = evalWith("--task", "triage", "--only", "it-low", "--gate");
+    expect(result.stdout).toMatch(/^- triage: it couldn't run: .*isn't set/m);
+    expect(result.status).toBe(2);
+  });
+
+  it("refuses to record a part of a set with --only", () => {
+    const result = evalWith("--only", "refund-share", "--record");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(
+      /^Error: --record keeps the full suite or the smoke subset whole/,
+    );
+  });
+
+  it("writes an inconclusive report when a gated run couldn't set up", () => {
+    const report = join(
+      mkdtempSync(join(tmpdir(), "eval-report-")),
+      "report.md",
+    );
+    const result = evalWith(
+      "--task",
+      "triage",
+      "--only",
+      "it-low",
+      "--gate",
+      "--report",
+      report,
+    );
+    expect(result.status).toBe(2);
+    const text = readFileSync(report, "utf8");
+    expect(text).toContain("**INCONCLUSIVE**");
+    expect(text).toMatch(/- .*isn't set/);
+  });
+
+  it("gives the gate's verdict, inconclusive, when no task could run", () => {
+    // The test's model keys are empty, so no task's model can be made.
+    const result = evalWith("--task", "all", "--smoke", "--gate");
+    expect(result.status).toBe(2);
+    expect(result.stdout).toContain("Gate: INCONCLUSIVE.");
+    for (const task of ["chat", "extract", "triage"]) {
+      expect(result.stdout).toMatch(
+        new RegExp(`^- ${task}: it couldn't run: `, "m"),
+      );
+    }
+  });
+
+  it("exits 2 with its report on a flag error under --gate", () => {
+    const report = join(
+      mkdtempSync(join(tmpdir(), "eval-report-")),
+      "report.md",
+    );
+    const result = evalWith("--gate", "--report", report, "--unknown");
+    expect(result.status).toBe(2);
+    expect(readFileSync(report, "utf8")).toContain("**INCONCLUSIVE**");
+  });
+
+  it("writes the inconclusive report without --gate too", () => {
+    const report = join(
+      mkdtempSync(join(tmpdir(), "eval-report-")),
+      "report.md",
+    );
+    const result = evalWith("--report", report, "--unknown");
+    expect(result.status).toBe(1);
+    expect(readFileSync(report, "utf8")).toContain("**INCONCLUSIVE**");
+  });
+
+  it.each(["--gate", "-h"])(
+    "writes no file named after a flag, %s, given as the report's path",
+    (flag) => {
+      const dir = mkdtempSync(join(tmpdir(), "eval-report-"));
+      const result = spawnSync(
+        process.execPath,
+        [
+          "--import",
+          "tsx",
+          join(import.meta.dirname, "eval.ts"),
+          "--report",
+          flag,
+        ],
+        {
+          cwd: import.meta.dirname + "/..",
+          encoding: "utf8",
+          env: { ...process.env, INIT_CWD: dir },
+          timeout: 25_000,
+        },
+      );
+      expect(result.status).not.toBe(0);
+      expect(readdirSync(dir)).toEqual([]);
+    },
+  );
+
+  it("still writes a report named after a dash with --report=", () => {
+    const dir = mkdtempSync(join(tmpdir(), "eval-report-"));
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--import",
+        "tsx",
+        join(import.meta.dirname, "eval.ts"),
+        "--report=-h",
+        "--unknown",
+      ],
+      {
+        cwd: import.meta.dirname + "/..",
+        encoding: "utf8",
+        env: { ...process.env, INIT_CWD: dir },
+        timeout: 25_000,
+      },
+    );
+    expect(result.status).toBe(1);
+    expect(readFileSync(join(dir, "-h"), "utf8")).toContain("**INCONCLUSIVE**");
+  });
+
+  it("keeps the gate's exit code 2 through the root's pnpm eval", () => {
+    // pnpm's --filter turns a script's exit code into 1; the root's script
+    // runs in the app's folder instead, so 2 reaches the caller.
+    const result = spawnSync("pnpm", ["eval", "--gate", "--unknown"], {
+      cwd: join(import.meta.dirname, "..", "..", ".."),
+      encoding: "utf8",
+      timeout: 60_000,
+    });
+    expect(result.status).toBe(2);
   }, 60_000);
 });

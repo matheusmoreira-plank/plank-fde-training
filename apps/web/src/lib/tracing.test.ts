@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { query } from "@/lib/db";
 import { UnansweredError } from "@/lib/providers";
 import {
+  failovers,
   recordTrace,
   spend,
   traceClock,
@@ -569,6 +570,191 @@ describe("spend", () => {
     expect(
       await spend({ tenant: "routes", name: "routes/extract" }, since),
     ).toEqual({ calls: 0, dollars: 0, p95: null });
+  });
+});
+
+describe("failovers", () => {
+  async function call(
+    name: string,
+    model: string,
+    options: { error?: unknown; tenant?: string; secondsAgo?: number } = {},
+  ) {
+    await recordTrace({
+      tenant: options.tenant ?? "visitor-1",
+      name,
+      prompt: name === "chat" ? "workbot/system@1" : undefined,
+      model,
+      usage: { inputTokens: 10, outputTokens: 10 },
+      ms: 100,
+      error: options.error,
+    });
+    if (options.secondsAgo) {
+      await query(
+        `update traces set time = now() - make_interval(secs => $1)
+         where seq = (select max(seq) from traces)`,
+        [options.secondsAgo],
+      );
+    }
+  }
+
+  test("pairs a failed call with the next call that answered on another model", async () => {
+    // Handed on: Haiku was overloaded, Opus answered.
+    await call("chat", "claude-haiku-5-5", {
+      error: { type: "overloaded_error" },
+      secondsAgo: 30,
+    });
+    await call("chat", "claude-opus-5-5", { secondsAgo: 28 });
+    // Not handed on: a failure the same model answered after, a failure
+    // no one answered, and a pair 10 minutes apart.
+    await call("intake", "claude-haiku-5-5", {
+      error: { type: "api_error" },
+      secondsAgo: 20,
+    });
+    await call("intake", "claude-haiku-5-5", { secondsAgo: 19 });
+    await call("memory", "claude-haiku-5-5", { error: { type: "api_error" } });
+    await call("summary", "claude-haiku-5-5", {
+      error: { type: "api_error" },
+      secondsAgo: 700,
+    });
+    await call("summary", "claude-opus-5-5", { secondsAgo: 100 });
+    // 2 eval runs of fixed models, one after the other: not a fallback.
+    await call("eval/triage", "claude-haiku-5-5", {
+      error: { type: "api_error" },
+      tenant: "eval",
+      secondsAgo: 10,
+    });
+    await call("eval/triage", "claude-opus-5-5", {
+      tenant: "eval",
+      secondsAgo: 9,
+    });
+    // The terminal chat's /model switch after a failure: not a fallback.
+    await call("chat", "claude-haiku-5-5", {
+      error: { type: "api_error" },
+      tenant: "terminal",
+      secondsAgo: 8,
+    });
+    await call("chat", "gpt-6-luna", { tenant: "terminal", secondsAgo: 7 });
+
+    expect((await failovers()).failovers).toEqual([
+      {
+        time: expect.any(String),
+        tenant: "visitor-1",
+        name: "chat",
+        from: "claude-haiku-5-5",
+        to: "claude-opus-5-5",
+        error: "overloaded_error",
+      },
+    ]);
+  });
+
+  test("pairs a fallback that started at once but ran past 2 minutes", async () => {
+    await call("chat", "claude-haiku-5-5", {
+      error: { type: "overloaded_error" },
+      secondsAgo: 200,
+    });
+    // It started as Haiku failed, and took 150 s, ending 50 s ago.
+    await recordTrace({
+      tenant: "visitor-1",
+      name: "chat",
+      prompt: "workbot/system@1",
+      model: "claude-opus-5-5",
+      usage: { inputTokens: 10, outputTokens: 10 },
+      ms: 150_000,
+    });
+    await query(
+      `update traces set time = now() - interval '50 seconds'
+       where seq = (select max(seq) from traces)`,
+    );
+
+    expect((await failovers()).failovers).toHaveLength(1);
+  });
+
+  test("pairs no failure the chain never hands on, such as a 400", async () => {
+    // A specialist's bad request, then the analyst's next step on Opus.
+    await call("requests/investigate", "claude-haiku-5-5", {
+      error: Object.assign(new Error("Bad request."), {
+        status: 400,
+        error: { type: "invalid_request_error" },
+      }),
+      secondsAgo: 20,
+    });
+    await call("requests/investigate", "claude-opus-5-5", { secondsAgo: 19 });
+
+    expect((await failovers()).failovers).toEqual([]);
+  });
+
+  test("pairs no reply that finished with an error, which returns rather than throws", async () => {
+    // A specialist's reply that ended on an error finish, then the analyst's
+    // next step on Opus: the chain handed nothing on.
+    await call("requests/investigate", "claude-haiku-5-5", {
+      error: new UnansweredError("The model stopped with an error.", []),
+      secondsAgo: 20,
+    });
+    await call("requests/investigate", "claude-opus-5-5", { secondsAgo: 19 });
+    // An abort, the same.
+    await call("chat", "claude-haiku-5-5", {
+      error: Object.assign(new Error("aborted"), { name: "AbortError" }),
+      secondsAgo: 10,
+    });
+    await call("chat", "claude-opus-5-5", { secondsAgo: 9 });
+
+    expect((await failovers()).failovers).toEqual([]);
+  });
+
+  test("pairs no call that began before the failure, beside it", async () => {
+    await call("chat", "claude-haiku-5-5", {
+      error: { type: "overloaded_error" },
+      secondsAgo: 30,
+    });
+    // It began 40 s ago, before Haiku failed, and ended 25 s ago.
+    await recordTrace({
+      tenant: "visitor-1",
+      name: "chat",
+      prompt: "workbot/system@1",
+      model: "claude-opus-5-5",
+      usage: { inputTokens: 10, outputTokens: 10 },
+      ms: 15_000,
+    });
+    await query(
+      `update traces set time = now() - interval '25 seconds'
+       where seq = (select max(seq) from traces)`,
+    );
+
+    expect((await failovers()).failovers).toEqual([]);
+  });
+
+  test("says when the list was cut at its limit", async () => {
+    for (const secondsAgo of [50, 40, 30]) {
+      await call("chat", "claude-haiku-5-5", {
+        error: { type: "overloaded_error" },
+        secondsAgo,
+      });
+      await call("chat", "claude-opus-5-5", { secondsAgo: secondsAgo - 1 });
+    }
+
+    const cut = await failovers(24, 2);
+    expect(cut.failovers).toHaveLength(2);
+    expect(cut.more).toBe(true);
+    expect((await failovers(24, 3)).more).toBe(false);
+  });
+
+  test("shows every handoff of a chain whose second model failed too", async () => {
+    await call("chat", "claude-haiku-5-5", {
+      error: { type: "overloaded_error" },
+      secondsAgo: 30,
+    });
+    await call("chat", "claude-opus-5-5", {
+      error: { type: "overloaded_error" },
+      secondsAgo: 29,
+    });
+    await call("chat", "gpt-6-luna", { secondsAgo: 28 });
+
+    expect(
+      (await failovers()).failovers.map(({ from, to }) => `${from} → ${to}`),
+    ).toEqual([
+      "claude-opus-5-5 → gpt-6-luna",
+      "claude-haiku-5-5 → claude-opus-5-5",
+    ]);
   });
 });
 

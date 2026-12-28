@@ -72,6 +72,19 @@ export const traceSpend = z.object({
 });
 export type TraceSpend = z.infer<typeof traceSpend>;
 
+// A call a route's chain handed on (src/lib/routing.ts): a model's failed
+// call, then another model's call that answered under the same tenant,
+// name and prompt right after it.
+export const failover = z.object({
+  time: z.iso.datetime(),
+  tenant: z.string(),
+  name: z.string(),
+  from: z.string(),
+  to: z.string(),
+  error: z.string().nullable(),
+});
+export type Failover = z.infer<typeof failover>;
+
 export type TraceSummary = {
   hours: number;
   totals: z.infer<typeof traceTotals>;

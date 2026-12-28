@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   brief,
+  gateOf,
   issueBody,
   overlaps,
   parseTasks,
@@ -154,6 +155,32 @@ describe("verdictOf", () => {
     expect(verdictOf("Verdict: approve\n\nOne more finding.")).toBeUndefined();
     expect(verdictOf("No verdict here.")).toBeUndefined();
     expect(verdictOf("Verdict: maybe")).toBeUndefined();
+  });
+});
+
+describe("gateOf", () => {
+  it("fails a batch only on the gate's own FAIL", () => {
+    expect(gateOf(1, "chat: mean 0.62\nGate: FAIL.\n- chat: ...")).toBe("fail");
+    // A 1 without the verdict, such as pnpm's own error, gave no verdict.
+    expect(gateOf(1, "ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL")).toBe("inconclusive");
+    expect(gateOf(1, "Gate: FAIL. was not printed")).toBe("inconclusive");
+  });
+
+  it("passes a batch only on the gate's own PASS", () => {
+    expect(gateOf(0, "chat: mean 0.98\nGate: PASS.\n")).toBe("pass");
+    // A 0 with no verdict, such as a filter that matched no workspace,
+    // checked nothing.
+    expect(gateOf(0, "No projects matched the filters")).toBe("inconclusive");
+  });
+
+  it("takes a run that failed, or a killed gate, as inconclusive", () => {
+    expect(gateOf(2, "Gate: INCONCLUSIVE.\n- triage: 1 run failed")).toBe(
+      "inconclusive",
+    );
+    expect(gateOf(null, "")).toBe("inconclusive");
+    // A verdict that disagrees with the exit code says nothing either.
+    expect(gateOf(2, "Gate: FAIL.")).toBe("inconclusive");
+    expect(gateOf(1, "Gate: PASS.")).toBe("inconclusive");
   });
 });
 

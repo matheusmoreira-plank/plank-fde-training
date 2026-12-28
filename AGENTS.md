@@ -65,7 +65,7 @@ Run from the repo root (pnpm workspace, pnpm only):
   renders the invoices as PDFs and the letters and forms as images. Run it
   after changing a document schema or the engine, and add each corrected
   document to it
-- `pnpm eval [--task chat|extract|triage|all] [--prompt name@version] [--runs n] [--only id|kind|source] [--smoke] [--judge route]`:
+- `pnpm eval [--task chat|extract|triage|all] [--prompt name@version] [--runs n] [--only id|kind|source] [--smoke] [--judge route] [--gate] [--record] [--report file]`:
   score each task's suite on its production route (`apps/web/cli/eval.ts`).
   The suites live in `src/lib/eval-suite.ts`, one `Case` shape that
   `pnpm routes` runs too. Each task has at least 30 cases. The chat, the
@@ -100,7 +100,29 @@ Run from the repo root (pnpm workspace, pnpm only):
   `--prompt`, it scores the live version. Run it before giving a version
   traffic, and compare its mean with the live version's. With Haiku
   answering and Opus judging, as the routes have it, the smoke subset costs
-  about $0.13 a run
+  about $0.13 a run. `--gate` gives one verdict (`src/lib/eval-gate.ts`),
+  the same in the fleet's queue and in a terminal before a push, and in CI
+  once the eval workflow (WB-104's F-51) runs it on pull requests, and
+  ends with its exit code: 0 for PASS; 1 for FAIL, on a hard failure or a
+  task's mean under 0.7; 2 for INCONCLUSIVE, when a run failed or the run
+  couldn't set up, such as on a missing key, which says nothing about the
+  change. A mean that falls past its noise under the last
+  recorded run of the same task and subset only warns: one run can't tell
+  a drift from noise. `--report` writes the Markdown a pull request's
+  comment carries, ending with the verdict and its reasons, and `--record`
+  appends a line per task to `apps/web/content/eval/scoreboard.jsonl` (its
+  commit, mean, spread, 95% margin, hard failures and models), after the
+  verdict, so a run isn't compared with itself. Two branches that append to
+  the scoreboard conflict at merge: record a baseline before a fleet
+  starts, and let nothing else append until it ends. `/admin/evals` shows
+  the recorded runs per task and subset with their margins and a line of
+  the last ones, the day's failovers (`failovers` in `src/lib/tracing.ts`,
+  read from adjacent traces: a known limit is that a whole chain retried
+  after every model failed shows its return to the first model as one more
+  handoff, and a failure the chain never hands on, of a kind the query
+  doesn't name, followed by the next step on another model reads as one;
+  a chain-attempt id on each trace would tell both apart),
+  Day 23's comparison from `docs/frameworks.md` and the fleet's numbers
 - `pnpm eval:calibrate [--collect n]`: how far to trust the judge
   (`apps/web/cli/eval-calibrate.ts`). `--collect 20` answers 20 golden cases
   on the chat's route, the kinds in turn, and writes the replies to
@@ -203,7 +225,12 @@ Run from the repo root (pnpm workspace, pnpm only):
   files an issue per task in `docs/fleet-tasks.md`, `dispatch --local n --cloud n`
   starts agents in worktrees under `../workbot-fleet/` and in cloud sessions,
   `merge --batch n` reviews, merges and checks a batch, `run` loops all 3, and
-  `status` and `report` print the board and the numbers. Its pull requests go
+  `status` and `report` print the board and the numbers; `report --json` also
+  writes them to `apps/web/content/eval/fleet.json`, for `/admin/evals`.
+  The queue's check after a batch runs `pnpm check`, then the eval gate on
+  the smoke subset (`pnpm eval --task all --smoke --gate`): a FAIL reverts
+  the batch's last pull request, and an INCONCLUSIVE runs the check again
+  next round. Its pull requests go
   into `--base` (`day-22`), which the root checkout must have checked out
 - `pnpm build`: production build
 - `pnpm --filter web add <pkg>`: add a dependency to the web app

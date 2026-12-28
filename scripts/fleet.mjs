@@ -31,6 +31,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   brief,
+  gateOf,
   issueBody,
   overlaps,
   parseTasks,
@@ -54,11 +55,6 @@ const CLAUDE_VERSION = (() => {
 })();
 // A cloud session with no branch after this long has failed.
 const CLOUD_TIMEOUT_MINUTES = 90;
-// The smoke eval's bar: it catches an assistant that stopped answering, not
-// drift, which the full eval (Day 19) measures on a prompt change.
-const SMOKE_BAR = 0.5;
-// The golden set's answer cases, each run once in the smoke eval.
-const SMOKE_CASES = 5;
 
 // What a local agent may run without asking. Edits are allowed by
 // --permission-mode acceptEdits; a force push is never allowed.
@@ -990,46 +986,37 @@ function checkBranch(state) {
   }
   /** @type {number | undefined} */
   let score;
-  // An eval that couldn't run or finish says nothing about the batch: a
+  // A gate that couldn't run or finish says nothing about the batch: a
   // provider outage or a missing key isn't a regression to revert.
   let inconclusive = false;
   if (passed) {
+    // The same gate CI and a terminal run (pnpm eval --gate): the smoke
+    // subset of every task, with a hard failure or a mean under 0.7 failing
+    // the batch.
+    /** @type {string} */
+    let evalOut;
+    /** @type {number | null} */
+    let status = 0;
     try {
-      // The small model answers, so the smoke run costs cents; another model
-      // judges, so it doesn't grade itself.
-      const evalOut = run(
-        "pnpm",
-        [
-          "eval",
-          "--only",
-          "answer",
-          "--runs",
-          "1",
-          "--judge",
-          "anthropic/large",
-        ],
-        {
-          env: {
-            ...process.env,
-            ROUTES: "chat=anthropic/small",
-          },
-          timeout: 900_000,
-        },
-      );
-      output += evalOut;
-      score = Number(/: mean (\d+(?:\.\d+)?) \(/.exec(evalOut)?.[1]);
-      // The eval leaves failed runs out of its mean, so a run that scored
-      // fewer than all 5 answer cases didn't check them all.
-      const scored = Number(/ over (\d+) answers/.exec(evalOut)?.[1]);
-      // It always prints "Failed runs: n", 0 included.
-      const failedRuns = Number(/Failed runs: (\d+)/.exec(evalOut)?.[1] ?? 0);
-      if (!(scored >= SMOKE_CASES) || failedRuns > 0) {
-        output += `\nThe smoke eval scored ${scored} of ${SMOKE_CASES} answers: inconclusive.\n`;
-        inconclusive = true;
-      } else if (!Number.isFinite(score) || score < SMOKE_BAR) passed = false;
+      evalOut = run("pnpm", ["eval", "--task", "all", "--smoke", "--gate"], {
+        timeout: 1_200_000,
+      });
     } catch (error) {
+      const failed =
+        /** @type {{ status?: number | null, stdout?: string, stderr?: string }} */ (
+          error
+        );
+      status = failed.status ?? null;
+      evalOut = String(failed.stdout ?? "") + String(failed.stderr ?? "");
+    }
+    output += evalOut;
+    score = Number(/^chat: mean (\d+(?:\.\d+)?) /m.exec(evalOut)?.[1]);
+    // Only the gate's own FAIL reverts, and only its own PASS passes.
+    const gate = gateOf(status, evalOut);
+    if (gate === "fail") passed = false;
+    else if (gate === "inconclusive") {
       inconclusive = true;
-      output += `The smoke eval didn't finish: inconclusive.\n${String(/** @type {{ stdout?: string }} */ (error).stdout ?? "")}`;
+      output += `\nThe eval gate ended with ${status ?? "no exit code"}: inconclusive.\n`;
     }
   }
   writeFileSync(logFile, output);
@@ -1322,8 +1309,21 @@ function verifyBatch(state) {
 
 // ---- report -------------------------------------------------------------
 
-/** @param {State} state */
-function printReport(state) {
+// Where report --json writes the numbers, for /admin/evals.
+const FLEET_JSON = path.join(
+  ROOT,
+  "apps",
+  "web",
+  "content",
+  "eval",
+  "fleet.json",
+);
+
+/**
+ * @param {State} state
+ * @param {boolean} [json] Also write the numbers to apps/web/content/eval/fleet.json.
+ */
+function printReport(state, json = false) {
   const issues = /** @type {Array<{ number: number, createdAt: string }>} */ (
     ghJson([
       "issue",
@@ -1356,13 +1356,48 @@ function printReport(state) {
     Object.values(state.tasks).filter(
       (entry) => entry.mergedAt && entry.lane === lane,
     ).length;
+  const reviews = Object.values(state.tasks).reduce(
+    (sum, entry) => sum + (entry.reviews ?? 0),
+    0,
+  );
+  const fixes = Object.values(state.tasks).reduce(
+    (sum, entry) => sum + (entry.fixes ?? 0),
+    0,
+  );
+  if (json) {
+    writeFileSync(
+      FLEET_JSON,
+      `${JSON.stringify(
+        {
+          at: now(),
+          merged: numbers.merged,
+          total: numbers.total,
+          local: lanes("local"),
+          cloud: lanes("cloud"),
+          perHour: numbers.perHour ?? null,
+          spanMinutes: numbers.spanMinutes ?? null,
+          reverts: numbers.reverts,
+          revertRate: numbers.revertRate ?? null,
+          medianMinutes: numbers.medianMinutes ?? null,
+          p90Minutes: numbers.p90Minutes ?? null,
+          reviews,
+          fixes,
+          checks: state.checks.length,
+          checksPassed: state.checks.filter((check) => check.passed).length,
+        },
+        null,
+        2,
+      )}\n`,
+    );
+    console.log(`Wrote ${path.relative(ROOT, FLEET_JSON)}.`);
+  }
   console.log(
     [
       `Merged: ${numbers.merged} of ${numbers.total} (${lanes("local")} local, ${lanes("cloud")} cloud)`,
       `Merges per hour: ${numbers.perHour ?? "n/a"}, over ${numbers.spanMinutes ?? 0} minutes from the first merge to the last`,
       `Reverts: ${numbers.reverts} (${numbers.revertRate ?? 0}% of merges)`,
       `Brief to merge: median ${numbers.medianMinutes ?? "n/a"} min, p90 ${numbers.p90Minutes ?? "n/a"} min`,
-      `Reviews: ${Object.values(state.tasks).reduce((sum, entry) => sum + (entry.reviews ?? 0), 0)}, second sessions: ${Object.values(state.tasks).reduce((sum, entry) => sum + (entry.fixes ?? 0), 0)}`,
+      `Reviews: ${reviews}, second sessions: ${fixes}`,
       `Checks after a batch: ${state.checks.length}, passed ${state.checks.filter((check) => check.passed).length}`,
     ].join("\n"),
   );
@@ -1427,7 +1462,7 @@ switch (command) {
     });
     break;
   case "report":
-    printReport(state);
+    printReport(state, argv.includes("--json"));
     break;
   default:
     console.log(

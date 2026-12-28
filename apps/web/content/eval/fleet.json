@@ -1,0 +1,17 @@
+{
+  "at": "2026-12-28T20:17:57.557Z",
+  "merged": 50,
+  "total": 50,
+  "local": 48,
+  "cloud": 2,
+  "perHour": 33.4,
+  "spanMinutes": 90,
+  "reverts": 2,
+  "revertRate": 3.8,
+  "medianMinutes": 71,
+  "p90Minutes": 91,
+  "reviews": 50,
+  "fixes": 0,
+  "checks": 13,
+  "checksPassed": 11
+}

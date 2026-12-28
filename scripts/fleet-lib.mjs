@@ -159,6 +159,24 @@ export function verdictOf(review) {
 }
 
 /**
+ * What the eval gate (pnpm eval --gate, apps/web/src/lib/eval-gate.ts) says
+ * of a batch. Only its own FAIL fails it: exit code 1 with its verdict line,
+ * as any other failure, such as a missing key, gave no verdict. A pass needs
+ * the PASS line too: an exit 0 with no verdict, such as a filter that
+ * matched no workspace, checked nothing. Anything else, such as its 2 for a
+ * run that failed, is inconclusive.
+ *
+ * @param {number | null} status the gate's exit code, null when it was killed
+ * @param {string} output its stdout and stderr
+ * @returns {"pass" | "fail" | "inconclusive"}
+ */
+export function gateOf(status, output) {
+  if (status === 1 && /^Gate: FAIL\.$/m.test(output)) return "fail";
+  if (status === 0 && /^Gate: PASS\.$/m.test(output)) return "pass";
+  return "inconclusive";
+}
+
+/**
  * A value's percentile, by the nearest rank.
  *
  * @param {number[]} values
