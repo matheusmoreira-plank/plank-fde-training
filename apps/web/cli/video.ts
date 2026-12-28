@@ -52,7 +52,10 @@ function parse(args: string[]): { file: string; every: number; ask?: string } {
 
 async function main(): Promise<void> {
   const { file, every: asked, ask } = parse(process.argv.slice(2));
+  // Both models first, so a route that can't be made fails before any frame
+  // is paid for.
   const reader = modelFor("read");
+  const summarizer = modelFor("summarize");
   const seconds = await duration(file);
   // A long recording gets a longer interval, so its frames cover all of it.
   const every = frameInterval(seconds, asked);
@@ -61,9 +64,7 @@ async function main(): Promise<void> {
     `${frames.length} ${frames.length === 1 ? "frame" : "frames"} from ${clock(seconds)} of recording, 1 every ${every} s${every > asked ? `, to cover it all in ${MAX_FRAMES} frames` : ""}.`,
   );
   const scenes = await describeFrames(frames, reader);
-  console.log(
-    `\n${await summarize(scenes, modelFor("summarize"), { seconds })}`,
-  );
+  console.log(`\n${await summarize(scenes, summarizer, { seconds })}`);
   if (ask) console.log(`\n${ask}\n${await askRecording(scenes, ask, reader)}`);
 }
 
