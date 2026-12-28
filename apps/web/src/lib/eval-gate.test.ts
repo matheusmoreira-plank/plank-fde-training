@@ -63,6 +63,15 @@ describe("gate", () => {
     );
   });
 
+  test("passes a mean at the floor, float residue aside", () => {
+    expect(
+      gate(
+        [{ ...passing, scores: Array.from({ length: 20 }, () => 0.7) }],
+        none,
+      ).verdict,
+    ).toBe("PASS");
+  });
+
   test("is inconclusive when a run failed, and fail still wins", () => {
     expect(gate([{ ...passing, failedRuns: 1 }], none).verdict).toBe(
       "INCONCLUSIVE",

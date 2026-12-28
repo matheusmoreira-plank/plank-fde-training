@@ -75,7 +75,9 @@ export function gate(
       );
     }
     if (n === 0) continue;
-    if (mean < GATE_FLOOR) {
+    // Within float residue of the floor is at it: 20 scores of 0.7 have a
+    // mean of 0.6999999999999997.
+    if (mean < GATE_FLOOR - 1e-9) {
       failures.push(
         `${result.task}: the mean is ${mean.toFixed(2)}, under the floor of ${GATE_FLOOR}.`,
       );
