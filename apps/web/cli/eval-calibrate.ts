@@ -148,6 +148,13 @@ async function calibrate(): Promise<void> {
   const judgeModel = modelFor("judge", { fallback: false });
   const chatModel = modelFor("chat", { fallback: false }).modelId;
   console.log(`The judge is ${judgeModel.modelId}.`);
+  const scorers = [...new Set(entries.map(({ by }) => by ?? "unnamed"))];
+  console.log(`The replies were scored by ${scorers.join("; ")}.`);
+  if (scorers.some((by) => by.startsWith(judgeModel.modelId))) {
+    console.log(
+      "That is the judge's own model standing in for a person, so the agreement below says little about how far a person would agree: put a person's scores in their place.",
+    );
+  }
   if (judgeModel.modelId === chatModel) {
     console.log(
       "It is the chat's own model, so it grades its own answers: read its agreement with care, or set ROUTES=judge=<another route>.",

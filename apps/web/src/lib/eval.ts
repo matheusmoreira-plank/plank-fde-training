@@ -370,6 +370,10 @@ export const labelEntry = z.object({
   reply: z.string(),
   human: z.number().min(0).max(1).nullable(),
   note: z.string(),
+  // Who scored it: a person, or a model that stood in for one, which says
+  // little about how far the judge agrees with a person when it is the
+  // judge's own model.
+  by: z.string().optional(),
 });
 export type LabelEntry = z.infer<typeof labelEntry>;
 export const labelSet = z.array(labelEntry);
