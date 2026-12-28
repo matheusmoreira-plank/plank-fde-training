@@ -166,11 +166,14 @@ async function calibrate(): Promise<void> {
   }
   const judgeModel = modelFor("judge", { fallback: false });
   console.log(`The judge is ${judgeModel.modelId}.`);
-  const scorers = [...new Set(entries.map(({ by }) => by ?? "unnamed"))];
-  console.log(`The replies were scored by ${scorers.join("; ")}.`);
-  if (scorers.some((by) => by.startsWith(judgeModel.modelId))) {
+  // A label with no scorer named is taken as a person's, as the file asks.
+  const byModel = (entry: LabelEntry) => entry.by?.kind === "model";
+  const stand = [
+    ...new Set(entries.filter(byModel).map(({ by }) => by?.name ?? "")),
+  ];
+  if (stand.length > 0) {
     console.log(
-      "That is the judge's own model standing in for a person, so the agreement below says little about how far a person would agree: put a person's scores in their place.",
+      `${entries.filter(byModel).length} of ${entries.length} replies were scored by a model standing in for a person (${stand.join("; ")}). Its agreement is reported apart, and says little about how far a person would agree: put a person's scores in their place.`,
     );
   }
   // The models that answered, as each reply recorded them: the chat's route
@@ -195,22 +198,37 @@ async function calibrate(): Promise<void> {
   );
 
   console.log(
-    "| Case | Kind | Person | Judge | The person's note | The judge's reason |",
+    "| Case | Kind | Scorer | Score | Judge | The scorer's note | The judge's reason |",
   );
-  console.log("| --- | --- | --- | --- | --- | --- |");
+  console.log("| --- | --- | --- | --- | --- | --- | --- |");
   for (const { entry, judge, reason } of judged) {
     const apart = agrees(entry.human ?? 0, judge) ? "" : " **";
     console.log(
-      `| ${entry.case} | ${entry.kind} | ${entry.human?.toFixed(2)} | ${judge.toFixed(2)}${apart} | ${oneLine(entry.note) || "—"} | ${oneLine(reason)} |`,
+      `| ${entry.case} | ${entry.kind} | ${byModel(entry) ? "model" : "person"} | ${entry.human?.toFixed(2)} | ${judge.toFixed(2)}${apart} | ${oneLine(entry.note) || "—"} | ${oneLine(reason)} |`,
     );
   }
-  const { agree, of, offset } = agreement(
-    judged.map(({ entry, judge }) => ({ human: entry.human ?? 0, judge })),
-  );
-  const partial = entries.filter(({ human }) => human !== null && human < 1);
-  console.log(
-    `\nAgreement ${agree} of ${of}: the judge came within 0.25 of the person on ${agree} of ${of} replies, and scores ${offset >= 0 ? "+" : ""}${offset.toFixed(2)} from the person on average. The person gave less than full marks to ${partial.length} of them, where the judge is tested most.`,
-  );
+  // A person's scores and a model's are never pooled into one rate.
+  const groups = [
+    {
+      label: "with people",
+      rows: judged.filter(({ entry }) => !byModel(entry)),
+    },
+    {
+      label: "with a model standing in for a person",
+      rows: judged.filter(({ entry }) => byModel(entry)),
+    },
+  ];
+  console.log("");
+  for (const { label, rows } of groups) {
+    if (rows.length === 0) continue;
+    const { agree, of, offset } = agreement(
+      rows.map(({ entry, judge }) => ({ human: entry.human ?? 0, judge })),
+    );
+    const partial = rows.filter(({ entry }) => (entry.human ?? 0) < 1).length;
+    console.log(
+      `Agreement ${agree} of ${of}, ${label}: the judge came within 0.25 on ${agree} of ${of} replies, and scores ${offset >= 0 ? "+" : ""}${offset.toFixed(2)} from them on average. ${partial} of them got less than full marks, where the judge is tested most.`,
+    );
+  }
 }
 
 (collect === undefined ? calibrate() : gather(collect))
