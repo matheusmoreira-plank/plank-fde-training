@@ -461,6 +461,23 @@ export function priceOfModel(id: string): Price | undefined {
   return undefined;
 }
 
+// A failure another model may not have: an API that is down (5xx), busy
+// (429) or slow (408), or out of reach. A bad request or key would fail on
+// any model, and a declined answer is the model's own.
+export function isTransient(error: unknown): boolean {
+  if (
+    error instanceof Anthropic.APIConnectionError ||
+    error instanceof OpenAI.APIConnectionError
+  ) {
+    return true;
+  }
+  const status = (error as { status?: unknown } | null)?.status;
+  return (
+    typeof status === "number" &&
+    (status === 408 || status === 429 || status >= 500)
+  );
+}
+
 // The provider whose list holds the model, if any does.
 export function providerOfModel(id: string): ProviderName | undefined {
   return (Object.keys(providers) as ProviderName[]).find((name) =>

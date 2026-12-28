@@ -265,7 +265,9 @@ assistant answers from.
   model on purpose, and the terminal chat's analyst, which follows
   `/model`. The terminal's `/research` chain (`src/lib/research.ts`) plans on
   the read task's route and reads and writes on the research task's, each
-  call on the provider whose list holds its model. The web chat in
+  call on the provider whose list holds its model. It runs on the raw SDKs,
+  so it hands a failed step to the next model of its route itself, as the
+  chain does, and honors `OUTAGE` the same way. The web chat in
   `src/lib/chat.ts` (`/api/chat`) answers on chat, with the same tools, and generated pages in `src/lib/generate.ts`
   (`/api/generate`) on generate. The web chat's side tasks run on extract,
   the memories in `src/lib/memory.ts`, and summarize, a history cut to its

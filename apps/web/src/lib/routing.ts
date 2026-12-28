@@ -154,19 +154,29 @@ function inOutage(provider: ProviderName, id: string): boolean {
   return config.outage === provider || config.outage === id;
 }
 
+// The error a rehearsed outage fails a model's call with, when OUTAGE names
+// the model or its provider: a 503, as a provider that is down answers.
+export function outageOf(
+  provider: ProviderName,
+  id: string,
+): APICallError | undefined {
+  if (!inOutage(provider, id)) return undefined;
+  return new APICallError({
+    message: `Simulated outage of ${id}`,
+    url: `outage://${id}`,
+    requestBodyValues: {},
+    statusCode: 503,
+    isRetryable: true,
+    data: { type: SIMULATED_OUTAGE },
+  });
+}
+
 // A model whose every call fails before the network, as a 503 would, so the
 // fallback can be rehearsed on a development machine: the failure goes
 // through the trace like a real one.
-function withOutage(model: Model, id: string): Model {
+function withOutage(model: Model, provider: ProviderName, id: string): Model {
   const fail = (): never => {
-    throw new APICallError({
-      message: `Simulated outage of ${id}`,
-      url: `outage://${id}`,
-      requestBodyValues: {},
-      statusCode: 503,
-      isRetryable: true,
-      data: { type: SIMULATED_OUTAGE },
-    });
+    throw outageOf(provider, id);
   };
   return wrapLanguageModel({
     model,
@@ -187,7 +197,9 @@ export function aiModel(
   apiKey?: string,
 ): Model {
   const outage = (model: Model) =>
-    answering(traced(inOutage(provider, id) ? withOutage(model, id) : model));
+    answering(
+      traced(inOutage(provider, id) ? withOutage(model, provider, id) : model),
+    );
   if (provider === "anthropic") {
     const key = apiKey ?? config.anthropicApiKey;
     if (!key) {

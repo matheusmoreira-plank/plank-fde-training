@@ -4,12 +4,13 @@ import { type Policy, readPolicies } from "@/lib/policies";
 import {
   type Message,
   type Provider,
+  isTransient,
   type ProviderName,
   providers,
   UnansweredError,
   type Usage,
 } from "@/lib/providers";
-import { modelOf, routesFor } from "@/lib/routing";
+import { modelOf, outageOf, routesFor, type Task } from "@/lib/routing";
 import { type Page, readPage, type SearchResult, searchWeb } from "@/lib/web";
 
 // The research chain answers a question from the company's sources, with a
@@ -46,13 +47,27 @@ export type Source = {
 
 export type ResearchModels = { small: string; large: string };
 
-// The chain's models from the routing table (src/lib/routing.ts): the plan on
-// the read task's route, the facts and the answer on the research task's.
-export function researchModels(): ResearchModels {
-  return {
-    small: modelOf(routesFor("read")[0]).id,
-    large: modelOf(routesFor("research")[0]).id,
-  };
+// Each step's models in order: the first answers, and each one behind it
+// takes a call the one before failed for a passing reason.
+type Chains = { small: readonly string[]; large: readonly string[] };
+
+// A task's route as model ids, as the routing table (src/lib/routing.ts)
+// chains them: a model behind the first is left out when its provider has
+// no key.
+function chainOf(task: Task): string[] {
+  const [first, ...rest] = routesFor(task).map(modelOf);
+  return [
+    first.id,
+    ...rest
+      .filter(({ provider }) => providers[provider]().hasKey !== false)
+      .map(({ id }) => id),
+  ];
+}
+
+// The chain's models from the routing table: the plan on the read task's
+// route, the facts and the answer on the research task's.
+export function researchChains(): Chains {
+  return { small: chainOf("read"), large: chainOf("research") };
 }
 
 export type ResearchOptions = {
@@ -79,7 +94,10 @@ export async function research(
   on: ResearchEvents,
   options: ResearchOptions = {},
 ): Promise<{ answer: string; sources: Source[] }> {
-  const models = options.models ?? researchModels();
+  // Models given, as a test or the live suite pins them, run alone.
+  const chains: Chains = options.models
+    ? { small: [options.models.small], large: [options.models.large] }
+    : researchChains();
   const braveKey = options.braveKey ?? config.braveSearchKey;
   const search =
     options.search ??
@@ -101,25 +119,51 @@ export async function research(
     }
     return provider;
   };
-  const call = (
-    model: string,
+  // A call on a step's models in turn: one that fails for a passing reason,
+  // or in a rehearsed outage (OUTAGE), hands on to the next, as the routing
+  // table's chain does for the AI SDK's calls, but not once its answer has
+  // started to stream.
+  const call = async (
+    chain: readonly string[],
     system: string,
     messages: Message[],
     maxTokens: number,
     onText?: (delta: string) => void,
-  ) =>
-    complete(
-      providerFor(model),
-      { model, system, messages, maxTokens },
-      on,
-      onText,
-    );
+  ): Promise<string> => {
+    let failure: unknown;
+    for (const model of chain) {
+      const runner = providerFor(model);
+      const outage = outageOf(runner.name, model);
+      if (outage) {
+        // It never reaches the network, so its failure is reported here.
+        on.spend(model, [], outage);
+        failure = outage;
+        continue;
+      }
+      let started = false;
+      try {
+        return await complete(
+          runner,
+          { model, system, messages, maxTokens },
+          on,
+          (delta) => {
+            started = true;
+            onText?.(delta);
+          },
+        );
+      } catch (error) {
+        if (started || !isTransient(error)) throw error;
+        failure = error;
+      }
+    }
+    throw failure;
+  };
 
   // Each step's provider needs its key, the session's too, checked before
   // the plan, so a run that can't finish pays for nothing. A provider says
   // whether it has one, given or from the environment; one a test scripts
   // doesn't say, and isn't checked.
-  for (const model of [models.small, models.large]) {
+  for (const model of [chains.small[0], chains.large[0]]) {
     const runner = providerFor(model);
     if (runner.hasKey === false) {
       throw new Error(
@@ -129,10 +173,10 @@ export async function research(
   }
 
   // 1. Plan.
-  on.step(`Planning with ${models.small}`);
+  on.step(`Planning with ${chains.small[0]}`);
   const policies = await readPolicies();
   const plan = await makePlan(question, policies, (messages) =>
-    call(models.small, PLAN_PROMPT, messages, 4_096),
+    call(chains.small, PLAN_PROMPT, messages, 4_096),
   );
 
   // 2. Read.
@@ -161,14 +205,14 @@ export async function research(
 
   // 3. Extract, from each source in parallel.
   on.step(
-    `Extracting facts from ${count(sources.length, "source", "sources")} with ${models.large}`,
+    `Extracting facts from ${count(sources.length, "source", "sources")} with ${chains.large[0]}`,
   );
   // Every extraction settles before a failure surfaces, so a call still
   // running can't report its spend after the run has ended.
   const extracted = await Promise.allSettled(
     sources.map((source) =>
       call(
-        models.large,
+        chains.large,
         EXTRACT_PROMPT,
         [
           {
@@ -187,7 +231,7 @@ export async function research(
   );
 
   // 4. Write, streaming, so the person asking sees the answer as it comes.
-  on.step(`Writing the answer with ${models.large}`);
+  on.step(`Writing the answer with ${chains.large[0]}`);
   const sourceNotes = sources.length
     ? sources
         .map(
@@ -197,7 +241,7 @@ export async function research(
         .join("\n\n")
     : "No source covers this question.";
   const written = await call(
-    models.large,
+    chains.large,
     WRITE_PROMPT,
     [
       {

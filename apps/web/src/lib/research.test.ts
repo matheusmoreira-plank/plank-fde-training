@@ -141,6 +141,75 @@ describe("research", () => {
     expect(openai.asked).toEqual(["gpt-6-luna", "gpt-6-luna", "gpt-6-luna"]);
   });
 
+  test("hands a step whose model is down to the next model of its route", async () => {
+    // The routes' own chains: the plan's first model, Haiku, answers 529,
+    // and OpenAI's small model, next behind it with its key, plans.
+    const overloaded = Object.assign(new Error("Overloaded"), { status: 529 });
+    const { provider, calls } = scripted({
+      plan: [overloaded],
+      extract: ["- Up to $500: any support agent."],
+      write: ["A support agent can refund up to $500 [1]."],
+    });
+    openai.asked.length = 0;
+    const record = recorder();
+    const { answer } = await research("Refund limit?", provider, record.on);
+    expect(answer).toContain("$500 [1]");
+    expect(calls.map((call) => [call.step, call.model])).toEqual([
+      ["plan", "claude-haiku-5-5"],
+      ["extract", "claude-opus-5-5"],
+      ["write", "claude-opus-5-5"],
+    ]);
+    expect(openai.asked).toEqual(["gpt-6-luna"]);
+    expect(record.failed.map((entry) => entry.model)).toEqual([
+      "claude-haiku-5-5",
+    ]);
+  });
+
+  test("reports a rehearsed outage, and the next model answers", async () => {
+    vi.stubEnv("OUTAGE", "claude-haiku-5-5");
+    vi.resetModules();
+    const { research } = await import("@/lib/research");
+    const { provider, calls } = scripted({
+      extract: ["- Up to $500: any support agent."],
+      write: ["A support agent can refund up to $500 [1]."],
+    });
+    openai.asked.length = 0;
+    const record = recorder();
+    await research("Refund limit?", provider, record.on);
+    // Haiku was never called: its failure is reported, and OpenAI planned.
+    expect(calls.map((call) => call.step)).toEqual(["extract", "write"]);
+    expect(openai.asked).toEqual(["gpt-6-luna"]);
+    expect(record.failed).toEqual([
+      {
+        model: "claude-haiku-5-5",
+        error: expect.objectContaining({
+          message: "Simulated outage of claude-haiku-5-5",
+        }),
+      },
+    ]);
+    vi.unstubAllEnvs();
+  });
+
+  test("keeps the failure of an answer that has started to stream", async () => {
+    const overloaded = Object.assign(new Error("Overloaded"), { status: 529 });
+    const { provider } = scripted({
+      plan: [refundPlan],
+      extract: ["- Up to $500: any support agent."],
+    });
+    const stream = provider.stream.bind(provider);
+    provider.stream = async (completion, events) => {
+      if (stepOf(completion) !== "write") return stream(completion, events);
+      events.text("A support agent ");
+      throw overloaded;
+    };
+    openai.asked.length = 0;
+    await expect(
+      research("Refund limit?", provider, recorder().on),
+    ).rejects.toThrow("Overloaded");
+    // The answer was on the page: no other model wrote it again.
+    expect(openai.asked).toEqual([]);
+  });
+
   test("runs the 4 steps, each on its model, and cites the sources", async () => {
     const { provider, calls } = scripted({
       plan: [refundPlan],
