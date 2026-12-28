@@ -69,9 +69,14 @@ import type { TraceContext } from "../src/lib/tracing";
 // stay under the provider's rate limits.
 const CONCURRENCY = 4;
 
+// An error stops the run with 1, or with 2 under --gate: a run that
+// couldn't set up, such as on a missing key or a database that doesn't
+// answer, gave no verdict, and only a FAIL is 1 there.
+let gating = false;
+
 function fail(message: string): never {
   console.error(`Error: ${message}`);
-  process.exit(1);
+  process.exit(gating ? EXIT_CODES.INCONCLUSIVE : 1);
 }
 
 const USAGE =
@@ -100,6 +105,7 @@ function readFlags() {
 }
 
 const flags = readFlags();
+gating = flags.gate;
 
 const runs = Number(flags.runs);
 if (!Number.isInteger(runs) || runs < 1 || runs > 10) {

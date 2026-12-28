@@ -140,4 +140,11 @@ describe("pnpm eval's arguments", () => {
     );
     expect(result.status).toBe(2);
   }, 60_000);
+
+  it("ends a gated run that couldn't set up with 2, as it gave no verdict", () => {
+    // The test's model keys are empty, so the triage model can't be made.
+    const result = evalWith("--task", "triage", "--only", "it-low", "--gate");
+    expect(result.stderr).toMatch(/^Error: .*isn't set/m);
+    expect(result.status).toBe(2);
+  });
 });

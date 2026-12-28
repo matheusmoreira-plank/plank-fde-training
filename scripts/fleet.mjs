@@ -1013,7 +1013,9 @@ function checkBranch(state) {
     }
     output += evalOut;
     score = Number(/^chat: mean (\d+(?:\.\d+)?) /m.exec(evalOut)?.[1]);
-    if (status === GATE_FAIL) passed = false;
+    // Only the gate's own FAIL reverts: its exit code 1 with its verdict
+    // line, as any other failure, such as a missing key, gave no verdict.
+    if (status === GATE_FAIL && /^Gate: FAIL\.$/m.test(evalOut)) passed = false;
     else if (status !== 0) {
       inconclusive = true;
       output += `\nThe eval gate ended with ${status ?? "no exit code"}: inconclusive.\n`;
