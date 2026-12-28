@@ -16,8 +16,9 @@ Run from the repo root (pnpm workspace, pnpm only):
 - `pnpm test:live`: the live suite (`*.live.test.ts`), which calls the real
   model APIs on the small models with the keys from `apps/web/.env.local`.
   Run it after changing a provider or the system prompt; it costs a few cents.
-  The reply pipeline's test also needs Claude Code signed in on the machine,
-  since the Agent SDK runs as Claude Code and never gets the model keys. The
+  The reply pipeline's test and the frameworks' test also need Claude Code
+  signed in on the machine, since the Agent SDK runs as Claude Code and never
+  gets the model keys. The
   scraper's test reads 2 pages of Hacker News, 30 seconds apart, as its
   robots.txt asks, and the browser's tests drive the Chrome installed on the
   machine (`playwright-core` brings no browser of its own). The video test
@@ -76,17 +77,25 @@ Run from the repo root (pnpm workspace, pnpm only):
   are traced under `eval`. Without `--prompt`, it scores the live version.
   Run it before giving a version traffic, and compare its mean with the live
   version's. On the chat model it costs about $0.45 for 2 runs
-- `pnpm frameworks [--only name] [--topic id] [--thread id]`: run the Day 11
-  research agent on an agent framework (`src/lib/frameworks/`) for each of the
-  5 topics in `apps/web/content/eval/topics.json` (`apps/web/cli/frameworks.ts`),
-  on Haiku 5.5, printing a row per run (seconds, tool calls, tokens, dollars,
+- `pnpm frameworks [--only langgraph|claude|openai] [--topic id] [--thread id]`:
+  run the Day 11 research agent on LangGraph.js, the Claude Agent SDK and the
+  OpenAI Agents SDK (`src/lib/frameworks/`) for each of the 5 topics in
+  `apps/web/content/eval/topics.json` (`apps/web/cli/frameworks.ts`), on
+  Haiku 5.5, printing a row per run (seconds, tool calls, tokens, dollars,
   findings) and keeping each run's report in `apps/web/.data/frameworks/`,
-  as `<framework>-<run>.md`. On LangGraph.js, a run killed midway continues
-  from its last checkpoint when started again with the same `--topic` and
-  `--thread`, if `DATABASE_URL` is a Postgres address; it prints each new
-  thread's name before its run. A finished thread isn't run again, but its
-  saved report is kept again. Without Postgres, the checkpoints live in
-  memory and end with the run: it warns so, and refuses `--thread`. A run
+  as `<framework>-<run>.md`. Every row is priced with `costOf`. The Claude
+  Agent SDK's run also prints the SDK's own total, which is higher, as Claude
+  Code writes its cache for an hour; that run's usage comes out of Claude
+  Code's sign-in, as `pnpm explain`'s does. The OpenAI Agents SDK runs on the
+  same model through its AI SDK adapter, and its guardrail refuses a question
+  outside the research desk's 20 subjects (`REMIT` in `openai.ts`) before any
+  model call. `--thread` is LangGraph's alone. On LangGraph.js, a run killed
+  midway continues from its last checkpoint when started again with the same
+  `--topic` and `--thread`, if `DATABASE_URL` is a Postgres address; it
+  prints each new thread's name before its run. A finished thread isn't run
+  again, but its saved report is kept again. Without Postgres, the
+  checkpoints live in memory and end with the run: it warns so, and refuses
+  `--thread`. A run
   holds its thread with a Postgres advisory lock, in a transaction on a
   connection of its own, and every checkpoint write checks the lock first.
   The checkpointer writes on other connections, so a lock lost in the
@@ -249,7 +258,9 @@ assistant answers from.
   to public addresses, which retries once and falls back to the page's text. The
   reply pipeline in `src/lib/explainer.ts` runs on the Claude Agent SDK instead,
   with its subagents, guardrails as hooks, and the knowledge tools served over
-  an in-process MCP server. Prices live on each provider's model list and
+  an in-process MCP server. So does the research agent in
+  `src/lib/frameworks/claude.ts`, one of Day 23's 3 framework comparisons;
+  the LangGraph.js and OpenAI Agents SDK ones call `chatModel()`. Prices live on each provider's model list and
   nowhere else, and WorkBot's system prompt lives in `src/lib/system-prompt.ts`,
   as prose with no logic around it. That text is version 1: the chat reads the
   prompt from the `prompts` table (`src/lib/prompts.ts`), which seeds it on
