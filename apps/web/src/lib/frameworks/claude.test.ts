@@ -208,6 +208,47 @@ describe("the Claude Agent SDK research agent", () => {
     expect(result.turns).toBe(2);
   });
 
+  test("adds what the SDK counted beyond the stream", async () => {
+    // The SDK's totals: the 2 streamed calls, plus a side call of Claude
+    // Code's own, 1,214 tokens in and 18 out.
+    const { run } = scripted({
+      ...success,
+      modelUsage: {
+        "claude-haiku-5-5": {
+          inputTokens: 100 + 150_000 + 1_214,
+          outputTokens: 50 + 300 + 18,
+          cacheReadInputTokens: 900 + 100,
+          cacheCreationInputTokens: 0,
+        },
+      },
+    });
+    const result = await runClaude({
+      topic: "refunds",
+      question: "Who can approve a customer refund?",
+      tools,
+      run,
+    });
+    expect(result.usage).toEqual({
+      inputTokens: 151_100 + 1_214,
+      outputTokens: 350 + 18,
+      cacheReadTokens: 1_000,
+      cacheWriteTokens: 0,
+    });
+    // The streamed calls at their own rates, the rest as one short call.
+    expect(result.dollars).toBeCloseTo(
+      (100 * 0.1 +
+        900 * 0.01 +
+        50 * 0.5 +
+        150_000 * 0.5 +
+        100 * 0.05 +
+        300 * 2.5 +
+        1_214 * 0.1 +
+        18 * 0.5) /
+        1_000_000,
+      8,
+    );
+  });
+
   test("ends at the turn limit with what the notebook holds", async () => {
     const { run } = scripted({
       subtype: "error_max_turns",

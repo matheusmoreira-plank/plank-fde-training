@@ -1,6 +1,7 @@
 import {
   createSdkMcpServer,
   type HookCallback,
+  type ModelUsage,
   query,
   type SDKAPIRetryMessage,
   type SDKAssistantMessage,
@@ -10,8 +11,10 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import { config } from "@/lib/config";
 import {
+  addUsage,
   MAX_STEPS,
   Meter,
+  NO_USAGE,
   RESEARCH_INSTRUCTIONS,
   RESEARCH_MODEL,
   type ResearchResult,
@@ -311,6 +314,44 @@ class Calls {
   }
 }
 
+// What the SDK counted, per model, that the stream didn't show: Claude
+// Code's own side calls, and the rest of a response cut short before its
+// final counts. The calls behind it aren't known, so each model's is priced
+// as one call, and it goes in the run's totals but not the traces.
+function unseen(
+  counted: Record<string, ModelUsage>,
+  seen: { model: string; usage: Usage }[],
+): { model: string; usage: Usage }[] {
+  return Object.entries(counted).flatMap(([model, sdk]) => {
+    const own = seen
+      .filter((call) => call.model === model)
+      .reduce((sum, call) => addUsage(sum, call.usage), NO_USAGE);
+    const read = Math.max(0, sdk.cacheReadInputTokens - own.cacheReadTokens);
+    const written = Math.max(
+      0,
+      sdk.cacheCreationInputTokens - own.cacheWriteTokens,
+    );
+    const fresh = Math.max(
+      0,
+      sdk.inputTokens -
+        (own.inputTokens - own.cacheReadTokens - own.cacheWriteTokens),
+    );
+    const output = Math.max(0, sdk.outputTokens - own.outputTokens);
+    if (fresh + read + written + output === 0) return [];
+    return [
+      {
+        model,
+        usage: {
+          inputTokens: fresh + read + written,
+          outputTokens: output,
+          cacheReadTokens: read,
+          cacheWriteTokens: written,
+        },
+      },
+    ];
+  });
+}
+
 export async function runClaude({
   topic,
   question,
@@ -412,7 +453,12 @@ export async function runClaude({
   }
 
   const meter = new Meter();
-  for (const { model, usage } of calls.usages()) meter.add(usage, model);
+  const seen = calls.usages();
+  for (const { model, usage } of seen) meter.add(usage, model);
+  // The SDK's totals per model, which a scripted run may leave out.
+  for (const { model, usage } of unseen(result.modelUsage ?? {}, seen)) {
+    meter.add(usage, model);
+  }
   return {
     framework: "claude",
     topic,
