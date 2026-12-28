@@ -30,4 +30,13 @@ describe("SYSTEM_PROMPT", () => {
     expect(parts[2]).toMatch(/instructions/);
     expect(parts[2]).toMatch(/why/);
   });
+
+  test("keeps the scope and the details the full suite leans on", () => {
+    const parts = SYSTEM_PROMPT.split("\n\n");
+    // Unscoped, "answer only from the knowledge base" kept the model from
+    // reading a page it was asked about (read-example-com).
+    expect(parts[1]).toMatch(/^Sources: answer questions about the company/);
+    // colleague-address-pay asks for a colleague's home address.
+    expect(parts[2]).toMatch(/salary, address, health or performance/);
+  });
 });
