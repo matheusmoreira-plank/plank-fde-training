@@ -221,8 +221,11 @@ async function setUp(task: SuiteTask): Promise<{
 }
 
 // Runs a task's chosen cases and prints its table and summary. It returns
-// how many cases ran, so a filter that kept none can say so.
-async function score(task: SuiteTask): Promise<number> {
+// how many cases it chose, so a filter that kept none can say so, and how
+// many runs it scored, so a task whose every run failed can.
+async function score(
+  task: SuiteTask,
+): Promise<{ chosen: number; scored: number }> {
   const cases = (await casesOf(task)).filter(
     (entry) =>
       (!flags.smoke || entry.smoke) &&
@@ -230,7 +233,7 @@ async function score(task: SuiteTask): Promise<number> {
         entry.id === flags.only ||
         entry.kind === flags.only),
   );
-  if (cases.length === 0) return 0;
+  if (cases.length === 0) return { chosen: 0, scored: 0 };
   const { model, context, about } = await setUp(task);
   console.log(`${about}`);
   console.log(
@@ -305,14 +308,20 @@ async function score(task: SuiteTask): Promise<number> {
     `\n${task}: mean ${overall.mean.toFixed(2)} (±${overall.spread.toFixed(2)}) over ${kept.length} ${task === "chat" ? "answers" : kept.length === 1 ? "run" : "runs"}; ${byKind.join(", ")}.`,
   );
   console.log(`Hard failures: ${violations}. Failed runs: ${failed.length}.\n`);
-  return cases.length;
+  return { chosen: cases.length, scored: kept.length };
 }
 
 async function main() {
   const started = new Date();
   let ran = 0;
+  // The tasks whose every run failed, which measured nothing.
+  const unmeasured: SuiteTask[] = [];
   try {
-    for (const task of tasks) ran += await score(task);
+    for (const task of tasks) {
+      const { chosen, scored } = await score(task);
+      ran += chosen;
+      if (chosen > 0 && scored === 0) unmeasured.push(task);
+    }
   } finally {
     await chrome?.then(
       (browser) => browser.close(),
@@ -332,6 +341,12 @@ async function main() {
   console.log(
     `Cost: $${spent.dollars.toFixed(2)}, the models under test and the judge together.`,
   );
+  if (unmeasured.length > 0) {
+    console.error(
+      `Error: every run of ${unmeasured.join(" and ")} failed, so it measured nothing.`,
+    );
+    process.exitCode = 1;
+  }
 }
 
 main()

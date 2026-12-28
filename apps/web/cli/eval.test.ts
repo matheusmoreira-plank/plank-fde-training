@@ -58,4 +58,38 @@ describe("pnpm eval's arguments", () => {
       /^Error: No case matches --only no-such-case in chat, extract, triage\./,
     );
   });
+
+  it("exits 1 when every run of a task failed, as it measured nothing", () => {
+    // A rehearsed outage fails each call before the network, so the key is
+    // never sent.
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--import",
+        "tsx",
+        "cli/eval.ts",
+        "--task",
+        "triage",
+        "--only",
+        "it-low",
+        "--runs",
+        "1",
+      ],
+      {
+        cwd: import.meta.dirname + "/..",
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          ANTHROPIC_API_KEY: "never-sent",
+          OUTAGE: "anthropic",
+        },
+        timeout: 60_000,
+      },
+    );
+    expect(result.stdout).toContain("Failed runs: 1.");
+    expect(result.stderr).toContain(
+      "Error: every run of triage failed, so it measured nothing.",
+    );
+    expect(result.status).toBe(1);
+  }, 60_000);
 });
