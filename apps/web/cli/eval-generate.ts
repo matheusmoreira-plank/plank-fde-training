@@ -7,6 +7,7 @@ import { closeDatabase, query } from "../src/lib/db";
 import { DOCUMENT_KINDS, schemas } from "../src/lib/document-model";
 import { type Golden, inPool, type IntakeCase } from "../src/lib/eval";
 import { labeledDocuments } from "../src/lib/eval-documents";
+import { freeId } from "../src/lib/eval-names";
 import { triageSchema } from "../src/lib/intake";
 import { listDocuments } from "../src/lib/knowledge";
 import { customerSections } from "../src/lib/knowledge-tools";
@@ -96,6 +97,10 @@ const chatCandidate = z.object({
 });
 
 async function chat(): Promise<string> {
+  // Each id is the document's, numbered when the set or this run has it.
+  const taken = new Set(
+    (await existing<{ id: string }[]>("golden.json")).map(({ id }) => id),
+  );
   const documents = (await listDocuments(customerSections))
     .sort((a, b) => a.path.localeCompare(b.path))
     .slice(0, count);
@@ -111,7 +116,7 @@ async function chat(): Promise<string> {
         }),
       );
       return {
-        id: `${document.section}-${document.slug}`,
+        id: freeId(`${document.section}-${document.slug}`, taken),
         kind: "answer",
         question: output.question,
         criteria: output.criteria,
@@ -203,12 +208,8 @@ async function triage(): Promise<string> {
           output: Output.object({ schema: message }),
         }),
       );
-      let n = 2;
-      while (taken.has(`${team}-${priority}-${n}`)) n += 1;
-      const id = `${team}-${priority}-${n}`;
-      taken.add(id);
       return {
-        id,
+        id: freeId(`${team}-${priority}`, taken),
         message: output.message,
         team,
         priority,
