@@ -105,10 +105,16 @@ describe("ROUTES at the first call", () => {
   });
 
   test("puts an override first in its task's routes", async () => {
-    vi.stubEnv("ROUTES", "chat=anthropic/small");
+    // Not the chat's first route, so the test fails if ROUTES is ignored.
+    expect(routes.chat[0]).not.toBe("anthropic/large");
+    vi.stubEnv("ROUTES", "chat=anthropic/large");
     vi.resetModules();
     const fresh = await import("@/lib/routing");
-    expect(fresh.routesFor("chat")[0]).toBe("anthropic/small");
+    expect(fresh.routesFor("chat")).toEqual([
+      "anthropic/large",
+      "anthropic/small",
+      "openai/small",
+    ]);
     expect(fresh.routesFor("generate")).toEqual(routes.generate);
   });
 });
