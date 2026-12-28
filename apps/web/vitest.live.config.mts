@@ -25,7 +25,7 @@ export default defineConfig({
     env: {
       ...readEnvFile(new URL("./.env.local", import.meta.url)),
       ROUTES:
-        "chat=anthropic/small generate=anthropic/small research=anthropic/small",
+        "chat=anthropic/small generate=anthropic/small research=anthropic/small judge=anthropic/small",
       // Each test on the small model it names, with no fallback to the large,
       // and no outage left over from a rehearsal.
       FALLBACK: "off",

@@ -52,16 +52,20 @@ export const allRoutes: readonly Route[] = PROVIDER_NAMES.flatMap((name) =>
 // Each task's routes, in order: the first answers, and each one behind it
 // takes a call the one before failed for a passing reason (chain, below):
 // the other size, then the other provider's, which is left out without a
-// key.
+// key. The first routes follow what pnpm routes measured, and
+// docs/routing.md gives each row's reason: the chat, extraction and triage
+// score the same on the small model at a thirtieth of the price or less,
+// pages and reports have no eval and stay large, and the judge is large so
+// it doesn't grade the chat's own answers.
 export const routes: Readonly<Record<Task, readonly Route[]>> = {
-  chat: ["anthropic/large", "anthropic/small", "openai/large"],
+  chat: ["anthropic/small", "anthropic/large", "openai/small"],
   generate: ["anthropic/large", "anthropic/small", "openai/large"],
   research: ["anthropic/large", "anthropic/small", "openai/large"],
   summarize: ["anthropic/small", "anthropic/large", "openai/small"],
   extract: ["anthropic/small", "anthropic/large", "openai/small"],
   triage: ["anthropic/small", "anthropic/large", "openai/small"],
   read: ["anthropic/small", "anthropic/large", "openai/small"],
-  judge: ["anthropic/small", "anthropic/large", "openai/small"],
+  judge: ["anthropic/large", "anthropic/small", "openai/large"],
 };
 
 // Why a model can't be made, such as a provider with no key. A route answers

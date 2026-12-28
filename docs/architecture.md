@@ -27,8 +27,8 @@ flowchart TB
   db[("Postgres + pgvector (Neon)")]
   subgraph models["Models (Anthropic)"]
     direction TB
-    large["Claude Opus 5.5:<br/>chat, analyst, pages"]
-    small["Claude Haiku 5.5:<br/>side tasks, extraction, judge"]
+    small["Claude Haiku 5.5:<br/>chat, side tasks, extraction"]
+    large["Claude Opus 5.5:<br/>analyst, pages, judge;<br/>behind the small one"]
   end
   subgraph outside["Outside services"]
     direction TB
@@ -62,7 +62,7 @@ schedules, and single model calls for everything with a fixed shape.
 
 | Part                                                              | Pattern                                                                                                        | Model                                                           | Tools                                                                                                                                           | What ends a run                                                                                                                                                                                                            |
 | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Web chat (`/chat`, `src/lib/chat.ts`)                             | One agent with tools                                                                                           | Opus 5.5, its task's route                                      | `find`, `ls`, `cat`, `grep` over the FAQ and policies; `calculator`; `read_url`                                                                 | Its answer; 8 rounds, the last without tools; 16,000 output tokens; Vercel's 300 s                                                                                                                                         |
+| Web chat (`/chat`, `src/lib/chat.ts`)                             | One agent with tools                                                                                           | Haiku 5.5, its task's route, with Opus behind it                | `find`, `ls`, `cat`, `grep` over the FAQ and policies; `calculator`; `read_url`                                                                 | Its answer; 8 rounds, the last without tools; 16,000 output tokens; Vercel's 300 s                                                                                                                                         |
 | Terminal chat (`pnpm chat`)                                       | One agent with tools, on the `Provider` loop                                                                   | Opus 5.5, or `--model`                                          | All knowledge sections, `calculator`, `read_url`, `save_note`, `web_search` with a Brave key                                                    | Its answer; 8 rounds                                                                                                                                                                                                       |
 | Research analyst (Investigate, `src/lib/investigate.ts`)          | Orchestrator with 2 specialists as tools, one findings list                                                    | Analyst Opus 5.5, specialists Haiku 5.5                         | Analyst: the specialists and `save_finding`. Knowledge specialist: the knowledge tools. Web specialist: `read_url`, `web_search`, `browse_site` | Analyst: `write_report`; 15 steps, $0.50, its own 300 s, 270 s from the request page; each specialist: 8 steps, $0.20, 90 s                                                                                                |
 | Reply pipeline (`pnpm explain`, `src/lib/explainer.ts`)           | Orchestrator with 3 subagents, on the Agent SDK                                                                | Sonnet orchestrator; researcher Haiku, writer and editor Sonnet | The `Agent` tool; the researcher gets the knowledge tools over in-process MCP                                                                   | 24 turns; guardrails in hooks                                                                                                                                                                                              |
@@ -71,6 +71,7 @@ schedules, and single model calls for everything with a fixed shape.
 | Document approval (`src/inngest/document-approval.ts`)            | Event-driven workflow                                                                                          | Haiku 5.5 for classify and extract                              | None: each step is code                                                                                                                         | Filed, rejected, expired after 3 days, or failed after 3 retries                                                                                                                                                           |
 | Reminders and watch (`src/inngest/`)                              | Scheduled workflows                                                                                            | None                                                            | None                                                                                                                                            | One step per message or alert                                                                                                                                                                                              |
 | Intake, voice, memory, summary, extraction, video, scraper, judge | Single call, structured output                                                                                 | Haiku 5.5                                                       | None                                                                                                                                            | One call, except video: one description call per 8 frames, one timeline call and one more per question; the scraper: one call per page; the judge: up to 2; extraction retries with the validation error, up to 3 attempts |
+| A voice turn, a recording, the scraper, the browser agent         | Haiku 5.5, $0.10 / $0.50                                                                                       | Not measured yet; `/admin/traces` gives each once it runs       |
 | Framework comparison (`pnpm frameworks`, `src/lib/frameworks/`)   | The research agent 3 times: a LangGraph.js graph, one Agent SDK agent, a Researcher that hands off to a Writer | Haiku 5.5                                                       | `web_search`, `read_url`, `save_finding`, `write_report`                                                                                        | `write_report`; 20 model calls                                                                                                                                                                                             |
 
 Each pattern is the simplest that does its task. A chat question needs a
@@ -105,8 +106,9 @@ visitor's rate limit bucket, picks the system prompt's version by the
 visitor's hash bucket (`prompts`), and sets the trace's tenant. `streamChat`
 checks the messages, fits the history to 24,000 tokens (Haiku summarizes the
 rest), and reads the visitor's rows in `memories`, the memory's only source.
-Opus answers with the tools, streaming to the browser, and each round is a
-row in `traces`. After each response, Haiku reads the exchange and writes
+Haiku answers with the tools, streaming to the browser, with Opus behind it
+if Haiku fails before the reply begins, and each round is a row in
+`traces`. After each response, Haiku reads the exchange and writes
 any lasting fact about the person, such as a preference or their team, to
 `memories`, so the visitor's next message, in this conversation or another,
 reads it.
@@ -128,20 +130,21 @@ A step that fails 3 times marks the row failed, and the uploader is told.
 
 ## Models and cost
 
-Measured from the `traces` table on 24 Dec 2026: the chat in production and
-locally, the rest locally. Prices are dollars per million tokens, in and out.
+Measured from the `traces` table on 24 Dec 2026, the chat in production and
+locally and the rest locally, and by `pnpm routes` on 28 Dec. Prices are dollars per million tokens, in and out.
 
-| Call                                                              | Model and price                        | Measured cost                                                                                                                                                                                             |
-| ----------------------------------------------------------------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A chat round                                                      | Opus 5.5, $4 / $20                     | $0.002 to $0.02 a round, more as the history grows. Messages that looked something up took 3 rounds and came to $0.02 to $0.04                                                                            |
-| Memory extraction, history summary                                | Haiku 5.5, $0.10 / $0.50               | About $0.0001                                                                                                                                                                                             |
-| A document: classify, then extract                                | Haiku 5.5                              | $0.0002 + $0.0007, about $0.001                                                                                                                                                                           |
-| A golden-set run, 24 answers and 24 judgments                     | Opus answers, Haiku judges             | About $0.45                                                                                                                                                                                               |
-| An investigation                                                  | Opus analyst, Haiku specialists        | Not measured; capped at $0.50 a run, the specialists' spend included, and $0.20 per specialist run                                                                                                        |
-| Intake, a voice turn, a recording, the scraper, the browser agent | Haiku 5.5, $0.10 / $0.50               | Not measured yet; `/admin/traces` gives each once it runs                                                                                                                                                 |
-| Generated pages                                                   | Opus 5.5                               | Not measured yet                                                                                                                                                                                          |
-| The reply pipeline (`pnpm explain`)                               | Sonnet and Haiku through the Agent SDK | Billed to the machine's Claude Code sign-in, not the model keys, and not traced                                                                                                                           |
-| A research run on each framework (`pnpm frameworks`, 28 Dec)      | Haiku 5.5                              | LangGraph.js $0.005 a run, the Claude Agent SDK and the OpenAI Agents SDK $0.003; the Claude Agent SDK's runs billed to Claude Code's sign-in, and traced call by call ([`frameworks.md`](frameworks.md)) |
+| Call                                                         | Model and price                                                        | Measured cost                                                                                                                                                                                             |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A chat answer                                                | Haiku 5.5, $0.10 / $0.50, with Opus 5.5, $4 / $20, behind it           | $0.0006 an answer of 2 or 3 rounds on the golden set, against $0.02 on Opus (`pnpm routes`, 28 Dec). On Opus, before Day 24: $0.002 to $0.02 a round, more as the history grew                            |
+| Memory extraction, history summary                           | Haiku 5.5, $0.10 / $0.50                                               | About $0.0001                                                                                                                                                                                             |
+| A document: classify, then extract                           | Haiku 5.5                                                              | $0.0002 + $0.0007, about $0.001                                                                                                                                                                           |
+| A golden-set run, 24 answers and 24 judgments                | Haiku answers, Opus judges                                             | $0.28 (28 Dec); $0.45 before Day 24, with Opus answering and Haiku judging                                                                                                                                |
+| The route evals, `pnpm routes --runs 2`                      | Haiku and Opus on the chat, extraction and triage evals, Haiku judging | $1.45 (28 Dec); the judge is Opus since, which adds about $0.50 ([`routing.md`](routing.md))                                                                                                              |
+| An investigation                                             | Opus analyst, Haiku specialists                                        | Not measured; capped at $0.50 a run, the specialists' spend included, and $0.20 per specialist run                                                                                                        |
+| Intake's triage                                              | Haiku 5.5                                                              | $0.0001 a message (`pnpm routes`, 28 Dec)                                                                                                                                                                 |
+| Generated pages                                              | Opus 5.5                                                               | Not measured yet                                                                                                                                                                                          |
+| The reply pipeline (`pnpm explain`)                          | Sonnet and Haiku through the Agent SDK                                 | Billed to the machine's Claude Code sign-in, not the model keys, and not traced                                                                                                                           |
+| A research run on each framework (`pnpm frameworks`, 28 Dec) | Haiku 5.5                                                              | LangGraph.js $0.005 a run, the Claude Agent SDK and the OpenAI Agents SDK $0.003; the Claude Agent SDK's runs billed to Claude Code's sign-in, and traced call by call ([`frameworks.md`](frameworks.md)) |
 
 Prices are on the provider lists only, and a cache read costs a tenth of
 the input price on Haiku and a twentieth on Opus. The chat's prompt and tools
@@ -169,9 +172,10 @@ the cache. `/admin/traces` shows the live numbers.
   of one prompt that must cover every kind of question.
 - **Workflows over agents** for documents, because the steps are known and
   must survive a 3-day wait, at the price of code for each step.
-- **Haiku for side tasks and extraction over Opus**, because they have a
-  fixed shape and run on every message or file, at the price of more
-  doubtful fields sent to review.
+- **Haiku over Opus for the chat, side tasks, extraction and triage**,
+  because `pnpm routes` scored them the same at a thirtieth of the price or
+  less, at the price of a golden set too easy to show a gap on harder
+  questions (D16, [`docs/routing.md`](routing.md)).
 - **Files in the repository over a CMS** for the knowledge base, because a
   policy change is reviewed like code, at the price of a deploy per edit.
 - **Conversations in the browser over a transcripts table**, because the
@@ -201,7 +205,12 @@ the cache. `/admin/traces` shows the live numbers.
   and twice in the AI SDK; each Inngest step retries 3 times, and a failure
   a retry can't fix throws `NonRetriableError`; extraction retries with the
   validation error; the judge asks again once.
-- **Fallbacks:** the chat answers without memories when they can't be read,
+- **Fallbacks:** every model call runs on its task's routes
+  (`src/lib/routing.ts`), chained: a call that fails with a 5xx, a 429, a 408
+  or a dropped connection, before its reply began, goes to the other size,
+  then to OpenAI's model when its key is set. When every model of the chat's
+  route fails, the chat says so in one sentence beside Try again
+  ([`docs/routing.md`](routing.md)). The chat answers without memories when they can't be read,
   without the summary when it fails, and on the code's prompt when the
   versions can't be read. `browse_site` retries once and falls back to the
   page's text, which is all it gets on Vercel. Without Voyage, `find`
@@ -214,10 +223,11 @@ the cache. `/admin/traces` shows the live numbers.
   failures over 10% and on a day's spend over `ALERT_DAILY_DOLLARS`.
 
 **What has no fallback.** One service has none at all: the model provider.
-Anthropic is the only provider configured, so when it is down the chat, the
-documents' extraction and every agent fail. The OpenAI adapter exists, but
-there is no key on Vercel, and nothing switches to it. The other services
-fail in part:
+A model that fails hands its call to the other size, but Anthropic is the only
+provider with a key, locally and on Vercel, so when the whole provider is down
+the chat, the documents' extraction and every agent fail. Each task's chain
+ends on an OpenAI route, which a key would fill. The other services fail in
+part:
 
 - **Postgres:** the requests, the inbox, the admin pages and the request
   pages fail. The chat still answers: `find` fails, since its search runs in
@@ -231,8 +241,9 @@ fail in part:
 
 **Missing, as proposed backlog items.**
 
-1. A model fallback chain, Opus to Sonnet to Haiku and then OpenAI, for the
-   chat and the extraction.
+1. An OpenAI key, locally and on Vercel, so the third route of each chain
+   answers an Anthropic outage, measured first with
+   `pnpm routes --provider openai`.
 2. A circuit breaker per outside service, so a failing provider is skipped
    for a while instead of tried on every call.
 3. A response cache for repeated questions against the same policy version.
