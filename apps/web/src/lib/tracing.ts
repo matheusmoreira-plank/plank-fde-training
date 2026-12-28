@@ -186,6 +186,37 @@ function unanswered(reason: FinishReason | undefined) {
 
 // The call's tokens in the shape the prices take. The input's total counts
 // the cache's tokens, read and written.
+// What a call that failed before it answered still used, as an API error
+// can report it: OpenAI's adapter fails a stream whose first frame is
+// response.failed with that frame as the error's data, the failed
+// response's usage in it. Nothing for any other error.
+function usageInError(error: unknown): Usage | undefined {
+  if (!APICallError.isInstance(error)) return undefined;
+  const frame = error.data as
+    | {
+        response?: {
+          usage?: {
+            input_tokens?: unknown;
+            output_tokens?: unknown;
+            input_tokens_details?: {
+              cached_tokens?: unknown;
+              cache_write_tokens?: unknown;
+            };
+          };
+        };
+      }
+    | undefined;
+  const used = frame?.response?.usage;
+  if (typeof used?.input_tokens !== "number") return undefined;
+  const count = (value: unknown) => (typeof value === "number" ? value : 0);
+  return {
+    inputTokens: used.input_tokens,
+    outputTokens: count(used.output_tokens),
+    cacheReadTokens: count(used.input_tokens_details?.cached_tokens),
+    cacheWriteTokens: count(used.input_tokens_details?.cache_write_tokens),
+  };
+}
+
 function tokensOf(usage: ModelUsage | undefined): Usage {
   return {
     inputTokens: usage?.inputTokens.total ?? 0,
@@ -215,7 +246,7 @@ export function traced(model: Model): ReturnType<typeof wrapLanguageModel> {
     await recordTrace({
       ...context,
       model: model.modelId,
-      usage: tokensOf(usage),
+      usage: (usage === undefined && usageInError(failure)) || tokensOf(usage),
       ms: performance.now() - started,
       error: failure,
     });
