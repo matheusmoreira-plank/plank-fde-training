@@ -135,7 +135,10 @@ function noiseLine(spread: number, scored: number): string {
   if (spread === 0) {
     return `every answer scored the same, so this run can't tell noise from a change`;
   }
-  return `a change under ${detectable(spread, scored).toFixed(2)} is noise at this size`;
+  const change = detectable(spread, scored);
+  // 2 decimals, or 2 figures for a change under 0.01, which would round to
+  // 0.00.
+  return `a change under ${change < 0.01 ? change.toPrecision(2) : change.toFixed(2)} is noise at this size`;
 }
 
 // A reason on one table row.
