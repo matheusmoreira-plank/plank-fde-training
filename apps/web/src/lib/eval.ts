@@ -368,6 +368,8 @@ export const labelEntry = z.object({
   question: z.string(),
   criteria: z.array(z.string().min(1)).min(1),
   reply: z.string(),
+  // The model that answered, to tell when the judge grades its own reply.
+  model: z.string().optional(),
   human: z.number().min(0).max(1).nullable(),
   note: z.string(),
   // Who scored it: a person, or a model that stood in for one, which says

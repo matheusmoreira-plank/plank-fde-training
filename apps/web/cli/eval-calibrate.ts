@@ -117,6 +117,7 @@ async function gather(n: number): Promise<void> {
         question: golden.question,
         criteria: golden.criteria,
         reply: reply.text,
+        model: model.modelId,
         human: null,
         note: "",
       };
@@ -146,7 +147,6 @@ async function calibrate(): Promise<void> {
     );
   }
   const judgeModel = modelFor("judge", { fallback: false });
-  const chatModel = modelFor("chat", { fallback: false }).modelId;
   console.log(`The judge is ${judgeModel.modelId}.`);
   const scorers = [...new Set(entries.map(({ by }) => by ?? "unnamed"))];
   console.log(`The replies were scored by ${scorers.join("; ")}.`);
@@ -155,9 +155,13 @@ async function calibrate(): Promise<void> {
       "That is the judge's own model standing in for a person, so the agreement below says little about how far a person would agree: put a person's scores in their place.",
     );
   }
-  if (judgeModel.modelId === chatModel) {
+  // The models that answered, as each reply recorded them: the chat's route
+  // may have changed since.
+  const answered = [...new Set(entries.map(({ model }) => model ?? "unknown"))];
+  console.log(`The replies were answered by ${answered.join(", ")}.`);
+  if (answered.includes(judgeModel.modelId)) {
     console.log(
-      "It is the chat's own model, so it grades its own answers: read its agreement with care, or set ROUTES=judge=<another route>.",
+      "The judge answered some of them itself, so it grades its own replies there: read its agreement with care, or set ROUTES=judge=<another route>.",
     );
   }
   console.log("");
