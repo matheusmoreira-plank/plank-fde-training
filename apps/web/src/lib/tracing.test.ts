@@ -617,6 +617,16 @@ describe("failovers", () => {
       secondsAgo: 700,
     });
     await call("summary", "claude-opus-5-5", { secondsAgo: 100 });
+    // 2 eval runs of fixed models, one after the other: not a fallback.
+    await call("eval/triage", "claude-haiku-5-5", {
+      error: { type: "api_error" },
+      tenant: "eval",
+      secondsAgo: 10,
+    });
+    await call("eval/triage", "claude-opus-5-5", {
+      tenant: "eval",
+      secondsAgo: 9,
+    });
 
     expect(await failovers()).toEqual([
       {

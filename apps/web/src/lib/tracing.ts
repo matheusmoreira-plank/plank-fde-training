@@ -11,6 +11,7 @@ import { costOf, UnansweredError, type Usage } from "@/lib/providers";
 import {
   type Failover,
   failover,
+  TENANTS,
   promptSpend,
   type TraceSpend,
   type TraceSummary,
@@ -455,9 +456,11 @@ export async function spend(
 
 // The last hours' failovers, the latest first: each failed call that the
 // next call under the same tenant, name and prompt answered on another
-// model, within 2 minutes, as a chain's fallback does. The traces keep no
-// link between the two, so 2 calls in parallel under one name can pair a
-// failure with a call that wasn't its fallback.
+// model, within 2 minutes, as a chain's fallback does. The evals' calls are
+// left out: pnpm eval and pnpm routes run each model alone, with no
+// fallback, so a pair of theirs is 2 runs. The traces keep no link between
+// the two, so 2 calls in parallel under one name can pair a failure with a
+// call that wasn't its fallback.
 export async function failovers(hours = 24, limit = 50): Promise<Failover[]> {
   await io();
   const rows = await query(
@@ -470,6 +473,7 @@ export async function failovers(hours = 24, limit = 50): Promise<Failover[]> {
          lead(time) over calls as next_time
        from traces
        where time > now() - make_interval(hours => $1)
+         and tenant <> all($3::text[])
        window calls as (
          partition by tenant, name, coalesce(prompt, '') order by time, seq
        )
@@ -478,7 +482,7 @@ export async function failovers(hours = 24, limit = 50): Promise<Failover[]> {
        and next_time - time < interval '2 minutes'
      order by time desc
      limit $2`,
-    [hours, limit],
+    [hours, limit, [TENANTS.eval, TENANTS.routes]],
   );
   return rows.map((row) => failover.parse(row));
 }
