@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { appendFile, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import type { LanguageModel } from "ai";
 import { type Browser, chromium, type Page } from "playwright-core";
@@ -80,9 +80,14 @@ const CONCURRENCY = 4;
 // the flags, under --gate, still exits 2 with its report.
 const args = process.argv.slice(2);
 let gating = args.includes("--gate");
-let reporting: string | undefined =
+// A relative report path is the caller's: pnpm runs this inside apps/web.
+const fromCaller = (file: string) =>
+  resolve(process.env.INIT_CWD || process.cwd(), file);
+const reportArg =
   args.find((arg) => arg.startsWith("--report="))?.slice("--report=".length) ??
   (args.includes("--report") ? args[args.indexOf("--report") + 1] : undefined);
+let reporting: string | undefined =
+  reportArg === undefined ? undefined : fromCaller(reportArg);
 
 function fail(message: string): never {
   console.error(`Error: ${message}`);
@@ -123,7 +128,7 @@ function readFlags() {
 
 const flags = readFlags();
 gating = flags.gate;
-reporting = flags.report;
+reporting = flags.report === undefined ? undefined : fromCaller(flags.report);
 
 const runs = Number(flags.runs);
 if (!Number.isInteger(runs) || runs < 1 || runs > 10) {
@@ -587,17 +592,18 @@ async function gateAndRecord(
     for (const line of result.reasons) console.log(`- ${line}`);
     for (const line of result.warnings) console.log(`Warning: ${line}`);
     verdict = result.verdict;
-    if (flags.report !== undefined) {
-      written = await artifact(`The report in ${flags.report}`, () =>
+    if (reporting !== undefined) {
+      const report = reporting;
+      written = await artifact(`The report in ${report}`, () =>
         writeFile(
-          flags.report ?? "",
+          report,
           reportOf(results, result, commit, {
             smoke: flags.smoke,
             only: flags.only,
           }),
         ),
       );
-      if (written) console.log(`The report is in ${flags.report}.`);
+      if (written) console.log(`The report is in ${report}.`);
     }
   }
   if (flags.record) {
