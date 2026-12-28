@@ -100,12 +100,14 @@ function usageOf(usage: RawUsage): Usage {
 }
 
 // One API call: its counts so far, when it started, how long it took, known
-// at its stop, and what went wrong with it, if the API refused it.
+// at its stop, and what went wrong with it, if the API refused it or the
+// model declined to answer.
 type Call = {
   usage: RawUsage;
   started: number;
   ms: number | null;
   error?: unknown;
+  refused?: true;
 };
 
 const NO_TOKENS: RawUsage = { input_tokens: 0, output_tokens: 0 };
@@ -127,8 +129,9 @@ function retryError(message: SDKAPIRetryMessage): Error {
 
 // A trace row per call, in order, each failed attempt among them. The run's
 // failure belongs to the call it cut off, one that started and never
-// stopped; with none, it is a row of its own, for a call that failed before
-// it started, as the SDK reports a failure for the run rather than a call.
+// stopped, or to the last call when the model declined to answer; with
+// neither, it is a row of its own, for a call that failed before it
+// started, as the SDK reports a failure for the run rather than a call.
 async function recordCalls(
   context: TraceContext,
   calls: Call[],
@@ -147,7 +150,11 @@ async function recordCalls(
       error: call.error ?? (call === cutOff ? failure : undefined),
     });
   }
-  if (failure !== undefined && cutOff === undefined) {
+  if (
+    failure !== undefined &&
+    cutOff === undefined &&
+    calls.at(-1)?.refused !== true
+  ) {
     await recordTrace({
       ...context,
       model: RESEARCH_MODEL,
@@ -254,6 +261,13 @@ export async function runClaude({
           calls.set(event.message.id, current);
         } else if (event.type === "message_delta" && current !== undefined) {
           current.usage = merged(current.usage, event.usage);
+          if (event.delta.stop_reason === "refusal") {
+            current.error = new UnansweredError(
+              "The model declined to answer (refusal).",
+              [],
+            );
+            current.refused = true;
+          }
         } else if (event.type === "message_stop" && current !== undefined) {
           current.ms = performance.now() - current.started;
         }

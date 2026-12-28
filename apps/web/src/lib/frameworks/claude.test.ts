@@ -345,6 +345,43 @@ describe("the Claude Agent SDK research agent", () => {
       });
     });
 
+    test("records a declined answer on its call, and no other row", async () => {
+      const refused = {
+        subtype: "success",
+        is_error: true,
+        result: "The model declined to answer.",
+        num_turns: 1,
+        total_cost_usd: 0.0001,
+        usage: resultUsage,
+      };
+      const { run } = scripted(refused, [
+        { ...responses[0], stopReason: "refusal" },
+      ]);
+      await expect(
+        withTrace(traced, () =>
+          runClaude({
+            topic: "refunds",
+            question: "Who can approve a customer refund?",
+            tools,
+            run,
+          }),
+        ),
+      ).rejects.toThrow("declined");
+      // The call was billed, so its row keeps its tokens.
+      expect(await traces()).toEqual([
+        {
+          ...traced,
+          model: "claude-haiku-5-5",
+          input: 1_000,
+          output: 50,
+          cached: 900,
+          timed: true,
+          ok: false,
+          error: "The model declined to answer (refusal).",
+        },
+      ]);
+    });
+
     test("records a call cut off mid-stream as its own failure", async () => {
       const run = (() =>
         (async function* () {
