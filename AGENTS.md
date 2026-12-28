@@ -100,13 +100,33 @@ Run from the repo root (pnpm workspace, pnpm only):
   `--prompt`, it scores the live version. Run it before giving a version
   traffic, and compare its mean with the live version's. With Haiku
   answering and Opus judging, as the routes have it, the smoke subset costs
-  about $0.13 a run. `--gate` gives one verdict (`src/lib/eval-gate.ts`),
-  the same in the fleet's queue and in a terminal before a push, and in CI
-  once the eval workflow (WB-104's F-51) runs it on pull requests, and
-  ends with its exit code: 0 for PASS; 1 for FAIL, on a hard failure or a
-  task's mean under 0.7; 2 for INCONCLUSIVE, when a run failed or the run
-  couldn't set up, such as on a missing key, which says nothing about the
-  change. A mean that falls past its noise under the last
+  about $0.22 a run in CI and the full suite about $0.85 (28 Dec). `--gate`
+  gives one verdict (`src/lib/eval-gate.ts`), the same in the fleet's queue,
+  in a terminal before a push and in CI, and ends with its exit code: 0 for
+  PASS; 1 for FAIL, on a hard failure or a task's mean under 0.7; 2 for
+  INCONCLUSIVE, when a run failed or the run couldn't set up, such as on a
+  missing key, which says nothing about the change. In CI,
+  `.github/workflows/eval.yml` runs the smoke gate on each pull request from
+  a branch of this repository that touches a prompt, the evaluated tasks'
+  code, a tool, a model, a knowledge document or an eval, and posts the
+  report as one comment, which each run on the pull request's current head
+  updates, one at a time; its check is red on FAIL and INCONCLUSIVE. A
+  known limit: GitHub keeps one pending job per concurrency group, so a
+  rerun of an older commit whose head check passed in the seconds before a
+  new push can still take the current head's pending comment; the next run
+  puts it right. Every night at 03:00
+  UTC, and by hand, it runs the full suite with `--record` and commits the
+  lines to main as the Actions bot, each put in by its time on main's tip as
+  it is then, so a commit or another run that lands meanwhile loses no line,
+  and the last line stays the latest run, which the gate compares with. Its
+  one credential is the `ANTHROPIC_API_KEY` repository secret, which a pull
+  request from a branch of this repository can read: accepted with one
+  maintainer, and a GitHub environment with required reviewers fixes it
+  when a second arrives. Its `DATABASE_URL=memory://` seeds the prompt's
+  version 1 from `src/lib/system-prompt.ts`, so CI scores the file. A
+  database seeded before keeps the old version 1, so score a change to the
+  file locally with `DATABASE_URL=memory://` too; production's chat gets it
+  once it is added as a version on `/admin/prompts`. A mean that falls past its noise under the last
   recorded run of the same task and subset only warns: one run can't tell
   a drift from noise. `--report` writes the Markdown a pull request's
   comment carries, ending with the verdict and its reasons, and `--record`
@@ -222,7 +242,8 @@ Run from the repo root (pnpm workspace, pnpm only):
   `.codex/agents/` (`scripts/sync-commands.mjs`); run it after changing a
   skill or an agent
 - `pnpm fleet <command>`: the agent fleet (`scripts/fleet.mjs`): `file`
-  files an issue per task in `docs/fleet-tasks.md`, `dispatch --local n --cloud n`
+  files an issue per task in a tasks file, Day 22's `docs/fleet-tasks.md`
+  by default or Day 25's `docs/eval-tasks.md`, `dispatch --local n --cloud n`
   starts agents in worktrees under `../workbot-fleet/` and in cloud sessions,
   `merge --batch n` reviews, merges and checks a batch, `run` loops all 3, and
   `status` and `report` print the board and the numbers; `report --json` also
@@ -230,8 +251,14 @@ Run from the repo root (pnpm workspace, pnpm only):
   The queue's check after a batch runs `pnpm check`, then the eval gate on
   the smoke subset (`pnpm eval --task all --smoke --gate`): a FAIL reverts
   the batch's last pull request, and an INCONCLUSIVE runs the check again
-  next round. Its pull requests go
-  into `--base` (`day-22`), which the root checkout must have checked out
+  next round. Its pull requests go into `--base`, the day's branch
+  (`day-25`), which the root checkout must have checked out. Its collector
+  opens a pull request only for a task that hasn't merged and whose issue
+  is open, so a branch pushed after its task closed gets none, and a task
+  whose issue closed before its pull request fails, for a person, freeing
+  its slot. No agent's
+  worktree holds a model key, so no agent runs the evals: a task that needs
+  a measurement names the maintainer who runs it
 - `pnpm build`: production build
 - `pnpm --filter web add <pkg>`: add a dependency to the web app
 - `pnpm dlx shadcn@latest add <component>`: add a shadcn/ui component (run

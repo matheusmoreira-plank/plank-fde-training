@@ -1,0 +1,222 @@
+name: Eval
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      # A prompt and the tasks' own code.
+      - apps/web/src/lib/system-prompt.ts
+      - apps/web/src/lib/prompts.ts
+      - apps/web/src/lib/chat.ts
+      - apps/web/src/lib/intake.ts
+      - apps/web/src/lib/extract.ts
+      - apps/web/src/lib/documents.ts
+      - apps/web/src/lib/document-model.ts
+      # A tool.
+      - apps/web/src/lib/tools.ts
+      - apps/web/src/lib/tool.ts
+      - apps/web/src/lib/calculator.ts
+      - apps/web/src/lib/knowledge-tools.ts
+      - apps/web/src/lib/notes.ts
+      - apps/web/src/lib/web.ts
+      # A model.
+      - apps/web/src/lib/routing.ts
+      - apps/web/src/lib/providers.ts
+      # A knowledge document.
+      - apps/web/content/knowledge/**
+      # An eval.
+      - apps/web/content/eval/**
+      - apps/web/src/lib/eval*.ts
+      - apps/web/cli/eval*.ts
+      - .github/workflows/eval.yml
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+# Trust model: a pull request from a branch of this repository can change this
+# workflow and read ANTHROPIC_API_KEY. With one maintainer, who holds the only
+# write access, that is accepted. When a second maintainer arrives, keep the
+# key in a GitHub environment with required reviewers and name it in the jobs.
+
+jobs:
+  pull-request:
+    # Never a fork: its pull requests don't get the secret, and shouldn't.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      report: ${{ steps.report.outputs.report }}
+      current: ${{ steps.head.outputs.current }}
+    # A first attempt joins the pull request's group, so a new push cancels
+    # the run before it. A rerun, of the whole run or of this job alone,
+    # joins a group of its own commit, so it can't cancel the current head's
+    # run; if its commit is no longer the head, it posts nothing.
+    concurrency:
+      group: eval-pr-${{ github.event.pull_request.number }}${{ github.run_attempt != '1' && format('-rerun-{0}', github.event.pull_request.head.sha) || '' }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The step's exit code is the gate's: 1 for FAIL, 2 for INCONCLUSIVE.
+      - name: Run the eval gate on the smoke subset
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          DATABASE_URL: memory://
+        run: pnpm eval --task all --smoke --gate --report "$RUNNER_TEMP/eval-report.md"
+      # Kept for the comment job, whatever the gate said. The eval's failure
+      # stays the job's result.
+      - name: Keep the report for the comment
+        id: report
+        if: always()
+        run: |
+          {
+            echo "report<<WORKBOT_EVAL_REPORT"
+            if [ -f "$RUNNER_TEMP/eval-report.md" ]; then
+              cat "$RUNNER_TEMP/eval-report.md"
+            else
+              echo "The eval wrote no report. See the [run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."
+            fi
+            echo "WORKBOT_EVAL_REPORT"
+          } >> "$GITHUB_OUTPUT"
+      # Whether this run's commit is still the head, as the eval ends: a
+      # stale rerun's comment job is skipped before it joins the comment
+      # group, whose one pending place it would take from the current head.
+      # A failed lookup leaves it to the comment job's own check.
+      - name: Ask whether the commit is still the head
+        id: head
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha) || current="$HEAD_SHA"
+          if [ "$current" = "$HEAD_SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "The pull request's head is $current, not $HEAD_SHA: no comment."
+            echo "current=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # The comment, apart from the eval: its group per pull request runs one at
+  # a time and cancels none, so 2 runs of a pull request, a first attempt and
+  # a rerun among them, never interleave their lookup and post, and there is
+  # one comment.
+  comment:
+    needs: pull-request
+    if: always() && needs.pull-request.outputs.current == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    concurrency:
+      group: eval-comment-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    steps:
+      - name: Post the report as one comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPORT: ${{ needs.pull-request.outputs.report }}
+        run: |
+          # A run started again after a newer push scored an older commit:
+          # the comment keeps the current head's verdict.
+          current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)
+          if [ "$current" != "$HEAD_SHA" ]; then
+            echo "The pull request's head is $current, not $HEAD_SHA: this run's report isn't posted."
+            exit 0
+          fi
+          body="$RUNNER_TEMP/eval-comment.md"
+          echo "<!-- workbot-eval -->" > "$body"
+          if [ -n "$REPORT" ]; then
+            printf '%s\n' "$REPORT" >> "$body"
+          else
+            echo "The eval wrote no report. See the [run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)." >> "$body"
+          fi
+          # The lookup on its own, so under bash -e a failed one stops the
+          # step rather than reading as no comment and posting a second.
+          ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- workbot-eval -->"))) | .id')
+          id=$(printf '%s\n' "$ids" | head -n 1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$body"
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@"$body"
+          fi
+
+  nightly:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    # No concurrency group: one keeps a single pending run and replaces it
+    # with the next, which would lose a requested run's record. Runs that
+    # overlap each append their own lines, as the commit step replays them.
+    steps:
+      # main's tip when the job starts, not the event's commit.
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The step's exit code is the gate's, and ends the job after the commit.
+      - name: Run the full suite and record it
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          DATABASE_URL: memory://
+        run: pnpm eval --task all --gate --record
+      - name: Commit the scoreboard to main
+        if: always()
+        run: |
+          board=apps/web/content/eval/scoreboard.jsonl
+          if git diff --quiet -- "$board"; then
+            echo "The scoreboard didn't change."
+            exit 0
+          fi
+          # This run's lines, and the commit they scored, before main is
+          # fetched: main can move while the suite runs, another run's line
+          # among its commits, so each attempt starts from main's tip and
+          # appends only these lines, 3 times at most, never forced.
+          # The lines in the file that the commit doesn't hold: a diff would
+          # also show the last line again when the run re-terminated it.
+          lines=$(grep -vxFf <(git show HEAD:"$board") "$board" || true)
+          scored=$(git rev-parse --short HEAD)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3; do
+            git fetch -q origin main
+            git reset -q --hard origin/main
+            # Each line goes in by its time, after every line recorded before
+            # it, so a run that pushes late doesn't become the last one, which
+            # the gate compares with. The other lines stay as they are.
+            node -e '
+              const fs = require("node:fs");
+              const [file, mine] = process.argv.slice(1);
+              const lines = fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
+              const at = (line) => JSON.parse(line).at;
+              for (const line of mine.split("\n").filter(Boolean)) {
+                let index = lines.length;
+                while (index > 0 && at(lines[index - 1]) > at(line)) index--;
+                lines.splice(index, 0, line);
+              }
+              fs.writeFileSync(file, lines.join("\n") + "\n");
+            ' "$board" "$lines"
+            git add "$board"
+            git commit -q -m "Record the nightly evals at $scored"
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+          done
+          echo "main kept moving, so the scoreboard lines weren't pushed."
+          exit 1

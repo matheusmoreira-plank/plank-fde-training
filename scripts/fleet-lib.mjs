@@ -159,6 +159,27 @@ export function verdictOf(review) {
 }
 
 /**
+ * What the collector does with a task's branch that has no pull request into
+ * the base. A task that merged is done ("merged"). One whose issue closed
+ * before its pull request is done with too ("closed"): a cloud session can
+ * push after its task closed, such as an earlier day's into that day's
+ * branch, and that branch gets none, while the task leaves the queue and
+ * frees its slot. Any other is collected ("collect"). The list of open
+ * issues can leave one out, past its limit or with its label removed, so an
+ * issue missing from it is closed only once isClosed confirms it.
+ *
+ * @param {{ issue: number, mergedAt?: string }} entry
+ * @param {ReadonlySet<number>} openIssues the fleet's open issues, as listed
+ * @param {(issue: number) => boolean} isClosed asks GitHub about one issue
+ * @returns {"collect" | "merged" | "closed"}
+ */
+export function collectionOf(entry, openIssues, isClosed) {
+  if (entry.mergedAt !== undefined) return "merged";
+  if (openIssues.has(entry.issue)) return "collect";
+  return isClosed(entry.issue) ? "closed" : "collect";
+}
+
+/**
  * What the eval gate (pnpm eval --gate, apps/web/src/lib/eval-gate.ts) says
  * of a batch. Only its own FAIL fails it: exit code 1 with its verdict line,
  * as any other failure, such as a missing key, gave no verdict. A pass needs
@@ -212,8 +233,10 @@ export function report({ merged, reverts, total }) {
   return {
     merged: merged.length,
     total,
+    // A rate needs a span to be one: 2 merges seconds apart, as a batch
+    // of 2 merges, would read as thousands an hour.
     perHour:
-      span === undefined || span === 0
+      span === undefined || span < 1
         ? undefined
         : Math.round((merged.length / (span / 60)) * 10) / 10,
     reverts,

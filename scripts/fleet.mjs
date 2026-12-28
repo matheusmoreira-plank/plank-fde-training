@@ -31,6 +31,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   brief,
+  collectionOf,
   gateOf,
   issueBody,
   overlaps,
@@ -628,6 +629,26 @@ function cleanBody(pr, entry) {
 }
 
 /**
+ * Whether a task's issue is closed, asked of GitHub now: a closed issue
+ * calls its task off, whatever the queue last saw.
+ *
+ * @param {number} issue
+ */
+function isClosed(issue) {
+  return (
+    run("gh", [
+      "issue",
+      "view",
+      String(issue),
+      "--json",
+      "state",
+      "--jq",
+      ".state",
+    ]).trim() === "CLOSED"
+  );
+}
+
+/**
  * Brings each task's state up to date with its process and GitHub.
  *
  * @param {State} state
@@ -636,6 +657,22 @@ function refresh(state) {
   holdLock();
   run("git", ["fetch", "-q", "origin", "--prune"]);
   const prs = pullRequests(state);
+  const openIssues = new Set(
+    /** @type {Array<{ number: number }>} */ (
+      ghJson([
+        "issue",
+        "list",
+        "--label",
+        "fleet",
+        "--state",
+        "open",
+        "--limit",
+        "200",
+        "--json",
+        "number",
+      ])
+    ).map((issue) => issue.number),
+  );
   for (const entry of Object.values(state.tasks)) {
     const branch = branchOf(entry.issue);
     const pr = prs.get(branch);
@@ -650,15 +687,45 @@ function refresh(state) {
       if (pr.state === "CLOSED") {
         entry.needsPerson ??= `#${pr.number} was closed without merging`;
       }
+      // An open pull request whose issue closed, as when its agent opened it
+      // after the task was called off, is left for a person, never merged.
+      if (
+        pr.state === "OPEN" &&
+        !entry.mergedAt &&
+        entry.needsPerson === undefined &&
+        collectionOf(entry, openIssues, isClosed) === "closed"
+      ) {
+        entry.needsPerson = `#${entry.issue} is closed, so #${pr.number} is left for a person`;
+      }
       continue;
     }
-    if (entry.lane === undefined || entry.failed !== undefined) continue;
+    // A task that failed is done, so its issue isn't asked about again.
+    if (entry.failed !== undefined) continue;
+    // A task that merged, or whose issue closed, is done: a branch pushed
+    // after it gets no pull request. A closed one fails, so it frees its
+    // slot and the loop can end, and the board shows it for a person.
+    const collection = collectionOf(entry, openIssues, isClosed);
+    if (collection === "closed") {
+      // Failed, so it frees its slot, and for a person, so a pull request
+      // its agent opens late is never reviewed or merged by the queue.
+      const reason = `#${entry.issue} was closed before its pull request`;
+      entry.failed ??= reason;
+      entry.needsPerson ??= reason;
+    }
+    if (collection !== "collect") continue;
+    if (entry.lane === undefined) continue;
     const running =
       entry.lane === "local"
         ? entry.pid !== undefined && alive(entry.pid)
         : minutesSince(entry.startedAt) < CLOUD_TIMEOUT_MINUTES;
     if (remoteHasBranch(branch) && (!running || entry.lane === "cloud")) {
-      openPullRequest(state, entry);
+      // Asked again now: the open issues are a snapshot from the start of
+      // refresh(), and an issue can close while the tasks before it run.
+      if (isClosed(entry.issue)) {
+        const reason = `#${entry.issue} was closed before its pull request`;
+        entry.failed ??= reason;
+        entry.needsPerson ??= reason;
+      } else openPullRequest(state, entry);
     } else if (!running) {
       entry.failed =
         entry.lane === "local"
@@ -891,12 +958,14 @@ async function startFix(state, entry, feedback) {
 
 /**
  * The failing CI job's last lines, for a fix session, which may not run gh
- * run itself.
+ * run itself: from the CI workflow's run on the head that failed, as ciState
+ * reads CI's check, and the eval workflow runs on the same branch.
  *
  * @param {TaskState} entry
+ * @param {string} head the pull request's head commit
  * @returns {string}
  */
-function ciFeedback(entry) {
+function ciFeedback(entry, head) {
   let log;
   try {
     const runs = /** @type {Array<{ databaseId: number }>} */ (
@@ -905,6 +974,10 @@ function ciFeedback(entry) {
         "list",
         "--branch",
         branchOf(entry.issue),
+        "--workflow",
+        "ci.yml",
+        "--commit",
+        head,
         "--limit",
         "1",
         "--json",
@@ -936,6 +1009,14 @@ function ciFeedback(entry) {
  */
 async function tryFix(state, entry, feedback) {
   try {
+    // A task called off since its review or its CI run gets no new session,
+    // whichever asked for the fix: it is left for a person. Inside the try,
+    // so a lookup that fails keeps the feedback for the next round.
+    if (isClosed(entry.issue)) {
+      entry.needsPerson = `#${entry.issue} was closed, so #${entry.pr} gets no fix`;
+      entry.pendingFix = undefined;
+      return false;
+    }
     await startFix(state, entry, feedback);
     entry.pendingFix = undefined;
     try {
@@ -1084,7 +1165,7 @@ async function merge(state, batch) {
         if ((entry.fixes ?? 0) >= 1) {
           entry.reviewedHead = pr.headRefOid;
           entry.needsPerson = `CI failed again on #${entry.pr}`;
-        } else ciFixes.push([entry, ciFeedback(entry)]);
+        } else ciFixes.push([entry, ciFeedback(entry, pr.headRefOid)]);
         return false;
       }
       return ci === "passed" && pr.headRefOid !== entry.reviewedHead;
@@ -1140,6 +1221,13 @@ async function merge(state, batch) {
     const id = /** @type {string} */ (
       Object.keys(state.tasks).find((key) => state.tasks[key] === entry)
     );
+    // An issue closed while its pull request was under review calls the
+    // task off: it is left for a person, not merged.
+    if (isClosed(entry.issue)) {
+      entry.needsPerson = `#${entry.issue} was closed during #${pr}'s review`;
+      save(state);
+      continue;
+    }
     // Counted in the batch before the merge, so a merge whose bookkeeping
     // fails is still checked, and reverted if it breaks the branch.
     state.pendingBatch.push(id);
