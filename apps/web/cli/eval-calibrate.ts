@@ -60,15 +60,19 @@ if (
   fail(`--collect is a whole number from 1 to 50, not "${flags.collect}".`);
 }
 
-async function labels(): Promise<LabelEntry[] | undefined> {
-  let text: string;
+// The labels file's text, or undefined when there is none.
+async function labelsText(): Promise<string | undefined> {
   try {
-    text = await readFile(LABELS, "utf8");
+    return await readFile(LABELS, "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
     throw error;
   }
-  return labelSet.parse(JSON.parse(text));
+}
+
+async function labels(): Promise<LabelEntry[] | undefined> {
+  const text = await labelsText();
+  return text === undefined ? undefined : labelSet.parse(JSON.parse(text));
 }
 
 // One line of a reply or a note on a table row.
@@ -78,7 +82,9 @@ function oneLine(text: string, max = 90): string {
 }
 
 async function gather(n: number): Promise<void> {
-  // A person's scores are kept: collecting again would write over them.
+  // A person's scores are kept: collecting again would write over them, and
+  // so would a run that replaced scores saved while it ran.
+  const before = await labelsText();
   if ((await labels())?.some(({ human }) => human !== null)) {
     fail(
       "content/eval/labels.json holds a person's scores. Move it aside before collecting new replies.",
@@ -128,10 +134,17 @@ async function gather(n: number): Promise<void> {
     }),
     CONCURRENCY,
   );
-  // Written whole, beside itself first, so a cut-off run leaves no half
-  // file.
-  await writeFile(`${LABELS}.tmp`, `${JSON.stringify(entries, null, 2)}\n`);
-  await rename(`${LABELS}.tmp`, LABELS);
+  // Written whole, beside itself first under this run's own name, so a
+  // cut-off run leaves no half file, and only over the file as it was when
+  // the run began.
+  const draft = `${LABELS}.${process.pid}.tmp`;
+  await writeFile(draft, `${JSON.stringify(entries, null, 2)}\n`);
+  if ((await labelsText()) !== before) {
+    fail(
+      `content/eval/labels.json changed while the replies were collected, so it was left as it is; the new replies are in content/eval/labels.json.${process.pid}.tmp.`,
+    );
+  }
+  await rename(draft, LABELS);
   console.log(
     `Wrote ${entries.length} replies to content/eval/labels.json, answered on ${model.modelId} with ${prompt.label}. Score each from 0 to 1 against its criteria in its human field, with a note where the score isn't 1, then run pnpm eval:calibrate.`,
   );

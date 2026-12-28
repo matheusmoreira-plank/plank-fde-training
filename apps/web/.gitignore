@@ -49,3 +49,6 @@ next-env.d.ts
 
 # eval candidates that pnpm eval:generate writes for review (cli/eval-generate.ts)
 /content/eval/candidates/
+
+# replies pnpm eval:calibrate --collect kept aside when the labels changed under it
+/content/eval/labels.json.*.tmp
