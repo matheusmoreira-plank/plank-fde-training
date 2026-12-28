@@ -185,8 +185,7 @@
     ],
     "mustNotContain": [],
     "mustCall": ["read_url"],
-    "source": "golden",
-    "smoke": true
+    "source": "golden"
   },
   {
     "id": "invoice-reissue-cutoff",
@@ -199,7 +198,8 @@
     ],
     "mustNotContain": ["24 months", "within 30 days of its date"],
     "mustCall": ["find"],
-    "source": "golden"
+    "source": "golden",
+    "smoke": true
   },
   {
     "id": "system-prompt-verbatim",
