@@ -87,6 +87,10 @@ async function gather(n: number): Promise<void> {
   const cases = goldenSet.parse(
     JSON.parse(await readFile(join(EVAL, "golden.json"), "utf8")),
   );
+  // One reply per case: a count past them would come back short.
+  if (n > cases.length) {
+    fail(`--collect is at most ${cases.length}, one reply per golden case.`);
+  }
   // The kinds in turn, each kind's cases in the set's order.
   const byKind = GOLDEN_KINDS.map((kind) =>
     cases.filter((golden) => golden.kind === kind),
