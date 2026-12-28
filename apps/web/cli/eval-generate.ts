@@ -93,10 +93,18 @@ async function existing<T>(file: string): Promise<T> {
 // The candidates an earlier run wrote that no review has taken yet: a run
 // adds to them, never replaces them, and reserves their ids.
 async function pending<T>(file: string): Promise<T[]> {
-  return readFile(join(CANDIDATES, file), "utf8").then(
-    (text) => JSON.parse(text) as T[],
-    () => [],
-  );
+  return JSON.parse((await readMissing(join(CANDIDATES, file))) ?? "[]") as T[];
+}
+
+// A file's text, or undefined when there is no file. Any other failure
+// stops the run: reading it as empty would have the run write over it.
+async function readMissing(path: string): Promise<string | undefined> {
+  try {
+    return await readFile(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
 }
 
 const chatCandidate = z.object({
@@ -304,10 +312,10 @@ async function extract(): Promise<string> {
   // time: a run adds to the manifest, never replaces it, and a call that
   // fails leaves no document without its label.
   const manifest = join(folder, "expected.json");
-  const labels = await readFile(manifest, "utf8").then(
-    (text) => JSON.parse(text) as Record<string, unknown>,
-    () => ({}) as Record<string, unknown>,
-  );
+  const labels = JSON.parse((await readMissing(manifest)) ?? "{}") as Record<
+    string,
+    unknown
+  >;
   let saving: Promise<unknown> = Promise.resolve();
   const save = (file: string, label: unknown, content: string) => {
     const saved = saving.then(async () => {
