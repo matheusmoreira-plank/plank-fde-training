@@ -265,8 +265,10 @@ export async function runOpenAI({
     lastAgent = result.lastAgent?.name;
   } catch (error) {
     // The turn limit ends the run as the step limit does on the other
-    // frameworks: with what the notebook holds by then.
+    // frameworks: with what the notebook holds by then, and the agent it
+    // ended on.
     if (!(error instanceof MaxTurnsExceededError)) throw error;
+    lastAgent = error.state?._currentAgent.name;
   }
   return {
     framework: "openai",

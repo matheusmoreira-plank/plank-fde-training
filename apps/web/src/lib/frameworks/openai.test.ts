@@ -126,6 +126,29 @@ describe("the OpenAI Agents SDK research agent", () => {
     expect(result.report).toBeUndefined();
   });
 
+  test("ends at the turn limit on the agent it reached", async () => {
+    const script = [
+      call("save_finding", FINDING),
+      call("transfer_to_Writer", {}),
+    ];
+    let next = 0;
+    const model = new MockLanguageModelV4({
+      modelId: "claude-haiku-5-5",
+      // Every report after the handoff is blank, which write_report refuses.
+      doGenerate: async () =>
+        script[next++] ?? call("write_report", { report: " " }),
+    });
+    const result = await runOpenAI({
+      topic: "refunds",
+      question: "Who can approve a customer refund?",
+      model,
+      tools,
+    });
+    expect(model.doGenerateCalls).toHaveLength(20);
+    expect(result.lastAgent).toBe("Writer");
+    expect(result.report).toBeUndefined();
+  });
+
   test("reads the remit's subjects as whole words, in the plural too", async () => {
     expect(remitOf("Which plans include priority support?")).toEqual([
       "plan",
