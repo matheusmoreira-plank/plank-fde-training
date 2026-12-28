@@ -2,14 +2,21 @@
 
 Day 23 built the Day 11 research agent 3 times: on LangGraph.js, on the
 Claude Agent SDK and on the OpenAI Agents SDK
-(`apps/web/src/lib/frameworks/`). All 3 shared these things, so only the
-framework changed:
+(`apps/web/src/lib/frameworks/`). All 3 shared a baseline:
 
 - the 4 tools (`web_search`, `read_url`, `save_finding` and `write_report`,
   in `tools.ts`);
-- the instructions;
+- the research instructions;
 - the model, Haiku 5.5;
 - the limit of 20 model calls.
+
+Each was then built the way its framework is meant to be used, so the runs
+compare 3 implementations, not the frameworks alone. LangGraph.js plans in
+a node of its own and writes in another. The Claude Agent SDK runs one agent
+on the instructions as they are. The OpenAI Agents SDK splits the work
+between a Researcher, whose instructions add the handoff, and a Writer with
+its own short prompt. Those shapes account for part of the differences in
+calls, tokens and time.
 
 `pnpm frameworks` ran each on the 5 topics in
 `apps/web/content/eval/topics.json` on 2026-12-28. With no Brave key,
