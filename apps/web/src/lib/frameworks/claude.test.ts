@@ -354,6 +354,52 @@ describe("the Claude Agent SDK research agent", () => {
       ]);
     });
 
+    test("records the SDK's error message as the run's failed call", async () => {
+      const failedRun = {
+        subtype: "error_during_execution",
+        is_error: true,
+        errors: ["Rate limited."],
+        num_turns: 1,
+        total_cost_usd: 0,
+        usage: resultUsage,
+      };
+      const error = {
+        type: "assistant",
+        parent_tool_use_id: null,
+        error: "rate_limit",
+        message: {
+          id: "error-1",
+          content: [],
+          stop_reason: "stop_sequence",
+          usage: { input_tokens: 0, output_tokens: 0 },
+        },
+      };
+      const { run } = scripted(failedRun, [], [error]);
+      await expect(
+        withTrace(traced, () =>
+          runClaude({
+            topic: "refunds",
+            question: "Who can approve a customer refund?",
+            tools,
+            run,
+          }),
+        ),
+      ).rejects.toThrow("Rate limited.");
+      // One failed call, and no made-up row for the run beside it.
+      expect(await traces()).toEqual([
+        {
+          ...traced,
+          model: "claude-haiku-5-5",
+          input: 0,
+          output: 0,
+          cached: 0,
+          timed: false,
+          ok: false,
+          error: "The API call failed (rate_limit).",
+        },
+      ]);
+    });
+
     test("records an attempt the SDK tried again as a failed call", async () => {
       const retry = {
         type: "system",

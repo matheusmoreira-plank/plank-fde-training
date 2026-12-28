@@ -101,14 +101,15 @@ function usageOf(usage: RawUsage): Usage {
 
 // One API call: its counts so far, when it was sent, if known, whether it
 // stopped and how long it took, and what went wrong with it, if the API
-// refused it or the model declined to answer.
+// refused it or the model declined to answer. A terminal call's error is
+// the run's, such as a declined answer or an error the SDK gave up on.
 type Call = {
   usage: RawUsage;
   started: number | null;
   stopped: boolean;
   ms: number | null;
   error?: unknown;
-  refused?: true;
+  terminal?: true;
 };
 
 // The time since a call was sent, or null when that isn't known.
@@ -164,7 +165,7 @@ async function recordCalls(
   if (
     failure !== undefined &&
     cutOff === undefined &&
-    calls.at(-1)?.refused !== true
+    calls.at(-1)?.terminal !== true
   ) {
     await recordTrace({
       ...context,
@@ -281,28 +282,45 @@ export async function runClaude({
           current.usage = merged(current.usage, event.usage);
           if (event.delta.stop_reason === "refusal") {
             current.error = declined();
-            current.refused = true;
+            current.terminal = true;
           }
         } else if (event.type === "message_stop" && current !== undefined) {
           current.stopped = true;
           current.ms = since(current);
         }
       }
-      // A response that came whole, without a stream, as when Claude Code
-      // falls back from a stream that failed: a call of its own, with its
-      // final counts. A streamed call's messages share its id, and count once.
-      if (message.type === "assistant" && !calls.has(message.message.id)) {
-        calls.set(message.message.id, {
-          usage: message.message.usage,
-          started: null,
-          stopped: true,
-          ms: null,
-          ...(message.message.stop_reason === "refusal" && {
-            error: declined(),
-            refused: true as const,
-          }),
-        });
-        current = undefined;
+      if (message.type === "assistant") {
+        // The SDK's word for a call that failed, such as rate_limit, which
+        // it gave up on: the run's failure is this call's.
+        const failed =
+          message.error === undefined
+            ? undefined
+            : new UnansweredError(
+                `The API call failed (${message.error}).`,
+                [],
+              );
+        const known = calls.get(message.message.id);
+        if (known === undefined) {
+          // A response that came whole, without a stream, as when Claude
+          // Code falls back from a stream that failed, or the SDK's error:
+          // a call of its own, with its final counts. A streamed call's
+          // messages share its id, and count once.
+          calls.set(message.message.id, {
+            usage: message.message.usage,
+            started: null,
+            stopped: true,
+            ms: null,
+            ...(message.message.stop_reason === "refusal" && {
+              error: declined(),
+              terminal: true as const,
+            }),
+            ...(failed && { error: failed, terminal: true as const }),
+          });
+          current = undefined;
+        } else if (failed && known.error === undefined) {
+          known.error = failed;
+          known.terminal = true;
+        }
       }
       // A failed attempt the SDK tries again: the call it cut off, if its
       // stream had started, or one of its own.
