@@ -26,8 +26,6 @@ type Step = {
 };
 type Job = {
   if?: string;
-  needs?: string;
-  outputs?: Record<string, string>;
   permissions?: Record<string, string>;
   concurrency?: { group: string; "cancel-in-progress": boolean | string };
   steps: Step[];
@@ -43,7 +41,6 @@ type Workflow = {
 
 const workflow = parse(readFileSync(path.join(ROOT, FILE), "utf8")) as Workflow;
 const paths = workflow.on.pull_request.paths;
-const headJob = workflow.jobs["pull-request-head"];
 const prJob = workflow.jobs["pull-request"];
 const nightly = workflow.jobs.nightly;
 const runs = (job: Job | undefined) =>
@@ -89,23 +86,23 @@ describe("eval workflow", () => {
       "synchronize",
       "reopened",
     ]);
-    expect(headJob?.if).toContain(
+    expect(prJob?.if).toContain(
       "github.event.pull_request.head.repo.full_name == github.repository",
     );
-    // The eval runs only after the head job, so a fork skips both.
-    expect(prJob?.needs).toBe("pull-request-head");
   });
 
-  it("asks whether the run's commit is still the head before the eval", () => {
-    // A rerun of an older commit is skipped before it joins the pull
-    // request's group, so it can't cancel the current head's run.
-    expect(headJob?.permissions).toEqual({ "pull-requests": "read" });
-    expect(runs(headJob)).toContain('pulls/$PR" --jq .head.sha');
-    expect(headJob?.steps[0]?.env?.HEAD_SHA).toBe(
-      "${{ github.event.pull_request.head.sha }}",
+  it("lets a new push cancel the run before it, and no rerun cancel any", () => {
+    // A first attempt joins the pull request's group; a rerun, of the run
+    // or of the job alone, joins its own commit's, outside that group.
+    const group = prJob?.concurrency?.group ?? "";
+    expect(group).toMatch(
+      /^eval-pr-\$\{\{ github\.event\.pull_request\.number \}\}/,
     );
-    expect(headJob?.outputs?.current).toBe("${{ steps.head.outputs.current }}");
-    expect(prJob?.if).toBe("needs.pull-request-head.outputs.current == 'true'");
+    expect(group).toContain("github.run_attempt != '1'");
+    expect(group).toContain(
+      "format('-rerun-{0}', github.event.pull_request.head.sha)",
+    );
+    expect(prJob?.concurrency?.["cancel-in-progress"]).toBe(true);
   });
 
   it("sets up as ci.yml does and runs the smoke gate", () => {
@@ -294,9 +291,6 @@ describe("eval workflow", () => {
     expect(prJob?.concurrency?.group).toContain(
       "github.event.pull_request.number",
     );
-    // Per pull request, so a new push cancels the run before it; the head
-    // job keeps a rerun of an older commit out of the group.
-    expect(prJob?.concurrency?.group).not.toContain("head.sha");
     expect(prJob?.concurrency?.["cancel-in-progress"]).toBe(true);
     // A concurrency group keeps one pending run and replaces it with the
     // next, so the nightly job has none: its runs each replay their lines.
