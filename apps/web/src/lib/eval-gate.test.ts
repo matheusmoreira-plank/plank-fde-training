@@ -63,6 +63,17 @@ describe("gate", () => {
     );
   });
 
+  test("shows a mean that rounds to the floor but is under it with 3 decimals", () => {
+    // 0.699 over 10: 9 at 0.7 and 1 at 0.69.
+    const under = {
+      ...passing,
+      scores: [...Array.from({ length: 9 }, () => 0.7), 0.69],
+    };
+    expect(gate([under], none).reasons[0]).toMatch(
+      /the mean is 0\.699, under the floor of 0\.7/,
+    );
+  });
+
   test("passes a mean at the floor, float residue aside", () => {
     expect(
       gate(

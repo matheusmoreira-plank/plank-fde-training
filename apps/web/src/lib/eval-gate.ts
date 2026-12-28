@@ -45,6 +45,15 @@ export const EXIT_CODES: Record<Verdict, number> = {
   INCONCLUSIVE: 2,
 };
 
+// A mean as the reasons and the report show it: 2 decimals, or 3 where 2
+// would hide a crossing of the floor, as 0.699 shows as 0.70.
+export function shownMean(mean: number): string {
+  const two = mean.toFixed(2);
+  return mean < GATE_FLOOR - 1e-9 && Number(two) >= GATE_FLOOR
+    ? mean.toFixed(3)
+    : two;
+}
+
 export function summaryOf(result: TaskResult) {
   const { mean, spread } = stats(result.scores);
   return {
@@ -85,7 +94,7 @@ export function gate(
     // mean of 0.6999999999999997.
     if (mean < GATE_FLOOR - 1e-9) {
       failures.push(
-        `${result.task}: the mean is ${mean.toFixed(2)}, under the floor of ${GATE_FLOOR}.`,
+        `${result.task}: the mean is ${shownMean(mean)}, under the floor of ${GATE_FLOOR}.`,
       );
     }
     const before = last(result.task, result.smoke);
@@ -158,7 +167,7 @@ export function reportOf(
     const models = entry.judge
       ? `${entry.model}, judged by ${entry.judge === entry.model ? "itself, so self-graded" : entry.judge}`
       : entry.model;
-    return `| ${entry.task} | ${entry.cases} | ${n} | ${n === 0 ? "—" : mean.toFixed(2)} | ${margin === null ? "—" : `±${margin.toFixed(2)}`} | ${entry.hardFailures.length} | ${entry.failedRuns} | ${models} |`;
+    return `| ${entry.task} | ${entry.cases} | ${n} | ${n === 0 ? "—" : shownMean(mean)} | ${margin === null ? "—" : `±${margin.toFixed(2)}`} | ${entry.hardFailures.length} | ${entry.failedRuns} | ${models} |`;
   });
   const subset = `${asked.smoke ? "smoke subset" : "full suite"}${asked.only === undefined ? "" : `, only ${asked.only}`}`;
   return [
