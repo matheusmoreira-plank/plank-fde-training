@@ -4,9 +4,12 @@ import { type Policy, readPolicies } from "@/lib/policies";
 import {
   type Message,
   type Provider,
+  type ProviderName,
+  providers,
   UnansweredError,
   type Usage,
 } from "@/lib/providers";
+import { modelOf, routesFor } from "@/lib/routing";
 import { type Page, readPage, type SearchResult, searchWeb } from "@/lib/web";
 
 // The research chain answers a question from the company's sources, with a
@@ -43,10 +46,14 @@ export type Source = {
 
 export type ResearchModels = { small: string; large: string };
 
-export const RESEARCH_MODELS: Record<Provider["name"], ResearchModels> = {
-  anthropic: { small: "claude-haiku-5-5", large: "claude-sonnet-5-5" },
-  openai: { small: "gpt-6-luna", large: "gpt-6.2-sol" },
-};
+// The chain's models from the routing table (src/lib/routing.ts): the plan on
+// the read task's route, the facts and the answer on the research task's.
+export function researchModels(): ResearchModels {
+  return {
+    small: modelOf(routesFor("read")[0]).id,
+    large: modelOf(routesFor("research")[0]).id,
+  };
+}
 
 export type ResearchOptions = {
   models?: ResearchModels;
@@ -72,7 +79,7 @@ export async function research(
   on: ResearchEvents,
   options: ResearchOptions = {},
 ): Promise<{ answer: string; sources: Source[] }> {
-  const models = options.models ?? RESEARCH_MODELS[provider.name];
+  const models = options.models ?? researchModels();
   const braveKey = options.braveKey ?? config.braveSearchKey;
   const search =
     options.search ??
@@ -81,13 +88,32 @@ export async function research(
       : undefined);
   const read = options.read ?? ((url: string) => readPage(url));
 
+  // Each call on the provider whose list holds its model: the session's, or,
+  // for a route on another provider, that provider's, made once.
+  const made = new Map<ProviderName, Provider>([[provider.name, provider]]);
+  const providerFor = (model: string): Provider => {
+    for (const name of Object.keys(providers) as ProviderName[]) {
+      const candidate = made.get(name) ?? providers[name]();
+      if (candidate.models.some((entry) => entry.id === model)) {
+        made.set(name, candidate);
+        return candidate;
+      }
+    }
+    return provider;
+  };
   const call = (
     model: string,
     system: string,
     messages: Message[],
     maxTokens: number,
     onText?: (delta: string) => void,
-  ) => complete(provider, { model, system, messages, maxTokens }, on, onText);
+  ) =>
+    complete(
+      providerFor(model),
+      { model, system, messages, maxTokens },
+      on,
+      onText,
+    );
 
   // 1. Plan.
   on.step(`Planning with ${models.small}`);

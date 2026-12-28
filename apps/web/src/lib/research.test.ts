@@ -2,6 +2,35 @@ import { describe, expect, test, vi } from "vitest";
 import type { Completion, Provider, Usage } from "@/lib/providers";
 import { research, type ResearchEvents } from "@/lib/research";
 
+// OpenAI's provider, scripted: the models it was asked for, and an answer
+// for each step. A route can put a step on it while the session is on
+// Anthropic's.
+const openai = vi.hoisted(() => ({ asked: [] as string[] }));
+vi.mock("@/lib/providers", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/providers")>();
+  const scriptedOpenAI = (): Provider => ({
+    name: "openai",
+    models: [{ id: "gpt-6-luna", price: { input: 1, output: 1 } }],
+    small: "gpt-6-luna",
+    efforts: [],
+    async stream(completion, events) {
+      openai.asked.push(completion.model);
+      events.text(
+        completion.system.includes("You plan the research")
+          ? '{"policies": ["customer-refunds"], "searches": []}'
+          : completion.system.includes("You read one source")
+            ? "- Up to $500: any support agent."
+            : "A support agent can refund up to $500 [1].",
+      );
+      return [{ inputTokens: 100, outputTokens: 10 }];
+    },
+  });
+  return {
+    ...actual,
+    providers: { ...actual.providers, openai: scriptedOpenAI },
+  };
+});
+
 const models = { small: "small-model", large: "large-model" };
 const usage: Usage[] = [{ inputTokens: 100, outputTokens: 10 }];
 
@@ -64,6 +93,21 @@ const refundPlan =
   '{"policies": ["customer-refunds"], "searches": ["refund law"]}';
 
 describe("research", () => {
+  test("runs a step on the provider whose list holds its model", async () => {
+    // The session is on Anthropic; the routes put every step on OpenAI.
+    const { provider, calls } = scripted({});
+    openai.asked.length = 0;
+    const { answer } = await research(
+      "Refund limit?",
+      provider,
+      recorder().on,
+      { models: { small: "gpt-6-luna", large: "gpt-6-luna" } },
+    );
+    expect(answer).toContain("$500 [1]");
+    expect(calls).toEqual([]);
+    expect(openai.asked).toEqual(["gpt-6-luna", "gpt-6-luna", "gpt-6-luna"]);
+  });
+
   test("runs the 4 steps, each on its model, and cites the sources", async () => {
     const { provider, calls } = scripted({
       plan: [refundPlan],
