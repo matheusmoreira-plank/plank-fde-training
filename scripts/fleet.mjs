@@ -1006,13 +1006,12 @@ function checkBranch(state) {
           "--runs",
           "1",
           "--judge",
-          "claude-sonnet-5-5",
+          "anthropic/large",
         ],
         {
           env: {
             ...process.env,
-            CHAT_PROVIDER: "anthropic",
-            CHAT_MODEL: "claude-haiku-5-5",
+            ROUTES: "chat=anthropic/small",
           },
           timeout: 900_000,
         },

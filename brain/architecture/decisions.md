@@ -54,8 +54,8 @@ New decisions go at the end with the next number.
 - **Decided:** every model call goes through a `Provider` in
   [`src/lib/providers.ts`](../../apps/web/src/lib/providers.ts), and the prices
   live on each provider's list of models and nowhere else. The chat and the
-  generated pages stream through the AI SDK on `chatModel()`, which reads the
-  same lists. Only Anthropic has a key; the OpenAI adapter has none.
+  generated pages stream through the AI SDK, on models from the routing
+  table in `src/lib/routing.ts` (Day 24), which reads the same lists. Only Anthropic has a key; the OpenAI adapter has none.
 - **Why:** a model or a provider changes in one place, and every cost comes
   from the same prices.
 - **Costs:** when Anthropic is down, every model call fails: nothing switches
@@ -139,14 +139,15 @@ New decisions go at the end with the next number.
 
 - **Status:** active, since 2026-12-21 (Day 10, #59, and Day 17, #86).
 - **Decided:** memories, summaries, extraction, the video's frames, the
-  voice line and triage run on the provider's small model,
-  `chatModel({ size: "small" })`. The chat and the analyst run on the default.
+  voice line and triage run on the provider's small model, their tasks'
+  small routes in `src/lib/routing.ts` since Day 24. The chat and the
+  analyst run on the default.
 - **Why:** these tasks have a fixed shape and run on every message or file,
   so they run at a fortieth of the price: $0.10 per million input tokens
   on Haiku, against $4 on Opus.
 - **Costs:** more doubtful fields, which go to a person for review.
-- **To reverse:** drop `size: "small"` at the call, one call at a time, and
-  compare with `pnpm extract:eval` or `pnpm eval`.
+- **To reverse:** move a task to a large route in the routing table, one
+  task at a time, and compare with `pnpm extract:eval` or `pnpm eval`.
 
 ## D11. Durable work runs on Inngest
 
