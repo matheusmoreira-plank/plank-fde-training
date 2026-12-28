@@ -58,7 +58,14 @@ export async function readEvalBoard(): Promise<EvalBoard> {
       "There is no content/eval/fleet.json: node scripts/fleet.mjs report --json writes it.",
     );
   } else {
-    const parsed = fleetNumbers.safeParse(JSON.parse(fleetText));
+    // A file cut short is a message on the page, not a failed build.
+    let json: unknown;
+    try {
+      json = JSON.parse(fleetText);
+    } catch {
+      json = undefined;
+    }
+    const parsed = fleetNumbers.safeParse(json);
     if (parsed.success) fleet = parsed.data;
     else problems.push("content/eval/fleet.json isn't in the fleet's shape.");
   }
