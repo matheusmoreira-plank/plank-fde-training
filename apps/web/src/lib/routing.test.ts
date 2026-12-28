@@ -203,6 +203,38 @@ describe("chain", () => {
     expect(next.doGenerateCalls).toHaveLength(1);
   });
 
+  test("hands on a call whose connection dropped before it answered", async () => {
+    const reset = () =>
+      new TypeError("terminated", { cause: { code: "ECONNRESET" } });
+    const dropped = new MockLanguageModelV4({
+      doGenerate: async () => {
+        throw reset();
+      },
+      doStream: async () => {
+        throw reset();
+      },
+    });
+    const next = new MockLanguageModelV4({
+      doGenerate: async () => answered("From the next model."),
+    });
+    expect(
+      (
+        await generateText({
+          model: chain([dropped, next]),
+          prompt: "Hello",
+          maxRetries: 0,
+        })
+      ).text,
+    ).toBe("From the next model.");
+    expect(
+      await streamText({
+        model: chain([dropped, streaming("Streamed by the next.")]),
+        prompt: "Hello",
+        maxRetries: 0,
+      }).text,
+    ).toBe("Streamed by the next.");
+  });
+
   test("keeps a 400 or a 401, which would fail on any model", async () => {
     for (const status of [400, 401]) {
       const next = new MockLanguageModelV4({

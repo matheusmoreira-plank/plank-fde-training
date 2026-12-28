@@ -2,11 +2,7 @@ import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAI } from "@ai-sdk/openai";
 import { APICallError, wrapLanguageModel } from "ai";
 import { config } from "@/lib/config";
-import {
-  namesPassingError,
-  type ProviderName,
-  providers,
-} from "@/lib/providers";
+import { isTransient, type ProviderName, providers } from "@/lib/providers";
 import { SIMULATED_OUTAGE, traced } from "@/lib/tracing";
 
 // A model as the AI SDK's middleware takes and gives it.
@@ -224,9 +220,13 @@ export function aiModel(
 
 // A failure the next model may answer: a provider that is down (5xx), busy
 // (429), slow (408) or out of reach, as the AI SDK's adapters mark them
-// retryable. A bad request (400) or key (401) would fail on any model.
-function transient(error: unknown): boolean {
-  return APICallError.isInstance(error) && error.isRetryable;
+// retryable, or as the providers name them (isTransient), a stream's
+// error and a dropped connection's included. A bad request (400) or key
+// (401) would fail on any model, and a deliberate abort is no failure.
+function passing(error: unknown): boolean {
+  return (
+    (APICallError.isInstance(error) && error.isRetryable) || isTransient(error)
+  );
 }
 
 type Streamed = Awaited<ReturnType<Model["doStream"]>>;
@@ -235,33 +235,6 @@ type StreamPart =
 
 // The parts a stream sends before its output, which carry no reply yet.
 const PREAMBLE = new Set<string>(["stream-start", "response-metadata", "raw"]);
-
-function transientPart(error: unknown): boolean {
-  return transient(error) || namesPassingError(error) || lostConnection(error);
-}
-
-// The network codes of a connection that dropped, as Node's fetch reports
-// them under a TypeError's cause.
-const DROPPED = new Set([
-  "ECONNRESET",
-  "ECONNREFUSED",
-  "ETIMEDOUT",
-  "EPIPE",
-  "EAI_AGAIN",
-  "UND_ERR_SOCKET",
-  "UND_ERR_CONNECT_TIMEOUT",
-]);
-
-// A connection lost mid-read, as fetch raises it: a TypeError, not an API
-// error. A deliberate abort is no such failure, and goes on.
-function lostConnection(error: unknown): boolean {
-  if (!(error instanceof TypeError)) return false;
-  const code = (error.cause as { code?: unknown } | undefined)?.code;
-  return (
-    (typeof code === "string" && DROPPED.has(code)) ||
-    /^(fetch failed|terminated)$/.test(error.message)
-  );
-}
 
 // The parts already read, then the rest of the stream as it comes.
 function replayed(
@@ -296,7 +269,7 @@ function withFallback(model: Model, next: Model): Model {
         try {
           return await doGenerate();
         } catch (error) {
-          if (!transient(error)) throw error;
+          if (!passing(error)) throw error;
           return next.doGenerate(params);
         }
       },
@@ -305,7 +278,7 @@ function withFallback(model: Model, next: Model): Model {
         try {
           streamed = await doStream();
         } catch (error) {
-          if (!transient(error)) throw error;
+          if (!passing(error)) throw error;
           return next.doStream(params);
         }
         // A provider can also answer a busy request with an error inside a
@@ -320,12 +293,12 @@ function withFallback(model: Model, next: Model): Model {
           } catch (error) {
             // The stream broke before its first output: as a passing
             // failure, handed on like one it sent as a part.
-            if (!transientPart(error)) throw error;
+            if (!passing(error)) throw error;
             return next.doStream(params);
           }
           if (read.done) break;
           const part = read.value;
-          if (part.type === "error" && transientPart(part.error)) {
+          if (part.type === "error" && passing(part.error)) {
             // The provider's error goes to its trace, not an abort's.
             await reader.cancel(part.error).catch(() => {});
             return next.doStream(params);
