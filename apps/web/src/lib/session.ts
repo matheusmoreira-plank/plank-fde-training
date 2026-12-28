@@ -4,6 +4,7 @@ import {
   type Price,
   priceOf,
   priceOfModel,
+  providerOfModel,
   type Provider,
   type StreamEvents,
   UnansweredError,
@@ -142,12 +143,16 @@ export class Session {
     model: string = this.model,
     options: RecordOptions = {},
   ): void {
+    // A call the research chain made on another provider's model, as its
+    // routes may choose, belongs to that provider, and is priced from its
+    // list.
+    const own = priceOf(this.provider, model);
     this.turns.push({
-      provider: this.provider.name,
+      provider: own
+        ? this.provider.name
+        : (providerOfModel(model) ?? this.provider.name),
       model,
-      // A call the research chain made on another provider's model, as
-      // its routes may choose, is priced from that provider's list.
-      price: priceOf(this.provider, model) ?? priceOfModel(model),
+      price: own ?? priceOfModel(model),
       usage,
     });
     if (!options.traced) this.traceCalls(usage, model, options);

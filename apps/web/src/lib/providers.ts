@@ -456,6 +456,13 @@ export function priceOfModel(id: string): Price | undefined {
   return undefined;
 }
 
+// The provider whose list holds the model, if any does.
+export function providerOfModel(id: string): ProviderName | undefined {
+  return (Object.keys(providers) as ProviderName[]).find((name) =>
+    providers[name]().models.some((model) => model.id === id),
+  );
+}
+
 // The model's price, or undefined when it has no published price on the list.
 export function priceOf(provider: Provider, model: string): Price | undefined {
   return provider.models.find((entry) => entry.id === model)?.price;
