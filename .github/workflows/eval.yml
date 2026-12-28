@@ -95,7 +95,11 @@ jobs:
       group: eval-nightly
       cancel-in-progress: false
     steps:
+      # main's tip when the job starts, not the event's commit: a run queued
+      # behind another then scores and appends after that run's line.
       - uses: actions/checkout@v7
+        with:
+          ref: main
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:

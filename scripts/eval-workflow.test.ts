@@ -125,6 +125,15 @@ describe("eval workflow", () => {
     expect(evalStep?.env?.DATABASE_URL).toBe("memory://");
   });
 
+  it("checks out main's tip when the nightly job starts", () => {
+    // A run queued behind another would otherwise check out the event's
+    // commit, and its line would conflict with the first run's.
+    const checkout = nightly?.steps.find((s) =>
+      s.uses?.startsWith("actions/checkout"),
+    );
+    expect(checkout?.with?.ref).toBe("main");
+  });
+
   it("commits the scoreboard to main as the bot, whatever the gate said", () => {
     const commit = nightly?.steps.find((s) =>
       s.run?.includes("scoreboard.jsonl"),
