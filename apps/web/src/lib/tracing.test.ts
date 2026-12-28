@@ -669,6 +669,20 @@ describe("failovers", () => {
     expect((await failovers()).failovers).toHaveLength(1);
   });
 
+  test("pairs no failure the chain never hands on, such as a 400", async () => {
+    // A specialist's bad request, then the analyst's next step on Opus.
+    await call("requests/investigate", "claude-haiku-5-5", {
+      error: Object.assign(new Error("Bad request."), {
+        status: 400,
+        error: { type: "invalid_request_error" },
+      }),
+      secondsAgo: 20,
+    });
+    await call("requests/investigate", "claude-opus-5-5", { secondsAgo: 19 });
+
+    expect((await failovers()).failovers).toEqual([]);
+  });
+
   test("pairs no call that began before the failure, beside it", async () => {
     await call("chat", "claude-haiku-5-5", {
       error: { type: "overloaded_error" },

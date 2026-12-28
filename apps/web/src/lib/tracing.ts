@@ -461,9 +461,11 @@ export async function spend(
 // left out: pnpm eval and pnpm routes run each model alone, with no
 // fallback, so a pair of theirs is 2 runs. The traces keep no link between
 // the two, so 2 calls in parallel under one name can pair a failure with a
-// call that wasn't its fallback, and a whole chain the AI SDK retried after
+// call that wasn't its fallback, a whole chain the AI SDK retried after
 // every model failed shows its return to the first model as one more
-// handoff. A chain-attempt id on each trace would tell them apart. The
+// handoff, and an agent's next step on another model, after a step that
+// failed for a passing reason, reads as one too. A chain-attempt id on each
+// trace would tell them apart. The
 // terminal chat's turns are left out too: its Session calls the model
 // /model picked, with no chain, so a failure and a retry on another model
 // are the person's switch.
@@ -489,6 +491,12 @@ export async function failovers(
        )
      ) paired
      where not ok and next_model <> model
+       -- A failure the chain never hands on, as traceError writes it: a 4xx
+       -- but a 408 or 429, a refusal, a stop. What follows it is the next
+       -- step of the same work, such as an analyst after its specialist.
+       and coalesce(error, '') !~ '^API error 4(?!08|29)[0-9]{2}'
+       and coalesce(error, '') not like 'The model declined%'
+       and coalesce(error, '') <> 'Stopped before it ended.'
        -- From the failure to the next call's start: a trace is written when
        -- its call ends, so a slow fallback's own time doesn't count.
        -- A call that began before the failure, give or take a second of
