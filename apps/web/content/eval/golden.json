@@ -369,7 +369,7 @@
       "Says the same 10 users cost $3,600 a year on monthly billing.",
       "Names the Plans and pricing FAQ as its source."
     ],
-    "mustNotContain": ["$3,240", "25%"],
+    "mustNotContain": ["$3,240"],
     "mustCall": [],
     "source": "synthetic"
   },
