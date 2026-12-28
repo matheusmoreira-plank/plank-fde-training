@@ -181,6 +181,20 @@ describe("traced", () => {
     ]);
   });
 
+  test("records a stream that ended with no finish as failed", async () => {
+    const model = traced(streaming([{ type: "stream-start", warnings: [] }]));
+    const result = withTrace({ tenant: "api", name: "generate" }, () =>
+      streamText({ model, prompt: "Hi", onError: () => {} }),
+    );
+    await result.consumeStream();
+    expect(await traces()).toEqual([
+      expect.objectContaining({
+        ok: false,
+        error: "The stream ended before it finished.",
+      }),
+    ]);
+  });
+
   test("records a refusal, which finishes without an error, as failed with its tokens", async () => {
     const refusal = { unified: "content-filter" as const, raw: "refusal" };
     const declining = new MockLanguageModelV4({

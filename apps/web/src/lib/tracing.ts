@@ -313,7 +313,17 @@ export function traced(model: Model): ReturnType<typeof wrapLanguageModel> {
               return;
             }
             if (next.done) {
-              await settle();
+              // A stream that ended with no finish part and no error of its
+              // own answered nothing, as when the connection dropped: a
+              // failed call.
+              await settle(
+                finish === undefined && failure === undefined
+                  ? new UnansweredError(
+                      "The stream ended before it finished.",
+                      [],
+                    )
+                  : undefined,
+              );
               controller.close();
               return;
             }
