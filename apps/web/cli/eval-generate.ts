@@ -192,7 +192,7 @@ async function triage(): Promise<string> {
            select distinct on (details) id::text, details, team, priority,
              created_at
            from requests
-           where length(details) > 40
+           where btrim(details) <> ''
              and details <> all($2::text[])
            order by details, created_at desc
          ) latest
