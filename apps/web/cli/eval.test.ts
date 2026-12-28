@@ -147,7 +147,7 @@ describe("pnpm eval's arguments", () => {
   it("ends a gated run that couldn't set up with 2, as it gave no verdict", () => {
     // The test's model keys are empty, so the triage model can't be made.
     const result = evalWith("--task", "triage", "--only", "it-low", "--gate");
-    expect(result.stderr).toMatch(/^Error: .*isn't set/m);
+    expect(result.stdout).toMatch(/^- triage: it couldn't run: .*isn't set/m);
     expect(result.status).toBe(2);
   });
 
@@ -177,5 +177,17 @@ describe("pnpm eval's arguments", () => {
     const text = readFileSync(report, "utf8");
     expect(text).toContain("**INCONCLUSIVE**");
     expect(text).toMatch(/- .*isn't set/);
+  });
+
+  it("gives the gate's verdict, inconclusive, when no task could run", () => {
+    // The test's model keys are empty, so no task's model can be made.
+    const result = evalWith("--task", "all", "--smoke", "--gate");
+    expect(result.status).toBe(2);
+    expect(result.stdout).toContain("Gate: INCONCLUSIVE.");
+    for (const task of ["chat", "extract", "triage"]) {
+      expect(result.stdout).toMatch(
+        new RegExp(`^- ${task}: it couldn't run: `, "m"),
+      );
+    }
   });
 });

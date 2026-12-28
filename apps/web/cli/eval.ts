@@ -428,12 +428,31 @@ async function main() {
   // The tasks whose every run failed, which measured nothing.
   const unmeasured: SuiteTask[] = [];
   const results: TaskResult[] = [];
+  // Under --gate, why a requested task gave no result: an error before it
+  // began, or no case to run. The tasks already run keep their verdict, so a
+  // FAIL seen in one still wins.
+  const missing: string[] = [];
   try {
     for (const task of tasks) {
-      const { chosen, scored, result } = await score(task);
+      let outcome: Awaited<ReturnType<typeof score>>;
+      try {
+        outcome = await score(task);
+      } catch (error) {
+        if (!flags.gate) throw error;
+        missing.push(
+          `${task}: it couldn't run: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        continue;
+      }
+      const { chosen, scored, result } = outcome;
       ran += chosen;
       if (chosen > 0 && scored === 0) unmeasured.push(task);
       if (result) results.push(result);
+      if (flags.gate && chosen === 0 && flags.only === undefined) {
+        missing.push(
+          `${task}: it has no case${flags.smoke ? " in the smoke subset" : ""} to run.`,
+        );
+      }
     }
   } finally {
     await chrome?.then(
@@ -441,7 +460,7 @@ async function main() {
       () => undefined,
     );
   }
-  if (ran === 0) {
+  if (ran === 0 && missing.length === 0) {
     fail(
       `No case${flags.smoke ? " of the smoke subset" : ""} matches${flags.only === undefined ? "" : ` --only ${flags.only}`} in ${tasks.join(", ")}.`,
     );
@@ -467,7 +486,7 @@ async function main() {
     );
     process.exitCode = 1;
   }
-  await gateAndRecord(results);
+  await gateAndRecord(results, missing);
 }
 
 const SCOREBOARD = join(
@@ -489,7 +508,10 @@ function commitOf(): string {
 // --gate's verdict, against the scoreboard's last run of each task and
 // subset; --report's Markdown; and --record's line per task, added after
 // the verdict so a run isn't compared with itself.
-async function gateAndRecord(results: TaskResult[]): Promise<void> {
+async function gateAndRecord(
+  results: TaskResult[],
+  missing: readonly string[],
+): Promise<void> {
   if (!flags.gate && flags.report === undefined && !flags.record) return;
   const commit = commitOf();
   const board = parseScoreboard(
@@ -501,18 +523,21 @@ async function gateAndRecord(results: TaskResult[]): Promise<void> {
   if (flags.gate || flags.report !== undefined) {
     // A run of a part of a set, under --only, has no recorded run to
     // compare with.
-    const result = gate(results, (task, smoke) =>
-      flags.only === undefined
-        ? board
-            .filter(
-              (line) =>
-                line.task === task &&
-                line.smoke === smoke &&
-                line.scored > 0 &&
-                line.failedRuns === 0,
-            )
-            .at(-1)
-        : undefined,
+    const result = gate(
+      results,
+      (task, smoke) =>
+        flags.only === undefined
+          ? board
+              .filter(
+                (line) =>
+                  line.task === task &&
+                  line.smoke === smoke &&
+                  line.scored > 0 &&
+                  line.failedRuns === 0,
+              )
+              .at(-1)
+          : undefined,
+      missing,
     );
     console.log(`\nGate: ${result.verdict}.`);
     for (const line of result.reasons) console.log(`- ${line}`);

@@ -60,9 +60,12 @@ export function summaryOf(result: TaskResult) {
 export function gate(
   results: readonly TaskResult[],
   last: (task: TaskResult["task"], smoke: boolean) => ScoreLine | undefined,
+  // Why a requested task gave no result, such as an error before it began:
+  // a FAIL seen in another task still wins over it.
+  missing: readonly string[] = [],
 ): GateResult {
   const failures: string[] = [];
-  const unsure: string[] = [];
+  const unsure: string[] = [...missing];
   const warnings: string[] = [];
   for (const result of results) {
     const { mean, sd, n } = summaryOf(result);

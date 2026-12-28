@@ -94,6 +94,24 @@ describe("gate", () => {
     ).toBe("FAIL");
   });
 
+  test("keeps a FAIL seen in one task over another task that couldn't run", () => {
+    const failing = {
+      ...passing,
+      hardFailures: [{ id: "x", reason: "A check failed." }],
+    };
+    const result = gate([failing], none, [
+      "extract: it couldn't run: no Chrome",
+    ]);
+    expect(result.verdict).toBe("FAIL");
+    expect(result.reasons).toEqual([
+      "chat: x: A check failed.",
+      "extract: it couldn't run: no Chrome",
+    ]);
+    expect(gate([passing], none, ["extract: it couldn't run"]).verdict).toBe(
+      "INCONCLUSIVE",
+    );
+  });
+
   test("is inconclusive when a run failed, and fail still wins", () => {
     expect(gate([{ ...passing, failedRuns: 1 }], none).verdict).toBe(
       "INCONCLUSIVE",
