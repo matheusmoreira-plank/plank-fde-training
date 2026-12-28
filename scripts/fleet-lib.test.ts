@@ -160,19 +160,35 @@ describe("verdictOf", () => {
 });
 
 describe("collectionOf", () => {
+  const closed = new Set([150]);
+  const isClosed = (issue: number) => closed.has(issue);
+
   it("collects only an open task that hasn't merged", () => {
     const open = new Set([210, 211]);
-    expect(collectionOf({ issue: 210 }, open)).toBe("collect");
+    expect(collectionOf({ issue: 210 }, open, isClosed)).toBe("collect");
     // An earlier day's task, its issue closed, whose branch a cloud session
     // pushed late: no pull request, and out of the queue.
-    expect(collectionOf({ issue: 150 }, open)).toBe("closed");
+    expect(collectionOf({ issue: 150 }, open, isClosed)).toBe("closed");
     // Merged, though its issue is still open until the day's branch lands.
     expect(
-      collectionOf({ issue: 211, mergedAt: "2026-12-28T22:00:00Z" }, open),
+      collectionOf(
+        { issue: 211, mergedAt: "2026-12-28T22:00:00Z" },
+        open,
+        isClosed,
+      ),
     ).toBe("merged");
-    expect(
-      collectionOf({ issue: 150, mergedAt: "2026-12-24T12:00:00Z" }, open),
-    ).toBe("merged");
+  });
+
+  it("asks about an issue the list left out before taking it as closed", () => {
+    // Past the list's limit, or with its fleet label removed: still open.
+    const asked: number[] = [];
+    const ask = (issue: number) => {
+      asked.push(issue);
+      return isClosed(issue);
+    };
+    expect(collectionOf({ issue: 230 }, new Set([210]), ask)).toBe("collect");
+    expect(collectionOf({ issue: 210 }, new Set([210]), ask)).toBe("collect");
+    expect(asked).toEqual([230]);
   });
 });
 

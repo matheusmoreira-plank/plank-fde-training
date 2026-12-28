@@ -672,7 +672,20 @@ function refresh(state) {
     // A task that merged, or whose issue closed, is done: a branch pushed
     // after it gets no pull request. A closed one fails, so it frees its
     // slot and the loop can end, and the board shows it for a person.
-    const collection = collectionOf(entry, openIssues);
+    const collection = collectionOf(
+      entry,
+      openIssues,
+      (issue) =>
+        run("gh", [
+          "issue",
+          "view",
+          String(issue),
+          "--json",
+          "state",
+          "--jq",
+          ".state",
+        ]).trim() === "CLOSED",
+    );
     if (collection === "closed") {
       entry.failed ??= `#${entry.issue} was closed before its pull request`;
     }

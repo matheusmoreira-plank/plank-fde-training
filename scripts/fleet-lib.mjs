@@ -164,15 +164,19 @@ export function verdictOf(review) {
  * before its pull request is done with too ("closed"): a cloud session can
  * push after its task closed, such as an earlier day's into that day's
  * branch, and that branch gets none, while the task leaves the queue and
- * frees its slot. Any other is collected ("collect").
+ * frees its slot. Any other is collected ("collect"). The list of open
+ * issues can leave one out, past its limit or with its label removed, so an
+ * issue missing from it is closed only once isClosed confirms it.
  *
  * @param {{ issue: number, mergedAt?: string }} entry
- * @param {ReadonlySet<number>} openIssues the fleet's open issues
+ * @param {ReadonlySet<number>} openIssues the fleet's open issues, as listed
+ * @param {(issue: number) => boolean} isClosed asks GitHub about one issue
  * @returns {"collect" | "merged" | "closed"}
  */
-export function collectionOf(entry, openIssues) {
+export function collectionOf(entry, openIssues, isClosed) {
   if (entry.mergedAt !== undefined) return "merged";
-  return openIssues.has(entry.issue) ? "collect" : "closed";
+  if (openIssues.has(entry.issue)) return "collect";
+  return isClosed(entry.issue) ? "closed" : "collect";
 }
 
 /**
