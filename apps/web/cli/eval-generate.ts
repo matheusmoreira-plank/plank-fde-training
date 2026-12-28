@@ -113,6 +113,8 @@ async function chat(): Promise<string> {
             "You write test cases for WorkBot, a company's assistant that answers customers from the company's documents. Write one case from the document given, as its fields describe.",
           prompt: `The document ${document.path}, "${document.title}":\n\n${document.body}`,
           output: Output.object({ schema: chatCandidate }),
+          // Nothing is stored at OpenAI, as with the chat.
+          providerOptions: { openai: { store: false } },
         }),
       );
       return {
@@ -206,6 +208,8 @@ async function triage(): Promise<string> {
           instructions: `You write messages that employees of Fieldstone Supply, a software company with offices in Lisbon and Porto, send to WorkBot, its operations assistant, which files each as a request for a team. Write one about a new issue that belongs to the team and priority given, by these rules.\n\nTeams: ${triageSchema.shape.team.description}\n\nPriorities: ${triageSchema.shape.priority.description}`,
           prompt: `Team: ${team}. Priority: ${priority}.${voice ? `\n\nA request someone filed, for how people write, not for its topic:\n${voice}` : ""}`,
           output: Output.object({ schema: message }),
+          // A real request's body goes in, so nothing is stored at OpenAI.
+          providerOptions: { openai: { store: false } },
         }),
       );
       return {
@@ -319,6 +323,7 @@ async function extract(): Promise<string> {
               record,
             }),
           }),
+          providerOptions: { openai: { store: false } },
         }),
       );
       await writeFile(join(folder, file), `${output.content.trim()}\n`);
