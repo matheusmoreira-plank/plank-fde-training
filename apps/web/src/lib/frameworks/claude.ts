@@ -205,12 +205,13 @@ class Calls {
     }
     if (message.type === "assistant") await this.assistant(message);
     // A failed attempt the SDK tries again: the call it cut off, if its
-    // stream had started, or one of its own.
+    // stream had started, which keeps an error it already has, such as
+    // being cut short, or one of its own.
     if (message.type === "system" && message.subtype === "api_retry") {
       const error = retryError(message);
       const current = this.current;
-      if (current !== undefined && !current.stopped && !current.error) {
-        current.error = error;
+      if (current !== undefined && !current.stopped) {
+        current.error ??= error;
         current.stopped = true;
         current.ms = since(current);
         await this.settle(current);
@@ -287,8 +288,8 @@ class Calls {
   // its answer lost.
   private async breakOff(): Promise<void> {
     const current = this.current;
-    if (current === undefined || current.stopped || current.error) return;
-    current.error = new UnansweredError(
+    if (current === undefined || current.stopped) return;
+    current.error ??= new UnansweredError(
       "The stream broke off, and the SDK asked again.",
       [],
     );

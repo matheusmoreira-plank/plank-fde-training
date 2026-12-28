@@ -621,6 +621,54 @@ describe("the Claude Agent SDK research agent", () => {
       ]);
     });
 
+    test("records a call cut short and then tried again once", async () => {
+      const run = (() =>
+        (async function* () {
+          yield {
+            type: "stream_event",
+            parent_tool_use_id: null,
+            ttft_ms: 700,
+            event: {
+              type: "message_start",
+              message: { id: "msg-1", usage: responses[0].start },
+            },
+          };
+          yield {
+            type: "assistant",
+            parent_tool_use_id: null,
+            aborted: true,
+            message: {
+              id: "msg-1",
+              content: [],
+              stop_reason: null,
+              usage: responses[0].start,
+            },
+          };
+          yield {
+            type: "system",
+            subtype: "api_retry",
+            attempt: 1,
+            max_retries: 10,
+            retry_delay_ms: 500,
+            error_status: 529,
+            error: "overloaded",
+          };
+          yield { type: "result", ...success };
+        })()) as unknown as QueryRun;
+      await withTrace(traced, () =>
+        runClaude({
+          topic: "refunds",
+          question: "Who can approve a customer refund?",
+          tools,
+          run,
+        }),
+      );
+      // One attempt, one row, with the error it was cut short with.
+      expect(await traces()).toMatchObject([
+        { input: 1_000, ok: false, error: "The response was cut short." },
+      ]);
+    });
+
     test("records an attempt the SDK tried again as a failed call", async () => {
       const retry = {
         type: "system",
