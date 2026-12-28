@@ -212,8 +212,17 @@ async function collectInto(
         `content/eval/labels.json was saved while the new replies were put in, so it was left as it is; the new replies are in content/eval/labels.json.${runId}.tmp${keptPrevious ? `, and the version before in content/eval/labels.json.${runId}.previous` : ""}.`,
       );
     }
-    // The copy failed with no file in place: the one set aside goes back.
-    if (keptPrevious) await rename(previous, LABELS);
+    // The copy failed with no file in place: the one set aside goes back,
+    // by an exclusive copy too, and stays beside it if a file came since.
+    if (keptPrevious) {
+      await copyFile(previous, LABELS, constants.COPYFILE_EXCL).then(
+        () => rm(previous, { force: true }),
+        () =>
+          console.error(
+            `The labels before are kept in content/eval/labels.json.${runId}.previous.`,
+          ),
+      );
+    }
     throw error;
   }
   await rm(draft, { force: true });
