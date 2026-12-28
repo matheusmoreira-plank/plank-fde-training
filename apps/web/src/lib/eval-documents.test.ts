@@ -123,6 +123,55 @@ describe("scoreDocument and extractionScore", () => {
     expect(extractionScore(document, result)).toBe(0.75);
   });
 
+  test("keeps a wrong kind when the extraction after it fails", async () => {
+    // The kind comes out wrong, then no reply fits the schema.
+    const model = new MockLanguageModelV4({
+      doGenerate: [
+        reply({
+          data: { kind: "letter" },
+          confidence: [{ field: "kind", score: 0.6 }],
+        }),
+        reply({ data: { from: 4 }, confidence }),
+        reply({ data: { from: 4 }, confidence }),
+        reply({ data: { from: 4 }, confidence }),
+      ],
+    });
+
+    const result = await scoreDocument(
+      document,
+      { kind: "text", text: "From: Dana Ortiz" },
+      model,
+    );
+
+    expect(result.classified).toBe("letter");
+    expect(result.wrong.map(({ field }) => field)).toEqual(
+      Object.keys(document.fields),
+    );
+    expect(extractionScore(document, result)).toBe(0);
+  });
+
+  test("still fails when the kind was right and the extraction fails", async () => {
+    const model = new MockLanguageModelV4({
+      doGenerate: [
+        reply({
+          data: { kind: "email" },
+          confidence: [{ field: "kind", score: 0.99 }],
+        }),
+        reply({ data: { from: 4 }, confidence }),
+        reply({ data: { from: 4 }, confidence }),
+        reply({ data: { from: 4 }, confidence }),
+      ],
+    });
+
+    await expect(
+      scoreDocument(
+        document,
+        { kind: "text", text: "From: Dana Ortiz" },
+        model,
+      ),
+    ).rejects.toThrow();
+  });
+
   test("scores 0 when the kind came out wrong, whatever the fields", async () => {
     const model = new MockLanguageModelV4({
       doGenerate: [

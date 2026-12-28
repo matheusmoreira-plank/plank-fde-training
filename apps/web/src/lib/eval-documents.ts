@@ -112,8 +112,16 @@ export async function scoreDocument(
   model: LanguageModel,
 ): Promise<DocumentResult> {
   const classified = await classify(source, model);
-  const { data } = await extract(source, schemas[document.kind], model);
-  const record = data as Record<string, unknown>;
+  let record: Record<string, unknown>;
+  try {
+    const { data } = await extract(source, schemas[document.kind], model);
+    record = data as Record<string, unknown>;
+  } catch (error) {
+    // A wrong kind scores 0 whatever its fields, so an extraction that fails
+    // after it leaves every field wrong rather than losing the kind.
+    if (classified === document.kind) throw error;
+    record = {};
+  }
   return {
     classified,
     scored: Object.keys(document.fields).length,
