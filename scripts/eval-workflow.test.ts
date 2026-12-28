@@ -26,6 +26,8 @@ type Step = {
 };
 type Job = {
   if?: string;
+  needs?: string;
+  outputs?: Record<string, string>;
   permissions?: Record<string, string>;
   concurrency?: { group: string; "cancel-in-progress": boolean | string };
   steps: Step[];
@@ -42,6 +44,7 @@ type Workflow = {
 const workflow = parse(readFileSync(path.join(ROOT, FILE), "utf8")) as Workflow;
 const paths = workflow.on.pull_request.paths;
 const prJob = workflow.jobs["pull-request"];
+const commentJob = workflow.jobs.comment;
 const nightly = workflow.jobs.nightly;
 const runs = (job: Job | undefined) =>
   (job?.steps ?? []).map((step) => step.run ?? "").join("\n");
@@ -124,12 +127,26 @@ describe("eval workflow", () => {
   });
 
   it("posts the report in one updated comment, whatever the result", () => {
-    const comment = (prJob?.steps ?? []).find((s) =>
+    // The eval job keeps the report, whatever the gate said, and its
+    // failure stays the job's result.
+    const report = prJob?.steps.at(-1);
+    expect(report?.if).toBe("always()");
+    expect(report?.run).toContain("eval-report.md");
+    expect(report?.run).toContain("$GITHUB_OUTPUT");
+    expect(prJob?.outputs?.report).toBe("${{ steps.report.outputs.report }}");
+    // The comment job posts it, after the eval whatever its result, but
+    // not for a fork, whose eval job is skipped.
+    expect(commentJob?.needs).toBe("pull-request");
+    expect(commentJob?.if).toBe(
+      "always() && needs.pull-request.result != 'skipped'",
+    );
+    const comment = commentJob?.steps.find((s) =>
       s.run?.includes("<!-- workbot-eval -->"),
     );
-    expect(comment?.if).toBe("always()");
+    expect(comment?.env?.REPORT).toBe(
+      "${{ needs.pull-request.outputs.report }}",
+    );
     expect(comment?.run).toContain("gh ");
-    expect(comment?.run).toContain("eval-report.md");
     expect(comment?.run).toMatch(/PATCH/);
     // The lookup stands alone, so a failed one stops the step under bash -e
     // instead of reading as no comment, through a pipe, and posting another.
@@ -147,8 +164,15 @@ describe("eval workflow", () => {
     expect(comment?.run?.indexOf("HEAD_SHA")).toBeLessThan(
       comment?.run?.indexOf("PATCH") ?? -1,
     );
-    // The comment is the last step, so the eval's failure is the job's result.
-    expect(prJob?.steps.at(-1)).toBe(comment);
+  });
+
+  it("posts one pull request's reports one at a time", () => {
+    // A first attempt and a rerun of the same head can run at once, in
+    // different eval groups: their lookups and posts must not interleave.
+    expect(commentJob?.concurrency?.group).toBe(
+      "eval-comment-${{ github.event.pull_request.number }}",
+    );
+    expect(commentJob?.concurrency?.["cancel-in-progress"]).toBe(false);
   });
 
   it("runs the nightly job on a schedule and by hand", () => {
@@ -283,10 +307,8 @@ describe("eval workflow", () => {
   });
 
   it("gives each job the least permissions and its concurrency group", () => {
-    expect(prJob?.permissions).toEqual({
-      contents: "read",
-      "pull-requests": "write",
-    });
+    expect(prJob?.permissions).toEqual({ contents: "read" });
+    expect(commentJob?.permissions).toEqual({ "pull-requests": "write" });
     expect(nightly?.permissions).toEqual({ contents: "write" });
     expect(prJob?.concurrency?.group).toContain(
       "github.event.pull_request.number",

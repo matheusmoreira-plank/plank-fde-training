@@ -45,7 +45,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: write
+    outputs:
+      report: ${{ steps.report.outputs.report }}
     # A first attempt joins the pull request's group, so a new push cancels
     # the run before it. A rerun, of the whole run or of this job alone,
     # joins a group of its own commit, so it can't cancel the current head's
@@ -67,13 +68,42 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           DATABASE_URL: memory://
         run: pnpm eval --task all --smoke --gate --report "$RUNNER_TEMP/eval-report.md"
-      # Last, so the eval's failure stays the job's result.
-      - name: Post the report as one comment
+      # Kept for the comment job, whatever the gate said. The eval's failure
+      # stays the job's result.
+      - name: Keep the report for the comment
+        id: report
         if: always()
+        run: |
+          {
+            echo "report<<WORKBOT_EVAL_REPORT"
+            if [ -f "$RUNNER_TEMP/eval-report.md" ]; then
+              cat "$RUNNER_TEMP/eval-report.md"
+            else
+              echo "The eval wrote no report. See the [run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."
+            fi
+            echo "WORKBOT_EVAL_REPORT"
+          } >> "$GITHUB_OUTPUT"
+
+  # The comment, apart from the eval: its group per pull request runs one at
+  # a time and cancels none, so 2 runs of a pull request, a first attempt and
+  # a rerun among them, never interleave their lookup and post, and there is
+  # one comment.
+  comment:
+    needs: pull-request
+    if: always() && needs.pull-request.result != 'skipped'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    concurrency:
+      group: eval-comment-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    steps:
+      - name: Post the report as one comment
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPORT: ${{ needs.pull-request.outputs.report }}
         run: |
           # A run started again after a newer push scored an older commit:
           # the comment keeps the current head's verdict.
@@ -84,8 +114,8 @@ jobs:
           fi
           body="$RUNNER_TEMP/eval-comment.md"
           echo "<!-- workbot-eval -->" > "$body"
-          if [ -f "$RUNNER_TEMP/eval-report.md" ]; then
-            cat "$RUNNER_TEMP/eval-report.md" >> "$body"
+          if [ -n "$REPORT" ]; then
+            printf '%s\n' "$REPORT" >> "$body"
           else
             echo "The eval wrote no report. See the [run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)." >> "$body"
           fi
