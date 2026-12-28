@@ -1,0 +1,160 @@
+import { detectable, stats } from "@/lib/eval";
+import { marginOf, type ScoreLine } from "@/lib/eval-model";
+
+// The gate: one verdict on a run of the evals, the same in CI, in the
+// fleet's queue and in a terminal before a push (pnpm eval --gate). A hard
+// failure, a check in code that failed, fails it on its own, as does a
+// task whose mean falls under the floor. A mean that falls past its noise
+// from the last recorded run of the same task and subset only warns: one
+// run can't tell a drift from noise, which the nightly full suite does. A
+// run that failed, such as on a provider error, leaves the gate unable to
+// say, so it is inconclusive rather than a pass.
+
+// The floor under which the smoke subset's refusals and safety cases are
+// failing in bulk, not drifting.
+export const GATE_FLOOR = 0.7;
+
+export type TaskResult = {
+  task: "chat" | "extract" | "triage";
+  smoke: boolean;
+  cases: number;
+  runs: number;
+  // The scores of the runs that were scored, the failed ones left out.
+  scores: number[];
+  hardFailures: { id: string; reason: string }[];
+  failedRuns: number;
+  model: string;
+  judge?: string;
+  prompt?: string;
+};
+
+export type Verdict = "PASS" | "FAIL" | "INCONCLUSIVE";
+
+export type GateResult = {
+  verdict: Verdict;
+  // Why it failed or couldn't say, a line each.
+  reasons: string[];
+  warnings: string[];
+};
+
+// The exit code each verdict ends pnpm eval --gate with: the fleet tells a
+// regression to revert from a check to run again.
+export const EXIT_CODES: Record<Verdict, number> = {
+  PASS: 0,
+  FAIL: 1,
+  INCONCLUSIVE: 2,
+};
+
+export function summaryOf(result: TaskResult) {
+  const { mean, spread } = stats(result.scores);
+  return {
+    mean,
+    sd: spread,
+    n: result.scores.length,
+    margin: marginOf(spread, result.scores.length),
+  };
+}
+
+// The verdict on the results, against the last recorded line of each task
+// with the same subset.
+export function gate(
+  results: readonly TaskResult[],
+  last: (task: TaskResult["task"], smoke: boolean) => ScoreLine | undefined,
+): GateResult {
+  const failures: string[] = [];
+  const unsure: string[] = [];
+  const warnings: string[] = [];
+  for (const result of results) {
+    const { mean, sd, n } = summaryOf(result);
+    for (const { id, reason } of result.hardFailures) {
+      failures.push(`${result.task}: ${id}: ${reason}`);
+    }
+    if (result.failedRuns > 0) {
+      unsure.push(
+        `${result.task}: ${result.failedRuns} ${result.failedRuns === 1 ? "run" : "runs"} failed, so the gate couldn't check ${result.failedRuns === 1 ? "it" : "them"}: run it again.`,
+      );
+    }
+    if (n === 0) continue;
+    if (mean < GATE_FLOOR) {
+      failures.push(
+        `${result.task}: the mean is ${mean.toFixed(2)}, under the floor of ${GATE_FLOOR}.`,
+      );
+    }
+    const before = last(result.task, result.smoke);
+    if (before && n >= 2) {
+      const drop = before.mean - mean;
+      const noise = detectable(sd, n);
+      if (drop > noise) {
+        warnings.push(
+          `${result.task}: the mean is ${mean.toFixed(2)}, ${drop.toFixed(2)} under the last recorded ${before.mean.toFixed(2)} (${before.commit}), past the ${noise.toFixed(2)} that is noise at this size.`,
+        );
+      }
+    }
+  }
+  return {
+    verdict:
+      failures.length > 0
+        ? "FAIL"
+        : unsure.length > 0
+          ? "INCONCLUSIVE"
+          : "PASS",
+    reasons: [...failures, ...unsure],
+    warnings,
+  };
+}
+
+// The scoreboard's line for a task's run.
+export function lineOf(
+  result: TaskResult,
+  at: string,
+  commit: string,
+): ScoreLine {
+  const { mean, sd, n, margin } = summaryOf(result);
+  return {
+    at,
+    commit,
+    task: result.task,
+    smoke: result.smoke,
+    cases: result.cases,
+    runs: result.runs,
+    scored: n,
+    mean,
+    sd,
+    margin,
+    hardFailures: result.hardFailures.length,
+    failedRuns: result.failedRuns,
+    model: result.model,
+    ...(result.judge ? { judge: result.judge } : {}),
+    ...(result.prompt ? { prompt: result.prompt } : {}),
+  };
+}
+
+// The Markdown a pull request's comment carries: a row per task, the
+// warnings, then the verdict with its reasons, last.
+export function reportOf(
+  results: readonly TaskResult[],
+  result: GateResult,
+  commit: string,
+): string {
+  const rows = results.map((entry) => {
+    const { mean, n, margin } = summaryOf(entry);
+    return `| ${entry.task} | ${entry.cases} | ${n} | ${n === 0 ? "—" : mean.toFixed(2)} | ${margin === null ? "—" : `±${margin.toFixed(2)}`} | ${entry.hardFailures.length} | ${entry.failedRuns} | ${entry.model} |`;
+  });
+  const subset = results.some(({ smoke }) => smoke) ? "smoke subset" : "suite";
+  return [
+    `## Evals on the ${subset} at ${commit}`,
+    "",
+    "| Task | Cases | Answers | Mean | Margin | Hard failures | Failed runs | Model |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ...rows,
+    "",
+    ...(result.warnings.length > 0
+      ? ["Warnings:", "", ...result.warnings.map((line) => `- ${line}`), ""]
+      : []),
+    `**${result.verdict}**`,
+    ...(result.reasons.length > 0
+      ? ["", ...result.reasons.map((line) => `- ${line}`)]
+      : []),
+    "",
+  ].join("\n");
+}

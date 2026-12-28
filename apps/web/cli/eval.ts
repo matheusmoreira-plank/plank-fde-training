@@ -1,3 +1,6 @@
+import { execFileSync } from "node:child_process";
+import { appendFile, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
 import type { LanguageModel } from "ai";
 import { type Browser, chromium, type Page } from "playwright-core";
@@ -13,6 +16,14 @@ import {
   type SuiteTask,
   triageSuite,
 } from "../src/lib/eval-suite";
+import {
+  EXIT_CODES,
+  gate,
+  lineOf,
+  reportOf,
+  type TaskResult,
+} from "../src/lib/eval-gate";
+import { parseScoreboard } from "../src/lib/eval-model";
 import { promptLabel, SYSTEM_PROMPT_NAME } from "../src/lib/prompt-model";
 import { liveVersion, seedPrompt, versions } from "../src/lib/prompts";
 import {
@@ -45,6 +56,14 @@ import type { TraceContext } from "../src/lib/tracing";
 // measures nothing about the change, so it is left out of the means and
 // listed after the table. Every model runs alone, with no fallback, and its
 // calls land in the traces under eval.
+//
+// --gate gives one verdict on the run (src/lib/eval-gate.ts) and ends with
+// its exit code: 0 for PASS, 1 for FAIL, on a hard failure or a mean under
+// 0.7, and 2 for INCONCLUSIVE, when a run failed. A mean past its noise
+// under the last recorded run of the same task and subset only warns.
+// --report writes the Markdown a pull request's comment carries, and
+// --record appends a line per task to content/eval/scoreboard.jsonl, after
+// the verdict, so a run isn't compared with itself.
 
 // Cases answered at once: enough to finish in a minute or two, few enough to
 // stay under the provider's rate limits.
@@ -56,7 +75,7 @@ function fail(message: string): never {
 }
 
 const USAGE =
-  "Usage: pnpm eval [--task chat|extract|triage|all] [--prompt name@version] [--runs n] [--only id|kind|source] [--smoke] [--judge route]";
+  "Usage: pnpm eval [--task chat|extract|triage|all] [--prompt name@version] [--runs n] [--only id|kind|source] [--smoke] [--judge route] [--gate] [--record] [--report file]";
 
 function readFlags() {
   try {
@@ -68,6 +87,9 @@ function readFlags() {
         only: { type: "string" },
         smoke: { type: "boolean", default: false },
         judge: { type: "string" },
+        gate: { type: "boolean", default: false },
+        record: { type: "boolean", default: false },
+        report: { type: "string" },
       },
     }).values;
   } catch (error) {
@@ -206,6 +228,7 @@ async function setUp(task: SuiteTask): Promise<{
   model: LanguageModel;
   context: TraceContext;
   about: string;
+  judge?: string;
 }> {
   // Each task's first model alone, with no fallback: an eval scores the
   // models it names, and a fallback could have the judge grade itself.
@@ -225,6 +248,7 @@ async function setUp(task: SuiteTask): Promise<{
         prompt: prompt.label,
       },
       about: `The chat answers on ${idOf(model)} with ${prompt.label}, judged by ${idOf(judgeModel)}.${self}`,
+      judge: idOf(judgeModel),
     };
   }
   if (task === "extract") {
@@ -259,10 +283,10 @@ function chosen(cases: Case[]): Case[] {
 // many runs it scored, so a task whose every run failed can.
 async function score(
   task: SuiteTask,
-): Promise<{ chosen: number; scored: number }> {
+): Promise<{ chosen: number; scored: number; result?: TaskResult }> {
   const cases = chosen(await casesOf(task));
   if (cases.length === 0) return { chosen: 0, scored: 0 };
-  const { model, context, about } = await setUp(task);
+  const { model, context, about, judge } = await setUp(task);
   console.log(`${about}`);
   console.log(
     `Scoring ${task} on ${cases.length} ${cases.length === 1 ? "case" : "cases"}${flags.smoke ? " of the smoke subset" : ""}, ${runs} ${runs === 1 ? "run" : "runs"} each.\n`,
@@ -339,7 +363,30 @@ async function score(
     `\n${task}: mean ${overall.mean.toFixed(2)} (±${overall.spread.toFixed(2)}) over ${kept.length} ${task === "chat" ? "answers" : kept.length === 1 ? "run" : "runs"}; ${byKind.join(", ")}; ${noiseLine(overall.spread, kept.length)}.`,
   );
   console.log(`Hard failures: ${violations}. Failed runs: ${failed.length}.\n`);
-  return { chosen: cases.length, scored: kept.length };
+  return {
+    chosen: cases.length,
+    scored: kept.length,
+    result: {
+      task,
+      smoke: flags.smoke,
+      cases: cases.length,
+      runs,
+      scores: kept.map((verdict) => verdict.score),
+      // Each hard failure once per case, with its last reason.
+      hardFailures: cases.flatMap((entry, index) => {
+        const failing = scored
+          .slice(index * runs, (index + 1) * runs)
+          .filter((verdict) => verdict.violation);
+        return failing.length > 0
+          ? [{ id: entry.id, reason: failing[failing.length - 1].reason }]
+          : [];
+      }),
+      failedRuns: failed.length,
+      model: idOf(model),
+      ...(judge ? { judge } : {}),
+      ...(context.prompt ? { prompt: context.prompt } : {}),
+    },
+  };
 }
 
 async function main() {
@@ -355,11 +402,13 @@ async function main() {
   let ran = 0;
   // The tasks whose every run failed, which measured nothing.
   const unmeasured: SuiteTask[] = [];
+  const results: TaskResult[] = [];
   try {
     for (const task of tasks) {
-      const { chosen, scored } = await score(task);
+      const { chosen, scored, result } = await score(task);
       ran += chosen;
       if (chosen > 0 && scored === 0) unmeasured.push(task);
+      if (result) results.push(result);
     }
   } finally {
     await chrome?.then(
@@ -392,6 +441,62 @@ async function main() {
       `Error: every run of ${unmeasured.join(" and ")} failed, so it measured nothing.`,
     );
     process.exitCode = 1;
+  }
+  await gateAndRecord(results);
+}
+
+const SCOREBOARD = join(
+  import.meta.dirname,
+  "../content/eval/scoreboard.jsonl",
+);
+
+// The commit that ran the sets, which is their version.
+function commitOf(): string {
+  try {
+    return execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+      encoding: "utf8",
+    }).trim();
+  } catch {
+    return "unknown";
+  }
+}
+
+// --gate's verdict, against the scoreboard's last run of each task and
+// subset; --report's Markdown; and --record's line per task, added after
+// the verdict so a run isn't compared with itself.
+async function gateAndRecord(results: TaskResult[]): Promise<void> {
+  if (!flags.gate && flags.report === undefined && !flags.record) return;
+  const commit = commitOf();
+  const board = parseScoreboard(
+    await readFile(SCOREBOARD, "utf8").catch((error: unknown) => {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return "";
+      throw error;
+    }),
+  );
+  if (flags.gate || flags.report !== undefined) {
+    const result = gate(results, (task, smoke) =>
+      board.filter((line) => line.task === task && line.smoke === smoke).at(-1),
+    );
+    console.log(`\nGate: ${result.verdict}.`);
+    for (const line of result.reasons) console.log(`- ${line}`);
+    for (const line of result.warnings) console.log(`Warning: ${line}`);
+    if (flags.report !== undefined) {
+      await writeFile(flags.report, reportOf(results, result, commit));
+      console.log(`The report is in ${flags.report}.`);
+    }
+    if (flags.gate) process.exitCode = EXIT_CODES[result.verdict];
+  }
+  if (flags.record) {
+    const at = new Date().toISOString();
+    await appendFile(
+      SCOREBOARD,
+      results
+        .map((result) => `${JSON.stringify(lineOf(result, at, commit))}\n`)
+        .join(""),
+    );
+    console.log(
+      `Recorded ${results.length} ${results.length === 1 ? "line" : "lines"} in content/eval/scoreboard.jsonl.`,
+    );
   }
 }
 

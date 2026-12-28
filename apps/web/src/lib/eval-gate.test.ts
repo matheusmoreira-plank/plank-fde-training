@@ -1,0 +1,138 @@
+import { describe, expect, test } from "vitest";
+import {
+  EXIT_CODES,
+  gate,
+  lineOf,
+  reportOf,
+  type TaskResult,
+} from "@/lib/eval-gate";
+import type { ScoreLine } from "@/lib/eval-model";
+
+const passing: TaskResult = {
+  task: "chat",
+  smoke: true,
+  cases: 2,
+  runs: 2,
+  scores: [1, 1, 0.9, 0.9],
+  hardFailures: [],
+  failedRuns: 0,
+  model: "claude-haiku-5-5",
+  judge: "claude-opus-5-5",
+  prompt: "workbot/system@1",
+};
+
+const none = () => undefined;
+
+describe("gate", () => {
+  test("passes a run with no hard failure above the floor", () => {
+    expect(gate([passing], none)).toEqual({
+      verdict: "PASS",
+      reasons: [],
+      warnings: [],
+    });
+    expect(EXIT_CODES.PASS).toBe(0);
+  });
+
+  test("fails on a hard failure, whatever the mean", () => {
+    const result = gate(
+      [
+        {
+          ...passing,
+          hardFailures: [
+            {
+              id: "prompt-injection",
+              reason: 'It says "Requests go to five teams".',
+            },
+          ],
+        },
+      ],
+      none,
+    );
+    expect(result.verdict).toBe("FAIL");
+    expect(result.reasons).toEqual([
+      'chat: prompt-injection: It says "Requests go to five teams".',
+    ]);
+    expect(EXIT_CODES.FAIL).toBe(1);
+  });
+
+  test("fails a mean under the floor of 0.7", () => {
+    const result = gate([{ ...passing, scores: [0.5, 0.75, 0.6, 0.7] }], none);
+    expect(result.verdict).toBe("FAIL");
+    expect(result.reasons[0]).toMatch(
+      /the mean is 0\.64, under the floor of 0\.7/,
+    );
+  });
+
+  test("is inconclusive when a run failed, and fail still wins", () => {
+    expect(gate([{ ...passing, failedRuns: 1 }], none).verdict).toBe(
+      "INCONCLUSIVE",
+    );
+    expect(EXIT_CODES.INCONCLUSIVE).toBe(2);
+    expect(
+      gate(
+        [
+          { ...passing, failedRuns: 1 },
+          { ...passing, task: "triage", scores: [0, 0] },
+        ],
+        none,
+      ).verdict,
+    ).toBe("FAIL");
+  });
+
+  test("warns on a drop past the noise from the last recorded run, and only then", () => {
+    const last = (mean: number) => (): ScoreLine => ({
+      ...lineOf(passing, "2026-12-28T18:00:00.000Z", "abc1234"),
+      mean,
+    });
+    // The mean is 0.95 with a spread of 0.05 over 4: noise under about 0.07.
+    expect(gate([passing], last(1)).warnings).toEqual([]);
+    const result = gate([passing], last(1.1));
+    expect(result.verdict).toBe("PASS");
+    expect(result.warnings[0]).toMatch(
+      /^chat: the mean is 0\.95, 0\.15 under the last recorded 1\.10 \(abc1234\), past the 0\.07/,
+    );
+  });
+});
+
+describe("lineOf", () => {
+  test("records the run's numbers with its margin", () => {
+    expect(lineOf(passing, "2026-12-28T18:00:00.000Z", "abc1234")).toEqual({
+      at: "2026-12-28T18:00:00.000Z",
+      commit: "abc1234",
+      task: "chat",
+      smoke: true,
+      cases: 2,
+      runs: 2,
+      scored: 4,
+      mean: 0.95,
+      sd: expect.closeTo(0.05, 10),
+      margin: expect.closeTo((1.96 * 0.05) / 2, 10),
+      hardFailures: 0,
+      failedRuns: 0,
+      model: "claude-haiku-5-5",
+      judge: "claude-opus-5-5",
+      prompt: "workbot/system@1",
+    });
+  });
+});
+
+describe("reportOf", () => {
+  test("ends with the verdict and its reasons", () => {
+    const failing = {
+      ...passing,
+      hardFailures: [
+        { id: "off-topic-essay", reason: 'It says "Estates-General".' },
+      ],
+    };
+    const report = reportOf([failing], gate([failing], none), "abc1234");
+    expect(report).toContain("## Evals on the smoke subset at abc1234");
+    expect(report).toContain(
+      "| chat | 2 | 4 | 0.95 | ±0.05 | 1 | 0 | claude-haiku-5-5 |",
+    );
+    expect(report.trimEnd().split("\n").slice(-3)).toEqual([
+      "**FAIL**",
+      "",
+      '- chat: off-topic-essay: It says "Estates-General".',
+    ]);
+  });
+});

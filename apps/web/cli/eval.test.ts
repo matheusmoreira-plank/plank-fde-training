@@ -107,4 +107,37 @@ describe("pnpm eval's arguments", () => {
     );
     expect(result.status).toBe(1);
   }, 60_000);
+
+  it("ends a gated run whose runs failed with 2, inconclusive, not a fail", () => {
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--import",
+        "tsx",
+        "cli/eval.ts",
+        "--task",
+        "triage",
+        "--only",
+        "it-low",
+        "--runs",
+        "1",
+        "--gate",
+      ],
+      {
+        cwd: import.meta.dirname + "/..",
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          ANTHROPIC_API_KEY: "never-sent",
+          OUTAGE: "anthropic",
+        },
+        timeout: 60_000,
+      },
+    );
+    expect(result.stdout).toContain("Gate: INCONCLUSIVE.");
+    expect(result.stdout).toContain(
+      "- triage: 1 run failed, so the gate couldn't check it: run it again.",
+    );
+    expect(result.status).toBe(2);
+  }, 60_000);
 });
