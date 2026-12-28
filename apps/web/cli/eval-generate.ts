@@ -125,6 +125,13 @@ const chatCandidate = z.object({
     ),
 });
 
+// The customer-facing documents, the chat's sources, by path.
+async function customerDocuments() {
+  return (await listDocuments(customerSections)).sort((a, b) =>
+    a.path.localeCompare(b.path),
+  );
+}
+
 async function chat(): Promise<string> {
   // Each id is the document's, numbered when the set, a pending candidate
   // or this run has it.
@@ -134,9 +141,7 @@ async function chat(): Promise<string> {
       ({ id }) => id,
     ),
   );
-  const documents = (await listDocuments(customerSections))
-    .sort((a, b) => a.path.localeCompare(b.path))
-    .slice(0, count);
+  const documents = (await customerDocuments()).slice(0, count);
   const cases = await inPool(
     documents.map((document) => async () => {
       const { output } = await withTrace(generating, () =>
@@ -398,6 +403,16 @@ async function main() {
     fail(
       `The judge task's route gives ${writer}, which the ${task} task runs on too, so it would write its own exam: set ROUTES=judge=<another route>.`,
     );
+  }
+  // One chat case per document: a count past them would come back short.
+  // Checked before the lock, which an exit would leave behind.
+  if (task === "chat") {
+    const documents = (await customerDocuments()).length;
+    if (count > documents) {
+      fail(
+        `--count for the chat is at most ${documents}, one case per customer-facing document.`,
+      );
+    }
   }
   await mkdir(CANDIDATES, { recursive: true });
   // One run per task at a time: 2 would read the same candidates and

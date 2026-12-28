@@ -73,4 +73,12 @@ describe("pnpm eval:generate's arguments", () => {
       if (took) rmSync(lock, { force: true });
     }
   });
+
+  it("refuses a chat count past the customer-facing documents", () => {
+    const result = generateWith("--task", "chat", "--count", "30");
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(
+      /^Error: --count for the chat is at most 18, one case per customer-facing document\./,
+    );
+  });
 });
