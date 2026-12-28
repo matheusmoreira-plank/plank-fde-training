@@ -446,12 +446,7 @@ export async function spend(
      from traces
      where tenant = $1 and name = $2 and prompt is not distinct from $3::text
        and time >= $4::timestamptz`,
-    [
-      context.tenant,
-      context.name,
-      context.prompt ?? null,
-      since.toISOString(),
-    ],
+    [context.tenant, context.name, context.prompt ?? null, since.toISOString()],
   );
   return traceSpend.parse(row);
 }

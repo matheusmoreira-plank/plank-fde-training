@@ -1,6 +1,10 @@
 import { chromium } from "playwright-core";
 import { modelFor } from "../src/lib/routing";
-import { labeledDocuments, render, scoreDocument } from "../src/lib/eval-documents";
+import {
+  labeledDocuments,
+  render,
+  scoreDocument,
+} from "../src/lib/eval-documents";
 
 // `pnpm extract:eval`: measures the extraction engine on the 18 labeled
 // documents in content/eval/documents, on the extract task's model, with the
