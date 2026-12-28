@@ -36,9 +36,14 @@ export function EvalScoreboard({ lines }: { lines: readonly ScoreLine[] }) {
   }
   const series = TASKS.flatMap((task) =>
     [false, true].flatMap((smoke) => {
-      // A run that measured nothing is no point on the line.
+      // Only a complete run is a point on the line: one with failed runs
+      // measured part of its set.
       const runs = lines.filter(
-        (line) => line.task === task && line.smoke === smoke && line.scored > 0,
+        (line) =>
+          line.task === task &&
+          line.smoke === smoke &&
+          line.scored > 0 &&
+          line.failedRuns === 0,
       );
       return runs.length > 0 ? [{ task, smoke, runs }] : [];
     }),

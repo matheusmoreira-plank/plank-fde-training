@@ -494,7 +494,10 @@ async function gateAndRecord(results: TaskResult[]): Promise<void> {
         ? board
             .filter(
               (line) =>
-                line.task === task && line.smoke === smoke && line.scored > 0,
+                line.task === task &&
+                line.smoke === smoke &&
+                line.scored > 0 &&
+                line.failedRuns === 0,
             )
             .at(-1)
         : undefined,
@@ -510,13 +513,18 @@ async function gateAndRecord(results: TaskResult[]): Promise<void> {
   }
   if (flags.record) {
     const at = new Date().toISOString();
-    // A task whose every run failed measured nothing: its mean of 0 isn't a
-    // score, for the scoreboard's line or a later run's comparison.
-    const measured = results.filter((result) => result.scores.length > 0);
-    for (const { task } of results.filter(
+    // A task with failed runs measured only part of its set, whose mean
+    // isn't the set's, for the scoreboard's line or a later run's
+    // comparison: only complete runs are recorded.
+    const measured = results.filter(
+      (result) => result.scores.length > 0 && result.failedRuns === 0,
+    );
+    for (const { task, failedRuns } of results.filter(
       (result) => !measured.includes(result),
     )) {
-      console.log(`Not recorded: ${task}, which measured nothing.`);
+      console.log(
+        `Not recorded: ${task}, as ${failedRuns} of its runs failed, so it measured only part of its set.`,
+      );
     }
     await appendFile(
       SCOREBOARD,
