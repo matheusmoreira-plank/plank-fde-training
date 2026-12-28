@@ -31,6 +31,13 @@ describe("parseScoreboard", () => {
     const text = `${JSON.stringify(line)}\n${JSON.stringify({ ...line, task: "judge" })}`;
     expect(() => parseScoreboard(text)).toThrow(/scoreboard\.jsonl line 2:/);
   });
+
+  test("names the line that isn't JSON, such as a merge's marker", () => {
+    const text = `${JSON.stringify(line)}\n<<<<<<< HEAD\n`;
+    expect(() => parseScoreboard(text)).toThrow(
+      /scoreboard\.jsonl line 2 isn't JSON/,
+    );
+  });
 });
 
 describe("marginOf", () => {

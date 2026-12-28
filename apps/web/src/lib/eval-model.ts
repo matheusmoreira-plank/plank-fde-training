@@ -38,7 +38,15 @@ export function parseScoreboard(text: string): ScoreLine[] {
     .map((line, index) => ({ line: line.trim(), number: index + 1 }))
     .filter(({ line }) => line !== "")
     .map(({ line, number }) => {
-      const parsed = scoreLine.safeParse(JSON.parse(line));
+      let json: unknown;
+      try {
+        json = JSON.parse(line);
+      } catch (error) {
+        throw new Error(
+          `content/eval/scoreboard.jsonl line ${number} isn't JSON: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+      const parsed = scoreLine.safeParse(json);
       if (!parsed.success) {
         throw new Error(
           `content/eval/scoreboard.jsonl line ${number}: ${z.prettifyError(parsed.error)}`,
