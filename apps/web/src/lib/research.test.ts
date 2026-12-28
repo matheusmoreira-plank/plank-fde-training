@@ -11,6 +11,9 @@ import { research, type ResearchEvents } from "@/lib/research";
 // for each step. A route can put a step on it while the session is on
 // Anthropic's.
 const openai = vi.hoisted(() => ({ asked: [] as string[], hasKey: true }));
+// Whether Anthropic's provider says it has its key: no, as the offline
+// tests run, unless a test says so.
+const keys = vi.hoisted(() => ({ anthropic: false }));
 vi.mock("@/lib/providers", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/providers")>();
   const scriptedOpenAI = (): Provider => ({
@@ -33,7 +36,13 @@ vi.mock("@/lib/providers", async (importOriginal) => {
   });
   return {
     ...actual,
-    providers: { ...actual.providers, openai: scriptedOpenAI },
+    providers: {
+      anthropic: (options?: Parameters<typeof actual.anthropic>[0]) => ({
+        ...actual.anthropic(options),
+        hasKey: keys.anthropic,
+      }),
+      openai: scriptedOpenAI,
+    },
   };
 });
 
@@ -163,6 +172,28 @@ describe("research", () => {
     expect(record.failed.map((entry) => entry.model)).toEqual([
       "claude-haiku-5-5",
     ]);
+  });
+
+  test("hands a step to the other size of its provider first, with its key", async () => {
+    // With Anthropic's key, Opus stands next behind Haiku in the plan's
+    // route, before OpenAI's model.
+    keys.anthropic = true;
+    const overloaded = Object.assign(new Error("Overloaded"), { status: 529 });
+    const { provider, calls } = scripted({
+      plan: [overloaded, refundPlan],
+      extract: ["- Up to $500: any support agent."],
+      write: ["A support agent can refund up to $500 [1]."],
+    });
+    openai.asked.length = 0;
+    await research("Refund limit?", provider, recorder().on);
+    expect(calls.map((call) => [call.step, call.model])).toEqual([
+      ["plan", "claude-haiku-5-5"],
+      ["plan", "claude-opus-5-5"],
+      ["extract", "claude-opus-5-5"],
+      ["write", "claude-opus-5-5"],
+    ]);
+    expect(openai.asked).toEqual([]);
+    keys.anthropic = false;
   });
 
   test("reports a rehearsed outage, and the next model answers", async () => {
