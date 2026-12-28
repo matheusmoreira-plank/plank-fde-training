@@ -380,6 +380,12 @@ export const labelEntry = z.object({
 export type LabelEntry = z.infer<typeof labelEntry>;
 export const labelSet = z.array(labelEntry);
 
+// Whether the judge's score came within the given distance of the person's.
+// A hair of float rounding mustn't turn 0.25 apart into disagreement.
+export function agrees(human: number, judge: number, within = 0.25): boolean {
+  return Math.abs(judge - human) <= within + 1e-9;
+}
+
 // How far the judge is to be trusted: on how many replies its score fell
 // within 0.25 of the person's, and how far above the person it scores on
 // average, below when negative.
@@ -389,10 +395,8 @@ export function agreement(
 ): { agree: number; of: number; offset: number } {
   if (pairs.length === 0) return { agree: 0, of: 0, offset: 0 };
   return {
-    // A hair of float rounding mustn't turn 0.25 apart into disagreement.
-    agree: pairs.filter(
-      ({ human, judge }) => Math.abs(judge - human) <= within + 1e-9,
-    ).length,
+    agree: pairs.filter(({ human, judge }) => agrees(human, judge, within))
+      .length,
     of: pairs.length,
     offset:
       pairs.reduce((sum, { human, judge }) => sum + (judge - human), 0) /

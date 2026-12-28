@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import { closeDatabase } from "../src/lib/db";
 import {
   agreement,
+  agrees,
   answer,
   askJudge,
   GOLDEN_KINDS,
@@ -198,7 +199,7 @@ async function calibrate(): Promise<void> {
   );
   console.log("| --- | --- | --- | --- | --- | --- |");
   for (const { entry, judge, reason } of judged) {
-    const apart = Math.abs(judge - (entry.human ?? 0)) > 0.25 ? " **" : "";
+    const apart = agrees(entry.human ?? 0, judge) ? "" : " **";
     console.log(
       `| ${entry.case} | ${entry.kind} | ${entry.human?.toFixed(2)} | ${judge.toFixed(2)}${apart} | ${oneLine(entry.note) || "—"} | ${oneLine(reason)} |`,
     );

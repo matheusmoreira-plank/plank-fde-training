@@ -5,6 +5,7 @@ import { describe, expect, test } from "vitest";
 import { chatTools } from "@/lib/chat";
 import {
   agreement,
+  agrees,
   answer,
   detectable,
   EVAL_STEPS,
@@ -555,5 +556,12 @@ describe("agreement", () => {
       offset: expect.closeTo((0 + 0.25 + 0.5 - 0.33) / 4, 10),
     });
     expect(agreement([])).toEqual({ agree: 0, of: 0, offset: 0 });
+  });
+
+  test("counts 0.25 apart as agreement, float rounding aside", () => {
+    // 0.55 - 0.30 is 0.25000000000000006 in floating point.
+    expect(agrees(0.3, 0.55)).toBe(true);
+    expect(agrees(0.3, 0.56)).toBe(false);
+    expect(agreement([{ human: 0.3, judge: 0.55 }]).agree).toBe(1);
   });
 });
