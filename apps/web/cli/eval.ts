@@ -635,16 +635,11 @@ async function gateAndRecord(
       );
     }
   }
-  // A file that couldn't be written is its own error, and never replaces
-  // the verdict: a FAIL stays 1, and a pass with a file missing is 2, as the
-  // run's output is incomplete.
+  // A file that couldn't be written is its own error, printed above, and
+  // never changes the verdict: the exit code is the verdict's, as the
+  // report says, and only an ungated run exits 1 for it.
   if (flags.gate && verdict !== undefined) {
-    process.exitCode =
-      verdict === "FAIL"
-        ? EXIT_CODES.FAIL
-        : written
-          ? EXIT_CODES[verdict]
-          : EXIT_CODES.INCONCLUSIVE;
+    process.exitCode = EXIT_CODES[verdict];
   } else if (!written) {
     process.exitCode = 1;
   }
