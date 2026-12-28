@@ -177,6 +177,11 @@ export function researchTools(
             "There are no findings yet. Save the facts with save_finding first.",
           );
         }
+        // The first report saved stands, so a second call in the same turn
+        // can't replace one a framework has already taken as the run's.
+        if (notebook.report !== undefined) {
+          throw new Error("The report is already written.");
+        }
         notebook.report = report.trim();
         return "Report saved.";
       },
