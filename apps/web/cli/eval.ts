@@ -124,6 +124,15 @@ async function promptUnderTest() {
   return { ...found, label: promptLabel(found.name, found.version) };
 }
 
+// The smallest change that isn't noise at this size, or why there is none:
+// fewer than 2 scored answers can't show how far a score moves.
+function noiseLine(spread: number, scored: number): string {
+  if (scored < 2) {
+    return `${scored} scored ${scored === 1 ? "answer" : "answers"} can't tell noise from a change`;
+  }
+  return `a change under ${detectable(spread, scored).toFixed(2)} is noise at this size`;
+}
+
 // A reason on one table row.
 function oneLine(text: string, max = 140): string {
   const line = text.replace(/\s+/g, " ").replace(/\|/g, "/").trim();
@@ -317,7 +326,7 @@ async function score(
   });
   const violations = scored.filter((verdict) => verdict.violation).length;
   console.log(
-    `\n${task}: mean ${overall.mean.toFixed(2)} (±${overall.spread.toFixed(2)}) over ${kept.length} ${task === "chat" ? "answers" : kept.length === 1 ? "run" : "runs"}; ${byKind.join(", ")}; a change under ${detectable(overall.spread, kept.length).toFixed(2)} is noise at this size.`,
+    `\n${task}: mean ${overall.mean.toFixed(2)} (±${overall.spread.toFixed(2)}) over ${kept.length} ${task === "chat" ? "answers" : kept.length === 1 ? "run" : "runs"}; ${byKind.join(", ")}; ${noiseLine(overall.spread, kept.length)}.`,
   );
   console.log(`Hard failures: ${violations}. Failed runs: ${failed.length}.\n`);
   return { chosen: cases.length, scored: kept.length };
