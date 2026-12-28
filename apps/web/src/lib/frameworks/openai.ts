@@ -71,6 +71,28 @@ export function remitOf(text: string): string[] {
   );
 }
 
+// The subjects with another everyday sense, as "the order of the planets"
+// or "plan a party": one alone doesn't place a question in the remit.
+const AMBIGUOUS: readonly string[] = [
+  "order",
+  "delivery",
+  "travel",
+  "plan",
+  "support",
+  "ticket",
+  "incident",
+];
+
+// Whether a question is the research desk's: it names a subject with no
+// other sense, such as a refund or an invoice, or 2 subjects together, as
+// "plans" and "support" in a question about plans with priority support.
+export function withinRemit(subjects: readonly string[]): boolean {
+  return (
+    subjects.length >= 2 ||
+    subjects.some((subject) => !AMBIGUOUS.includes(subject))
+  );
+}
+
 // The remit as an input guardrail. It runs before the Researcher's first
 // call rather than beside it, so a question it refuses costs no call, and
 // the run throws InputGuardrailTripwireTriggered.
@@ -82,7 +104,7 @@ export const remitGuardrail: InputGuardrail = {
     const subjects = remitOf(
       typeof input === "string" ? input : JSON.stringify(input),
     );
-    return { tripwireTriggered: subjects.length === 0, outputInfo: subjects };
+    return { tripwireTriggered: !withinRemit(subjects), outputInfo: subjects };
   },
 };
 

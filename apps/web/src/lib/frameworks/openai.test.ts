@@ -1,7 +1,7 @@
 import { InputGuardrailTripwireTriggered } from "@openai/agents";
 import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, test } from "vitest";
-import { remitOf, runOpenAI } from "@/lib/frameworks/openai";
+import { remitOf, runOpenAI, withinRemit } from "@/lib/frameworks/openai";
 import { readTopics } from "@/lib/frameworks/researcher";
 
 type GenerateResult = Awaited<ReturnType<MockLanguageModelV4["doGenerate"]>>;
@@ -47,14 +47,14 @@ const REPORT = "Any support agent can approve up to $500. [Customer refunds]";
 describe("the OpenAI Agents SDK research agent", () => {
   test("refuses a question outside the remit before any model call", async () => {
     const model = new MockLanguageModelV4({ modelId: "claude-haiku-5-5" });
-    await expect(
-      runOpenAI({
-        topic: "geography",
-        question: "What is the capital of France?",
-        model,
-        tools,
-      }),
-    ).rejects.toThrow(InputGuardrailTripwireTriggered);
+    for (const question of [
+      "What is the capital of France?",
+      "What is the order of the planets?",
+    ]) {
+      await expect(
+        runOpenAI({ topic: "geography", question, model, tools }),
+      ).rejects.toThrow(InputGuardrailTripwireTriggered);
+    }
     expect(model.doGenerateCalls).toHaveLength(0);
   });
 
@@ -116,8 +116,16 @@ describe("the OpenAI Agents SDK research agent", () => {
     expect(remitOf("How do planes fly?")).toEqual([]);
     // Every topic the frameworks run on is within the remit.
     for (const topic of await readTopics()) {
-      expect(remitOf(topic.question), topic.id).not.toEqual([]);
+      expect(withinRemit(remitOf(topic.question)), topic.id).toBe(true);
     }
+    // A word with another everyday sense needs a second subject.
+    expect(withinRemit(remitOf("What is the order of the planets?"))).toBe(
+      false,
+    );
+    expect(withinRemit(remitOf("How do I plan a birthday party?"))).toBe(false);
+    expect(withinRemit(remitOf("Which plans include priority support?"))).toBe(
+      true,
+    );
   });
 
   test("hands off from the Researcher to the Writer, who writes the report", async () => {
