@@ -14,7 +14,13 @@ import { generateText, Output } from "ai";
 import { z } from "zod";
 import { closeDatabase, query } from "../src/lib/db";
 import { DOCUMENT_KINDS, schemas } from "../src/lib/document-model";
-import { type Golden, inPool, type IntakeCase } from "../src/lib/eval";
+import {
+  type Golden,
+  goldenCase,
+  inPool,
+  type IntakeCase,
+  intakeCase,
+} from "../src/lib/eval";
 import { labeledDocuments } from "../src/lib/eval-documents";
 import { freeId, nextNumber, pairOf } from "../src/lib/eval-names";
 import { triageSchema } from "../src/lib/intake";
@@ -89,6 +95,24 @@ const generating = {
 
 async function existing<T>(file: string): Promise<T> {
   return JSON.parse(await readFile(join(EVAL, file), "utf8")) as T;
+}
+
+// The candidates that fit the set's own schema, so a reviewed one always
+// loads; the rest are named on the terminal and left out, as the set would
+// refuse them.
+function fitting<Case extends { id: string }>(
+  candidates: Case[],
+  schema: z.ZodType,
+): Case[] {
+  return candidates.filter((candidate) => {
+    const fits = schema.safeParse(candidate);
+    if (!fits.success) {
+      console.error(
+        `Left out ${candidate.id}, which doesn't fit the set: ${z.prettifyError(fits.error)}`,
+      );
+    }
+    return fits.success;
+  });
 }
 
 // The candidates an earlier run wrote that no review has taken yet: a run
@@ -169,7 +193,7 @@ async function chat(): Promise<string> {
     .sort((a, b) => a.made - b.made)
     .slice(0, count)
     .map(({ document }) => document);
-  const cases = await inPool(
+  const written = await inPool(
     documents.map((document) => async () => {
       const { output } = await withTrace(generating, () =>
         generateText({
@@ -197,6 +221,7 @@ async function chat(): Promise<string> {
     }),
     CONCURRENCY,
   );
+  const cases = fitting(written, goldenCase);
   await writeWhole(
     join(CANDIDATES, "chat.json"),
     `${JSON.stringify([...earlier, ...cases], null, 2)}\n`,
@@ -288,11 +313,12 @@ async function triage(): Promise<string> {
     }),
     CONCURRENCY,
   );
+  const kept = fitting([...sampled, ...written], intakeCase);
   await writeWhole(
     join(CANDIDATES, "intake.json"),
-    `${JSON.stringify([...earlier, ...sampled, ...written], null, 2)}\n`,
+    `${JSON.stringify([...earlier, ...kept], null, 2)}\n`,
   );
-  return `${sampled.length} sampled requests and ${written.length} written messages in content/eval/candidates/intake.json`;
+  return `${kept.length} triage candidates, sampled and written, in content/eval/candidates/intake.json`;
 }
 
 // How each kind is written down: invoices and letters as pages Chrome
