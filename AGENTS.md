@@ -110,8 +110,7 @@ Run from the repo root (pnpm workspace, pnpm only):
   a branch of this repository that touches a prompt, the evaluated tasks'
   code, a tool, a model, a knowledge document or an eval, and posts the
   report as one comment, which each run updates; its check is red on FAIL
-  and INCONCLUSIVE. Every night at 03:00 UTC, and by hand, it runs the full
-  suite with `--record` and commits the line to main as the Actions bot. Its
+  and INCONCLUSIVE. Every night at 03:00 UTC, and by hand, it runs the full suite with `--record` and commits the lines to main as the Actions bot, appended to main's tip as it is then, so a commit or another run that lands meanwhile loses no line. Its
   one credential is the `ANTHROPIC_API_KEY` repository secret, which a pull
   request from a branch of this repository can read: accepted with one
   maintainer, and a GitHub environment with required reviewers fixes it

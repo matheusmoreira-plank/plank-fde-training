@@ -1,4 +1,12 @@
-import { existsSync, readFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
@@ -126,8 +134,6 @@ describe("eval workflow", () => {
   });
 
   it("checks out main's tip when the nightly job starts", () => {
-    // A run queued behind another would otherwise check out the event's
-    // commit, and its line would conflict with the first run's.
     const checkout = nightly?.steps.find((s) =>
       s.uses?.startsWith("actions/checkout"),
     );
@@ -142,16 +148,91 @@ describe("eval workflow", () => {
     expect(commit?.run).toContain("github-actions[bot]");
     expect(commit?.run).toContain("Record the nightly evals at");
     expect(commit?.run).toContain("git push origin HEAD:main");
-    // main can move during the suite: the line is rebased onto it and
-    // pushed again, a bounded number of times, never forced.
+    // A bounded number of attempts, never forced.
     expect(commit?.run).toContain("for attempt in 1 2 3; do");
-    expect(commit?.run).toContain("git rebase origin/main");
     expect(commit?.run).not.toMatch(/push[^\n]*(--force|-f\b)/);
     // The eval step comes first and is the last to fail the job.
     const names = nightly?.steps.map((s) => s.run ?? "") ?? [];
     expect(names.findIndex((r) => r.includes("pnpm eval"))).toBeLessThan(
       names.findIndex((r) => r.includes("scoreboard.jsonl")),
     );
+  });
+
+  describe("the nightly commit step, run against a local remote", () => {
+    const BOARD = "apps/web/content/eval/scoreboard.jsonl";
+    const step = nightly?.steps.find((s) => s.run?.includes(BOARD))?.run ?? "";
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync(
+        "git",
+        ["-c", "user.name=t", "-c", "user.email=t@t", ...args],
+        { cwd, encoding: "utf8" },
+      );
+
+    // A remote whose main holds the board, a shallow clone of it as
+    // actions/checkout makes, and a commit that lands on main while the
+    // suite runs. The clone's board then gets this run's line, and the step
+    // runs as Actions runs it, under bash -e.
+    function rehearse(board: string, meanwhile: (seed: string) => void) {
+      const dir = mkdtempSync(path.join(tmpdir(), "eval-nightly-"));
+      const remote = path.join(dir, "remote.git");
+      git(dir, "init", "-q", "--bare", "-b", "main", remote);
+      const seed = path.join(dir, "seed");
+      git(dir, "clone", "-q", remote, seed);
+      mkdirSync(path.dirname(path.join(seed, BOARD)), { recursive: true });
+      writeFileSync(path.join(seed, BOARD), board);
+      git(seed, "add", "-A");
+      git(seed, "commit", "-qm", "base");
+      git(seed, "push", "-q", "origin", "main");
+      const ci = path.join(dir, "ci");
+      git(dir, "clone", "-q", "--depth", "1", `file://${remote}`, ci);
+      meanwhile(seed);
+      git(seed, "push", "-q", "origin", "main");
+      const file = path.join(ci, BOARD);
+      const text = readFileSync(file, "utf8");
+      writeFileSync(
+        file,
+        `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}{"run":"mine"}\n`,
+      );
+      const result = spawnSync("bash", ["-e", "-c", step], {
+        cwd: ci,
+        encoding: "utf8",
+      });
+      return {
+        status: result.status,
+        board: git(dir, "--git-dir", remote, "show", `main:${BOARD}`),
+        subject: git(
+          dir,
+          "--git-dir",
+          remote,
+          "log",
+          "-1",
+          "--format=%s",
+          "main",
+        ),
+      };
+    }
+
+    it("appends after a line another run pushed meanwhile", () => {
+      const result = rehearse('{"a":1}\n', (seed) => {
+        writeFileSync(path.join(seed, BOARD), '{"a":1}\n{"run":"other"}\n');
+        git(seed, "commit", "-qam", "another run");
+      });
+      expect(result.status).toBe(0);
+      expect(result.board).toBe('{"a":1}\n{"run":"other"}\n{"run":"mine"}\n');
+      expect(result.subject).toMatch(
+        /^Record the nightly evals at [0-9a-f]{7}/,
+      );
+    });
+
+    it("adds no line twice when the board had no final newline", () => {
+      const result = rehearse('{"a":1}', (seed) => {
+        writeFileSync(path.join(seed, "other.txt"), "x\n");
+        git(seed, "add", "other.txt");
+        git(seed, "commit", "-qm", "main moved");
+      });
+      expect(result.status).toBe(0);
+      expect(result.board).toBe('{"a":1}\n{"run":"mine"}\n');
+    });
   });
 
   it("gives each job the least permissions and its concurrency group", () => {
@@ -164,7 +245,8 @@ describe("eval workflow", () => {
       "github.event.pull_request.number",
     );
     expect(prJob?.concurrency?.["cancel-in-progress"]).toBe(true);
-    expect(nightly?.concurrency?.["cancel-in-progress"]).toBe(false);
-    expect(nightly?.concurrency?.group).not.toBe(prJob?.concurrency?.group);
+    // A concurrency group keeps one pending run and replaces it with the
+    // next, so the nightly job has none: its runs each replay their lines.
+    expect(nightly?.concurrency).toBeUndefined();
   });
 });

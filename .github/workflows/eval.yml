@@ -90,13 +90,11 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    # One at a time, none cancelled: a cancelled run would lose its record.
-    concurrency:
-      group: eval-nightly
-      cancel-in-progress: false
+    # No concurrency group: one keeps a single pending run and replaces it
+    # with the next, which would lose a requested run's record. Runs that
+    # overlap each append their own lines, as the commit step replays them.
     steps:
-      # main's tip when the job starts, not the event's commit: a run queued
-      # behind another then scores and appends after that run's line.
+      # main's tip when the job starts, not the event's commit.
       - uses: actions/checkout@v7
         with:
           ref: main
@@ -115,26 +113,34 @@ jobs:
       - name: Commit the scoreboard to main
         if: always()
         run: |
-          if git diff --quiet -- apps/web/content/eval/scoreboard.jsonl; then
+          board=apps/web/content/eval/scoreboard.jsonl
+          if git diff --quiet -- "$board"; then
             echo "The scoreboard didn't change."
             exit 0
           fi
+          # This run's lines, and the commit they scored, before main is
+          # fetched: main can move while the suite runs, another run's line
+          # among its commits, so each attempt starts from main's tip and
+          # appends only these lines, 3 times at most, never forced.
+          # The lines in the file that the commit doesn't hold: a diff would
+          # also show the last line again when the run re-terminated it.
+          lines=$(grep -vxFf <(git show HEAD:"$board") "$board" || true)
+          scored=$(git rev-parse --short HEAD)
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add apps/web/content/eval/scoreboard.jsonl
-          git commit -m "Record the nightly evals at $(git rev-parse --short HEAD)"
-          # main can move while the suite runs: rebase the line onto it and
-          # push again, 3 times at most. The line keeps the commit it scored.
           for attempt in 1 2 3; do
+            git fetch -q origin main
+            git reset -q --hard origin/main
+            # A last line with no newline gets one, so the next starts apart.
+            if [ -s "$board" ] && [ -n "$(tail -c 1 "$board")" ]; then
+              echo >> "$board"
+            fi
+            printf '%s\n' "$lines" >> "$board"
+            git add "$board"
+            git commit -q -m "Record the nightly evals at $scored"
             if git push origin HEAD:main; then
               exit 0
             fi
-            git fetch origin main
-            if ! git rebase origin/main; then
-              git rebase --abort
-              echo "The scoreboard line didn't rebase onto main."
-              exit 1
-            fi
           done
-          echo "main kept moving, so the scoreboard line wasn't pushed."
+          echo "main kept moving, so the scoreboard lines weren't pushed."
           exit 1
