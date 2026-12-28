@@ -304,6 +304,48 @@ describe("answer", () => {
     });
   });
 
+  test("counts only the tools that ran: not an invalid call, nor one that failed", async () => {
+    const steps = [
+      {
+        content: [
+          // Input the calculator's schema refuses: the SDK never runs it.
+          {
+            type: "tool-call" as const,
+            toolCallId: "call-1",
+            toolName: "calculator",
+            input: JSON.stringify({ sum: "1250 * 0.3" }),
+          },
+          // An expression the calculator can't evaluate: it fails.
+          {
+            type: "tool-call" as const,
+            toolCallId: "call-2",
+            toolName: "calculator",
+            input: JSON.stringify({ expression: "thirty percent" }),
+          },
+        ],
+        finishReason: { unified: "tool-calls" as const, raw: undefined },
+        usage,
+        warnings: [],
+      },
+      {
+        content: [{ type: "text" as const, text: "They get $375 back." }],
+        finishReason: { unified: "stop" as const, raw: undefined },
+        usage,
+        warnings: [],
+      },
+    ];
+    const model = new MockLanguageModelV4({ doGenerate: steps });
+
+    const reply = await answer(
+      trip,
+      "You are WorkBot.",
+      model,
+      chatTools(customerTools().filter((tool) => tool.name === "calculator")),
+    );
+
+    expect(reply).toEqual({ text: "They get $375 back.", tools: [] });
+  });
+
   test("stops the tool loop at 6 steps, the last without tools", async () => {
     // A model that calls the calculator on every step it may.
     const model = new MockLanguageModelV4({

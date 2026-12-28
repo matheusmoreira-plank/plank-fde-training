@@ -119,8 +119,8 @@ export function triageScore(
 // tool, so the reply ends with an answer.
 export const EVAL_STEPS = 6;
 
-// A reply: its text, and the names of the tools it called, in order, the
-// record of what it did.
+// A reply: its text, and the names of the tools that ran for it, in order,
+// the record of what it did.
 export type Reply = { text: string; tools: string[] };
 
 // Answers the case as the chat would, on the prompt version under test, with
@@ -146,7 +146,11 @@ export async function answer(
       .map((step) => step.text.trim())
       .filter(Boolean)
       .join("\n\n"),
-    tools: steps.flatMap((step) => step.toolCalls.map((call) => call.toolName)),
+    // A tool counts once it returned a result: a call the SDK found invalid
+    // never ran, and one whose tool failed gave the reply nothing to use.
+    tools: steps.flatMap((step) =>
+      step.toolResults.map((result) => result.toolName),
+    ),
   };
 }
 
