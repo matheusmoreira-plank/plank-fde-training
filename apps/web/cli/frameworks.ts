@@ -101,7 +101,11 @@ async function main() {
     );
   }
 
-  const model = chatModel({ provider: "anthropic", model: RESEARCH_MODEL });
+  // Made at a run's first model call, so a finished thread's report is kept
+  // again without a model key.
+  let made: ReturnType<typeof chatModel> | undefined;
+  const model = () =>
+    (made ??= chatModel({ provider: "anthropic", model: RESEARCH_MODEL }));
   const { checkpointer, durable, hold, close } = await openCheckpointer();
   // A thread outlives its run only in Postgres: in memory, a --thread
   // continues nothing, and its report would replace another run's.

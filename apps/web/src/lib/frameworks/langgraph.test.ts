@@ -148,7 +148,13 @@ describe("the LangGraph research agent", () => {
 
     // Finished, the thread isn't run again on top of its state: it returns
     // what it saved, so a report lost after the run can be kept again.
-    const again = await runLangGraph(options);
+    // It needs no model for that, as it calls none.
+    const again = await runLangGraph({
+      ...options,
+      model: () => {
+        throw new Error("There is no model key.");
+      },
+    });
     expect(again.thread).toBe("finished");
     expect(calls()).toBe(5);
     expect(again.report).toBe(REPORT);
@@ -296,7 +302,13 @@ describe("the LangGraph research agent", () => {
     expect(result.report).toBeUndefined();
     expect(result.findings).toEqual([FINDING]);
     // Finished: the thread gives back its state without another call.
-    const again = await runLangGraph(options);
+    // It needs no model for that, as it calls none.
+    const again = await runLangGraph({
+      ...options,
+      model: () => {
+        throw new Error("There is no model key.");
+      },
+    });
     expect(again.thread).toBe("finished");
     expect(model.doGenerateCalls).toHaveLength(20);
   });

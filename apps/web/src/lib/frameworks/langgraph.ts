@@ -159,7 +159,9 @@ function toolCallsOf(message: ModelMessage | undefined) {
 }
 
 export type ResearchGraphOptions = {
-  model: LanguageModel;
+  // The model, or a function that makes it at the first call, so a run
+  // that calls none, such as a finished thread's, needs no model key.
+  model: LanguageModel | (() => LanguageModel);
   checkpointer: BaseCheckpointSaver;
   tools?: ResearchToolsOptions;
 };
@@ -169,7 +171,13 @@ export function researchGraph({
   checkpointer,
   tools: toolOptions,
 }: ResearchGraphOptions) {
-  const modelId = typeof model === "string" ? model : model.modelId;
+  let made: LanguageModel | undefined;
+  const modelNow = (): LanguageModel =>
+    (made ??= typeof model === "function" ? model() : model);
+  const modelId = () => {
+    const current = modelNow();
+    return typeof current === "string" ? current : current.modelId;
+  };
   const toolsFor = (notebook: Notebook) => researchTools(notebook, toolOptions);
 
   // Once: a short plan, folded into the question. It ends with a user
@@ -183,7 +191,7 @@ export function researchGraph({
     // here: the run goes on to the report without a plan.
     if (state.steps >= MAX_STEPS - 1) return {};
     const result = await generateText({
-      model,
+      model: modelNow(),
       instructions: RESEARCH_INSTRUCTIONS,
       messages: [
         {
@@ -203,7 +211,7 @@ export function researchGraph({
         },
       ],
       steps: 1,
-      ...spend(result, modelId),
+      ...spend(result, modelId()),
     };
   }
 
@@ -220,7 +228,7 @@ export function researchGraph({
       RESEARCH_TOOLS.includes(entry.name),
     );
     const result = await generateText({
-      model,
+      model: modelNow(),
       instructions: RESEARCH_INSTRUCTIONS,
       messages: state.messages,
       tools: sdkTools(tools),
@@ -235,7 +243,7 @@ export function researchGraph({
         (message) => message.role !== "tool",
       ),
       steps: 1,
-      ...spend(result, modelId),
+      ...spend(result, modelId()),
     };
   }
 
@@ -282,7 +290,7 @@ export function researchGraph({
       content: `Write the report now with write_report, from these findings only:\n${state.findings.map((finding, index) => `${index + 1}. ${finding.text} [${finding.source}]`).join("\n")}`,
     };
     const result = await generateText({
-      model,
+      model: modelNow(),
       instructions: RESEARCH_INSTRUCTIONS,
       messages: [...withoutReasoning(state.messages), ask],
       tools: sdkTools(writeReport),
@@ -306,7 +314,7 @@ export function researchGraph({
     const tried = {
       steps: 1,
       toolCalls: result.toolCalls.length,
-      ...spend(result, modelId),
+      ...spend(result, modelId()),
     };
     if (written) {
       return {
