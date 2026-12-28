@@ -13,6 +13,7 @@ export const TENANTS = {
   workflow: "workflow",
   terminal: "terminal",
   eval: "eval",
+  routes: "routes",
 } as const;
 
 // One model call. dollars come from the model's price when it ran; ms is null
@@ -61,6 +62,15 @@ export const promptSpend = z.object({
   dollars: z.number(),
   ...latency,
 });
+
+// What a trace context's calls cost since a moment, for a run that reads back
+// its own bill.
+export const traceSpend = z.object({
+  calls: z.number().int(),
+  dollars: z.number(),
+  p95: latency.p95,
+});
+export type TraceSpend = z.infer<typeof traceSpend>;
 
 export type TraceSummary = {
   hours: number;

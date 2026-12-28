@@ -13,6 +13,8 @@ import { query } from "@/lib/db";
 import { UnansweredError } from "@/lib/providers";
 import {
   recordTrace,
+  spend,
+  traceClock,
   traced,
   traceError,
   traceSummary,
@@ -498,6 +500,75 @@ describe("traceSummary", () => {
       p50: null,
       p95: null,
     });
+  });
+});
+
+describe("spend", () => {
+  async function call(
+    name: string,
+    ms: number,
+    options: { tenant?: string; prompt?: string } = {},
+  ) {
+    await recordTrace({
+      tenant: options.tenant ?? "routes",
+      name,
+      prompt: options.prompt,
+      model: "claude-haiku-5-5",
+      // 0.0006 dollars each.
+      usage: { inputTokens: 1_000, outputTokens: 1_000, cacheReadTokens: 0 },
+      ms,
+    });
+  }
+
+  test("adds up one context's calls since a moment, with their p95", async () => {
+    // A minute before the window.
+    await call("routes/triage/anthropic/small", 50);
+    await query(
+      `update traces set time = now() - interval '1 minute'
+       where seq = (select max(seq) from traces)`,
+    );
+    const since = await traceClock();
+    for (const ms of [100, 200, 300, 400]) {
+      await call("routes/triage/anthropic/small", ms);
+    }
+    // Another name, another tenant and a prompt: not this context's.
+    await call("routes/chat/judge", 900);
+    await call("routes/triage/anthropic/small", 900, { tenant: "eval" });
+    await call("routes/triage/anthropic/small", 900, {
+      prompt: "workbot/system@1",
+    });
+
+    const bill = await spend(
+      { tenant: "routes", name: "routes/triage/anthropic/small" },
+      since,
+    );
+
+    expect(bill.calls).toBe(4);
+    expect(bill.dollars).toBeCloseTo(0.0024, 6);
+    // percentile_cont between 300 and 400: 300 + 0.85 × 100.
+    expect(bill.p95).toBeCloseTo(385, 6);
+  });
+
+  test("matches a prompt by its label, and has no p95 without calls", async () => {
+    const since = await traceClock();
+    await call("routes/chat/anthropic/small", 100, {
+      prompt: "workbot/system@1",
+    });
+    await call("routes/chat/anthropic/small", 100);
+
+    expect(
+      await spend(
+        {
+          tenant: "routes",
+          name: "routes/chat/anthropic/small",
+          prompt: "workbot/system@1",
+        },
+        since,
+      ),
+    ).toEqual({ calls: 1, dollars: expect.closeTo(0.0006, 6), p95: 100 });
+    expect(
+      await spend({ tenant: "routes", name: "routes/extract" }, since),
+    ).toEqual({ calls: 0, dollars: 0, p95: null });
   });
 });
 
