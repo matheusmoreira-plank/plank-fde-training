@@ -233,8 +233,15 @@ type Streamed = Awaited<ReturnType<Model["doStream"]>>;
 type StreamPart =
   Streamed["stream"] extends ReadableStream<infer Part> ? Part : never;
 
-// The parts a stream sends before its output, which carry no reply yet.
-const PREAMBLE = new Set<string>(["stream-start", "response-metadata", "raw"]);
+// The parts a stream sends before its output, which carry no reply yet: a
+// provider's own custom parts among them, such as the Anthropic adapter's
+// anthropic.message_start, which the chat leaves off the page.
+const PREAMBLE = new Set<string>([
+  "stream-start",
+  "response-metadata",
+  "raw",
+  "custom",
+]);
 
 // The parts already read, then the rest of the stream as it comes.
 function replayed(

@@ -269,8 +269,20 @@ describe("chain", () => {
     const busy = new MockLanguageModelV4({
       doStream: async () => ({
         stream: new ReadableStream({
+          // The Anthropic adapter's own order: the start, the metadata, its
+          // message_start, then the provider's error, before any text.
           start(controller) {
             controller.enqueue({ type: "stream-start", warnings: [] });
+            controller.enqueue({
+              type: "response-metadata",
+              id: "msg-1",
+              modelId: "claude-haiku-5-5",
+            });
+            controller.enqueue({
+              type: "custom",
+              kind: "anthropic.message_start",
+              providerMetadata: { anthropic: { id: "msg-1" } },
+            });
             controller.enqueue({ type: "error", error: overloadedPart });
           },
           cancel(reason) {
