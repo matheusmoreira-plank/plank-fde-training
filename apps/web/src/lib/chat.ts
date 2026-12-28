@@ -162,6 +162,11 @@ function sideModel(
   }
 }
 
+// What the person sees when a turn fails, such as when every model of the
+// chat's route is down.
+export const CHAT_FAILURE =
+  "WorkBot cannot reach its model right now. Try again in a minute.";
+
 // The longest reply a step may write, as in the terminal.
 const MAX_OUTPUT_TOKENS = 16_000;
 
@@ -358,9 +363,12 @@ export async function streamChat(
         // A provider error stays in the server log; the page gets a short
         // message. Tool errors are WorkBot's own, written for the model, so
         // they reach the page as they are.
+        // One sentence for the person, whatever failed: by default the
+        // stream would say "An error occurred." The provider's own message
+        // goes to the log, and the failed call's kind to its trace.
         onError(error) {
           console.error("The chat stream failed:", error);
-          return "WorkBot couldn't finish this reply. Try again in a moment.";
+          return CHAT_FAILURE;
         },
         redactToolErrors: false,
         // Once the reply is out, the extract task reads the exchange for
