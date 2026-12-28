@@ -916,12 +916,14 @@ async function startFix(state, entry, feedback) {
 
 /**
  * The failing CI job's last lines, for a fix session, which may not run gh
- * run itself.
+ * run itself: from the CI workflow's run on the head that failed, as ciState
+ * reads CI's check, and the eval workflow runs on the same branch.
  *
  * @param {TaskState} entry
+ * @param {string} head the pull request's head commit
  * @returns {string}
  */
-function ciFeedback(entry) {
+function ciFeedback(entry, head) {
   let log;
   try {
     const runs = /** @type {Array<{ databaseId: number }>} */ (
@@ -930,6 +932,10 @@ function ciFeedback(entry) {
         "list",
         "--branch",
         branchOf(entry.issue),
+        "--workflow",
+        "ci.yml",
+        "--commit",
+        head,
         "--limit",
         "1",
         "--json",
@@ -1109,7 +1115,7 @@ async function merge(state, batch) {
         if ((entry.fixes ?? 0) >= 1) {
           entry.reviewedHead = pr.headRefOid;
           entry.needsPerson = `CI failed again on #${entry.pr}`;
-        } else ciFixes.push([entry, ciFeedback(entry)]);
+        } else ciFixes.push([entry, ciFeedback(entry, pr.headRefOid)]);
         return false;
       }
       return ci === "passed" && pr.headRefOid !== entry.reviewedHead;
