@@ -220,19 +220,24 @@ async function setUp(task: SuiteTask): Promise<{
   };
 }
 
-// Runs a task's chosen cases and prints its table and summary. It returns
-// how many cases it chose, so a filter that kept none can say so, and how
-// many runs it scored, so a task whose every run failed can.
-async function score(
-  task: SuiteTask,
-): Promise<{ chosen: number; scored: number }> {
-  const cases = (await casesOf(task)).filter(
+// The cases --smoke and --only keep.
+function chosen(cases: Case[]): Case[] {
+  return cases.filter(
     (entry) =>
       (!flags.smoke || entry.smoke) &&
       (flags.only === undefined ||
         entry.id === flags.only ||
         entry.kind === flags.only),
   );
+}
+
+// Runs a task's chosen cases and prints its table and summary. It returns
+// how many cases it chose, so a filter that kept none can say so, and how
+// many runs it scored, so a task whose every run failed can.
+async function score(
+  task: SuiteTask,
+): Promise<{ chosen: number; scored: number }> {
+  const cases = chosen(await casesOf(task));
   if (cases.length === 0) return { chosen: 0, scored: 0 };
   const { model, context, about } = await setUp(task);
   console.log(`${about}`);
@@ -313,6 +318,14 @@ async function score(
 
 async function main() {
   const started = new Date();
+  // A prompt version to score needs a chat case to score it on, and is
+  // looked up before any task runs, so a wrong version costs nothing.
+  if (promptFlag !== undefined) {
+    if (chosen(await casesOf("chat")).length === 0) {
+      fail("--prompt scores the chat, and the choice keeps no chat case.");
+    }
+    await chatPrompt();
+  }
   let ran = 0;
   // The tasks whose every run failed, which measured nothing.
   const unmeasured: SuiteTask[] = [];

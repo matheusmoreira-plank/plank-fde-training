@@ -50,6 +50,21 @@ describe("pnpm eval's arguments", () => {
     expect(result.stderr).toMatch(/^Error: --prompt scores the chat/);
   });
 
+  it("refuses --prompt when the choice keeps no chat case", () => {
+    const result = evalWith(
+      "--task",
+      "all",
+      "--only",
+      "invoice",
+      "--prompt",
+      "workbot/system@1",
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(
+      /^Error: --prompt scores the chat, and the choice keeps no chat case\./,
+    );
+  });
+
   it("chooses the cases before it makes a model, so an empty choice needs no key", () => {
     // The test's model keys are empty: making any model would fail first.
     const result = evalWith("--task", "all", "--only", "no-such-case");
