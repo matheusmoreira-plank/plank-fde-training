@@ -76,6 +76,23 @@ Run from the repo root (pnpm workspace, pnpm only):
   are traced under `eval`. Without `--prompt`, it scores the live version.
   Run it before giving a version traffic, and compare its mean with the live
   version's. On the chat model it costs about $0.45 for 2 runs
+- `pnpm frameworks [--only name] [--topic id] [--thread id]`: run the Day 11
+  research agent on an agent framework (`src/lib/frameworks/`) for each of the
+  5 topics in `apps/web/content/eval/topics.json` (`apps/web/cli/frameworks.ts`),
+  on Haiku 5.5, printing a row per run (seconds, tool calls, tokens, dollars,
+  findings) and keeping each run's report in `apps/web/.data/frameworks/`,
+  as `<framework>-<run>.md`. On LangGraph.js, a run killed midway continues
+  from its last checkpoint when started again with the same `--topic` and
+  `--thread`, if `DATABASE_URL` is a Postgres address; it prints each new
+  thread's name before its run. A finished thread isn't run again, but its
+  saved report is kept again. Without Postgres, the checkpoints live in
+  memory and end with the run: it warns so, and refuses `--thread`. A run
+  holds its thread with a Postgres advisory lock, in a transaction on a
+  connection of its own, and every checkpoint write checks the lock first.
+  The checkpointer writes on other connections, so a lock lost in the
+  instant between that check and a write still lets that one write land;
+  closing that gap would need a fencing token in the checkpointer's own
+  SQL. A run started again on such a thread may need a new `--thread`
 - `pnpm lint`: ESLint, zero warnings; also enforces the atomic layers and
   the config module, then lints `scripts/`
 - `pnpm format`: format everything with Prettier
@@ -183,7 +200,9 @@ assistant answers from.
   existing piece before writing a new one. Use `<Button asChild>` around
   `next/link`.
 - **One database module.** `src/lib/db.ts` is the only module that opens the
-  database. Call `query(text, params)` with `$1` to `$n`, never with values
+  database, but for LangGraph.js's checkpointer
+  (`src/lib/frameworks/langgraph.ts`), which opens its own `pg` pool and keeps
+  its tables in a `langgraph` schema. Call `query(text, params)` with `$1` to `$n`, never with values
   in the SQL, and parse every row through its Zod schema. Write a jsonb value
   as JSON text cast with `$n::text::jsonb`: postgres.js encodes a parameter
   it sees as jsonb itself, so `$n::jsonb` stores the text as one JSON string,
