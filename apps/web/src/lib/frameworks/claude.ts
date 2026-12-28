@@ -104,6 +104,9 @@ function usageOf(usage: RawUsage): Usage {
 // stopped and how long it took, and what went wrong with it, if the API
 // refused it or the model declined to answer.
 type Call = {
+  // The model the response names, which Claude Code can change mid-run,
+  // falling back to another after a refusal.
+  model: string;
   usage: RawUsage;
   started: number | null;
   stopped: boolean;
@@ -119,6 +122,12 @@ function since(call: Call): number | null {
 }
 
 const NO_TOKENS: RawUsage = { input_tokens: 0, output_tokens: 0 };
+
+// The model a response names, or the run's for one Claude Code made up
+// itself, such as an error, which names "<synthetic>".
+function modelOf(name: string | undefined): string {
+  return name && name !== "<synthetic>" ? name : RESEARCH_MODEL;
+}
 
 // A declined answer, as traced() records one from the AI SDK.
 function declined(): UnansweredError {
@@ -155,8 +164,11 @@ class Calls {
 
   constructor(private readonly context: TraceContext | undefined) {}
 
-  usages(): Usage[] {
-    return [...this.all.values()].map((call) => usageOf(call.usage));
+  usages(): { model: string; usage: Usage }[] {
+    return [...this.all.values()].map((call) => ({
+      model: call.model,
+      usage: usageOf(call.usage),
+    }));
   }
 
   async read(message: SDKMessage): Promise<void> {
@@ -168,6 +180,7 @@ class Calls {
         // streaming, which the SDK gives on this event; without it, the
         // call's time isn't known.
         this.current = {
+          model: modelOf(event.message.model),
           usage: event.message.usage,
           started:
             message.ttft_ms === undefined
@@ -201,6 +214,7 @@ class Calls {
         await this.settle(current);
       } else {
         const call: Call = {
+          model: this.current?.model ?? RESEARCH_MODEL,
           usage: NO_TOKENS,
           started: null,
           stopped: true,
@@ -244,6 +258,7 @@ class Calls {
     // falls back from a stream that failed, or the SDK's error: a call of
     // its own, with its final counts.
     const call: Call = {
+      model: modelOf(message.message.model),
       usage: message.message.usage,
       started: null,
       stopped: true,
@@ -277,7 +292,7 @@ class Calls {
     call.recorded = true;
     await recordTrace({
       ...this.context,
-      model: RESEARCH_MODEL,
+      model: call.model,
       usage: usageOf(call.usage),
       ms: call.ms,
       error: call.error,
@@ -384,7 +399,7 @@ export async function runClaude({
   }
 
   const meter = new Meter();
-  for (const usage of calls.usages()) meter.add(usage);
+  for (const { model, usage } of calls.usages()) meter.add(usage, model);
   return {
     framework: "claude",
     topic,

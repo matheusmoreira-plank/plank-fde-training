@@ -511,6 +511,53 @@ describe("the Claude Agent SDK research agent", () => {
       expect(await traces()).toEqual([]);
     });
 
+    test("prices and traces a call on the model its response names", async () => {
+      // Claude Code fell back to Sonnet for a whole response, and the SDK's
+      // own error message names no model.
+      const fallback = {
+        type: "assistant",
+        parent_tool_use_id: null,
+        message: {
+          id: "msg-0",
+          model: "claude-sonnet-5-5",
+          content: [],
+          stop_reason: "end_turn",
+          usage: { input_tokens: 1_000, output_tokens: 100 },
+        },
+      };
+      const synthetic = {
+        type: "assistant",
+        parent_tool_use_id: null,
+        error: "server_error",
+        message: {
+          id: "error-1",
+          model: "<synthetic>",
+          content: [],
+          stop_reason: "stop_sequence",
+          usage: { input_tokens: 0, output_tokens: 0 },
+        },
+      };
+      const { run } = scripted(success, [], [fallback, synthetic]);
+      const result = await withTrace(traced, () =>
+        runClaude({
+          topic: "refunds",
+          question: "Who can approve a customer refund?",
+          tools,
+          run,
+        }),
+      );
+      // Sonnet's $2 in and $10 out a million.
+      expect(result.dollars).toBeCloseTo((1_000 * 2 + 100 * 10) / 1_000_000, 8);
+      const rows = await query(
+        "select model, dollars from traces order by seq",
+      );
+      expect(rows.map((row) => row.model)).toEqual([
+        "claude-sonnet-5-5",
+        "claude-haiku-5-5",
+      ]);
+      expect(Number(rows[0].dollars)).toBeCloseTo(0.003, 8);
+    });
+
     test("records an attempt the SDK tried again as a failed call", async () => {
       const retry = {
         type: "system",
