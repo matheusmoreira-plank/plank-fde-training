@@ -25,7 +25,7 @@ import {
   setupReportOf,
   type TaskResult,
 } from "../src/lib/eval-gate";
-import { parseScoreboard } from "../src/lib/eval-model";
+import { parseScoreboard, type ScoreLine } from "../src/lib/eval-model";
 import { promptLabel, SYSTEM_PROMPT_NAME } from "../src/lib/prompt-model";
 import { liveVersion, seedPrompt, versions } from "../src/lib/prompts";
 import {
@@ -519,13 +519,26 @@ async function gateAndRecord(
 ): Promise<void> {
   if (!flags.gate && flags.report === undefined && !flags.record) return;
   const commit = commitOf();
+  // The scoreboard serves only the drift warning and the record: one that
+  // can't be read is an error of its own, and the gate still judges what
+  // this run saw.
   const boardText = await readFile(SCOREBOARD, "utf8").catch(
     (error: unknown) => {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return "";
-      throw error;
+      console.error(
+        `Error: content/eval/scoreboard.jsonl couldn't be read, so there is no drift comparison: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return undefined;
     },
   );
-  const board = parseScoreboard(boardText);
+  let board: ScoreLine[] = [];
+  try {
+    board = parseScoreboard(boardText ?? "");
+  } catch (error) {
+    console.error(
+      `Error: ${error instanceof Error ? error.message : String(error)}, so there is no drift comparison.`,
+    );
+  }
   if (flags.gate || flags.report !== undefined) {
     // A run of a part of a set, under --only, has no recorded run to
     // compare with.
@@ -571,7 +584,10 @@ async function gateAndRecord(
     }
     // A last line with no newline, which the file parses with, gets one
     // first, so the new lines don't join it.
-    const separator = boardText !== "" && !boardText.endsWith("\n") ? "\n" : "";
+    const separator =
+      boardText !== undefined && boardText !== "" && !boardText.endsWith("\n")
+        ? "\n"
+        : "";
     await appendFile(
       SCOREBOARD,
       separator +
