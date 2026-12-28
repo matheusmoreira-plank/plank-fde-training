@@ -236,6 +236,40 @@ describe("chain", () => {
     ).toBe("Streamed by the next.");
   });
 
+  test("hands on a 200 whose body was cut off, as the SDK marks it", async () => {
+    const cutOff = (isRetryable: boolean) =>
+      new MockLanguageModelV4({
+        doGenerate: async () => {
+          throw new APICallError({
+            message: "The body was cut off.",
+            url: "https://api.example.com",
+            requestBodyValues: {},
+            statusCode: 200,
+            isRetryable,
+          });
+        },
+      });
+    const next = new MockLanguageModelV4({
+      doGenerate: async () => answered("From the next model."),
+    });
+    expect(
+      (
+        await generateText({
+          model: chain([cutOff(true), next]),
+          prompt: "Hello",
+          maxRetries: 0,
+        })
+      ).text,
+    ).toBe("From the next model.");
+    await expect(
+      generateText({
+        model: chain([cutOff(false), next]),
+        prompt: "Hello",
+        maxRetries: 0,
+      }),
+    ).rejects.toThrow("The body was cut off.");
+  });
+
   test("keeps a 400, a 401 or a 409, which would fail on any model", async () => {
     // The AI SDK marks a 409 retryable; no other model would answer it.
     for (const status of [400, 401, 409]) {

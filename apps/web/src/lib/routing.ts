@@ -228,9 +228,11 @@ function passing(error: unknown): boolean {
     // By its status when it has one: the AI SDK's own retry policy marks a
     // 409 retryable too, which no other model would answer differently.
     const status = error.statusCode;
-    if (typeof status === "number") {
+    if (typeof status === "number" && status >= 400) {
       return status === 408 || status === 429 || status >= 500;
     }
+    // Under 400, the request succeeded and the transport failed after it,
+    // such as a body cut off after a 200: retryable as the SDK marks it.
     // None means the request never got an answer, such as no connection.
     return error.isRetryable;
   }
