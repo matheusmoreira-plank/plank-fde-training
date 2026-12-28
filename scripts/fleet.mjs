@@ -719,7 +719,13 @@ function refresh(state) {
         ? entry.pid !== undefined && alive(entry.pid)
         : minutesSince(entry.startedAt) < CLOUD_TIMEOUT_MINUTES;
     if (remoteHasBranch(branch) && (!running || entry.lane === "cloud")) {
-      openPullRequest(state, entry);
+      // Asked again now: the open issues are a snapshot from the start of
+      // refresh(), and an issue can close while the tasks before it run.
+      if (isClosed(entry.issue)) {
+        const reason = `#${entry.issue} was closed before its pull request`;
+        entry.failed ??= reason;
+        entry.needsPerson ??= reason;
+      } else openPullRequest(state, entry);
     } else if (!running) {
       entry.failed =
         entry.lane === "local"
