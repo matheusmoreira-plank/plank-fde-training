@@ -327,6 +327,21 @@ describe("modelFor", () => {
     expect(fresh.modelFor("chat").modelId).toBe("claude-opus-5-5");
   });
 
+  test("gives the first route's model alone without fallback", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "key");
+    vi.stubEnv("OUTAGE", "claude-opus-5-5");
+    vi.resetModules();
+    const fresh = await import("@/lib/routing");
+    // The chat's first model is down: alone, nothing stands behind it.
+    await expect(
+      generateText({
+        model: fresh.modelFor("chat", { fallback: false }),
+        prompt: "Hello",
+        maxRetries: 0,
+      }),
+    ).rejects.toThrow("Simulated outage of claude-opus-5-5");
+  });
+
   test("fails when the first route can't be made", async () => {
     vi.stubEnv("ANTHROPIC_API_KEY", "");
     vi.resetModules();

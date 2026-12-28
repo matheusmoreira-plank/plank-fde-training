@@ -270,12 +270,17 @@ export function chain(models: readonly [Model, ...Model[]]): Model {
 }
 
 // The model for a task: its routes' models, chained. The first must be
-// made; a route behind it on a provider with no key is left out.
-export function modelFor(task: Task): Model {
+// made; a route behind it on a provider with no key is left out. Without
+// fallback, the first alone, as an eval wants: a fallback would score
+// another model under the first's name.
+export function modelFor(
+  task: Task,
+  { fallback = true }: { fallback?: boolean } = {},
+): Model {
   const [first, ...rest] = routesFor(task).map(modelOf);
-  const behind = rest.filter(
-    ({ provider }) => providers[provider]().hasKey !== false,
-  );
+  const behind = fallback
+    ? rest.filter(({ provider }) => providers[provider]().hasKey !== false)
+    : [];
   return chain([
     aiModel(first.provider, first.id),
     ...behind.map(({ provider, id }) => aiModel(provider, id)),

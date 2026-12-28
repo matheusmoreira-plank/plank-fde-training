@@ -155,8 +155,12 @@ async function main() {
     .filter((golden) => only === undefined || golden.kind === only);
   const prompt = await promptUnderTest();
   const label = promptLabel(prompt.name, prompt.version);
-  const answerer = modelFor("chat");
-  const judgeModel = flags.judge ? judgeOf(flags.judge) : modelFor("judge");
+  // Each task's first model alone, with no fallback: an eval scores the
+  // models it names, and a fallback could have the judge grade itself.
+  const answerer = modelFor("chat", { fallback: false });
+  const judgeModel = flags.judge
+    ? judgeOf(flags.judge)
+    : modelFor("judge", { fallback: false });
   const idOf = (model: typeof answerer) =>
     typeof model === "string" ? model : model.modelId;
   console.log(`Answers on ${idOf(answerer)}, judged by ${idOf(judgeModel)}.`);

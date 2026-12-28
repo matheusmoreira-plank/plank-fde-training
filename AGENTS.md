@@ -72,7 +72,8 @@ Run from the repo root (pnpm workspace, pnpm only):
   phrase scores 0, and the judge task's model judges the rest against the
   case's criteria, so the model under test doesn't grade itself; when both
   tasks route to one model, it says so, and `--judge` picks another route,
-  such as `anthropic/large`. It prints a row per
+  such as `anthropic/large`. Each runs alone, with no fallback, so a score is
+  always the named model's. It prints a row per
   case with the mean, the spread over the runs (2 by default) and the judge's
   last reason, then the overall mean, the violations and the cost; its calls
   are traced under `eval`. Without `--prompt`, it scores the live version.
