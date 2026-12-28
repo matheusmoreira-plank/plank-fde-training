@@ -228,6 +228,56 @@ describe("chain", () => {
     });
     expect(await result.text).toBe("From the next model.");
 
+    // A stream the provider opened, then answered busy before any output,
+    // as Anthropic's overloaded_error does: handed on too.
+    const busy = new MockLanguageModelV4({
+      doStream: async () => ({
+        stream: simulateReadableStream({
+          chunks: [
+            { type: "stream-start", warnings: [] },
+            {
+              type: "error",
+              error: { type: "overloaded_error", message: "Overloaded" },
+            },
+          ],
+        }),
+      }),
+    });
+    const behind = streaming("From behind a busy one.");
+    const recovered = streamText({
+      model: chain([busy, behind]),
+      prompt: "Hello",
+      maxRetries: 0,
+    });
+    expect(await recovered.text).toBe("From behind a busy one.");
+
+    // A bad request in the stream, before any output, stays its own.
+    const refused = new MockLanguageModelV4({
+      doStream: async () => ({
+        stream: simulateReadableStream({
+          chunks: [
+            { type: "stream-start", warnings: [] },
+            {
+              type: "error",
+              error: { type: "invalid_request_error", message: "Bad" },
+            },
+          ],
+        }),
+      }),
+    });
+    const unused = streaming("Never.");
+    const refusals: unknown[] = [];
+    await streamText({
+      model: chain([refused, unused]),
+      prompt: "Hello",
+      maxRetries: 0,
+      onError: ({ error }) => {
+        refusals.push(error);
+      },
+    }).consumeStream();
+    expect(refusals).toHaveLength(1);
+    expect(unused.doStreamCalls).toHaveLength(0);
+
     // A stream that started, then broke: its error stays its own.
     const broken = new MockLanguageModelV4({
       doStream: async () => ({

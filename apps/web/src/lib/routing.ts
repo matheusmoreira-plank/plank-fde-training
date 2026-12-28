@@ -225,9 +225,63 @@ function transient(error: unknown): boolean {
   return APICallError.isInstance(error) && error.isRetryable;
 }
 
+type Streamed = Awaited<ReturnType<Model["doStream"]>>;
+type StreamPart =
+  Streamed["stream"] extends ReadableStream<infer Part> ? Part : never;
+
+// The parts a stream sends before its output, which carry no reply yet.
+const PREAMBLE = new Set<string>(["stream-start", "response-metadata", "raw"]);
+
+// The kinds of a stream's error that are passing, as the providers name
+// them: Anthropic's overloaded and rate-limit errors, its 500, and
+// OpenAI's server and rate-limit codes.
+const PASSING = new Set([
+  "overloaded_error",
+  "rate_limit_error",
+  "api_error",
+  "server_error",
+  "rate_limit_exceeded",
+]);
+
+function transientPart(error: unknown): boolean {
+  if (transient(error)) return true;
+  const body = error as
+    | {
+        type?: unknown;
+        code?: unknown;
+        error?: { type?: unknown; code?: unknown };
+      }
+    | null
+    | undefined;
+  return [body?.type, body?.code, body?.error?.type, body?.error?.code].some(
+    (kind) => typeof kind === "string" && PASSING.has(kind),
+  );
+}
+
+// The parts already read, then the rest of the stream as it comes.
+function replayed(
+  held: readonly StreamPart[],
+  reader: ReadableStreamDefaultReader<StreamPart>,
+): ReadableStream<StreamPart> {
+  return new ReadableStream<StreamPart>({
+    start(controller) {
+      for (const part of held) controller.enqueue(part);
+    },
+    async pull(controller) {
+      const { done, value } = await reader.read();
+      if (done) controller.close();
+      else controller.enqueue(value);
+    },
+    cancel(reason) {
+      return reader.cancel(reason);
+    },
+  });
+}
+
 // The model, handing a call that failed for a passing reason to the next
 // model with the same params. A stream is handed on only if it failed
-// before it started: once it has, part of the reply is on the page.
+// before its first output, by rejecting or with an error part: once it has
+// output, part of the reply is on the page.
 function withFallback(model: Model, next: Model): Model {
   return wrapLanguageModel({
     model,
@@ -242,12 +296,30 @@ function withFallback(model: Model, next: Model): Model {
         }
       },
       async wrapStream({ doStream, params }) {
+        let streamed: Streamed;
         try {
-          return await doStream();
+          streamed = await doStream();
         } catch (error) {
           if (!transient(error)) throw error;
           return next.doStream(params);
         }
+        // A provider can also answer a busy request with an error inside a
+        // stream it has opened, as Anthropic's overloaded_error does: read
+        // up to the first output, and hand on a passing failure found first.
+        const reader = streamed.stream.getReader();
+        const held: StreamPart[] = [];
+        for (;;) {
+          const read = await reader.read();
+          if (read.done) break;
+          const part = read.value;
+          if (part.type === "error" && transientPart(part.error)) {
+            await reader.cancel().catch(() => {});
+            return next.doStream(params);
+          }
+          held.push(part);
+          if (!PREAMBLE.has(part.type)) break;
+        }
+        return { ...streamed, stream: replayed(held, reader) };
       },
     },
   });
