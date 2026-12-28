@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import type { LanguageModel } from "ai";
+import { type LanguageModel, wrapLanguageModel } from "ai";
 import { chromium } from "playwright-core";
 import { closeDatabase } from "../src/lib/db";
 import {
@@ -148,6 +148,47 @@ type Run = () => Promise<number>;
 // The runs of a task on one model, as it would be called in each case.
 type Runs = (model: LanguageModel, context: TraceContext) => Promise<Run[]>;
 
+type Model = Parameters<typeof wrapLanguageModel>[0]["model"];
+
+// A model that counts its calls. A trace that can't be written is logged and
+// the call goes on, so a bill read back from the traces could come up short:
+// a route whose traces hold fewer calls than it made fails the run instead.
+function counted(model: Model): { model: Model; made: () => number } {
+  let made = 0;
+  return {
+    model: wrapLanguageModel({
+      model,
+      middleware: {
+        specificationVersion: "v4",
+        wrapGenerate: ({ doGenerate }) => {
+          made += 1;
+          return doGenerate();
+        },
+        wrapStream: ({ doStream }) => {
+          made += 1;
+          return doStream();
+        },
+      },
+    }),
+    made: () => made,
+  };
+}
+
+// The bill a context's traces hold, checked against the calls it made.
+async function billOf(
+  context: TraceContext,
+  since: Date,
+  made: number,
+): Promise<TraceSpend> {
+  const bill = await spend(context, since);
+  if (bill.calls !== made) {
+    throw new Error(
+      `${context.name} made ${made} model calls, but the traces hold ${bill.calls}, so its cost would be short: a trace couldn't be written (see above).`,
+    );
+  }
+  return bill;
+}
+
 // Each task's cases are read once, the first time a route needs them.
 function once<T>(make: () => Promise<T>): () => Promise<T> {
   let made: Promise<T> | undefined;
@@ -158,7 +199,7 @@ const golden = once(async () => ({
   cases: goldenSet.parse(JSON.parse(await readFile(GOLDEN, "utf8"))),
   prompt: await liveVersion(SYSTEM_PROMPT_NAME, SYSTEM_PROMPT),
   // The judge task's first model alone, as pnpm eval judges.
-  judge: modelFor("judge", { fallback: false }),
+  judge: counted(modelFor("judge", { fallback: false })),
 }));
 
 const documents = once(async () => {
@@ -190,7 +231,7 @@ const runsOf: Record<EvalTask, Runs> = {
         answer(goldenCase, prompt.text, model),
       );
       const verdict = await withTrace(JUDGING, () =>
-        judge(goldenCase, reply, judgeModel),
+        judge(goldenCase, reply, judgeModel.model),
       );
       return verdict.score;
     });
@@ -230,7 +271,7 @@ async function measure(
   since: Date,
 ): Promise<Measured> {
   const { provider, id } = modelOf(route);
-  const model = aiModel(provider, id);
+  const { model, made } = counted(aiModel(provider, id));
   const context = await contextOf(task, route);
   const cases = await runsOf[task](model, context);
   const scores = await inPool(
@@ -241,7 +282,7 @@ async function measure(
     scores: cases.map((_, index) =>
       scores.slice(index * runs, (index + 1) * runs),
     ),
-    bill: await spend(context, since),
+    bill: await billOf(context, since, made()),
   };
 }
 
@@ -269,31 +310,32 @@ async function main() {
     tasks.includes("chat") && chosen.some((route) => !missing("chat", route));
   // Read on the database's clock, which dates the traces it reads back.
   const since = measuring ? await traceClock() : new Date();
+  // What the table rests on, then a blank line before it.
+  const header: string[] = [];
   if (measuring) {
-    console.log(
+    header.push(
       `Run ${RUN}: its calls are traced under ${TENANTS.routes}, as routes/${RUN}/<task>/<route>.`,
     );
   }
   if (tasks.includes("chat") && chosen.some(keyed) && !keyed(judgeRoute)) {
-    console.log(
-      `The judge runs on ${judgeRoute}, which has no key, so the chat's rows read "no judge key".\n`,
+    header.push(
+      `The judge runs on ${judgeRoute}, which has no key, so the chat's rows read "no judge key".`,
     );
   }
   if (judging) {
     const { judge: judgeModel, prompt } = await golden();
-    const judgeId =
-      typeof judgeModel === "string" ? judgeModel : judgeModel.modelId;
-    console.log(`The chat answers on ${prompt.label}, judged by ${judgeId}.`);
+    const judgeId = judgeModel.model.modelId;
+    header.push(`The chat answers on ${prompt.label}, judged by ${judgeId}.`);
     const own = chosen.find(
       (route) => keyed(route) && modelOf(route).id === judgeId,
     );
     if (own) {
-      console.log(
+      header.push(
         `On ${own}, the judge grades its own answers: read that row with care, or run again with ROUTES=judge=<another route>.`,
       );
     }
-    console.log("");
   }
+  if (header.length > 0) console.log(`${header.join("\n")}\n`);
 
   console.log(
     "| Task | Route | Model | Score | Noise | Per case | p95 | Calls |",
@@ -314,7 +356,9 @@ async function main() {
       `\nScore: the mean over every case and run. Noise: how far a case's score moves between its runs, the spread of its runs pooled over the cases${runs === 1 ? ", which needs --runs 2 or more" : ""}. Per case: the route's own calls${judging ? ", the judge's left out" : ""}.`,
     );
     if (judging) {
-      const judged = (await spend(JUDGING, since)).dollars;
+      const judged = (
+        await billOf(JUDGING, since, (await golden()).judge.made())
+      ).dollars;
       console.log(
         `The run cost ${formatDollars(answering + judged)}: ${formatDollars(answering)} on the routes and ${formatDollars(judged)} judging.`,
       );
