@@ -119,4 +119,18 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add apps/web/content/eval/scoreboard.jsonl
           git commit -m "Record the nightly evals at $(git rev-parse --short HEAD)"
-          git push origin HEAD:main
+          # main can move while the suite runs: rebase the line onto it and
+          # push again, 3 times at most. The line keeps the commit it scored.
+          for attempt in 1 2 3; do
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+            git fetch origin main
+            if ! git rebase origin/main; then
+              git rebase --abort
+              echo "The scoreboard line didn't rebase onto main."
+              exit 1
+            fi
+          done
+          echo "main kept moving, so the scoreboard line wasn't pushed."
+          exit 1

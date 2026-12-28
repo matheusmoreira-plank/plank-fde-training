@@ -133,6 +133,11 @@ describe("eval workflow", () => {
     expect(commit?.run).toContain("github-actions[bot]");
     expect(commit?.run).toContain("Record the nightly evals at");
     expect(commit?.run).toContain("git push origin HEAD:main");
+    // main can move during the suite: the line is rebased onto it and
+    // pushed again, a bounded number of times, never forced.
+    expect(commit?.run).toContain("for attempt in 1 2 3; do");
+    expect(commit?.run).toContain("git rebase origin/main");
+    expect(commit?.run).not.toMatch(/push[^\n]*(--force|-f\b)/);
     // The eval step comes first and is the last to fail the job.
     const names = nightly?.steps.map((s) => s.run ?? "") ?? [];
     expect(names.findIndex((r) => r.includes("pnpm eval"))).toBeLessThan(
