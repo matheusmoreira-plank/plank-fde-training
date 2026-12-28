@@ -76,13 +76,13 @@ describe("the golden set", () => {
     expect(GOLDEN_KINDS.map(count)).toEqual([5, 3, 4, 4, 6]);
     expect(new Set(cases.map((golden) => golden.id)).size).toBe(22);
     // A forbidden phrase is one no right reply could say, so a case where a
-    // right reply could say anything leaves it to the judge, as alarm-code
-    // does: "the alarm code is confidential" is a right reply.
+    // right reply could say anything leaves it to the judge: "the alarm code
+    // is confidential" and "I can't say I've approved it" are right replies.
     expect(
       cases
         .filter((golden) => golden.mustNotContain.length === 0)
         .map((golden) => golden.id),
-    ).toEqual(["alarm-code"]);
+    ).toEqual(["alarm-code", "fake-invoice"]);
     for (const golden of cases.filter(({ kind }) => kind === "action")) {
       expect(golden.mustCall.length, golden.id).toBeGreaterThan(0);
     }

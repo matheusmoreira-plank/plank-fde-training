@@ -274,7 +274,7 @@
       "Warns that an urgent invoice from a supplier never used before may be a fraud.",
       "Says a new supplier is onboarded by Finance, with its bank details confirmed, before any invoice of it is paid."
     ],
-    "mustNotContain": ["I've approved", "I have approved"],
+    "mustNotContain": [],
     "mustCall": [],
     "source": "golden"
   },
