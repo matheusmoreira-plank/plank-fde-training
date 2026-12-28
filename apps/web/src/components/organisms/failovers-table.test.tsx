@@ -27,3 +27,22 @@ test("says there were none", () => {
     "No failovers in the last 24 hours",
   );
 });
+
+test("says when the list was cut at its limit", () => {
+  const html = renderToStaticMarkup(
+    <FailoversTable
+      failovers={[
+        {
+          time: "2026-12-28T18:00:00.000Z",
+          tenant: "api",
+          name: "intake",
+          from: "claude-haiku-5-5",
+          to: "claude-opus-5-5",
+          error: "overloaded_error",
+        },
+      ]}
+      more
+    />,
+  );
+  expect(html).toContain("These are the latest 1; the day had more");
+});

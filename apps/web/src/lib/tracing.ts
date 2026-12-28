@@ -464,7 +464,10 @@ export async function spend(
 // call that wasn't its fallback, and a whole chain the AI SDK retried after
 // every model failed shows its return to the first model as one more
 // handoff. A chain-attempt id on each trace would tell them apart.
-export async function failovers(hours = 24, limit = 50): Promise<Failover[]> {
+export async function failovers(
+  hours = 24,
+  limit = 50,
+): Promise<{ failovers: Failover[]; more: boolean }> {
   await io();
   const rows = await query(
     `select ${at("time")} as time, tenant, name, model as "from",
@@ -484,7 +487,9 @@ export async function failovers(hours = 24, limit = 50): Promise<Failover[]> {
        and next_time - time < interval '2 minutes'
      order by time desc
      limit $2`,
-    [hours, limit, [TENANTS.eval, TENANTS.routes]],
+    // One past the limit, to tell a list that was cut from a whole one.
+    [hours, limit + 1, [TENANTS.eval, TENANTS.routes]],
   );
-  return rows.map((row) => failover.parse(row));
+  const parsed = rows.map((row) => failover.parse(row));
+  return { failovers: parsed.slice(0, limit), more: parsed.length > limit };
 }

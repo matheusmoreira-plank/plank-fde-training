@@ -628,7 +628,7 @@ describe("failovers", () => {
       secondsAgo: 9,
     });
 
-    expect(await failovers()).toEqual([
+    expect((await failovers()).failovers).toEqual([
       {
         time: expect.any(String),
         tenant: "visitor-1",
@@ -638,6 +638,21 @@ describe("failovers", () => {
         error: "overloaded_error",
       },
     ]);
+  });
+
+  test("says when the list was cut at its limit", async () => {
+    for (const secondsAgo of [50, 40, 30]) {
+      await call("chat", "claude-haiku-5-5", {
+        error: { type: "overloaded_error" },
+        secondsAgo,
+      });
+      await call("chat", "claude-opus-5-5", { secondsAgo: secondsAgo - 1 });
+    }
+
+    const cut = await failovers(24, 2);
+    expect(cut.failovers).toHaveLength(2);
+    expect(cut.more).toBe(true);
+    expect((await failovers(24, 3)).more).toBe(false);
   });
 
   test("shows every handoff of a chain whose second model failed too", async () => {
@@ -652,7 +667,7 @@ describe("failovers", () => {
     await call("chat", "gpt-6-luna", { secondsAgo: 28 });
 
     expect(
-      (await failovers()).map(({ from, to }) => `${from} → ${to}`),
+      (await failovers()).failovers.map(({ from, to }) => `${from} → ${to}`),
     ).toEqual([
       "claude-opus-5-5 → gpt-6-luna",
       "claude-haiku-5-5 → claude-opus-5-5",

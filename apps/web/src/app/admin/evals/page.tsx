@@ -74,5 +74,6 @@ export default async function EvalsPage() {
 }
 
 async function Failovers() {
-  return <FailoversTable failovers={await failovers(HOURS)} />;
+  const { failovers: list, more } = await failovers(HOURS);
+  return <FailoversTable failovers={list} more={more} />;
 }
