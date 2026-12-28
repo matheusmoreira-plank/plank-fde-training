@@ -10,6 +10,7 @@ import {
   UnansweredError,
   type Usage,
 } from "@/lib/providers";
+import { outageOf } from "@/lib/routing";
 import type { Tool } from "@/lib/tool";
 
 // One conversation with WorkBot: the provider and model answering now, the
@@ -102,6 +103,10 @@ export class Session {
     let usage: Usage[];
     const started = performance.now();
     try {
+      // A rehearsed outage (OUTAGE) fails the turn before the network, and
+      // is traced as a failed call, as the web's models are.
+      const outage = outageOf(this.provider.name, this.model);
+      if (outage) throw outage;
       usage = await this.provider.stream(
         {
           model: this.model,

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 import {
   type Completion,
@@ -368,6 +368,38 @@ describe("Session's traces", () => {
       },
     ]);
     expect(chat.cost().dollars).toBe(0);
+  });
+
+  test("fails a turn in a rehearsed outage before the network, traced", async () => {
+    vi.stubEnv("OUTAGE", "anthropic");
+    vi.resetModules();
+    const { Session: Fresh } = await import("@/lib/session");
+    const { provider, asked } = fakeProvider(
+      "anthropic",
+      [{ id: "big", price: { input: 4, output: 20 } }],
+      () => ({ text: ["Never."], usage }),
+    );
+    const calls: SessionCall[] = [];
+    const chat = new Fresh({
+      provider,
+      system: "You are WorkBot.",
+      settings: { maxTokens: 512 },
+      trace: (call) => calls.push(call),
+    });
+
+    await expect(chat.send("Hello?", quiet)).rejects.toThrow(
+      "Simulated outage of big",
+    );
+    expect(asked).toEqual([]);
+    expect(calls).toEqual([
+      expect.objectContaining({
+        name: "chat",
+        model: "big",
+        error: expect.objectContaining({ message: "Simulated outage of big" }),
+      }),
+    ]);
+    vi.unstubAllEnvs();
+    vi.resetModules();
   });
 
   test("traces a declined reply as its billed request, failed", async () => {
