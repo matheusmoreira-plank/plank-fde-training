@@ -639,6 +639,25 @@ describe("failovers", () => {
       },
     ]);
   });
+
+  test("shows every handoff of a chain whose second model failed too", async () => {
+    await call("chat", "claude-haiku-5-5", {
+      error: { type: "overloaded_error" },
+      secondsAgo: 30,
+    });
+    await call("chat", "claude-opus-5-5", {
+      error: { type: "overloaded_error" },
+      secondsAgo: 29,
+    });
+    await call("chat", "gpt-6-luna", { secondsAgo: 28 });
+
+    expect(
+      (await failovers()).map(({ from, to }) => `${from} → ${to}`),
+    ).toEqual([
+      "claude-opus-5-5 → gpt-6-luna",
+      "claude-haiku-5-5 → claude-opus-5-5",
+    ]);
+  });
 });
 
 describe("a call OpenAI failed before its stream", () => {

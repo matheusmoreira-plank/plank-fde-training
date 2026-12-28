@@ -454,9 +454,10 @@ export async function spend(
   return traceSpend.parse(row);
 }
 
-// The last hours' failovers, the latest first: each failed call that the
-// next call under the same tenant, name and prompt answered on another
-// model, within 2 minutes, as a chain's fallback does. The evals' calls are
+// The last hours' failovers, the latest first: each failed call followed,
+// within 2 minutes, by the next call under the same tenant, name and prompt
+// on another model, as a chain's fallback does, whether that one answered or
+// failed in turn, so every handoff of a 3-model chain shows. The evals' calls are
 // left out: pnpm eval and pnpm routes run each model alone, with no
 // fallback, so a pair of theirs is 2 runs. The traces keep no link between
 // the two, so 2 calls in parallel under one name can pair a failure with a
@@ -469,7 +470,6 @@ export async function failovers(hours = 24, limit = 50): Promise<Failover[]> {
      from (
        select time, tenant, name, model, ok, error,
          lead(model) over calls as next_model,
-         lead(ok) over calls as next_ok,
          lead(time) over calls as next_time
        from traces
        where time > now() - make_interval(hours => $1)
@@ -478,7 +478,7 @@ export async function failovers(hours = 24, limit = 50): Promise<Failover[]> {
          partition by tenant, name, coalesce(prompt, '') order by time, seq
        )
      ) paired
-     where not ok and next_ok and next_model <> model
+     where not ok and next_model <> model
        and next_time - time < interval '2 minutes'
      order by time desc
      limit $2`,
