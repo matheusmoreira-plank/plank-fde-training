@@ -69,11 +69,22 @@ export type StreamEvents = {
 // cost still counts the requests.
 export class UnansweredError extends Error {
   readonly usage: Usage[];
+  // Whether the last request in usage is the one that failed, billed: a
+  // declined reply's, or a response the provider failed after it used
+  // tokens. Otherwise, as a request that failed after earlier rounds were
+  // billed comes wrapped, its error is the cause, and every request in
+  // usage succeeded.
+  readonly lastFailed: boolean;
 
-  constructor(message: string, usage: Usage[], options?: ErrorOptions) {
+  constructor(
+    message: string,
+    usage: Usage[],
+    options?: ErrorOptions & { lastFailed?: boolean },
+  ) {
     super(message, options);
     this.name = "UnansweredError";
     this.usage = usage;
+    this.lastFailed = options?.lastFailed ?? options?.cause === undefined;
   }
 }
 
@@ -412,7 +423,7 @@ export function openai(options: ProviderOptions = {}): Provider {
                   new UnansweredError(
                     failure.message,
                     [...usage, openaiUsage(event.response)],
-                    { cause: failure },
+                    { cause: failure, lastFailed: true },
                   ),
                   { code },
                 );

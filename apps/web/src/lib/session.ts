@@ -164,7 +164,8 @@ export class Session {
   }
 
   // Counts and traces what a failed turn or command left. A declined reply's
-  // request is the last billed one, and the cost counts it. A request that
+  // request is the last billed one, and the cost counts it, as a response
+  // the provider failed after it used tokens. A request that
   // failed after earlier rounds were billed comes wrapped, with its error as
   // the cause: the billed ones succeeded, untimed, and the failed one is a
   // trace of its own. Without any billed request, the failed one is traced
@@ -176,8 +177,12 @@ export class Session {
   ): void {
     if (!(error instanceof UnansweredError)) {
       this.traceCalls([], model, { ...options, error });
-    } else if (error.cause === undefined) {
-      this.record(error.usage, model, { ...options, error });
+    } else if (error.lastFailed) {
+      // The last billed request is the failed one, traced once, as failed.
+      this.record(error.usage, model, {
+        ...options,
+        error: error.cause ?? error,
+      });
     } else {
       this.record(error.usage, model, { name: options.name });
       this.traceCalls([], model, { name: options.name, error: error.cause });

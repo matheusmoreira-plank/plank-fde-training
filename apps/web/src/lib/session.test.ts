@@ -402,6 +402,28 @@ describe("Session's traces", () => {
     vi.resetModules();
   });
 
+  test("traces a response that failed after it was billed as one failed call", () => {
+    const { chat, calls } = tracedSession(claude.provider);
+    const crashed = Object.assign(new Error("The model crashed."), {
+      code: "server_error",
+    });
+    chat.recordFailure(
+      new UnansweredError("The model crashed.", [usage[0]], {
+        cause: crashed,
+        lastFailed: true,
+      }),
+      "big",
+    );
+    expect(calls).toEqual([
+      expect.objectContaining({
+        model: "big",
+        usage: usage[0],
+        error: crashed,
+      }),
+    ]);
+    expect(chat.cost().dollars).toBeGreaterThan(0);
+  });
+
   test("traces a declined reply as its billed request, failed", async () => {
     const { provider } = fakeProvider(
       "anthropic",
