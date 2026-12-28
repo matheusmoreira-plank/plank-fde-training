@@ -93,6 +93,7 @@ describe("the golden set", () => {
       "faq-cancelling-your-subscription",
       "faq-changing-your-plan",
       "faq-refunds",
+      "policies-travel-booking",
       "policies-vendor-onboarding",
     ]);
     for (const golden of cases.filter(({ kind }) => kind === "action")) {
