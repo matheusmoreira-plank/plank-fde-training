@@ -39,7 +39,9 @@ async function main(): Promise<void> {
   const expected = Expected.parse(
     JSON.parse(await readFile(join(FOLDER, "expected.json"), "utf8")),
   );
-  const model = modelFor("extract");
+  // The extract task's first model alone, with no fallback, so the scores
+  // are always that model's.
+  const model = modelFor("extract", { fallback: false });
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   let kindsRight = 0;
   let fieldsRight = 0;
