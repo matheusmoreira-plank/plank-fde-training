@@ -32,11 +32,12 @@ export const config = {
   // Without it, the knowledge base is searched by its words only
   // (src/lib/embeddings.ts).
   voyageApiKey: process.env.VOYAGE_API_KEY || undefined,
-  // The web chat's model (src/lib/chat.ts): anthropic or openai, and a model
-  // id when it isn't the provider's default.
+  // Overrides of the routing table (src/lib/routing.ts), as
+  // task=provider/size pairs such as "chat=anthropic/small", each in place of
+  // its task's first route.
+  routes: process.env.ROUTES || undefined,
+  // The web chat (src/lib/chat.ts).
   chat: {
-    provider: process.env.CHAT_PROVIDER || "anthropic",
-    model: process.env.CHAT_MODEL || undefined,
     // The history's token budget (src/lib/context.ts), when not the default.
     contextBudget:
       Number.parseInt(process.env.CHAT_CONTEXT_BUDGET ?? "", 10) || undefined,

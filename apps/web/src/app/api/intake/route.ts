@@ -1,7 +1,7 @@
 import { NoObjectGeneratedError } from "ai";
 import { z } from "zod";
 import { track } from "@/lib/analytics";
-import { ChatSetupError, chatModel } from "@/lib/chat";
+import { ModelSetupError, modelFor } from "@/lib/routing";
 import { intake } from "@/lib/intake";
 import type { CreateRequestResult } from "@/lib/request-model";
 import { TENANTS } from "@/lib/trace-model";
@@ -35,10 +35,10 @@ export async function POST(request: Request) {
   let result: CreateRequestResult;
   try {
     result = await withTrace({ tenant: TENANTS.api, name: "intake" }, () =>
-      intake(parsed.data.message, chatModel({ size: "small" })),
+      intake(parsed.data.message, modelFor("triage")),
     );
   } catch (cause) {
-    if (cause instanceof ChatSetupError) return error(503, cause.message);
+    if (cause instanceof ModelSetupError) return error(503, cause.message);
     // The model's reply wasn't a whole triage, such as malformed or cut-off
     // JSON: the model's fault too.
     if (NoObjectGeneratedError.isInstance(cause)) {

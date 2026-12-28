@@ -1,6 +1,5 @@
 import { MemorySaver } from "@langchain/langgraph";
 import { describe, expect, test } from "vitest";
-import { chatModel } from "@/lib/chat";
 import { runClaude } from "@/lib/frameworks/claude";
 import { runLangGraph } from "@/lib/frameworks/langgraph";
 import { runOpenAI } from "@/lib/frameworks/openai";
@@ -9,6 +8,7 @@ import {
   RESEARCH_MODEL,
   type ResearchResult,
 } from "@/lib/frameworks/researcher";
+import { aiModel } from "@/lib/routing";
 
 // Runs the research agent (pnpm test:live) on each framework, on the
 // refunds topic, on Haiku 5.5, for about half a cent a run. web_search
@@ -37,7 +37,8 @@ function expectSourcedReport(result: ResearchResult) {
   expect(result.dollars).toBeGreaterThan(0);
 }
 
-const model = () => chatModel({ provider: "anthropic", model: RESEARCH_MODEL });
+// The comparison runs one model on purpose, off the routing table.
+const model = () => aiModel("anthropic", RESEARCH_MODEL);
 
 // Given as undefined, the Brave key is off.
 const tools = { braveKey: undefined };

@@ -6,7 +6,7 @@ import type {
   RequestFormValues,
 } from "@/components/organisms/request-form";
 import { track } from "@/lib/analytics";
-import { chatModel } from "@/lib/chat";
+import { modelFor } from "@/lib/routing";
 import { config } from "@/lib/config";
 import { documentName, ingest } from "@/lib/documents";
 import { isFileType } from "@/lib/extract";
@@ -83,8 +83,7 @@ export async function submitDocument(
     };
     filed = await withTrace(
       { tenant: TENANTS.admin, name: "requests/file-document" },
-      () =>
-        ingest(source, documentName(file.name), chatModel({ size: "small" })),
+      () => ingest(source, documentName(file.name), modelFor("extract")),
     );
   } catch (cause) {
     return {

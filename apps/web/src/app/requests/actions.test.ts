@@ -23,7 +23,10 @@ vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 
 // The documents' own tests script the model; here ingest stands in, on a
 // model named by size.
-vi.mock("@/lib/chat", () => ({ chatModel: vi.fn(() => "small-model") }));
+vi.mock("@/lib/routing", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/routing")>()),
+  modelFor: vi.fn(() => "small-model"),
+}));
 vi.mock("@/lib/documents", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/documents")>()),
   ingest: vi.fn(),

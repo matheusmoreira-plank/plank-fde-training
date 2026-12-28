@@ -52,7 +52,7 @@ export type RecordOptions = {
   ms?: number;
   // What the last one threw, when it failed.
   error?: unknown;
-  // Already traced where they were made, as the calls through chatModel are,
+  // Already traced where they were made, as the routing table's models are,
   // so they count in /cost only.
   traced?: boolean;
 };

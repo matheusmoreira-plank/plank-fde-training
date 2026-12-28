@@ -4,8 +4,8 @@ import { catalog } from "@/lib/catalog";
 import { streamPage } from "@/lib/generate";
 import { createRequest } from "@/lib/requests";
 
-// Calls the real API (pnpm test:live), on the model the live config puts in
-// CHAT_MODEL: Claude Haiku 5.5, so the run costs about a cent.
+// Calls the real API (pnpm test:live), on the route the live config gives the
+// generate task: Claude Haiku 5.5, so the run costs about a cent.
 
 type Patch = { op: string; path: string; value?: unknown };
 

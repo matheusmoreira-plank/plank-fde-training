@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { streamChat } from "@/lib/chat";
 
-// Calls the real API (pnpm test:live), on the model the live config puts in
-// CHAT_MODEL: Claude Haiku 5.5, so the run costs well under a cent.
+// Calls the real API (pnpm test:live), on the route the live config gives the
+// chat task: Claude Haiku 5.5, so the run costs well under a cent.
 
 type Chunk = { type: string; [key: string]: unknown };
 

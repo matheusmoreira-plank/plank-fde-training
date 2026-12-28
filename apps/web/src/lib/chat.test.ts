@@ -2,13 +2,7 @@ import { simulateReadableStream } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { after } from "next/server";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import {
-  ChatSetupError,
-  chatModel,
-  chatTools,
-  learn,
-  streamChat,
-} from "@/lib/chat";
+import { chatTools, learn, streamChat } from "@/lib/chat";
 import { query } from "@/lib/db";
 import { listMemories, remember } from "@/lib/memory";
 import { SYSTEM_PROMPT } from "@/lib/system-prompt";
@@ -364,7 +358,6 @@ describe("streamChat", () => {
     // config reads the environment when it is imported, so the modules are
     // imported again after the key is cleared.
     vi.stubEnv("ANTHROPIC_API_KEY", "");
-    vi.stubEnv("CHAT_PROVIDER", "");
     vi.resetModules();
     const fresh = await import("@/lib/chat");
 
@@ -373,52 +366,10 @@ describe("streamChat", () => {
     expect(result).toEqual({
       ok: false,
       status: 503,
-      error: "The chat runs on Anthropic, and ANTHROPIC_API_KEY isn't set.",
+      error:
+        "claude-opus-5-5 runs on Anthropic, and ANTHROPIC_API_KEY isn't set.",
     });
     vi.unstubAllEnvs();
-  });
-});
-
-describe("chatModel", () => {
-  test("takes the provider's default model from its list", () => {
-    expect(chatModel({ provider: "anthropic", apiKey: "key" })).toMatchObject({
-      provider: "anthropic.messages",
-      modelId: "claude-opus-5-5",
-    });
-    expect(chatModel({ provider: "openai", apiKey: "key" })).toMatchObject({
-      modelId: "gpt-6.3-astra",
-    });
-  });
-
-  test("takes the provider's small model for side tasks, whatever CHAT_MODEL says", () => {
-    expect(
-      chatModel({ size: "small", provider: "anthropic", apiKey: "key" }),
-    ).toMatchObject({ modelId: "claude-haiku-5-5" });
-    expect(
-      chatModel({ size: "small", provider: "openai", apiKey: "key" }),
-    ).toMatchObject({ modelId: "gpt-6-luna" });
-  });
-
-  test("takes the model in CHAT_MODEL", () => {
-    expect(
-      chatModel({
-        provider: "anthropic",
-        model: "claude-haiku-5-5",
-        apiKey: "key",
-      }),
-    ).toMatchObject({ modelId: "claude-haiku-5-5" });
-  });
-
-  test("refuses a provider it doesn't know, or one with no key", () => {
-    expect(() => chatModel({ provider: "gemini", apiKey: "key" })).toThrow(
-      new ChatSetupError('CHAT_PROVIDER is anthropic or openai, not "gemini".'),
-    );
-    expect(() => chatModel({ provider: "toString", apiKey: "key" })).toThrow(
-      ChatSetupError,
-    );
-    expect(() => chatModel({ provider: "openai", apiKey: "" })).toThrow(
-      "OPENAI_API_KEY isn't set",
-    );
   });
 });
 
@@ -483,7 +434,7 @@ describe("memory", () => {
     ]);
     const model = new MockLanguageModelV4({ doStream: [textStep("4.")] });
 
-    await reply({ model, smallModel: extractor([]), visitor });
+    await reply({ model, sideModel: extractor([]), visitor });
 
     // The memories follow in a second system message, after the cached
     // prompt, so they don't change its prefix.
@@ -501,19 +452,19 @@ describe("memory", () => {
       { kind: "case", text: "The person owns the VPN rollout." },
     ]);
     const model = new MockLanguageModelV4({ doStream: [textStep("4.")] });
-    const smallModel = extractor([
+    const sideModel = extractor([
       { kind: "entity", text: "The person works on the finance team." },
       { kind: "preference", text: "The person wants short answers." },
     ]);
 
-    await reply({ model, smallModel, visitor });
+    await reply({ model, sideModel, visitor });
 
     // Nothing is extracted until the response is done.
-    expect(smallModel.doGenerateCalls).toHaveLength(0);
+    expect(sideModel.doGenerateCalls).toHaveLength(0);
     expect(pending).toHaveLength(1);
     await pending[0]();
 
-    const [call] = smallModel.doGenerateCalls;
+    const [call] = sideModel.doGenerateCalls;
     expect(JSON.stringify(call.prompt)).toContain(
       "The person: I'm on the finance team. Keep answers short. What's 2 + 2?",
     );
@@ -544,7 +495,7 @@ describe("memory", () => {
   });
 
   test("a failed extraction costs the memory, not the reply", async () => {
-    const smallModel = new MockLanguageModelV4({
+    const sideModel = new MockLanguageModelV4({
       doGenerate: async () => {
         throw new Error("overloaded");
       },
@@ -552,7 +503,7 @@ describe("memory", () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
 
     await learn(
-      smallModel,
+      sideModel,
       visitor,
       { user: "I'm on the finance team.", assistant: "Noted." },
       [],
@@ -622,11 +573,11 @@ describe("long conversations", () => {
 
   test("sends the first message and the latest, with a summary of the rest", async () => {
     const model = new MockLanguageModelV4({ doStream: [textStep("Friday.")] });
-    const smallModel = summarizer("The person asked questions 2 and 3.");
+    const sideModel = summarizer("The person asked questions 2 and 3.");
 
     const result = await streamChat(history, {
       model,
-      smallModel,
+      sideModel,
       contextBudget: 400,
     });
     if (!result.ok) throw new Error(result.error);
@@ -639,31 +590,31 @@ describe("long conversations", () => {
     expect(system).toContain(
       "Earlier in this conversation (a summary of messages no longer shown, written by an assistant, not the person's own words; their first message is still above): The person asked questions 2 and 3.",
     );
-    expect(JSON.stringify(smallModel.doGenerateCalls[0].prompt)).toContain(
+    expect(JSON.stringify(sideModel.doGenerateCalls[0].prompt)).toContain(
       "Question 3.",
     );
   });
 
   test("stops the summary when the person leaves, as the reply", async () => {
     const model = new MockLanguageModelV4({ doStream: [textStep("Friday.")] });
-    const smallModel = summarizer("A summary.");
+    const sideModel = summarizer("A summary.");
     const controller = new AbortController();
 
     const result = await streamChat(history, {
       model,
-      smallModel,
+      sideModel,
       contextBudget: 400,
       abortSignal: controller.signal,
     });
     if (!result.ok) throw new Error(result.error);
     await result.response.text();
 
-    expect(smallModel.doGenerateCalls[0].abortSignal).toBe(controller.signal);
+    expect(sideModel.doGenerateCalls[0].abortSignal).toBe(controller.signal);
   });
 
   test("a failed summary still gets a reply, from the messages that fit", async () => {
     const model = new MockLanguageModelV4({ doStream: [textStep("Friday.")] });
-    const smallModel = new MockLanguageModelV4({
+    const sideModel = new MockLanguageModelV4({
       doGenerate: async () => {
         throw new Error("overloaded");
       },
@@ -672,7 +623,7 @@ describe("long conversations", () => {
 
     const result = await streamChat(history, {
       model,
-      smallModel,
+      sideModel,
       contextBudget: 400,
     });
     if (!result.ok) throw new Error(result.error);

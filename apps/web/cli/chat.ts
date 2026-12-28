@@ -10,7 +10,7 @@ import {
   type ProviderName,
   type Usage,
 } from "../src/lib/providers";
-import { chatModel } from "../src/lib/chat";
+import { aiModel, modelFor } from "../src/lib/routing";
 import { closeDatabase } from "../src/lib/db";
 import { AGENTS, type Entry, investigate } from "../src/lib/investigate";
 import { research } from "../src/lib/research";
@@ -319,22 +319,17 @@ async function runInvestigation(question: string): Promise<void> {
   const spent: Usage[] = [];
   let dollars = 0;
   try {
-    // Its models come from chatModel, which traces their calls, so the
-    // session counts them in /cost only.
+    // The analyst runs on the model the session is on, as /model chose, and
+    // the specialists on the read task's route. Both trace their calls, so
+    // the session counts them in /cost only.
     const { report, stopped, findings, cost, total } = await withTrace(
       { tenant: TENANTS.terminal, name: "investigate" },
       () =>
         investigate(
           question,
           {
-            analyst: chatModel({
-              provider: session.provider.name,
-              model: session.model,
-            }),
-            specialist: chatModel({
-              provider: session.provider.name,
-              size: "small",
-            }),
+            analyst: aiModel(session.provider.name, session.model),
+            specialist: modelFor("read"),
           },
           {
             on: {

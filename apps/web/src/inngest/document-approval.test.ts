@@ -18,9 +18,9 @@ import { listRequests } from "@/lib/requests";
 // fourth runs the real classify and extract on a scripted model.
 
 const scripted: { model?: LanguageModel } = {};
-vi.mock("@/lib/chat", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/chat")>()),
-  chatModel: () => {
+vi.mock("@/lib/routing", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/routing")>()),
+  modelFor: () => {
     if (!scripted.model) throw new Error("No scripted model for this test.");
     return scripted.model;
   },

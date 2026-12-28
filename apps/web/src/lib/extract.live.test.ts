@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { beforeAll, describe, expect, test } from "vitest";
-import { chatModel } from "@/lib/chat";
+import { modelFor } from "@/lib/routing";
 import { schemas } from "@/lib/document-model";
 import { classify } from "@/lib/documents";
 import { extract, fromPath } from "@/lib/extract";
@@ -57,7 +57,7 @@ describe("extract, live", () => {
       data: pdf,
       mediaType: "application/pdf" as const,
     };
-    const model = chatModel({ size: "small" });
+    const model = modelFor("extract");
 
     expect(await classify(source, model)).toBe("invoice");
     const { data, confidence, review } = await extract(
@@ -80,7 +80,7 @@ describe("extract, live", () => {
       data: png,
       mediaType: "image/png" as const,
     };
-    const model = chatModel({ size: "small" });
+    const model = modelFor("extract");
 
     expect(await classify(source, model)).toBe("letter");
     const { data } = await extract(source, schemas.letter, model);
@@ -98,11 +98,7 @@ describe("extract, live", () => {
     const source = await fromPath(
       join(import.meta.dirname, "../../content/eval/documents/email-1.txt"),
     );
-    const { data } = await extract(
-      source,
-      schemas.email,
-      chatModel({ size: "small" }),
-    );
+    const { data } = await extract(source, schemas.email, modelFor("extract"));
     console.info(data);
 
     expect(data.intent).toBe("complaint");

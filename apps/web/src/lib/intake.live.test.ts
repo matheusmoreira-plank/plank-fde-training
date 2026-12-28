@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { chatModel } from "@/lib/chat";
+import { modelFor } from "@/lib/routing";
 import { triage } from "@/lib/intake";
 
 // Calls the real API (pnpm test:live) on the small model, Claude Haiku 5.5,
@@ -17,7 +17,7 @@ Could someone take a look?
 Best,
 Rita Sousa
 Warehouse lead`,
-      chatModel({ size: "small" }),
+      modelFor("triage"),
     );
     console.log(triaged);
 

@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { chatModel } from "../src/lib/chat";
+import { modelFor } from "../src/lib/routing";
 import {
   DOCUMENT_KINDS,
   type DocumentKind,
@@ -64,7 +64,7 @@ async function main(): Promise<void> {
   const source: Source = /^https?:\/\//i.test(target)
     ? { kind: "url", url: target }
     : await read(resolve(process.env.INIT_CWD ?? process.cwd(), target));
-  const model = chatModel({ size: "small" });
+  const model = modelFor("extract");
   const kind = asked ?? (await classify(source, model));
   console.log(asked ? kind : `${kind} (classified)`);
 

@@ -157,10 +157,10 @@ function retryError(message: SDKAPIRetryMessage): Error {
 // and message_delta its final output count, and any other count that
 // changed. The SDK's assistant messages carry only the start's, with the
 // first few output tokens. Each call is priced on its own, as a long prompt
-// costs more per token. The SDK calls the model itself, past chatModel()'s
-// tracing, so each call is written to the traces in the run's context once
-// it is settled, stopped or failed, and a run killed midway keeps the calls
-// it finished.
+// costs more per token. The SDK calls the model itself, past the routing
+// table's tracing, so each call is written to the traces in the run's context
+// once it is settled, stopped or failed, and a run killed midway keeps the
+// calls it finished.
 class Calls {
   private readonly all = new Map<string, Call>();
   private current: Call | undefined;

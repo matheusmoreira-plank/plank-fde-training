@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { chatModel } from "@/lib/chat";
+import { modelFor } from "@/lib/routing";
 import { MAX_QUESTIONS, type VoiceTurnResult, voiceTurn } from "@/lib/voice";
 import type { Turn } from "@/lib/voice-model";
 
@@ -15,7 +15,7 @@ const CALLER = [
 
 describe("voice line, live", () => {
   test("files a caller's report about a printer as an open request with priority high", async () => {
-    const model = chatModel({ size: "small" });
+    const model = modelFor("triage");
     const turns: Turn[] = [];
     let result: VoiceTurnResult | undefined;
     for (const line of CALLER) {

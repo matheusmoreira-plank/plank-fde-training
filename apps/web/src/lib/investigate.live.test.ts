@@ -1,16 +1,16 @@
 import { describe, expect, test } from "vitest";
-import { chatModel } from "@/lib/chat";
+import { modelFor } from "@/lib/routing";
 import { type Agent, investigate } from "@/lib/investigate";
 
-// Calls the real API (pnpm test:live): the analyst on the model the live
-// config puts in CHAT_MODEL, Claude Haiku 5.5, and the specialists on the
-// provider's small model, the same one, so the run costs about a cent.
+// Calls the real API (pnpm test:live): the analyst on the route the live
+// config gives the research task, Claude Haiku 5.5, and the specialists on
+// the read task's, the same one, so the run costs about a cent.
 
 describe("investigation, live", () => {
   test("delegates a refund question to the knowledge base and cites the refunds policy", async () => {
     const result = await investigate(
       "Can a support agent approve a $250 refund alone?",
-      { analyst: chatModel(), specialist: chatModel({ size: "small" }) },
+      { analyst: modelFor("research"), specialist: modelFor("read") },
       { braveKey: "" },
     );
     console.log(

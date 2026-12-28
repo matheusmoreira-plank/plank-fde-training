@@ -7,7 +7,7 @@ import {
   chromeBrowser,
   type ConfirmWrite,
 } from "../src/lib/browser-agent";
-import { chatModel } from "../src/lib/chat";
+import { modelFor } from "../src/lib/routing";
 
 // `pnpm browse --start <url> "<task>" [--steps n] [--allow-writes]`: a
 // browser agent on the provider's small model, in the Chrome installed on
@@ -103,23 +103,17 @@ async function main(): Promise<void> {
       confirmWrite: asker?.confirm,
     });
     try {
-      const result = await browse(
-        task,
-        start,
-        chatModel({ size: "small" }),
-        browser,
-        {
-          maxSteps: steps,
-          on: {
-            step: (step, action, outcome) => {
-              const failed = outcome && outcome !== "ok" ? ` → ${outcome}` : "";
-              console.log(
-                `${step}. ${actionLabel(action)} (${action.why})${failed}`,
-              );
-            },
+      const result = await browse(task, start, modelFor("read"), browser, {
+        maxSteps: steps,
+        on: {
+          step: (step, action, outcome) => {
+            const failed = outcome && outcome !== "ok" ? ` → ${outcome}` : "";
+            console.log(
+              `${step}. ${actionLabel(action)} (${action.why})${failed}`,
+            );
           },
         },
-      );
+      });
       const tokens = result.usage.inputTokens + result.usage.outputTokens;
       const ending = {
         done: `Done in ${result.steps.length} steps: ${result.text}`,
