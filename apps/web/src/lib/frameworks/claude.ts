@@ -1,0 +1,189 @@
+import {
+  createSdkMcpServer,
+  type HookCallback,
+  query,
+  type SDKResultMessage,
+  tool as sdkTool,
+} from "@anthropic-ai/claude-agent-sdk";
+import { config } from "@/lib/config";
+import {
+  MAX_STEPS,
+  Meter,
+  RESEARCH_INSTRUCTIONS,
+  RESEARCH_MODEL,
+  type ResearchResult,
+  type Usage,
+} from "@/lib/frameworks/researcher";
+import {
+  Notebook,
+  researchTools,
+  type ResearchToolsOptions,
+} from "@/lib/frameworks/tools";
+import { runTool } from "@/lib/tool";
+
+// The research agent on the Claude Agent SDK: Claude Code's own loop as a
+// library. The 4 shared tools are an in-process MCP server, the SDK runs
+// the loop and its context, and a PreToolUse hook logs and counts each call.
+// There is no graph and no handoff: one agent, bounded by maxTurns.
+
+export const RESEARCH_SERVER = "research";
+const sdkName = (name: string) => `mcp__${RESEARCH_SERVER}__${name}`;
+
+// One tool call, as the hook saw it before the call ran.
+export type ToolLogEntry = { at: number; tool: string; input: unknown };
+
+export type QueryRun = typeof query;
+
+export type ClaudeRunOptions = {
+  topic: string;
+  question: string;
+  tools?: ResearchToolsOptions;
+  // The SDK's query, which a test replaces with a script.
+  run?: QueryRun;
+  onToolCall?: (entry: ToolLogEntry) => void;
+};
+
+export type ClaudeResult = ResearchResult & {
+  // Every tool call, in order, from the hook.
+  log: ToolLogEntry[];
+  // The SDK's own total for the run, which checks the meter's arithmetic.
+  // It comes out higher: Claude Code writes its cache for an hour, at twice
+  // the input rate where the meter charges the 5-minute 1.25 times, and
+  // makes a small call of its own beside the run's.
+  sdkDollars: number;
+  turns: number;
+};
+
+// An API call's usage as the Meter counts it: the SDK reports Anthropic's
+// own fields, where input_tokens leaves out the cached tokens.
+function usageOf(usage: {
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_input_tokens?: number | null;
+  cache_creation_input_tokens?: number | null;
+}): Usage {
+  const read = usage.cache_read_input_tokens ?? 0;
+  const written = usage.cache_creation_input_tokens ?? 0;
+  return {
+    inputTokens: usage.input_tokens + read + written,
+    outputTokens: usage.output_tokens,
+    cacheReadTokens: read,
+    cacheWriteTokens: written,
+  };
+}
+
+export async function runClaude({
+  topic,
+  question,
+  tools: toolOptions,
+  run = query,
+  onToolCall,
+}: ClaudeRunOptions): Promise<ClaudeResult> {
+  const started = Date.now();
+  const notebook = new Notebook();
+  const tools = researchTools(notebook, toolOptions);
+  const server = createSdkMcpServer({
+    name: RESEARCH_SERVER,
+    version: "1.0.0",
+    tools: tools.map((entry) =>
+      sdkTool(
+        entry.name,
+        entry.description,
+        entry.input.shape,
+        async (args) => {
+          const call = await runTool(tools, entry.name, args);
+          return {
+            content: [{ type: "text", text: call.result }],
+            isError: call.failed,
+          };
+        },
+      ),
+    ),
+  });
+
+  // PreToolUse on every tool: logs the call with its time and input, which
+  // also counts it.
+  const log: ToolLogEntry[] = [];
+  const count: HookCallback = async (input) => {
+    if (input.hook_event_name === "PreToolUse") {
+      const entry = {
+        at: Date.now() - started,
+        tool: input.tool_name.replace(sdkName(""), ""),
+        input: input.tool_input,
+      };
+      log.push(entry);
+      onToolCall?.(entry);
+    }
+    return {};
+  };
+
+  const messages = run({
+    prompt: question,
+    options: {
+      // A string replaces the SDK's own system prompt.
+      systemPrompt: RESEARCH_INSTRUCTIONS,
+      mcpServers: { [RESEARCH_SERVER]: server },
+      // No built-in tool, such as the file and shell tools, and only the
+      // server's 4 allowed: dontAsk refuses anything else without asking.
+      tools: [],
+      allowedTools: tools.map((entry) => sdkName(entry.name)),
+      permissionMode: "dontAsk",
+      hooks: { PreToolUse: [{ hooks: [count] }] },
+      maxTurns: MAX_STEPS,
+      model: RESEARCH_MODEL,
+      // No settings, CLAUDE.md or session files from the machine.
+      settingSources: [],
+      persistSession: false,
+      // Claude Code signs in as it does on this machine, not with the
+      // model key the web app uses.
+      env: config.agentSdkEnv,
+    },
+  });
+
+  // The SDK streams an API response's blocks as separate messages that share
+  // its id, each with the usage the response started with: the call's input
+  // and cache counts, but only its first few output tokens. So each call's
+  // input counts once, from its messages, and the run's output comes from
+  // the result's total, on the last call.
+  const calls = new Map<string, Usage>();
+  let result: SDKResultMessage | undefined;
+  for await (const message of messages) {
+    if (message.type === "assistant") {
+      calls.set(message.message.id, usageOf(message.message.usage));
+    }
+    if (message.type === "result") result = message;
+  }
+  if (!result) throw new Error("The Claude Agent SDK ended without a result.");
+  // The turn limit ends the run as the step limit does on the other
+  // frameworks: with what the notebook holds by then.
+  if (result.subtype !== "success" && result.subtype !== "error_max_turns") {
+    throw new Error(
+      `The Claude Agent SDK's run failed (${result.subtype}): ${result.errors.join("; ")}`,
+    );
+  }
+  if (result.subtype === "success" && result.is_error) {
+    throw new Error(`The Claude Agent SDK's run failed: ${result.result}`);
+  }
+
+  const meter = new Meter();
+  const each = [...calls.values()];
+  each.forEach((usage, index) =>
+    meter.add({
+      ...usage,
+      outputTokens: index === each.length - 1 ? result.usage.output_tokens : 0,
+    }),
+  );
+  return {
+    framework: "claude",
+    topic,
+    report: notebook.report,
+    findings: notebook.findings,
+    toolCalls: log.length,
+    usage: meter.usage,
+    dollars: meter.dollars,
+    ms: Date.now() - started,
+    log,
+    sdkDollars: result.total_cost_usd,
+    turns: result.num_turns,
+  };
+}
