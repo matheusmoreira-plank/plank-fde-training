@@ -88,8 +88,10 @@ async function gather(n: number): Promise<void> {
   // A person's scores are kept: collecting again would write over them, and
   // so would a run that replaced scores saved while it ran.
   const before = await labelsText();
-  // A model's stand-in scores may be replaced; a person's are refused.
-  if ((await labels())?.some(({ human }) => human !== null)) {
+  // A model's stand-in scores may be replaced; a person's are refused. The
+  // check reads the very text the run will compare and replace.
+  const kept = before === undefined ? [] : labelSet.parse(JSON.parse(before));
+  if (kept.some(({ human }) => human !== null)) {
     fail(
       "content/eval/labels.json holds a person's scores. Move it aside before collecting new replies.",
     );
