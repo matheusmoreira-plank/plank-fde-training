@@ -303,7 +303,8 @@ function withFallback(model: Model, next: Model): Model {
           if (read.done) break;
           const part = read.value;
           if (part.type === "error" && transientPart(part.error)) {
-            await reader.cancel().catch(() => {});
+            // The provider's error goes to its trace, not an abort's.
+            await reader.cancel(part.error).catch(() => {});
             return next.doStream(params);
           }
           held.push(part);

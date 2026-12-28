@@ -230,16 +230,20 @@ describe("chain", () => {
 
     // A stream the provider opened, then answered busy before any output,
     // as Anthropic's overloaded_error does: handed on too.
+    // The stream it hands on is cancelled with the provider's error, which
+    // its trace then keeps.
+    let cancelledWith: unknown;
+    const overloadedPart = { type: "overloaded_error", message: "Overloaded" };
     const busy = new MockLanguageModelV4({
       doStream: async () => ({
-        stream: simulateReadableStream({
-          chunks: [
-            { type: "stream-start", warnings: [] },
-            {
-              type: "error",
-              error: { type: "overloaded_error", message: "Overloaded" },
-            },
-          ],
+        stream: new ReadableStream({
+          start(controller) {
+            controller.enqueue({ type: "stream-start", warnings: [] });
+            controller.enqueue({ type: "error", error: overloadedPart });
+          },
+          cancel(reason) {
+            cancelledWith = reason;
+          },
         }),
       }),
     });
@@ -250,6 +254,7 @@ describe("chain", () => {
       maxRetries: 0,
     });
     expect(await recovered.text).toBe("From behind a busy one.");
+    expect(cancelledWith).toBe(overloadedPart);
 
     // A stream that broke before its first output, as a passing failure.
     const broke = new MockLanguageModelV4({
