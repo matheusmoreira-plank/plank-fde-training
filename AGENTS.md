@@ -89,9 +89,10 @@ Run from the repo root (pnpm workspace, pnpm only):
   sign-in, as `pnpm explain`'s does. The OpenAI Agents SDK runs on the same
   model through its AI SDK adapter, and its guardrail refuses a question
   outside the research desk's 20 subjects (`REMIT` in `openai.ts`) before any
-  model call; the 7 with another everyday sense, such as order and plan, need
-  a second subject. `--thread` is LangGraph's alone, and without `--only` it
-  runs LangGraph only. On LangGraph.js, a run killed midway continues from its
+  model call; the 8 with another everyday sense, such as order, plan and
+  retention, need a second subject. It reads words, not meaning, so a word in
+  another sense beside a second subject still passes. `--thread` is
+  LangGraph's alone, and without `--only` it runs LangGraph only. On LangGraph.js, a run killed midway continues from its
   last checkpoint when started again with the same `--topic` and `--thread`,
   if `DATABASE_URL` is a Postgres address; it prints each new thread's name
   before its run. A finished thread isn't run again, but its saved report is

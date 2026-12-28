@@ -71,8 +71,11 @@ export function remitOf(text: string): string[] {
   );
 }
 
-// The subjects with another everyday sense, as "the order of the planets"
-// or "plan a party": one alone doesn't place a question in the remit.
+// The subjects with another everyday sense, as "the order of the planets",
+// "plan a party" or "water retention": one alone doesn't place a question
+// in the remit. The guardrail reads words, not meaning, so a word in
+// another sense beside a second subject still passes; what it keeps off is
+// a question that names no subject, or only one of these.
 const AMBIGUOUS: readonly string[] = [
   "order",
   "delivery",
@@ -81,6 +84,7 @@ const AMBIGUOUS: readonly string[] = [
   "support",
   "ticket",
   "incident",
+  "retention",
 ];
 
 // Whether a question is the research desk's: it names a subject with no

@@ -50,6 +50,7 @@ describe("the OpenAI Agents SDK research agent", () => {
     for (const question of [
       "What is the capital of France?",
       "What is the order of the planets?",
+      "What causes water retention?",
     ]) {
       await expect(
         runOpenAI({ topic: "geography", question, model, tools }),
