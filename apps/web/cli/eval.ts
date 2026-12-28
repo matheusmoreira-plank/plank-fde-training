@@ -327,8 +327,10 @@ async function score(
       return await entry.run(model, context);
     } catch (error) {
       // A case that couldn't be set up says nothing about the model, and
-      // leaves the task's cases short, so it fails the run.
-      if (error instanceof FixtureError) throw error;
+      // leaves the task's cases short, so it fails the run. Under --gate it
+      // is a failed run instead, which leaves the task inconclusive and
+      // keeps the hard failures its other cases showed.
+      if (error instanceof FixtureError && !flags.gate) throw error;
       return {
         score: 0,
         reason: `The run failed: ${error instanceof Error ? error.message : String(error)}`,
