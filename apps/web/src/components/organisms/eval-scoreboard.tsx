@@ -36,8 +36,9 @@ export function EvalScoreboard({ lines }: { lines: readonly ScoreLine[] }) {
   }
   const series = TASKS.flatMap((task) =>
     [false, true].flatMap((smoke) => {
+      // A run that measured nothing is no point on the line.
       const runs = lines.filter(
-        (line) => line.task === task && line.smoke === smoke,
+        (line) => line.task === task && line.smoke === smoke && line.scored > 0,
       );
       return runs.length > 0 ? [{ task, smoke, runs }] : [];
     }),
