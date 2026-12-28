@@ -284,6 +284,48 @@ describe("chain", () => {
     });
     expect(await rescued.text).toBe("From behind a broken one.");
 
+    // A connection that dropped before the first output, as fetch raises
+    // it, is handed on; an abort isn't.
+    const dropping = (error: unknown) =>
+      new MockLanguageModelV4({
+        doStream: async () => ({
+          stream: new ReadableStream({
+            start(controller) {
+              controller.enqueue({ type: "stream-start", warnings: [] });
+            },
+            pull(controller) {
+              controller.error(error);
+            },
+          }),
+        }),
+      });
+    const reset = new TypeError("terminated", {
+      cause: { code: "ECONNRESET" },
+    });
+    const afterReset = streaming("From behind a dropped one.");
+    expect(
+      await streamText({
+        model: chain([dropping(reset), afterReset]),
+        prompt: "Hello",
+        maxRetries: 0,
+      }).text,
+    ).toBe("From behind a dropped one.");
+    const notAfterAbort = streaming("Never.");
+    const aborts: unknown[] = [];
+    await streamText({
+      model: chain([
+        dropping(new DOMException("Stopped.", "AbortError")),
+        notAfterAbort,
+      ]),
+      prompt: "Hello",
+      maxRetries: 0,
+      onError: ({ error }) => {
+        aborts.push(error);
+      },
+    }).consumeStream();
+    expect(aborts).toHaveLength(1);
+    expect(notAfterAbort.doStreamCalls).toHaveLength(0);
+
     // A bad request in the stream, before any output, stays its own.
     const refused = new MockLanguageModelV4({
       doStream: async () => ({

@@ -237,7 +237,30 @@ type StreamPart =
 const PREAMBLE = new Set<string>(["stream-start", "response-metadata", "raw"]);
 
 function transientPart(error: unknown): boolean {
-  return transient(error) || namesPassingError(error);
+  return transient(error) || namesPassingError(error) || lostConnection(error);
+}
+
+// The network codes of a connection that dropped, as Node's fetch reports
+// them under a TypeError's cause.
+const DROPPED = new Set([
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "ETIMEDOUT",
+  "EPIPE",
+  "EAI_AGAIN",
+  "UND_ERR_SOCKET",
+  "UND_ERR_CONNECT_TIMEOUT",
+]);
+
+// A connection lost mid-read, as fetch raises it: a TypeError, not an API
+// error. A deliberate abort is no such failure, and goes on.
+function lostConnection(error: unknown): boolean {
+  if (!(error instanceof TypeError)) return false;
+  const code = (error.cause as { code?: unknown } | undefined)?.code;
+  return (
+    (typeof code === "string" && DROPPED.has(code)) ||
+    /^(fetch failed|terminated)$/.test(error.message)
+  );
 }
 
 // The parts already read, then the rest of the stream as it comes.
