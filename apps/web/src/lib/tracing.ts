@@ -470,9 +470,13 @@ export async function spend(
 // call that wasn't its fallback, a whole chain the AI SDK retried after
 // every model failed shows its return to the first model as one more
 // handoff, and an agent's next step on another model, after a step that
-// failed for a passing reason, reads as one too. A chain-attempt id on each
-// trace would tell them apart. The
-// terminal chat's turns are left out too: its Session calls the model
+// failed for a passing reason, reads as one too. The query leaves out the
+// failures the chain never hands on by their traced error, but that text
+// keeps less than the chain's passing() decides on, so a failure of another
+// kind it doesn't name, such as a reply that didn't fit its schema, followed
+// by the next step on another model, reads as one as well. A chain-attempt
+// id on each trace, set when the chain hands a call on, would tell them all
+// apart. The terminal chat's turns are left out too: its Session calls the model
 // /model picked, with no chain, so a failure and a retry on another model
 // are the person's switch.
 export async function failovers(
