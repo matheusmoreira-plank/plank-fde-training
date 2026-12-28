@@ -222,7 +222,8 @@ Run from the repo root (pnpm workspace, pnpm only):
   `.codex/agents/` (`scripts/sync-commands.mjs`); run it after changing a
   skill or an agent
 - `pnpm fleet <command>`: the agent fleet (`scripts/fleet.mjs`): `file`
-  files an issue per task in `docs/fleet-tasks.md`, `dispatch --local n --cloud n`
+  files an issue per task in a tasks file, Day 22's `docs/fleet-tasks.md`
+  by default or Day 25's `docs/eval-tasks.md`, `dispatch --local n --cloud n`
   starts agents in worktrees under `../workbot-fleet/` and in cloud sessions,
   `merge --batch n` reviews, merges and checks a batch, `run` loops all 3, and
   `status` and `report` print the board and the numbers; `report --json` also
@@ -230,8 +231,12 @@ Run from the repo root (pnpm workspace, pnpm only):
   The queue's check after a batch runs `pnpm check`, then the eval gate on
   the smoke subset (`pnpm eval --task all --smoke --gate`): a FAIL reverts
   the batch's last pull request, and an INCONCLUSIVE runs the check again
-  next round. Its pull requests go
-  into `--base` (`day-22`), which the root checkout must have checked out
+  next round. Its pull requests go into `--base`, the day's branch
+  (`day-25`), which the root checkout must have checked out. Its collector
+  opens a pull request only for a task that hasn't merged and whose issue
+  is open, so a branch pushed after its task closed gets none. No agent's
+  worktree holds a model key, so no agent runs the evals: a task that needs
+  a measurement names the maintainer who runs it
 - `pnpm build`: production build
 - `pnpm --filter web add <pkg>`: add a dependency to the web app
 - `pnpm dlx shadcn@latest add <component>`: add a shadcn/ui component (run
