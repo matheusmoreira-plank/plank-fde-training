@@ -1,4 +1,4 @@
-import { readFile, rename, writeFile } from "node:fs/promises";
+import { open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { closeDatabase } from "../src/lib/db";
@@ -8,6 +8,7 @@ import {
   answer,
   askJudge,
   GOLDEN_KINDS,
+  type Golden,
   goldenSet,
   inPool,
   type LabelEntry,
@@ -110,6 +111,27 @@ async function gather(n: number): Promise<void> {
     }
     if (chosen.length === before) break;
   }
+  // One collection at a time: 2 would write over each other's replies.
+  const lock = `${LABELS}.lock`;
+  const held = await open(lock, "wx").catch((error: unknown) => {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    return fail(
+      "Another pnpm eval:calibrate --collect is running. If none is, one died: remove content/eval/labels.json.lock.",
+    );
+  });
+  try {
+    await collectInto(chosen, before);
+  } finally {
+    await held.close();
+    await rm(lock, { force: true });
+  }
+}
+
+// Answers the chosen cases and puts the replies in the labels file.
+async function collectInto(
+  chosen: Golden[],
+  before: string | undefined,
+): Promise<void> {
   const prompt = await liveVersion(SYSTEM_PROMPT_NAME, SYSTEM_PROMPT);
   const model = modelFor("chat", { fallback: false });
   const entries = await inPool(
@@ -141,11 +163,31 @@ async function gather(n: number): Promise<void> {
   const draft = `${LABELS}.${process.pid}.tmp`;
   await writeFile(draft, `${JSON.stringify(entries, null, 2)}\n`);
   if ((await labelsText()) !== before) {
-    fail(
+    throw new Error(
       `content/eval/labels.json changed while the replies were collected, so it was left as it is; the new replies are in content/eval/labels.json.${process.pid}.tmp.`,
     );
   }
+  // The file it replaces is set aside first and kept unless it is the one
+  // the run began with, so scores saved in the instant before the swap
+  // aren't lost.
+  const replaced = `${LABELS}.${process.pid}.replaced`;
+  const setAside = await rename(LABELS, replaced).then(
+    () => true,
+    (error: unknown) => {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+      throw error;
+    },
+  );
   await rename(draft, LABELS);
+  if (setAside) {
+    if ((await readFile(replaced, "utf8")) === before) {
+      await rm(replaced, { force: true });
+    } else {
+      console.error(
+        `content/eval/labels.json changed just before the new replies took its place; the version they replaced is kept in content/eval/labels.json.${process.pid}.replaced.`,
+      );
+    }
+  }
   console.log(
     `Wrote ${entries.length} replies to content/eval/labels.json, answered on ${model.modelId} with ${prompt.label}. Score each from 0 to 1 against its criteria in its human field, with a note where the score isn't 1, then run pnpm eval:calibrate.`,
   );
