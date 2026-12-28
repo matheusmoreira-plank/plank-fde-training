@@ -110,7 +110,7 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-99  | Choose the routing from the evals            | S    |        | 24  | Done   |
 | WB-100 | One case shape for every task                | M    |        | 25  | Done   |
 | WB-101 | Thirty cases per task                        | M    |        | 25  | Done   |
-| WB-102 | How far to trust the judge                   | M    |        | 25  | Todo   |
+| WB-102 | How far to trust the judge                   | M    |        | 25  | Done   |
 | WB-103 | The gate and the scoreboard                  | M    |        | 25  | Todo   |
 | WB-104 | The fleet's eval tasks, and the gate's proof | M    |        | 25  | Todo   |
 

@@ -3,7 +3,7 @@ import type { LanguageModel } from "ai";
 import { type Browser, chromium, type Page } from "playwright-core";
 import { z } from "zod";
 import { closeDatabase, query } from "../src/lib/db";
-import { inPool, stats, type Verdict } from "../src/lib/eval";
+import { detectable, inPool, stats, type Verdict } from "../src/lib/eval";
 import {
   type Case,
   chatSuite,
@@ -122,6 +122,25 @@ async function promptUnderTest() {
     );
   }
   return { ...found, label: promptLabel(found.name, found.version) };
+}
+
+// The smallest change that isn't noise at this size, or why there is none:
+// fewer than 2 scored answers can't show how far a score moves, nor can
+// answers that all scored the same, whose spread of 0 would call any change
+// real.
+function noiseLine(spread: number, scored: number): string {
+  if (scored < 2) {
+    return `${scored} scored ${scored === 1 ? "answer" : "answers"} can't tell noise from a change`;
+  }
+  // Within float residue: 3 scores of 0.8 have a mean of
+  // 0.8000000000000002 and a spread of about 1e-16.
+  if (spread < 1e-9) {
+    return `every answer scored the same, so this run can't tell noise from a change`;
+  }
+  const change = detectable(spread, scored);
+  // 2 decimals, or 2 figures for a change under 0.01, which would round to
+  // 0.00.
+  return `a change under ${change < 0.01 ? change.toPrecision(2) : change.toFixed(2)} is noise at this size`;
 }
 
 // A reason on one table row.
@@ -317,7 +336,7 @@ async function score(
   });
   const violations = scored.filter((verdict) => verdict.violation).length;
   console.log(
-    `\n${task}: mean ${overall.mean.toFixed(2)} (±${overall.spread.toFixed(2)}) over ${kept.length} ${task === "chat" ? "answers" : kept.length === 1 ? "run" : "runs"}; ${byKind.join(", ")}.`,
+    `\n${task}: mean ${overall.mean.toFixed(2)} (±${overall.spread.toFixed(2)}) over ${kept.length} ${task === "chat" ? "answers" : kept.length === 1 ? "run" : "runs"}; ${byKind.join(", ")}; ${noiseLine(overall.spread, kept.length)}.`,
   );
   console.log(`Hard failures: ${violations}. Failed runs: ${failed.length}.\n`);
   return { chosen: cases.length, scored: kept.length };

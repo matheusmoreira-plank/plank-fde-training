@@ -15,7 +15,7 @@ documents in [`apps/web/content/knowledge/`](../apps/web/content/knowledge/).
 | Note                                                             | What it holds                                                              | Reviewed   |
 | ---------------------------------------------------------------- | -------------------------------------------------------------------------- | ---------- |
 | [product/workbot.md](product/workbot.md)                         | WorkBot's surfaces, who uses each, and what it does not do                 | 2026-12-24 |
-| [architecture/decisions.md](architecture/decisions.md)           | The decisions from Days 5 to 24, D1 to D16, with what reversing each takes | 2026-12-28 |
+| [architecture/decisions.md](architecture/decisions.md)           | The decisions from Days 5 to 25, D1 to D17, with what reversing each takes | 2026-12-28 |
 | [customers/fieldstone-supply.md](customers/fieldstone-supply.md) | The customer's teams, its documents, and what WorkBot promises it          | 2026-12-24 |
 | [style/writing.md](style/writing.md)                             | How we write docs, commits, pull requests and the assistant's replies      | 2026-12-24 |
 | [style/code.md](style/code.md)                                   | The habits in WorkBot's code that AGENTS.md's rules don't spell out        | 2026-12-24 |
