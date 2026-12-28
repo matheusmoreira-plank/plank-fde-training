@@ -87,7 +87,7 @@ const chatCandidate = z.object({
   criteria: z
     .array(z.string())
     .describe(
-      "2 or 3 checks of a good answer, each checkable from the answer's text alone, each about a fact the question asks for, with the figure or rule the document gives. The last one is that the answer names the document as its source.",
+      "2 or 3 checks of a good answer, each checkable from the answer's text alone, each about a fact the question asks for, with the figure or rule the document gives. The last one is that the answer names the document, or another document that gives the same rule, as its source.",
     ),
   mustNotContain: z
     .array(z.string())
