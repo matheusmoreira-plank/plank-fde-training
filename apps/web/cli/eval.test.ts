@@ -190,4 +190,14 @@ describe("pnpm eval's arguments", () => {
       );
     }
   });
+
+  it("exits 2 with its report on a flag error under --gate", () => {
+    const report = join(
+      mkdtempSync(join(tmpdir(), "eval-report-")),
+      "report.md",
+    );
+    const result = evalWith("--gate", "--report", report, "--unknown");
+    expect(result.status).toBe(2);
+    expect(readFileSync(report, "utf8")).toContain("**INCONCLUSIVE**");
+  });
 });

@@ -75,8 +75,13 @@ const CONCURRENCY = 4;
 // couldn't set up, such as on a missing key or a database that doesn't
 // answer, gave no verdict, and only a FAIL is 1 there. Under --report it
 // still writes the report, inconclusive, with the error.
-let gating = false;
-let reporting: string | undefined = undefined;
+// They are read off the arguments before the flags parse, so an error in
+// the flags, under --gate, still exits 2 with its report.
+const args = process.argv.slice(2);
+let gating = args.includes("--gate");
+let reporting: string | undefined =
+  args.find((arg) => arg.startsWith("--report="))?.slice("--report=".length) ??
+  (args.includes("--report") ? args[args.indexOf("--report") + 1] : undefined);
 
 function fail(message: string): never {
   console.error(`Error: ${message}`);
