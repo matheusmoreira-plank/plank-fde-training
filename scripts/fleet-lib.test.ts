@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   brief,
+  collects,
   gateOf,
   issueBody,
   overlaps,
@@ -155,6 +156,20 @@ describe("verdictOf", () => {
     expect(verdictOf("Verdict: approve\n\nOne more finding.")).toBeUndefined();
     expect(verdictOf("No verdict here.")).toBeUndefined();
     expect(verdictOf("Verdict: maybe")).toBeUndefined();
+  });
+});
+
+describe("collects", () => {
+  it("opens a pull request only for an open task that hasn't merged", () => {
+    const open = new Set([210, 211]);
+    expect(collects({ issue: 210 }, open)).toBe(true);
+    // An earlier day's task, its issue closed, whose branch a cloud session
+    // pushed late.
+    expect(collects({ issue: 150 }, open)).toBe(false);
+    // Merged, though its issue is still open until the day's branch lands.
+    expect(
+      collects({ issue: 211, mergedAt: "2026-12-28T22:00:00Z" }, open),
+    ).toBe(false);
   });
 });
 

@@ -159,6 +159,20 @@ export function verdictOf(review) {
 }
 
 /**
+ * Whether the collector opens a pull request for a task's branch that has
+ * none into the base: only for a task that hasn't merged and whose issue is
+ * still open. A cloud session can push after its task closed, such as an
+ * earlier day's into that day's branch, and that branch gets none.
+ *
+ * @param {{ issue: number, mergedAt?: string }} entry
+ * @param {ReadonlySet<number>} openIssues the fleet's open issues
+ * @returns {boolean}
+ */
+export function collects(entry, openIssues) {
+  return entry.mergedAt === undefined && openIssues.has(entry.issue);
+}
+
+/**
  * What the eval gate (pnpm eval --gate, apps/web/src/lib/eval-gate.ts) says
  * of a batch. Only its own FAIL fails it: exit code 1 with its verdict line,
  * as any other failure, such as a missing key, gave no verdict. A pass needs

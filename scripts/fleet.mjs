@@ -31,6 +31,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   brief,
+  collects,
   gateOf,
   issueBody,
   overlaps,
@@ -636,6 +637,22 @@ function refresh(state) {
   holdLock();
   run("git", ["fetch", "-q", "origin", "--prune"]);
   const prs = pullRequests(state);
+  const openIssues = new Set(
+    /** @type {Array<{ number: number }>} */ (
+      ghJson([
+        "issue",
+        "list",
+        "--label",
+        "fleet",
+        "--state",
+        "open",
+        "--limit",
+        "200",
+        "--json",
+        "number",
+      ])
+    ).map((issue) => issue.number),
+  );
   for (const entry of Object.values(state.tasks)) {
     const branch = branchOf(entry.issue);
     const pr = prs.get(branch);
@@ -652,6 +669,9 @@ function refresh(state) {
       }
       continue;
     }
+    // A task that merged, or whose issue closed, is done: a branch pushed
+    // after it gets no pull request, and its session no verdict.
+    if (!collects(entry, openIssues)) continue;
     if (entry.lane === undefined || entry.failed !== undefined) continue;
     const running =
       entry.lane === "local"
