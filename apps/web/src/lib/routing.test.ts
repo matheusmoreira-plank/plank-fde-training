@@ -110,9 +110,9 @@ describe("ROUTES at the first call", () => {
     vi.stubEnv("ROUTES", "chat=anthropic/large");
     vi.resetModules();
     const fresh = await import("@/lib/routing");
+    // It replaces the first route, and the same route behind it goes.
     expect(fresh.routesFor("chat")).toEqual([
       "anthropic/large",
-      "anthropic/small",
       "openai/small",
     ]);
     expect(fresh.routesFor("generate")).toEqual(routes.generate);
