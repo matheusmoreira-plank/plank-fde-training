@@ -341,7 +341,13 @@ async function score(
       // leaves the task's cases short, so it fails the run. Under --gate it
       // is a failed run instead, which leaves the task inconclusive and
       // keeps the hard failures its other cases showed.
-      if (error instanceof FixtureError && !flags.gate) throw error;
+      if (
+        error instanceof FixtureError &&
+        !flags.gate &&
+        reporting === undefined
+      ) {
+        throw error;
+      }
       return {
         score: 0,
         reason: `The run failed: ${error instanceof Error ? error.message : String(error)}`,
