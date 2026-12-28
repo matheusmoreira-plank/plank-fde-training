@@ -176,6 +176,8 @@ class Calls {
       const { event } = message;
       const current = this.current;
       if (event.type === "message_start") {
+        // A stream that never stopped, given up for this one.
+        await this.breakOff();
         // The call was sent its time to first token before it started
         // streaming, which the SDK gives on this event; without it, the
         // call's time isn't known.
@@ -245,18 +247,8 @@ class Calls {
       }
       return;
     }
-    // A stream that never stopped, given up for this response: a failed
-    // call, as its partial counts are billed and its answer lost.
-    const current = this.current;
-    if (current !== undefined && !current.stopped && !current.error) {
-      current.error = new UnansweredError(
-        "The stream broke off, and the SDK asked again.",
-        [],
-      );
-      current.stopped = true;
-      current.ms = since(current);
-      await this.settle(current);
-    }
+    // A stream that never stopped, given up for this response.
+    await this.breakOff();
     // A response that came whole, without a stream, as when Claude Code
     // falls back from a stream that failed, or the SDK's error: a call of
     // its own, with its final counts.
@@ -288,6 +280,21 @@ class Calls {
           );
     if (cutOff) cutOff.error = failure;
     for (const call of this.all.values()) await this.settle(call);
+  }
+
+  // The current stream, when it never stopped and the SDK has moved on to
+  // another response: a failed call, as its partial counts are billed and
+  // its answer lost.
+  private async breakOff(): Promise<void> {
+    const current = this.current;
+    if (current === undefined || current.stopped || current.error) return;
+    current.error = new UnansweredError(
+      "The stream broke off, and the SDK asked again.",
+      [],
+    );
+    current.stopped = true;
+    current.ms = since(current);
+    await this.settle(current);
   }
 
   private async settle(call: Call): Promise<void> {

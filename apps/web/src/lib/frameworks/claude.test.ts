@@ -585,6 +585,42 @@ describe("the Claude Agent SDK research agent", () => {
       ]);
     });
 
+    test("records a stream another stream replaced as failed", async () => {
+      // The first stream starts and never stops; the second runs whole.
+      const { run } = scripted(success, [
+        { ...responses[0], id: "msg-0", output: 0 },
+        responses[0],
+      ]);
+      const broken = (params: Parameters<QueryRun>[0]) => {
+        const messages = run(params);
+        return (async function* () {
+          let skipped = false;
+          for await (const message of messages) {
+            const event = (message as { event?: { type: string } }).event;
+            // Drop the first stream's stop, which a broken one never sends.
+            if (!skipped && event?.type === "message_stop") {
+              skipped = true;
+              continue;
+            }
+            yield message;
+          }
+        })();
+      };
+      await withTrace(traced, () =>
+        runClaude({
+          topic: "refunds",
+          question: "Who can approve a customer refund?",
+          tools,
+          run: broken as unknown as QueryRun,
+        }),
+      );
+      const rows = await traces();
+      expect(rows.map((row) => [row.ok, row.error])).toEqual([
+        [false, "The stream broke off, and the SDK asked again."],
+        [true, null],
+      ]);
+    });
+
     test("records an attempt the SDK tried again as a failed call", async () => {
       const retry = {
         type: "system",
