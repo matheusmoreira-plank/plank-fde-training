@@ -9,3 +9,16 @@ export function freeId(base: string, taken: Set<string>): string {
   taken.add(id);
   return id;
 }
+
+// The number for a kind's next document, one past the highest any file of
+// that kind has, such as 11 after invoice-8.html and invoice-10.html: a
+// count of the kept files would give a number a kept file has.
+export function nextNumber(kind: string, files: Iterable<string>): number {
+  let highest = 0;
+  const pattern = new RegExp(`^${kind}-(\\d+)\\.`);
+  for (const file of files) {
+    const found = pattern.exec(file);
+    if (found) highest = Math.max(highest, Number(found[1]));
+  }
+  return highest + 1;
+}

@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { generateText, Output } from "ai";
@@ -7,7 +7,7 @@ import { closeDatabase, query } from "../src/lib/db";
 import { DOCUMENT_KINDS, schemas } from "../src/lib/document-model";
 import { type Golden, inPool, type IntakeCase } from "../src/lib/eval";
 import { labeledDocuments } from "../src/lib/eval-documents";
-import { freeId } from "../src/lib/eval-names";
+import { freeId, nextNumber } from "../src/lib/eval-names";
 import { triageSchema } from "../src/lib/intake";
 import { listDocuments } from "../src/lib/knowledge";
 import { customerSections } from "../src/lib/knowledge-tools";
@@ -272,11 +272,14 @@ async function extract(): Promise<string> {
   const labeled = await labeledDocuments();
   const folder = join(CANDIDATES, "documents");
   await mkdir(folder, { recursive: true });
+  // Every file the set's folder and the candidates hold, so no number is
+  // given twice.
+  const files = [
+    ...(await readdir(join(EVAL, "documents"))),
+    ...(await readdir(folder)),
+  ];
   const numbers = new Map(
-    DOCUMENT_KINDS.map((kind) => [
-      kind,
-      labeled.filter((document) => document.kind === kind).length,
-    ]),
+    DOCUMENT_KINDS.map((kind) => [kind, nextNumber(kind, files) - 1]),
   );
   const jobs = Array.from({ length: count }, (_, index) => {
     const kind = DOCUMENT_KINDS[index % DOCUMENT_KINDS.length];
