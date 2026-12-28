@@ -306,7 +306,7 @@ describe("answer", () => {
     });
   });
 
-  test("counts a valid call, even one whose tool failed, but not an invalid call", async () => {
+  test("counts only the tools that ran: not an invalid call, nor one that failed", async () => {
     const steps = [
       {
         content: [
@@ -317,8 +317,7 @@ describe("answer", () => {
             toolName: "calculator",
             input: JSON.stringify({ sum: "1250 * 0.3" }),
           },
-          // An expression the calculator can't evaluate: it was called, and
-          // failed.
+          // An expression the calculator can't evaluate: it fails.
           {
             type: "tool-call" as const,
             toolCallId: "call-2",
@@ -346,10 +345,7 @@ describe("answer", () => {
       chatTools(customerTools().filter((tool) => tool.name === "calculator")),
     );
 
-    expect(reply).toEqual({
-      text: "They get $375 back.",
-      tools: ["calculator"],
-    });
+    expect(reply).toEqual({ text: "They get $375 back.", tools: [] });
   });
 
   test("stops the tool loop at 6 steps, the last without tools", async () => {

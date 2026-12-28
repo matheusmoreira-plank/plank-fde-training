@@ -83,7 +83,8 @@ Run from the repo root (pnpm workspace, pnpm only):
   cases, 2 of each kind, 4 documents and 4 triage messages, are the subset
   `--smoke` runs on every pull request. `read-example-com` reads the live
   example.com on purpose, as `read_url` is real, so it stays out of the smoke
-  subset: when that page doesn't load, the full suite scores it 0. A smoke
+  subset: when that page doesn't load, the full suite scores it 0, as a hard
+  failure, since a tool counts only once it returned a result. A smoke
   case is one whose outcome rests on WorkBot alone. `--only` keeps the cases with that id
   or kind. Each model runs alone, with no fallback, so a score is always the
   named model's. It prints a row per case with the mean, the spread over the
