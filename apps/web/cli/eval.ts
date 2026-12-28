@@ -132,7 +132,9 @@ function noiseLine(spread: number, scored: number): string {
   if (scored < 2) {
     return `${scored} scored ${scored === 1 ? "answer" : "answers"} can't tell noise from a change`;
   }
-  if (spread === 0) {
+  // Within float residue: 3 scores of 0.8 have a mean of
+  // 0.8000000000000002 and a spread of about 1e-16.
+  if (spread < 1e-9) {
     return `every answer scored the same, so this run can't tell noise from a change`;
   }
   const change = detectable(spread, scored);
