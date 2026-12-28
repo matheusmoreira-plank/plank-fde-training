@@ -11,6 +11,7 @@ import {
   inPool,
   intakeSet,
   judge,
+  runNoise,
   stats,
   triageScore,
 } from "@/lib/eval";
@@ -138,6 +139,30 @@ describe("triageScore", () => {
       0.5,
     );
     expect(triageScore(expected, { team: "support", priority: "low" })).toBe(0);
+  });
+});
+
+describe("runNoise", () => {
+  test("measures the runs of each case, not how the cases differ", () => {
+    // One case always passes and one always fails: no noise at all.
+    expect(
+      runNoise([
+        [1, 1],
+        [0, 0],
+      ]),
+    ).toBe(0);
+    // Spreads of 0.5 and 0: a mean variance of 0.125.
+    expect(
+      runNoise([
+        [1, 0],
+        [1, 1],
+      ]),
+    ).toBeCloseTo(Math.sqrt(0.125), 10);
+  });
+
+  test("is null when no case ran twice", () => {
+    expect(runNoise([[1], [0]])).toBeNull();
+    expect(runNoise([])).toBeNull();
   });
 });
 

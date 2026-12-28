@@ -230,6 +230,20 @@ export function stats(scores: readonly number[]): Stats {
   return { mean, spread: Math.sqrt(variance), runs: scores.length };
 }
 
+// How far a case's score moves between its runs: the spread of each case's
+// runs, pooled over the cases as the root of their mean variance. It leaves
+// out how the cases differ, which 2 models scored on the same cases share,
+// so it is the noise in comparing them. A case run once has none to give,
+// and with no case run twice it is null.
+export function runNoise(cases: readonly (readonly number[])[]): number | null {
+  const repeated = cases.filter((scores) => scores.length > 1);
+  if (repeated.length === 0) return null;
+  const variance =
+    repeated.reduce((sum, scores) => sum + stats(scores).spread ** 2, 0) /
+    repeated.length;
+  return Math.sqrt(variance);
+}
+
 // Runs the tasks a few at a time, and returns their results in order: enough
 // at once to finish an eval in a minute or two, few enough to stay under the
 // provider's rate limits.

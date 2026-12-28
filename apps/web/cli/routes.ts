@@ -10,6 +10,7 @@ import {
   inPool,
   intakeSet,
   judge,
+  runNoise,
   stats,
   triageScore,
 } from "../src/lib/eval";
@@ -53,8 +54,8 @@ import {
 // on the live prompt version, judged by the judge task's first model;
 // extraction reads the 18 labeled documents (content/eval/documents), which
 // Chrome renders; triage reads the 12 messages in content/eval/intake.json.
-// Each case runs --runs times (2 by default), and the noise is the spread of
-// its scores. Each route's calls run under the routes tenant, named
+// Each case runs --runs times (2 by default), and the noise is how far a
+// case's score moves between its runs (runNoise). Each route's calls run under the routes tenant, named
 // routes/<task>/<route>, and the judge's under routes/chat/judge, so its calls
 // aren't on the bill of the model it judges; the cost, p95 and calls come
 // back from the traces. A provider with no key reads "no key"; any other
@@ -127,9 +128,9 @@ function missing(task: EvalTask, route: Route): string | undefined {
   return undefined;
 }
 
-// What a route was measured at: its scores, one per case and run, and what
+// What a route was measured at: each case's scores, one per run, and what
 // its own calls cost.
-type Measured = { scores: number[]; bill: TraceSpend };
+type Measured = { scores: number[][]; bill: TraceSpend };
 
 // A case's run: what it scores, from 0 to 1.
 type Run = () => Promise<number>;
@@ -224,7 +225,12 @@ async function measure(
     cases.flatMap((run) => Array.from({ length: runs }, () => run)),
     CONCURRENCY,
   );
-  return { scores, bill: await spend(context, since) };
+  return {
+    scores: cases.map((_, index) =>
+      scores.slice(index * runs, (index + 1) * runs),
+    ),
+    bill: await spend(context, since),
+  };
 }
 
 // A route's row: its measurements, or why it has none.
@@ -237,9 +243,10 @@ function row(
   if (typeof measured === "string") {
     return `| ${task} | ${route} | ${model} | ${measured} | | | | |`;
   }
-  const { mean, spread } = stats(measured.scores);
+  const all = measured.scores.flat();
+  const noise = runNoise(measured.scores);
   const { calls, dollars, p95 } = measured.bill;
-  return `| ${task} | ${route} | ${model} | ${mean.toFixed(2)} | ±${spread.toFixed(2)} | ${formatDollars(dollars / measured.scores.length)} | ${formatMs(p95)} | ${calls} |`;
+  return `| ${task} | ${route} | ${model} | ${stats(all).mean.toFixed(2)} | ${noise === null ? "—" : `±${noise.toFixed(2)}`} | ${formatDollars(dollars / all.length)} | ${formatMs(p95)} | ${calls} |`;
 }
 
 async function main() {
@@ -300,7 +307,7 @@ async function main() {
       await Promise.all(contexts.map((context) => spend(context, since)))
     ).reduce((sum, bill) => sum + bill.dollars, 0);
     console.log(
-      `\nScore and noise: the mean and spread over ${runs} ${runs === 1 ? "run" : "runs"} of each case. Per case: the route's own calls${tasks.includes("chat") && keyed(judgeRoute) ? ", the judge's left out" : ""}.`,
+      `\nScore: the mean over every case and run. Noise: how far a case's score moves between its runs, the spread of its runs pooled over the cases${runs === 1 ? ", which needs --runs 2 or more" : ""}. Per case: the route's own calls${tasks.includes("chat") && keyed(judgeRoute) ? ", the judge's left out" : ""}.`,
     );
     if (tasks.includes("chat") && keyed(judgeRoute)) {
       const judging = (

@@ -83,8 +83,8 @@ Run from the repo root (pnpm workspace, pnpm only):
   version's. On the chat model it costs about $0.45 for 2 runs
 - `pnpm routes [--task chat|extract|triage] [--provider anthropic|openai] [--runs n]`:
   run the 3 tasks' evals on both sizes of each provider
-  (`apps/web/cli/routes.ts`) and print one table of score, noise (the spread),
-  cost per case, p95 and calls, to choose the routes table from. The chat
+  (`apps/web/cli/routes.ts`) and print one table of score, noise (how far a
+  case's score moves between its runs), cost per case, p95 and calls, to choose the routes table from. The chat
   answers the golden set on the live prompt version, judged by the judge
   task's model; extraction reads the 18 labeled documents, rendered by Chrome;
   and triage reads the 12 messages in `apps/web/content/eval/intake.json`,
