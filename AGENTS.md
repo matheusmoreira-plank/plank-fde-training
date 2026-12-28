@@ -110,7 +110,11 @@ Run from the repo root (pnpm workspace, pnpm only):
   a branch of this repository that touches a prompt, the evaluated tasks'
   code, a tool, a model, a knowledge document or an eval, and posts the
   report as one comment, which each run on the pull request's current head
-  updates; its check is red on FAIL and INCONCLUSIVE. Every night at 03:00
+  updates, one at a time; its check is red on FAIL and INCONCLUSIVE. A
+  known limit: GitHub keeps one pending job per concurrency group, so a
+  rerun of an older commit whose head check passed in the seconds before a
+  new push can still take the current head's pending comment; the next run
+  puts it right. Every night at 03:00
   UTC, and by hand, it runs the full suite with `--record` and commits the
   lines to main as the Actions bot, each put in by its time on main's tip as
   it is then, so a commit or another run that lands meanwhile loses no line,

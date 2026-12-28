@@ -45,8 +45,10 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      pull-requests: read
     outputs:
       report: ${{ steps.report.outputs.report }}
+      current: ${{ steps.head.outputs.current }}
     # A first attempt joins the pull request's group, so a new push cancels
     # the run before it. A rerun, of the whole run or of this job alone,
     # joins a group of its own commit, so it can't cancel the current head's
@@ -83,6 +85,25 @@ jobs:
             fi
             echo "WORKBOT_EVAL_REPORT"
           } >> "$GITHUB_OUTPUT"
+      # Whether this run's commit is still the head, as the eval ends: a
+      # stale rerun's comment job is skipped before it joins the comment
+      # group, whose one pending place it would take from the current head.
+      # A failed lookup leaves it to the comment job's own check.
+      - name: Ask whether the commit is still the head
+        id: head
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha) || current="$HEAD_SHA"
+          if [ "$current" = "$HEAD_SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "The pull request's head is $current, not $HEAD_SHA: no comment."
+            echo "current=false" >> "$GITHUB_OUTPUT"
+          fi
 
   # The comment, apart from the eval: its group per pull request runs one at
   # a time and cancels none, so 2 runs of a pull request, a first attempt and
@@ -90,7 +111,7 @@ jobs:
   # one comment.
   comment:
     needs: pull-request
-    if: always() && needs.pull-request.result != 'skipped'
+    if: always() && needs.pull-request.outputs.current == 'true'
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write

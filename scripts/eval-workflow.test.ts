@@ -129,17 +129,28 @@ describe("eval workflow", () => {
   it("posts the report in one updated comment, whatever the result", () => {
     // The eval job keeps the report, whatever the gate said, and its
     // failure stays the job's result.
-    const report = prJob?.steps.at(-1);
+    const steps = prJob?.steps ?? [];
+    const report = steps.find((s) => s.run?.includes("WORKBOT_EVAL_REPORT"));
     expect(report?.if).toBe("always()");
     expect(report?.run).toContain("eval-report.md");
     expect(report?.run).toContain("$GITHUB_OUTPUT");
     expect(prJob?.outputs?.report).toBe("${{ steps.report.outputs.report }}");
-    // The comment job posts it, after the eval whatever its result, but
-    // not for a fork, whose eval job is skipped.
+    // No step after the eval can fail the job but by its own error: each
+    // runs always, and the eval's failure stays the job's result.
+    const evalAt = steps.findIndex((s) => s.run?.includes("pnpm eval"));
+    for (const step of steps.slice(evalAt + 1))
+      expect(step.if).toBe("always()");
+    // The comment job posts it, after the eval whatever its result, only
+    // while the run's commit is the head: a fork's eval job is skipped, and
+    // a stale rerun's comment job never joins the comment group.
     expect(commentJob?.needs).toBe("pull-request");
     expect(commentJob?.if).toBe(
-      "always() && needs.pull-request.result != 'skipped'",
+      "always() && needs.pull-request.outputs.current == 'true'",
     );
+    expect(prJob?.outputs?.current).toBe("${{ steps.head.outputs.current }}");
+    const head = steps.at(-1);
+    expect(head?.run).toContain('pulls/$PR" --jq .head.sha');
+    expect(head?.run).toContain('echo "current=true" >> "$GITHUB_OUTPUT"');
     const comment = commentJob?.steps.find((s) =>
       s.run?.includes("<!-- workbot-eval -->"),
     );
@@ -307,7 +318,10 @@ describe("eval workflow", () => {
   });
 
   it("gives each job the least permissions and its concurrency group", () => {
-    expect(prJob?.permissions).toEqual({ contents: "read" });
+    expect(prJob?.permissions).toEqual({
+      contents: "read",
+      "pull-requests": "read",
+    });
     expect(commentJob?.permissions).toEqual({ "pull-requests": "write" });
     expect(nightly?.permissions).toEqual({ contents: "write" });
     expect(prJob?.concurrency?.group).toContain(
