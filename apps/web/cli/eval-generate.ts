@@ -63,8 +63,8 @@ function readFlags() {
 
 const flags = readFlags();
 const TASKS = ["chat", "triage", "extract"] as const;
-const task = TASKS.find((name) => name === flags.task);
-if (!task)
+const task =
+  TASKS.find((name) => name === flags.task) ??
   fail(`--task is ${TASKS.join(", ")}, not "${flags.task}".\n${USAGE}`);
 const count = Number(flags.count);
 if (!Number.isInteger(count) || count < 1 || count > 40) {
@@ -346,6 +346,15 @@ async function extract(): Promise<string> {
 }
 
 async function main() {
+  // The writer must not be the model its cases will score, as ROUTES can
+  // make it.
+  const writer = model().modelId;
+  const tested = modelFor(task, { fallback: false }).modelId;
+  if (writer === tested) {
+    fail(
+      `The judge task's route gives ${writer}, which the ${task} task runs on too, so it would write its own exam: set ROUTES=judge=<another route>.`,
+    );
+  }
   await mkdir(CANDIDATES, { recursive: true });
   const started = new Date();
   const made =
