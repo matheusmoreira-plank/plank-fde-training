@@ -9,6 +9,7 @@ import { config } from "@/lib/config";
 import {
   MAX_STEPS,
   Meter,
+  NO_USAGE,
   RESEARCH_INSTRUCTIONS,
   RESEARCH_MODEL,
   type ResearchResult,
@@ -20,6 +21,7 @@ import {
   type ResearchToolsOptions,
 } from "@/lib/frameworks/tools";
 import { runTool } from "@/lib/tool";
+import { currentTrace, recordTrace, type TraceContext } from "@/lib/tracing";
 
 // The research agent on the Claude Agent SDK: Claude Code's own loop as a
 // library. The 4 shared tools are an in-process MCP server, the SDK runs
@@ -93,6 +95,36 @@ function usageOf(usage: RawUsage): Usage {
     cacheReadTokens: read,
     cacheWriteTokens: written,
   };
+}
+
+// One API call: its counts so far, when it started, and how long it took,
+// known at its stop.
+type Call = { usage: RawUsage; started: number; ms: number | null };
+
+// A trace row per call, in order, and one for a run that failed, as the SDK
+// reports a failure for the run rather than for a call.
+async function recordCalls(
+  context: TraceContext,
+  calls: Call[],
+  failure: unknown,
+): Promise<void> {
+  for (const call of calls) {
+    await recordTrace({
+      ...context,
+      model: RESEARCH_MODEL,
+      usage: usageOf(call.usage),
+      ms: call.ms,
+    });
+  }
+  if (failure !== undefined) {
+    await recordTrace({
+      ...context,
+      model: RESEARCH_MODEL,
+      usage: NO_USAGE,
+      ms: null,
+      error: failure,
+    });
+  }
 }
 
 export async function runClaude({
@@ -170,37 +202,55 @@ export async function runClaude({
   // message_delta its final output count, and any other count that changed.
   // The SDK's assistant messages carry only the start's, with the first few
   // output tokens. Each call is priced on its own, as a long prompt costs
-  // more per token.
-  const calls = new Map<string, RawUsage>();
-  let current: string | undefined;
+  // more per token, and timed from its start to its stop.
+  const calls = new Map<string, Call>();
+  let current: Call | undefined;
   let result: SDKResultMessage | undefined;
-  for await (const message of messages) {
-    if (message.type === "stream_event") {
-      const { event } = message;
-      if (event.type === "message_start") {
-        current = event.message.id;
-        calls.set(current, event.message.usage);
-      } else if (event.type === "message_delta" && current !== undefined) {
-        const start = calls.get(current);
-        if (start) calls.set(current, merged(start, event.usage));
+  // The SDK calls the model itself, past chatModel()'s tracing, so the run
+  // records its calls in the trace context it was started in.
+  const context = currentTrace();
+  let failure: unknown;
+  try {
+    for await (const message of messages) {
+      if (message.type === "stream_event") {
+        const { event } = message;
+        if (event.type === "message_start") {
+          current = {
+            usage: event.message.usage,
+            started: performance.now(),
+            ms: null,
+          };
+          calls.set(event.message.id, current);
+        } else if (event.type === "message_delta" && current !== undefined) {
+          current.usage = merged(current.usage, event.usage);
+        } else if (event.type === "message_stop" && current !== undefined) {
+          current.ms = performance.now() - current.started;
+        }
       }
+      if (message.type === "result") result = message;
     }
-    if (message.type === "result") result = message;
-  }
-  if (!result) throw new Error("The Claude Agent SDK ended without a result.");
-  // The turn limit ends the run as the step limit does on the other
-  // frameworks: with what the notebook holds by then.
-  if (result.subtype !== "success" && result.subtype !== "error_max_turns") {
-    throw new Error(
-      `The Claude Agent SDK's run failed (${result.subtype}): ${result.errors.join("; ")}`,
-    );
-  }
-  if (result.subtype === "success" && result.is_error) {
-    throw new Error(`The Claude Agent SDK's run failed: ${result.result}`);
+    if (!result) {
+      throw new Error("The Claude Agent SDK ended without a result.");
+    }
+    // The turn limit ends the run as the step limit does on the other
+    // frameworks: with what the notebook holds by then.
+    if (result.subtype !== "success" && result.subtype !== "error_max_turns") {
+      throw new Error(
+        `The Claude Agent SDK's run failed (${result.subtype}): ${result.errors.join("; ")}`,
+      );
+    }
+    if (result.subtype === "success" && result.is_error) {
+      throw new Error(`The Claude Agent SDK's run failed: ${result.result}`);
+    }
+  } catch (error) {
+    failure = error;
+    throw error;
+  } finally {
+    if (context) await recordCalls(context, [...calls.values()], failure);
   }
 
   const meter = new Meter();
-  for (const usage of calls.values()) meter.add(usageOf(usage));
+  for (const call of calls.values()) meter.add(usageOf(call.usage));
   return {
     framework: "claude",
     topic,

@@ -1,7 +1,10 @@
 import type { HookInput } from "@anthropic-ai/claude-agent-sdk";
-import { describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test } from "vitest";
+import { query } from "@/lib/db";
 import { type QueryRun, runClaude } from "@/lib/frameworks/claude";
 import { RESEARCH_INSTRUCTIONS } from "@/lib/frameworks/researcher";
+import { TENANTS } from "@/lib/trace-model";
+import { withTrace } from "@/lib/tracing";
 
 type Params = Parameters<QueryRun>[0];
 
@@ -87,6 +90,11 @@ function scripted(result: Record<string, unknown>) {
             type: "message_delta",
             usage: { output_tokens: output, ...revised },
           },
+        };
+        yield {
+          type: "stream_event",
+          parent_tool_use_id: null,
+          event: { type: "message_stop" },
         };
       }
       yield { type: "result", ...result };
@@ -218,5 +226,81 @@ describe("the Claude Agent SDK research agent", () => {
         run,
       }),
     ).rejects.toThrow("The API is down.");
+  });
+
+  describe("traces", () => {
+    const traced = { tenant: TENANTS.terminal, name: "frameworks/claude" };
+
+    async function traces() {
+      return query(
+        `select tenant, name, model, input, output, cached, ms is not null as timed,
+           ok, error
+         from traces order by seq`,
+      );
+    }
+
+    beforeEach(async () => {
+      await query("delete from traces");
+    });
+
+    test("records each API call in the run's trace context", async () => {
+      const { run } = scripted(success);
+      await withTrace(traced, () =>
+        runClaude({
+          topic: "refunds",
+          question: "Who can approve a customer refund?",
+          tools,
+          run,
+        }),
+      );
+      const row = { ...traced, model: "claude-haiku-5-5", timed: true };
+      expect(await traces()).toEqual([
+        {
+          ...row,
+          input: 1_000,
+          output: 50,
+          cached: 900,
+          ok: true,
+          error: null,
+        },
+        {
+          ...row,
+          input: 150_100,
+          output: 300,
+          cached: 100,
+          ok: true,
+          error: null,
+        },
+      ]);
+    });
+
+    test("records a failed run too, and nothing outside a trace", async () => {
+      const failed = {
+        subtype: "error_during_execution",
+        is_error: true,
+        errors: ["The API is down."],
+        num_turns: 1,
+        total_cost_usd: 0,
+        usage: resultUsage,
+      };
+      const options = {
+        topic: "refunds",
+        question: "Who can approve a customer refund?",
+        tools,
+      };
+      await expect(
+        withTrace(traced, () =>
+          runClaude({ ...options, run: scripted(failed).run }),
+        ),
+      ).rejects.toThrow("The API is down.");
+      const rows = await traces();
+      expect(rows.map((row) => row.ok)).toEqual([true, true, false]);
+      // The kind of failure, never its message.
+      expect(rows[2]).toMatchObject({ input: 0, timed: false, error: "Error" });
+
+      await query("delete from traces");
+      await runClaude({ ...options, run: scripted(success).run });
+      expect(await traces()).toEqual([]);
+    });
   });
 });
