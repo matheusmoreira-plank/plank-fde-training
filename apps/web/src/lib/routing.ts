@@ -120,9 +120,11 @@ export function routesWith(
   ) as Record<Task, readonly Route[]>;
 }
 
-// Checked when the module loads, which in next dev is the first request
-// that needs a model, so a bad ROUTES fails at once with what it accepts.
-const table = routesWith(parseRoutes(config.routes));
+// Checked at the first call that needs a routed model, not when the module
+// loads: a bad ROUTES then fails that call with what it accepts, as a
+// ModelSetupError its caller answers, and leaves alone a module that only
+// imports this one, such as the workflows' serve route.
+let table: Record<Task, readonly Route[]> | undefined;
 
 // The provider and model id a route names.
 export function modelOf(route: Route): { provider: ProviderName; id: string } {
@@ -136,6 +138,7 @@ export function modelOf(route: Route): { provider: ProviderName; id: string } {
 
 // A task's routes, overrides applied.
 export function routesFor(task: Task): readonly Route[] {
+  table ??= routesWith(parseRoutes(config.routes));
   return table[task];
 }
 

@@ -66,16 +66,19 @@ describe("ROUTES", () => {
   });
 });
 
-describe("ROUTES when the module loads", () => {
+describe("ROUTES at the first call", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.resetModules();
   });
 
-  test("stops the module, so the first call that needs a model fails", async () => {
+  test("fails the first call that needs a model, not the module", async () => {
     vi.stubEnv("ROUTES", "chat=anthropic/medium");
     vi.resetModules();
-    await expect(import("@/lib/routing")).rejects.toThrow(
+    // A module that only imports it loads.
+    const fresh = await import("@/lib/routing");
+    expect(() => fresh.modelFor("triage")).toThrow(fresh.ModelSetupError);
+    expect(() => fresh.modelFor("chat")).toThrow(
       /"chat=anthropic\/medium" isn't one\. The tasks are chat,/,
     );
   });
