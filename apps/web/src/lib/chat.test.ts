@@ -595,6 +595,31 @@ describe("long conversations", () => {
     );
   });
 
+  test("answers without a side task whose route can't be made", async () => {
+    // Both side tasks routed to a provider with no key; the answer's still
+    // can be made.
+    vi.stubEnv("ROUTES", "summarize=openai/small extract=openai/small");
+    vi.stubEnv("OPENAI_API_KEY", "");
+    vi.resetModules();
+    const fresh = await import("@/lib/chat");
+    const model = new MockLanguageModelV4({ doStream: [textStep("Friday.")] });
+    pending.length = 0;
+
+    const result = await fresh.streamChat(history, {
+      model,
+      contextBudget: 400,
+      visitor: "6c1f2e4a-1b2c-4d3e-8f90-123456789abc",
+    });
+    if (!result.ok) throw new Error(result.error);
+    expect(await result.response.text()).toContain("Friday.");
+
+    // The cut history went without a summary, and no memories were read.
+    const { system } = sent(model);
+    expect(system).not.toContain("Earlier in this conversation");
+    expect(pending).toHaveLength(0);
+    vi.unstubAllEnvs();
+  });
+
   test("stops the summary when the person leaves, as the reply", async () => {
     const model = new MockLanguageModelV4({ doStream: [textStep("Friday.")] });
     const sideModel = summarizer("A summary.");

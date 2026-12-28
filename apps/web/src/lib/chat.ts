@@ -145,6 +145,23 @@ function unknownTools(messages: UIMessage[], tools: ToolSet): string[] {
 // seconds.
 export const CHAT_RATE_LIMIT = { limit: 20, per: 5 * 60_000 };
 
+// A side task's model, or none when its route can't be made, such as on a
+// provider with no key: the chat answers without that task, as it does when
+// the task fails.
+function sideModel(
+  task: "summarize" | "extract",
+  given: LanguageModel | undefined,
+): LanguageModel | undefined {
+  if (given) return given;
+  try {
+    return modelFor(task);
+  } catch (error) {
+    if (!(error instanceof ModelSetupError)) throw error;
+    console.warn(`The chat goes on without its ${task} task: ${error.message}`);
+    return undefined;
+  }
+}
+
 // The longest reply a step may write, as in the terminal.
 const MAX_OUTPUT_TOKENS = 16_000;
 
@@ -253,22 +270,21 @@ export async function streamChat(
 
   const { visitor } = options;
   let model: LanguageModel;
-  // The side tasks: a summary of a history that was cut, and the memories
-  // in a visitor's reply.
-  let summarizer: LanguageModel | undefined;
-  let learner: LanguageModel | undefined;
   try {
     model = options.model ?? modelFor("chat");
-    if (dropped.length > 0) {
-      summarizer = options.sideModel ?? modelFor("summarize");
-    }
-    if (visitor) learner = options.sideModel ?? modelFor("extract");
   } catch (error) {
     if (error instanceof ModelSetupError) {
       return { ok: false, status: 503, error: error.message };
     }
     throw error;
   }
+
+  // The side tasks: a summary of a history that was cut, and the memories
+  // in a visitor's reply. Each is made on its own, after the answer's, so a
+  // route that can't be made only leaves its task out.
+  const summarizer =
+    dropped.length > 0 ? sideModel("summarize", options.sideModel) : undefined;
+  const learner = visitor ? sideModel("extract", options.sideModel) : undefined;
 
   // The side tasks are charged to the same tenant under their own names. The
   // memories are extracted after the response, outside this request's
