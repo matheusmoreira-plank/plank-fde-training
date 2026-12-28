@@ -14,6 +14,7 @@ import {
   priceOf,
   priceOfModel,
   type ToolCall,
+  UnansweredError,
 } from "@/lib/providers";
 import { tool } from "@/lib/tool";
 
@@ -584,9 +585,17 @@ describe("openai", () => {
       ]),
     );
 
-    await expect(
-      openai({ apiKey: "test", fetch }).stream(completion, quiet),
-    ).rejects.toThrow("The model crashed.");
+    const failed = await openai({ apiKey: "test", fetch })
+      .stream(completion, quiet)
+      .catch((error: unknown) => error);
+    expect(failed).toBeInstanceOf(UnansweredError);
+    expect((failed as Error).message).toBe("The model crashed.");
+    // What the failed response used, billed, and a passing failure, so
+    // another model may take the call.
+    expect((failed as UnansweredError).usage).toEqual([
+      { inputTokens: 40, outputTokens: 9 },
+    ]);
+    expect(isTransient(failed)).toBe(true);
   });
 
   test("retries a rate limit 3 times, then gives up", async () => {

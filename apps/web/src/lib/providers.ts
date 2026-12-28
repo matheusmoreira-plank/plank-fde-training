@@ -312,6 +312,20 @@ const OPENAI_EFFORTS = [
   "max",
 ] as const;
 
+// A response's usage. OpenAI caches a long prompt's prefix on its own, and
+// counts the cached tokens, read and written, within the input.
+function openaiUsage(response: OpenAI.Responses.Response): Usage {
+  const details = response.usage?.input_tokens_details;
+  const read = details?.cached_tokens ?? 0;
+  const written = details?.cache_write_tokens ?? 0;
+  return {
+    inputTokens: response.usage?.input_tokens ?? 0,
+    outputTokens: response.usage?.output_tokens ?? 0,
+    ...(read > 0 && { cacheReadTokens: read }),
+    ...(written > 0 && { cacheWriteTokens: written }),
+  };
+}
+
 export function openai(options: ProviderOptions = {}): Provider {
   let client: OpenAI | undefined;
 
@@ -382,14 +396,27 @@ export function openai(options: ProviderOptions = {}): Provider {
                 break;
               // The error keeps OpenAI's code, such as server_error, so a
               // passing failure can be told from one that would fail anywhere.
-              case "response.failed":
-                throw Object.assign(
+              // A failed response was still billed for what it used, which
+              // the error carries, so the attempt counts beside the one
+              // that replaces it.
+              case "response.failed": {
+                const code = event.response.error?.code ?? null;
+                const failure = Object.assign(
                   new Error(
                     event.response.error?.message ??
                       "OpenAI's response failed.",
                   ),
-                  { code: event.response.error?.code ?? null },
+                  { code },
                 );
+                throw Object.assign(
+                  new UnansweredError(
+                    failure.message,
+                    [...usage, openaiUsage(event.response)],
+                    { cause: failure },
+                  ),
+                  { code },
+                );
+              }
               case "error":
                 throw Object.assign(new Error(event.message), {
                   code: event.code,
@@ -399,17 +426,7 @@ export function openai(options: ProviderOptions = {}): Provider {
           if (!response) {
             throw new Error("OpenAI's stream ended without a final response.");
           }
-          // OpenAI caches a long prompt's prefix on its own, and counts the
-          // cached tokens, read and written, within the input.
-          const details = response.usage?.input_tokens_details;
-          const read = details?.cached_tokens ?? 0;
-          const written = details?.cache_write_tokens ?? 0;
-          usage.push({
-            inputTokens: response.usage?.input_tokens ?? 0,
-            outputTokens: response.usage?.output_tokens ?? 0,
-            ...(read > 0 && { cacheReadTokens: read }),
-            ...(written > 0 && { cacheWriteTokens: written }),
-          });
+          usage.push(openaiUsage(response));
           // A reply cut off at max_output_tokens ends the turn, even in the
           // middle of a call, whose arguments are then incomplete.
           const calls = response.output.filter(
