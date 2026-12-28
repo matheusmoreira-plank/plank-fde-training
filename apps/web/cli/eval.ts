@@ -519,12 +519,13 @@ async function gateAndRecord(
 ): Promise<void> {
   if (!flags.gate && flags.report === undefined && !flags.record) return;
   const commit = commitOf();
-  const board = parseScoreboard(
-    await readFile(SCOREBOARD, "utf8").catch((error: unknown) => {
+  const boardText = await readFile(SCOREBOARD, "utf8").catch(
+    (error: unknown) => {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return "";
       throw error;
-    }),
+    },
   );
+  const board = parseScoreboard(boardText);
   if (flags.gate || flags.report !== undefined) {
     // A run of a part of a set, under --only, has no recorded run to
     // compare with.
@@ -568,11 +569,15 @@ async function gateAndRecord(
         `Not recorded: ${task}, as ${failedRuns} of its runs failed, so it measured only part of its set.`,
       );
     }
+    // A last line with no newline, which the file parses with, gets one
+    // first, so the new lines don't join it.
+    const separator = boardText !== "" && !boardText.endsWith("\n") ? "\n" : "";
     await appendFile(
       SCOREBOARD,
-      measured
-        .map((result) => `${JSON.stringify(lineOf(result, at, commit))}\n`)
-        .join(""),
+      separator +
+        measured
+          .map((result) => `${JSON.stringify(lineOf(result, at, commit))}\n`)
+          .join(""),
     );
     console.log(
       `Recorded ${measured.length} ${measured.length === 1 ? "line" : "lines"} in content/eval/scoreboard.jsonl.`,
