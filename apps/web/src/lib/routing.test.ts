@@ -251,6 +251,34 @@ describe("chain", () => {
     });
     expect(await recovered.text).toBe("From behind a busy one.");
 
+    // A stream that broke before its first output, as a passing failure.
+    const broke = new MockLanguageModelV4({
+      doStream: async () => ({
+        stream: new ReadableStream({
+          start(controller) {
+            controller.enqueue({ type: "stream-start", warnings: [] });
+          },
+          pull(controller) {
+            controller.error(
+              new APICallError({
+                message: "Overloaded",
+                url: "https://api.example.com",
+                requestBodyValues: {},
+                statusCode: 529,
+              }),
+            );
+          },
+        }),
+      }),
+    });
+    const afterBreak = streaming("From behind a broken one.");
+    const rescued = streamText({
+      model: chain([broke, afterBreak]),
+      prompt: "Hello",
+      maxRetries: 0,
+    });
+    expect(await rescued.text).toBe("From behind a broken one.");
+
     // A bad request in the stream, before any output, stays its own.
     const refused = new MockLanguageModelV4({
       doStream: async () => ({

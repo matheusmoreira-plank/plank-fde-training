@@ -291,7 +291,15 @@ function withFallback(model: Model, next: Model): Model {
         const reader = streamed.stream.getReader();
         const held: StreamPart[] = [];
         for (;;) {
-          const read = await reader.read();
+          let read: ReadableStreamReadResult<StreamPart>;
+          try {
+            read = await reader.read();
+          } catch (error) {
+            // The stream broke before its first output: as a passing
+            // failure, handed on like one it sent as a part.
+            if (!transientPart(error)) throw error;
+            return next.doStream(params);
+          }
           if (read.done) break;
           const part = read.value;
           if (part.type === "error" && transientPart(part.error)) {
