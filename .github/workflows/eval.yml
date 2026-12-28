@@ -1,0 +1,122 @@
+name: Eval
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      # A prompt and the tasks' own code.
+      - apps/web/src/lib/system-prompt.ts
+      - apps/web/src/lib/prompts.ts
+      - apps/web/src/lib/chat.ts
+      - apps/web/src/lib/intake.ts
+      - apps/web/src/lib/extract.ts
+      - apps/web/src/lib/documents.ts
+      - apps/web/src/lib/document-model.ts
+      # A tool.
+      - apps/web/src/lib/tools.ts
+      - apps/web/src/lib/tool.ts
+      - apps/web/src/lib/calculator.ts
+      - apps/web/src/lib/knowledge-tools.ts
+      - apps/web/src/lib/notes.ts
+      - apps/web/src/lib/web.ts
+      # A model.
+      - apps/web/src/lib/routing.ts
+      - apps/web/src/lib/providers.ts
+      # A knowledge document.
+      - apps/web/content/knowledge/**
+      # An eval.
+      - apps/web/content/eval/**
+      - apps/web/src/lib/eval*.ts
+      - apps/web/cli/eval*.ts
+      - .github/workflows/eval.yml
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+# Trust model: a pull request from a branch of this repository can change this
+# workflow and read ANTHROPIC_API_KEY. With one maintainer, who holds the only
+# write access, that is accepted. When a second maintainer arrives, keep the
+# key in a GitHub environment with required reviewers and name it in the jobs.
+
+jobs:
+  pull-request:
+    # Never a fork: its pull requests don't get the secret, and shouldn't.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    concurrency:
+      group: eval-pr-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The step's exit code is the gate's: 1 for FAIL, 2 for INCONCLUSIVE.
+      - name: Run the eval gate on the smoke subset
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          DATABASE_URL: memory://
+        run: pnpm eval --task all --smoke --gate --report "$RUNNER_TEMP/eval-report.md"
+      # Last, so the eval's failure stays the job's result.
+      - name: Post the report as one comment
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          body="$RUNNER_TEMP/eval-comment.md"
+          echo "<!-- workbot-eval -->" > "$body"
+          if [ -f "$RUNNER_TEMP/eval-report.md" ]; then
+            cat "$RUNNER_TEMP/eval-report.md" >> "$body"
+          else
+            echo "The eval wrote no report. See the [run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)." >> "$body"
+          fi
+          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
+            --jq '.[] | select(.body | startswith("<!-- workbot-eval -->")) | .id' | head -n 1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$body"
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@"$body"
+          fi
+
+  nightly:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    # One at a time, none cancelled: a cancelled run would lose its record.
+    concurrency:
+      group: eval-nightly
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The step's exit code is the gate's, and ends the job after the commit.
+      - name: Run the full suite and record it
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          DATABASE_URL: memory://
+        run: pnpm eval --task all --gate --record
+      - name: Commit the scoreboard to main
+        if: always()
+        run: |
+          if git diff --quiet -- apps/web/content/eval/scoreboard.jsonl; then
+            echo "The scoreboard didn't change."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add apps/web/content/eval/scoreboard.jsonl
+          git commit -m "Record the nightly evals at $(git rev-parse --short HEAD)"
+          git push origin HEAD:main
