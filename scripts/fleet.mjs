@@ -1008,6 +1008,13 @@ function ciFeedback(entry, head) {
  * @returns {Promise<boolean>} whether it started
  */
 async function tryFix(state, entry, feedback) {
+  // A task called off since its review or its CI run gets no new session,
+  // whichever asked for the fix: it is left for a person.
+  if (isClosed(entry.issue)) {
+    entry.needsPerson = `#${entry.issue} was closed, so #${entry.pr} gets no fix`;
+    entry.pendingFix = undefined;
+    return false;
+  }
   try {
     await startFix(state, entry, feedback);
     entry.pendingFix = undefined;
