@@ -1016,7 +1016,9 @@ function checkBranch(state) {
     // Only the gate's own FAIL reverts: its exit code 1 with its verdict
     // line, as any other failure, such as a missing key, gave no verdict.
     if (status === GATE_FAIL && /^Gate: FAIL\.$/m.test(evalOut)) passed = false;
-    else if (status !== 0) {
+    // A pass needs the gate's own PASS line too: an exit 0 with no verdict,
+    // such as a filter that matched no workspace, checked nothing.
+    else if (status !== 0 || !/^Gate: PASS\.$/m.test(evalOut)) {
       inconclusive = true;
       output += `\nThe eval gate ended with ${status ?? "no exit code"}: inconclusive.\n`;
     }
