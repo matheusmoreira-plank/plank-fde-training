@@ -51,4 +51,4 @@ next-env.d.ts
 /content/eval/candidates/
 
 # replies pnpm eval:calibrate --collect kept aside when the labels changed under it
-/content/eval/labels.json.*.tmp
+/content/eval/labels.json.*

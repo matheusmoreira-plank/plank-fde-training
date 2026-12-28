@@ -1,4 +1,4 @@
-import { open, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { link, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { closeDatabase } from "../src/lib/db";
@@ -183,7 +183,17 @@ async function collectInto(
       throw error;
     },
   );
-  await rename(draft, LABELS);
+  // Linked in rather than renamed, so a file saved in the instant since the
+  // set-aside is never replaced: the run stops, and both are kept.
+  try {
+    await link(draft, LABELS);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    throw new Error(
+      `content/eval/labels.json was saved while the new replies were put in, so it was left as it is; the new replies are in content/eval/labels.json.${process.pid}.tmp${setAside ? `, and the version before in content/eval/labels.json.${process.pid}.replaced` : ""}.`,
+    );
+  }
+  await rm(draft, { force: true });
   if (setAside) {
     if ((await readFile(replaced, "utf8")) === before) {
       await rm(replaced, { force: true });
