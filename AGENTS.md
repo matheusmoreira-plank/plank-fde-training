@@ -249,13 +249,23 @@ assistant answers from.
   names a model id. `ROUTES` replaces a task's first route with
   `task=provider/size` pairs, such as `chat=anthropic/small`, and a pair that
   names no task or route fails the first call that needs a model, with the
-  lists of both. `aiModel(provider, id)` makes a model by its id for the calls
-  off the table: the framework comparison and `pnpm compare:retrieval`, which
-  run one model on purpose, and the terminal chat's analyst, which follows
+  lists of both. A task's routes form a chain (`chain`): a call that fails
+  for a passing reason, a 5xx, 429, 408 or no connection, goes to the next
+  model with the same params, the other size and then the other provider's,
+  which is left out without its key. A 400 or 401 doesn't, nor does a stream
+  that has started. Each model writes its own trace row, and the AI SDK's
+  retries wrap the whole chain. `OUTAGE`, a provider's name or a model id,
+  rehearses an outage: that model's calls fail with a 503 before the network,
+  traced as "Simulated outage of <model>". When every model of the chat's
+  route fails, the chat says one sentence, "WorkBot cannot reach its model
+  right now. Try again in a minute.", beside Try again.
+  `aiModel(provider, id)` makes a model by its id for the calls off the
+  table: the framework comparison and `pnpm compare:retrieval`, which run one
+  model on purpose, and the terminal chat's analyst, which follows
   `/model`. The terminal's `/research` chain (`src/lib/research.ts`) plans on
   the read task's route and reads and writes on the research task's, each
-  call on the provider whose list holds its model. The web chat in `src/lib/chat.ts` (`/api/chat`) answers on chat,
-  with the same tools, and generated pages in `src/lib/generate.ts`
+  call on the provider whose list holds its model. The web chat in
+  `src/lib/chat.ts` (`/api/chat`) answers on chat, with the same tools, and generated pages in `src/lib/generate.ts`
   (`/api/generate`) on generate. The web chat's side tasks run on extract,
   the memories in `src/lib/memory.ts`, and summarize, a history cut to its
   budget in `src/lib/context.ts`. The scraper in `src/lib/scrape.ts` takes the
