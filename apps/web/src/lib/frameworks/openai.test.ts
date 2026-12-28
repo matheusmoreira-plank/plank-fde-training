@@ -54,6 +54,29 @@ describe("the OpenAI Agents SDK research agent", () => {
     expect(model.doGenerateCalls).toHaveLength(0);
   });
 
+  test("ends without a report, and without the Writer, when nothing is found", async () => {
+    const model = new MockLanguageModelV4({
+      modelId: "claude-haiku-5-5",
+      doGenerate: async () => ({
+        content: [
+          { type: "text", text: "The sources don't answer the question." },
+        ],
+        finishReason: { unified: "stop", raw: undefined },
+        usage,
+        warnings: [],
+      }),
+    });
+    const result = await runOpenAI({
+      topic: "refunds",
+      question: "Who can approve a customer refund?",
+      model,
+      tools,
+    });
+    expect(model.doGenerateCalls).toHaveLength(1);
+    expect(result.lastAgent).toBe("Researcher");
+    expect(result.report).toBeUndefined();
+  });
+
   test("reads the remit's subjects as whole words, in the plural too", async () => {
     expect(remitOf("Which plans include priority support?")).toEqual([
       "plan",
@@ -95,6 +118,11 @@ describe("the OpenAI Agents SDK research agent", () => {
       tools,
     });
     expect(result.lastAgent).toBe("Writer");
+    // The handoff was offered only once a finding was saved.
+    const toolNames = (index: number) =>
+      model.doGenerateCalls[index].tools?.map((entry) => entry.name);
+    expect(toolNames(0)).not.toContain("transfer_to_Writer");
+    expect(toolNames(1)).toContain("transfer_to_Writer");
     expect(result.findings).toEqual([FINDING]);
     expect(result.report).toBe(REPORT);
     // save_finding and write_report; the handoff isn't one of the 4 tools.

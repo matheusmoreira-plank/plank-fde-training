@@ -84,7 +84,7 @@ export const remitGuardrail: InputGuardrail = {
 // the report itself rather than transfer.
 const RESEARCHER_INSTRUCTIONS = `${RESEARCH_INSTRUCTIONS}
 
-You have no write_report. When the findings answer the question, or the sources hold no more, call transfer_to_Writer, and the Writer writes the report from your findings. Don't write the report in a message.`;
+You have no write_report. When the findings answer the question, or the sources hold no more, call transfer_to_Writer, and the Writer writes the report from your findings. Don't write the report in a message. With no finding saved, there is no transfer_to_Writer: say in one line that the sources don't answer the question.`;
 
 const WRITER_INSTRUCTIONS = `You write the report that answers the question, from the researcher's saved findings only, with write_report: a few short paragraphs, each fact followed by its [source]. Say plainly what the findings don't cover.`;
 
@@ -206,7 +206,15 @@ export async function runOpenAI({
     instructions: RESEARCHER_INSTRUCTIONS,
     model: agentModel,
     tools: agentTools(["web_search", "read_url", "save_finding"]),
-    handoffs: [handoff(writer, { inputFilter: withoutReasoning })],
+    handoffs: [
+      handoff(writer, {
+        inputFilter: withoutReasoning,
+        // Offered once a finding is saved: write_report refuses a report
+        // with none, and the Writer, made to call it, would try to the turn
+        // limit.
+        isEnabled: () => notebook.findings.length > 0,
+      }),
+    ],
     inputGuardrails: [remitGuardrail],
     modelSettings: { maxTokens: MAX_OUTPUT_TOKENS },
   });
