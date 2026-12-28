@@ -187,7 +187,7 @@ export function aiModel(
   apiKey?: string,
 ): Model {
   const outage = (model: Model) =>
-    traced(inOutage(provider, id) ? withOutage(model, id) : model);
+    answering(traced(inOutage(provider, id) ? withOutage(model, id) : model));
   if (provider === "anthropic") {
     const key = apiKey ?? config.anthropicApiKey;
     if (!key) {
@@ -241,8 +241,30 @@ function withFallback(model: Model, next: Model): Model {
   });
 }
 
+// The model, marking each answer it gives with its own id, as the AI SDK
+// reports it in result.response.modelId, rather than the provider's name
+// for it, which can be a dated one: a chain's own modelId is its first
+// model's, so the answer says which model of the chain gave it, for the
+// callers that price it, such as the agent loop's budget.
+function answering(model: Model): Model {
+  return wrapLanguageModel({
+    model,
+    middleware: {
+      specificationVersion: "v4",
+      async wrapGenerate({ doGenerate }) {
+        const result = await doGenerate();
+        return {
+          ...result,
+          response: { ...result.response, modelId: model.modelId },
+        };
+      },
+    },
+  });
+}
+
 // A route's models as one: each is the fallback of the one before. Its
-// modelId is the first's, and each model writes its own trace row.
+// modelId is the first's, each answer names the model that gave it (see
+// answering), and each model writes its own trace row.
 export function chain(models: readonly [Model, ...Model[]]): Model {
   return models.reduceRight((rest, model) => withFallback(model, rest));
 }

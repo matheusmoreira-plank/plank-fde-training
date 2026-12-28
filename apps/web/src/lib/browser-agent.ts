@@ -444,14 +444,16 @@ export async function browse(
     const screenshot = await browser.screenshot();
     // A call is billed whether or not its answer fits the schema, so one
     // that fails validation is reported before its error goes on.
-    const bill = (used: LanguageModelUsage) => {
+    // Each billed to the model that answered, which a route's fallback can
+    // make another than the first (src/lib/routing.ts).
+    const bill = (used: LanguageModelUsage, answeredBy?: string) => {
       const spent = {
         inputTokens: used.inputTokens ?? 0,
         outputTokens: used.outputTokens ?? 0,
       };
       usage.inputTokens += spent.inputTokens;
       usage.outputTokens += spent.outputTokens;
-      options.on?.spend?.(spent, modelId);
+      options.on?.spend?.(spent, answeredBy || modelId);
     };
     const answer = await generateText({
       model,
@@ -475,11 +477,11 @@ export async function browse(
       abortSignal: options.signal,
     }).catch((error: unknown) => {
       if (NoObjectGeneratedError.isInstance(error) && error.usage) {
-        bill(error.usage);
+        bill(error.usage, error.response?.modelId);
       }
       throw error;
     });
-    bill(answer.usage);
+    bill(answer.usage, answer.response.modelId);
     const action = answer.output.next;
     const outcome = await run(action, browser);
     steps.push({ action, outcome });
