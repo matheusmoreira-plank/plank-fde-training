@@ -106,7 +106,7 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-95 | Measure the frameworks, and choose      | S    |        | 23  | Done   |
 | WB-96 | One routing table per task              | M    |        | 24  | Done   |
 | WB-97 | Fallbacks and a rehearsed outage        | M    |        | 24  | Done   |
-| WB-98 | Evals for every route                   | M    |        | 24  | Todo   |
+| WB-98 | Evals for every route                   | M    |        | 24  | Done   |
 | WB-99 | Choose the routing from the evals       | S    |        | 24  | Todo   |
 
 ## Acceptance criteria
