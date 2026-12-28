@@ -110,6 +110,23 @@ describe("research", () => {
     vi.unstubAllEnvs();
   });
 
+  test("refuses a run whose session provider has no key before the plan", async () => {
+    // The plan on OpenAI, with its key; the rest on Anthropic, without.
+    vi.stubEnv("OPENAI_API_KEY", "key");
+    vi.stubEnv("ANTHROPIC_API_KEY", "");
+    vi.resetModules();
+    const { research } = await import("@/lib/research");
+    const { provider } = scripted({});
+    openai.asked.length = 0;
+    await expect(
+      research("Refund limit?", provider, recorder().on, {
+        models: { small: "gpt-6-luna", large: "claude-opus-5-5" },
+      }),
+    ).rejects.toThrow("claude-opus-5-5 runs on anthropic, whose key isn't set");
+    expect(openai.asked).toEqual([]);
+    vi.unstubAllEnvs();
+  });
+
   test("runs a step on the provider whose list holds its model", async () => {
     // The session is on Anthropic; the routes put every step on OpenAI,
     // whose key is set. config reads it when imported, so the chain is

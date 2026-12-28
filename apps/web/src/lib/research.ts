@@ -5,6 +5,7 @@ import {
   type Message,
   type Provider,
   type ProviderName,
+  providerOfModel,
   providers,
   UnansweredError,
   type Usage,
@@ -115,13 +116,14 @@ export async function research(
       onText,
     );
 
-  // A route on another provider than the session's needs its key, checked
-  // before the plan, so a run that can't finish pays for nothing.
+  // Each model's provider needs its key, the session's too, checked before
+  // the plan, so a run that can't finish pays for nothing. A model on no
+  // provider's list, as a test injects, isn't checked.
   for (const model of [models.small, models.large]) {
-    const other = providerFor(model);
-    if (other !== provider && !hasKey(other.name)) {
+    const name = providerOfModel(model);
+    if (name !== undefined && !hasKey(name)) {
       throw new Error(
-        `${model} runs on ${other.name}, whose key isn't set, so the research can't run.`,
+        `${model} runs on ${name}, whose key isn't set, so the research can't run.`,
       );
     }
   }
