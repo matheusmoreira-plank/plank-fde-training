@@ -16,15 +16,19 @@ export function sparkPoints(values: readonly number[]): [number, number][] {
 export function Sparkline({
   values,
   label,
+  format = (value) => value.toFixed(2),
 }: {
   values: readonly number[];
   label: string;
+  // How a value reads in the label, 2 decimals unless the caller's scale
+  // needs more.
+  format?: (value: number) => string;
 }) {
   const points = sparkPoints(values);
   return (
     <svg
       role="img"
-      aria-label={`${label}: ${values.map((value) => value.toFixed(2)).join(", ")}`}
+      aria-label={`${label}: ${values.map(format).join(", ")}`}
       viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
       width={WIDTH}
       height={HEIGHT}

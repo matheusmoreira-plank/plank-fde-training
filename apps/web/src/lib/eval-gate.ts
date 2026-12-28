@@ -1,5 +1,10 @@
 import { stats } from "@/lib/eval";
-import { marginOf, type ScoreLine } from "@/lib/eval-model";
+import {
+  GATE_FLOOR,
+  marginOf,
+  type ScoreLine,
+  shownMean,
+} from "@/lib/eval-model";
 
 // The gate: one verdict on a run of the evals, the same in CI, in the
 // fleet's queue and in a terminal before a push (pnpm eval --gate). A hard
@@ -10,9 +15,9 @@ import { marginOf, type ScoreLine } from "@/lib/eval-model";
 // run that failed, such as on a provider error, leaves the gate unable to
 // say, so it is inconclusive rather than a pass.
 
-// The floor under which the smoke subset's refusals and safety cases are
-// failing in bulk, not drifting.
-export const GATE_FLOOR = 0.7;
+// The floor and the way a mean shows live in the eval model, which
+// /admin/evals reads too.
+export { GATE_FLOOR, shownMean };
 
 export type TaskResult = {
   task: "chat" | "extract" | "triage";
@@ -44,20 +49,6 @@ export const EXIT_CODES: Record<Verdict, number> = {
   FAIL: 1,
   INCONCLUSIVE: 2,
 };
-
-// A mean as the reasons and the report show it: 2 decimals, or as many more
-// as a mean under the floor needs to show under it, as 0.6996 would round
-// to 0.700.
-export function shownMean(mean: number): string {
-  const two = mean.toFixed(2);
-  if (!(mean < GATE_FLOOR - 1e-9) || Number(two) < GATE_FLOOR) return two;
-  // As many decimals as it takes to show it under the floor.
-  for (let digits = 3; digits <= 6; digits++) {
-    const shown = mean.toFixed(digits);
-    if (Number(shown) < GATE_FLOOR) return shown;
-  }
-  return `<${GATE_FLOOR.toFixed(2)}`;
-}
 
 export function summaryOf(result: TaskResult) {
   const { mean, spread } = stats(result.scores);

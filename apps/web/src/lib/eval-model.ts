@@ -61,6 +61,24 @@ export function marginOf(sd: number, n: number): number | null {
   return n < 2 ? null : (1.96 * sd) / Math.sqrt(n);
 }
 
+// The gate's floor (src/lib/eval-gate.ts), under which the smoke subset's
+// refusals and safety cases are failing in bulk, not drifting.
+export const GATE_FLOOR = 0.7;
+
+// A mean as the gate's reasons, its report and /admin/evals show it: 2
+// decimals, or as many more as a mean under the floor needs to show under
+// it, as 0.6996 would round to 0.700.
+export function shownMean(mean: number): string {
+  const two = mean.toFixed(2);
+  if (!(mean < GATE_FLOOR - 1e-9) || Number(two) < GATE_FLOOR) return two;
+  // As many decimals as it takes to show it under the floor.
+  for (let digits = 3; digits <= 6; digits++) {
+    const shown = mean.toFixed(digits);
+    if (Number(shown) < GATE_FLOOR) return shown;
+  }
+  return `<${GATE_FLOOR.toFixed(2)}`;
+}
+
 // The fleet's numbers (content/eval/fleet.json), which
 // node scripts/fleet.mjs report --json writes from the fleet's state.
 export const fleetNumbers = z.object({

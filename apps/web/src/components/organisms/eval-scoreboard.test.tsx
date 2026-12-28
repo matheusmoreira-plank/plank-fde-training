@@ -45,6 +45,17 @@ test("shows each task and subset's latest mean, margin and line, then every run"
   expect(html).toContain("judged by claude-opus-5-5");
 });
 
+test("shows a mean under the gate's floor under it, however close", () => {
+  // 0.699 fails the gate, so it can't read 0.70 anywhere on the page.
+  const html = renderToStaticMarkup(
+    <EvalScoreboard lines={[line({ mean: 0.699 })]} />,
+  );
+  expect(html).not.toContain("0.70");
+  expect(html).toMatch(/>smoke subset<[\s\S]*?>0\.699</);
+  expect(html).toContain('aria-label="chat, smoke subset: 0.699"');
+  expect(html).toMatch(/>0\.699 ±0\.07</);
+});
+
 test("says how to record a run when there is none", () => {
   const html = renderToStaticMarkup(<EvalScoreboard lines={[]} />);
   expect(html).toContain("No recorded runs yet");

@@ -8,7 +8,7 @@ import {
 } from "@/components/atoms/table";
 import { FiledAt } from "@/components/molecules/filed-at";
 import { Sparkline } from "@/components/molecules/sparkline";
-import type { ScoreLine } from "@/lib/eval-model";
+import { type ScoreLine, shownMean } from "@/lib/eval-model";
 
 // How many of a task's last runs its line draws.
 const SPARK = 10;
@@ -69,7 +69,7 @@ export function EvalScoreboard({ lines }: { lines: readonly ScoreLine[] }) {
                 <TableCell className="font-medium">{task}</TableCell>
                 <TableCell>{smoke ? "smoke subset" : "full suite"}</TableCell>
                 <TableCell className="text-right tabular-nums">
-                  {latest.mean.toFixed(2)}
+                  {shownMean(latest.mean)}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
                   {margin(latest)}
@@ -78,6 +78,7 @@ export function EvalScoreboard({ lines }: { lines: readonly ScoreLine[] }) {
                   <Sparkline
                     values={runs.slice(-SPARK).map((line) => line.mean)}
                     label={`${task}, ${smoke ? "smoke subset" : "full suite"}`}
+                    format={shownMean}
                   />
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
@@ -112,7 +113,7 @@ export function EvalScoreboard({ lines }: { lines: readonly ScoreLine[] }) {
                 </span>
               </TableCell>
               <TableCell className="text-right tabular-nums">
-                {line.mean.toFixed(2)} {margin(line)}
+                {shownMean(line.mean)} {margin(line)}
               </TableCell>
               <TableCell className="text-right tabular-nums">
                 {line.hardFailures}
