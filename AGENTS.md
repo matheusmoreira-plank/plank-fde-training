@@ -116,7 +116,10 @@ Run from the repo root (pnpm workspace, pnpm only):
   the scoreboard conflict at merge: record a baseline before a fleet
   starts, and let nothing else append until it ends. `/admin/evals` shows
   the recorded runs per task and subset with their margins and a line of
-  the last ones, the day's failovers (`failovers` in `src/lib/tracing.ts`),
+  the last ones, the day's failovers (`failovers` in `src/lib/tracing.ts`,
+  read from adjacent traces: a known limit is that a whole chain retried
+  after every model failed shows its return to the first model as one more
+  handoff, which a chain-attempt id on each trace would tell apart),
   Day 23's comparison from `docs/frameworks.md` and the fleet's numbers
 - `pnpm eval:calibrate [--collect n]`: how far to trust the judge
   (`apps/web/cli/eval-calibrate.ts`). `--collect 20` answers 20 golden cases

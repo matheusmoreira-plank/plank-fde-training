@@ -461,7 +461,9 @@ export async function spend(
 // left out: pnpm eval and pnpm routes run each model alone, with no
 // fallback, so a pair of theirs is 2 runs. The traces keep no link between
 // the two, so 2 calls in parallel under one name can pair a failure with a
-// call that wasn't its fallback.
+// call that wasn't its fallback, and a whole chain the AI SDK retried after
+// every model failed shows its return to the first model as one more
+// handoff. A chain-attempt id on each trace would tell them apart.
 export async function failovers(hours = 24, limit = 50): Promise<Failover[]> {
   await io();
   const rows = await query(
