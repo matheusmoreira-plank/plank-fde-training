@@ -211,7 +211,32 @@ describe("pnpm eval's arguments", () => {
     expect(readFileSync(report, "utf8")).toContain("**INCONCLUSIVE**");
   });
 
-  it("writes no file named after a flag given as the report's path", () => {
+  it.each(["--gate", "-h"])(
+    "writes no file named after a flag, %s, given as the report's path",
+    (flag) => {
+      const dir = mkdtempSync(join(tmpdir(), "eval-report-"));
+      const result = spawnSync(
+        process.execPath,
+        [
+          "--import",
+          "tsx",
+          join(import.meta.dirname, "eval.ts"),
+          "--report",
+          flag,
+        ],
+        {
+          cwd: import.meta.dirname + "/..",
+          encoding: "utf8",
+          env: { ...process.env, INIT_CWD: dir },
+          timeout: 25_000,
+        },
+      );
+      expect(result.status).not.toBe(0);
+      expect(readdirSync(dir)).toEqual([]);
+    },
+  );
+
+  it("still writes a report named after a dash with --report=", () => {
     const dir = mkdtempSync(join(tmpdir(), "eval-report-"));
     const result = spawnSync(
       process.execPath,
@@ -219,8 +244,8 @@ describe("pnpm eval's arguments", () => {
         "--import",
         "tsx",
         join(import.meta.dirname, "eval.ts"),
-        "--report",
-        "--gate",
+        "--report=-h",
+        "--unknown",
       ],
       {
         cwd: import.meta.dirname + "/..",
@@ -229,8 +254,8 @@ describe("pnpm eval's arguments", () => {
         timeout: 25_000,
       },
     );
-    expect(result.status).not.toBe(0);
-    expect(readdirSync(dir)).toEqual([]);
+    expect(result.status).toBe(1);
+    expect(readFileSync(join(dir, "-h"), "utf8")).toContain("**INCONCLUSIVE**");
   });
 
   it("keeps the gate's exit code 2 through the root's pnpm eval", () => {

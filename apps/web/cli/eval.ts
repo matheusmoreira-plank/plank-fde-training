@@ -83,13 +83,17 @@ let gating = args.includes("--gate");
 // A relative report path is the caller's: pnpm runs this inside apps/web.
 const fromCaller = (file: string) =>
   resolve(process.env.INIT_CWD || process.cwd(), file);
+// The word after --report, unless the parse refuses it as a flag, as in
+// --report --gate or --report -h: a word of 2 characters or more that
+// starts with a dash, which only --report=-h can give.
+const afterReport = args.includes("--report")
+  ? args[args.indexOf("--report") + 1]
+  : undefined;
 const reportArg =
   args.find((arg) => arg.startsWith("--report="))?.slice("--report=".length) ??
-  // The word after --report, unless it is another flag, as in
-  // --report --gate, which the parse refuses.
-  (args.includes("--report") &&
-  !(args[args.indexOf("--report") + 1] ?? "--").startsWith("--")
-    ? args[args.indexOf("--report") + 1]
+  (afterReport !== undefined &&
+  !(afterReport.length > 1 && afterReport.startsWith("-"))
+    ? afterReport
     : undefined);
 let reporting: string | undefined =
   reportArg === undefined ? undefined : fromCaller(reportArg);
