@@ -742,8 +742,8 @@ describe("modelFor", () => {
     vi.stubEnv("OPENAI_API_KEY", "");
     vi.resetModules();
     const fresh = await import("@/lib/routing");
-    // The chat's last route is OpenAI's; it is left out, not a failure.
-    expect(fresh.modelFor("chat").modelId).toBe("claude-opus-5-5");
+    // The pages' last route is OpenAI's; it is left out, not a failure.
+    expect(fresh.modelFor("generate").modelId).toBe("claude-opus-5-5");
   });
 
   test("gives the first route's model alone without fallback", async () => {
@@ -751,10 +751,10 @@ describe("modelFor", () => {
     vi.stubEnv("OUTAGE", "claude-opus-5-5");
     vi.resetModules();
     const fresh = await import("@/lib/routing");
-    // The chat's first model is down: alone, nothing stands behind it.
+    // The pages' first model is down: alone, nothing stands behind it.
     await expect(
       generateText({
-        model: fresh.modelFor("chat", { fallback: false }),
+        model: fresh.modelFor("generate", { fallback: false }),
         prompt: "Hello",
         maxRetries: 0,
       }),
@@ -769,7 +769,7 @@ describe("modelFor", () => {
     const fresh = await import("@/lib/routing");
     await expect(
       generateText({
-        model: fresh.modelFor("chat"),
+        model: fresh.modelFor("generate"),
         prompt: "Hello",
         maxRetries: 0,
       }),

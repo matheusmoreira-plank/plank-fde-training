@@ -367,7 +367,7 @@ describe("streamChat", () => {
       ok: false,
       status: 503,
       error:
-        "claude-opus-5-5 runs on Anthropic, and ANTHROPIC_API_KEY isn't set.",
+        "claude-haiku-5-5 runs on Anthropic, and ANTHROPIC_API_KEY isn't set.",
     });
     vi.unstubAllEnvs();
   });

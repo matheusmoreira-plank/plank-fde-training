@@ -64,7 +64,7 @@ describe("pnpm routes", () => {
     expect(result.stderr).toBe("");
     expect(result.status).toBe(0);
     expect(result.stdout).toContain(
-      `The judge runs on anthropic/small, which has no key, so the chat's rows read "no judge key".`,
+      `The judge runs on anthropic/large, which has no key, so the chat's rows read "no judge key".`,
     );
     expect(result.stdout).toMatch(
       /^\| chat \| openai\/small \| [\w.-]+ \| no judge key \|/m,
