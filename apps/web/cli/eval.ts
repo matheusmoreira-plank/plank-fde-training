@@ -482,8 +482,10 @@ async function main() {
       ran += chosen;
       if (chosen > 0 && scored === 0) unmeasured.push(task);
       if (result) results.push(result);
+      // A gated, reported or recorded run names a requested task with no
+      // case, so none passes for a whole set without it.
       if (
-        (flags.gate || reporting !== undefined) &&
+        (flags.gate || reporting !== undefined || flags.record) &&
         chosen === 0 &&
         flags.only === undefined
       ) {
