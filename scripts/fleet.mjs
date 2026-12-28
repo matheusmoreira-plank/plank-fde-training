@@ -31,6 +31,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   brief,
+  gateOf,
   issueBody,
   overlaps,
   parseTasks,
@@ -54,9 +55,6 @@ const CLAUDE_VERSION = (() => {
 })();
 // A cloud session with no branch after this long has failed.
 const CLOUD_TIMEOUT_MINUTES = 90;
-// The eval gate's exit codes (apps/web/src/lib/eval-gate.ts): 1 fails the
-// batch, and 2, a run that failed, says nothing about it.
-const GATE_FAIL = 1;
 
 // What a local agent may run without asking. Edits are allowed by
 // --permission-mode acceptEdits; a force push is never allowed.
@@ -1013,12 +1011,10 @@ function checkBranch(state) {
     }
     output += evalOut;
     score = Number(/^chat: mean (\d+(?:\.\d+)?) /m.exec(evalOut)?.[1]);
-    // Only the gate's own FAIL reverts: its exit code 1 with its verdict
-    // line, as any other failure, such as a missing key, gave no verdict.
-    if (status === GATE_FAIL && /^Gate: FAIL\.$/m.test(evalOut)) passed = false;
-    // A pass needs the gate's own PASS line too: an exit 0 with no verdict,
-    // such as a filter that matched no workspace, checked nothing.
-    else if (status !== 0 || !/^Gate: PASS\.$/m.test(evalOut)) {
+    // Only the gate's own FAIL reverts, and only its own PASS passes.
+    const gate = gateOf(status, evalOut);
+    if (gate === "fail") passed = false;
+    else if (gate === "inconclusive") {
       inconclusive = true;
       output += `\nThe eval gate ended with ${status ?? "no exit code"}: inconclusive.\n`;
     }
