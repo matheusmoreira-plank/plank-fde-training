@@ -86,7 +86,13 @@ Run from the repo root (pnpm workspace, pnpm only):
   `--thread`, if `DATABASE_URL` is a Postgres address; it prints each new
   thread's name before its run. A finished thread isn't run again, but its
   saved report is kept again. Without Postgres, the checkpoints live in
-  memory and end with the run: it warns so, and refuses `--thread`
+  memory and end with the run: it warns so, and refuses `--thread`. A run
+  holds its thread with a Postgres advisory lock, in a transaction on a
+  connection of its own, and every checkpoint write checks the lock first.
+  The checkpointer writes on other connections, so a lock lost in the
+  instant between that check and a write still lets that one write land;
+  closing that gap would need a fencing token in the checkpointer's own
+  SQL. A run started again on such a thread may need a new `--thread`
 - `pnpm lint`: ESLint, zero warnings; also enforces the atomic layers and
   the config module, then lints `scripts/`
 - `pnpm format`: format everything with Prettier
