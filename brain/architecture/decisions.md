@@ -1,6 +1,6 @@
 # Decisions
 
-The decisions behind WorkBot from Day 5 to Day 21, numbered so a plan or a
+The decisions behind WorkBot from Day 5 to Day 23, numbered so a plan or a
 pull request can cite one ("D9"). Each says what was decided, why, what it
 costs, and what reversing it would take. A reversed decision stays here,
 marked superseded, with a link to the one that replaced it; nothing here is
@@ -202,3 +202,33 @@ New decisions go at the end with the next number.
 - **To reverse:** delete `.codex/config.toml`, the generated
   `.codex/agents`, `opencode.jsonc`, `.agents/skills` and `.opencode/`, and
   move the folders' rules back into `CLAUDE.md`.
+
+## D15. No agent framework: the own loop stays, after measuring 3
+
+- **Status:** active, since 2026-12-28 (Day 23, #207 to #210).
+- **Decided:** WorkBot's agents stay on its own loop (D8), and none of
+  LangGraph.js, the Claude Agent SDK or the OpenAI Agents SDK becomes a
+  dependency of the product. The Claude Agent SDK stays on the reply pipeline
+  alone. The OpenAI Agents SDK's handoff and input guardrail are patterns to
+  copy into the loop. The comparison is
+  [`docs/frameworks.md`](../../docs/frameworks.md).
+- **Why:** the same research agent, run on all 3 on 5 topics, showed 2
+  things. First, what the frameworks won on, the loop can take cheaply.
+  The Claude Agent SDK cost half of LangGraph.js because of the prompt
+  cache. The loop doesn't set Anthropic's cache control yet, but it takes the
+  same provider option the web chat already sets. A handoff or a guardrail
+  is a few lines of code in it. Second, what
+  LangGraph.js adds, durable state and a pause for a person, Inngest already
+  does (D11). Each framework also had to be taught WorkBot's tracing and
+  pricing rules, which took 30 review rounds, and 2 gaps are still named,
+  not closed.
+- **Costs:** WorkBot writes its own handoffs, guardrails and checkpoints if
+  an agent needs them. The 3 runners stay in `src/lib/frameworks/`, behind
+  `pnpm frameworks`, and so do their dependencies: `@langchain/langgraph`,
+  `@openai/agents` and `pg`.
+- **To reverse:** for an agent whose control flow is a real graph, with
+  branches and loops the model decides, that must resume from the last node
+  it finished, build it on `src/lib/frameworks/langgraph.ts`, with its
+  checkpointer on WorkBot's Postgres and its lock per thread. A node cut off
+  runs again there, as an Inngest step does; what LangGraph.js adds is the
+  graph's state checkpointed at every node.
