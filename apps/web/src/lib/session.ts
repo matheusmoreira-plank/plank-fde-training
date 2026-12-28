@@ -3,6 +3,7 @@ import {
   type Message,
   type Price,
   priceOf,
+  priceOfModel,
   type Provider,
   type StreamEvents,
   UnansweredError,
@@ -144,7 +145,9 @@ export class Session {
     this.turns.push({
       provider: this.provider.name,
       model,
-      price: priceOf(this.provider, model),
+      // A call the research chain made on another provider's model, as
+      // its routes may choose, is priced from that provider's list.
+      price: priceOf(this.provider, model) ?? priceOfModel(model),
       usage,
     });
     if (!options.traced) this.traceCalls(usage, model, options);

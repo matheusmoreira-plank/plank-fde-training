@@ -202,6 +202,17 @@ describe("Session", () => {
     expect(cost.inputTokens).toBe(2_000);
   });
 
+  test("prices a call recorded on another provider's model", () => {
+    const chat = session();
+    // The research chain's specialist, routed to Anthropic's small model,
+    // which the session's own list doesn't hold.
+    chat.record(usage, "claude-haiku-5-5", { traced: true });
+    const cost = chat.cost();
+    expect(cost.unpriced).toEqual([]);
+    // Haiku 5.5's $0.10 in and $0.50 out a million.
+    expect(cost.dollars).toBeCloseTo((1_000 * 0.1 + 100 * 0.5) / 1_000_000, 10);
+  });
+
   test("gives the provider its tools and passes each call on", async () => {
     const tools = [
       tool({
