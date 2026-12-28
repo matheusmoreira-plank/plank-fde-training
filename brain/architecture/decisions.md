@@ -283,8 +283,8 @@ New decisions go at the end with the next number.
     with a person's scores, kept in `content/eval/labels.json`.
   - **The noise:** a mean moves only past `detectable(sd, n)`,
     1.96 · sd · √(2/n), which each task's summary prints.
-  - **The gate:** `pnpm eval --gate` gives one verdict, the same in CI, in
-    the fleet's queue and in a terminal: a hard failure or a mean under 0.7
+  - **The gate:** `pnpm eval --gate` gives one verdict, the same in the
+    fleet's queue, in a terminal and, with WB-104's workflow, in CI: a hard failure or a mean under 0.7
     fails, a failed run is inconclusive, and a drop past the noise from the
     last recorded run only warns. Each recorded run is a line of
     `content/eval/scoreboard.jsonl`, which `/admin/evals` draws.

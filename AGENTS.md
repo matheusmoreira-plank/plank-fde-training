@@ -101,10 +101,12 @@ Run from the repo root (pnpm workspace, pnpm only):
   traffic, and compare its mean with the live version's. With Haiku
   answering and Opus judging, as the routes have it, the smoke subset costs
   about $0.13 a run. `--gate` gives one verdict (`src/lib/eval-gate.ts`),
-  the same in CI, in the fleet's queue and in a terminal before a push, and
+  the same in the fleet's queue and in a terminal before a push, and in CI
+  once the eval workflow (WB-104's F-51) runs it on pull requests, and
   ends with its exit code: 0 for PASS; 1 for FAIL, on a hard failure or a
-  task's mean under 0.7; 2 for INCONCLUSIVE, when a run failed, which says
-  nothing about the change. A mean that falls past its noise under the last
+  task's mean under 0.7; 2 for INCONCLUSIVE, when a run failed or the run
+  couldn't set up, such as on a missing key, which says nothing about the
+  change. A mean that falls past its noise under the last
   recorded run of the same task and subset only warns: one run can't tell
   a drift from noise. `--report` writes the Markdown a pull request's
   comment carries, ending with the verdict and its reasons, and `--record`
