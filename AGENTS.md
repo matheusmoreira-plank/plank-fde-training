@@ -115,7 +115,11 @@ Run from the repo root (pnpm workspace, pnpm only):
   kept document beside `expected.json`, and run each new case once with
   `pnpm eval --task <task> --only synthetic --runs 1`, and the sampled requests
   with `pnpm eval --task triage --only trace --runs 1`. Never edit a case to
-  make a prompt pass
+  make a prompt pass. One run per task holds
+  `content/eval/candidates/<task>.lock`, and each candidate is saved as it
+  comes, so a failed call keeps the ones before it. A known limit: a run
+  writes over the candidates it read at its start, so edit or clear a task's
+  candidates only while no run holds its lock
 - `pnpm routes [--task chat|extract|triage] [--provider anthropic|openai] [--runs n]`:
   run the 3 tasks' evals on both sizes of each provider
   (`apps/web/cli/routes.ts`) and print one table of score, noise (how far a
