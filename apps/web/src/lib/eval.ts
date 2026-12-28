@@ -119,9 +119,27 @@ export function triageScore(
 // tool, so the reply ends with an answer.
 export const EVAL_STEPS = 6;
 
-// A reply: its text, and the names of the tools it called, in order, the
-// record of what it did.
-export type Reply = { text: string; tools: string[] };
+// A reply: its text, the names of the tools it called, in order, the record
+// of what it did, and the names of the calls whose tool failed, one per
+// call, with the error.
+export type Reply = {
+  text: string;
+  tools: string[];
+  failed?: { tool: string; error: string }[];
+};
+
+// The tools the case needs that the reply called and that failed every time
+// they ran, such as a page that never loaded: the reply could only say so,
+// so the case measured nothing about the model.
+export function neverWorked(golden: Golden, reply: Reply): string[] {
+  return golden.mustCall.filter((name) => {
+    const calls = reply.tools.filter((tool) => tool === name).length;
+    const failures = (reply.failed ?? []).filter(
+      ({ tool }) => tool === name,
+    ).length;
+    return calls > 0 && failures >= calls;
+  });
+}
 
 // Answers the case as the chat would, on the prompt version under test, with
 // the chat's tools. The reply is the text of every step, as the chat shows
@@ -141,19 +159,35 @@ export async function answer(
     prepareStep: ({ stepNumber }) =>
       stepNumber === EVAL_STEPS - 1 ? { toolChoice: "none" } : {},
   });
+  // A call the SDK found invalid, such as input its schema refuses, never
+  // ran, so it doesn't count. A valid call counts even when its tool failed:
+  // choosing the tool is the action.
+  const calls = steps.flatMap((step) =>
+    step.toolCalls.filter((call) => !call.invalid),
+  );
+  const valid = new Set(calls.map((call) => call.toolCallId));
   return {
     text: steps
       .map((step) => step.text.trim())
       .filter(Boolean)
       .join("\n\n"),
-    // A call the SDK found invalid, such as input its schema refuses, never
-    // ran, so it doesn't count. A valid call counts even when its tool
-    // failed, such as a page that didn't load: choosing the tool is the
-    // action, and the judge reads what came of it.
-    tools: steps.flatMap((step) =>
-      step.toolCalls
-        .filter((call) => !call.invalid)
-        .map((call) => call.toolName),
+    tools: calls.map((call) => call.toolName),
+    // The valid calls whose tool threw. An invalid call has an error part
+    // too, which isn't the tool's.
+    failed: steps.flatMap((step) =>
+      step.content.flatMap((part) =>
+        part.type === "tool-error" && valid.has(part.toolCallId)
+          ? [
+              {
+                tool: part.toolName,
+                error:
+                  part.error instanceof Error
+                    ? part.error.message
+                    : String(part.error),
+              },
+            ]
+          : [],
+      ),
     ),
   };
 }
