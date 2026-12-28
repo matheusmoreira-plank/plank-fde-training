@@ -226,8 +226,10 @@ export function report({ merged, reverts, total }) {
   return {
     merged: merged.length,
     total,
+    // A rate needs a span to be one: 2 merges seconds apart, as a batch
+    // of 2 merges, would read as thousands an hour.
     perHour:
-      span === undefined || span === 0
+      span === undefined || span < 1
         ? undefined
         : Math.round((merged.length / (span / 60)) * 10) / 10,
     reverts,

@@ -231,4 +231,13 @@ describe("percentile and report", () => {
       spanMinutes: 60,
     });
   });
+
+  it("gives no rate for merges less than a minute apart", () => {
+    // Day 25's batch of 2, merged 4 seconds apart, read as 1800 an hour.
+    const merged = [
+      { createdAt: "2026-12-28T21:52:00Z", mergedAt: "2026-12-28T22:07:01Z" },
+      { createdAt: "2026-12-28T21:52:00Z", mergedAt: "2026-12-28T22:07:05Z" },
+    ];
+    expect(report({ merged, reverts: 0, total: 2 }).perHour).toBeUndefined();
+  });
 });
