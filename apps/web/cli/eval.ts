@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 import type { LanguageModel } from "ai";
 import { type Browser, chromium, type Page } from "playwright-core";
 import { z } from "zod";
+import { config } from "../src/lib/config";
 import { closeDatabase, query } from "../src/lib/db";
 import { detectable, inPool, stats, type Verdict } from "../src/lib/eval";
 import {
@@ -82,7 +83,7 @@ const args = process.argv.slice(2);
 let gating = args.includes("--gate");
 // A relative report path is the caller's: pnpm runs this inside apps/web.
 const fromCaller = (file: string) =>
-  resolve(process.env.INIT_CWD || process.cwd(), file);
+  resolve(config.callerDir ?? process.cwd(), file);
 // The word after --report, unless the parse refuses it as a flag, as in
 // --report --gate or --report -h: a word of 2 characters or more that
 // starts with a dash, which only --report=-h can give.

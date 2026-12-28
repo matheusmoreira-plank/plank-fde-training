@@ -65,6 +65,10 @@ export const config = {
   // allows, so a deployment takes 4 MB; elsewhere the Server Actions limit
   // in next.config.ts, 50 MB, applies.
   uploadLimitBytes: process.env.VERCEL ? 4_000_000 : 50_000_000,
+  // Where a terminal program was run from (cli/), as pnpm, which runs the
+  // script in apps/web, says in INIT_CWD, so a path given there resolves
+  // from there. Unset when the program runs without pnpm.
+  callerDir: process.env.INIT_CWD || undefined,
   // The environment for the reply pipeline's Claude Code process
   // (src/lib/explainer.ts): this one, without ANTHROPIC_API_KEY, so Claude
   // Code signs in as it does on this machine rather than billing the key.

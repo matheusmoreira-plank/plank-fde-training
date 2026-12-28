@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { config } from "../src/lib/config";
 import { modelFor } from "../src/lib/routing";
 import {
   askRecording,
@@ -44,7 +45,7 @@ function parse(args: string[]): { file: string; every: number; ask?: string } {
   if (!file) throw new Error(USAGE);
   // pnpm runs the script in apps/web, and says where it was run from.
   return {
-    file: resolve(process.env.INIT_CWD ?? process.cwd(), file),
+    file: resolve(config.callerDir ?? process.cwd(), file),
     every,
     ask,
   };
