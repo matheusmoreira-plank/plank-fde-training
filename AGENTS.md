@@ -80,7 +80,8 @@ Run from the repo root (pnpm workspace, pnpm only):
   last reason, then the overall mean, the violations and the cost; its calls
   are traced under `eval`. Without `--prompt`, it scores the live version.
   Run it before giving a version traffic, and compare its mean with the live
-  version's. On the chat model it costs about $0.45 for 2 runs
+  version's. With Haiku answering and Opus judging, as the routes have it, it
+  costs about $0.28 for 2 runs
 - `pnpm routes [--task chat|extract|triage] [--provider anthropic|openai] [--runs n]`:
   run the 3 tasks' evals on both sizes of each provider
   (`apps/web/cli/routes.ts`) and print one table of score, noise (how far a
@@ -94,7 +95,9 @@ Run from the repo root (pnpm workspace, pnpm only):
   run's id, and the judge's as `routes/<run>/chat/judge`, so the judge isn't on the bill of the model it
   judges, and the cost, p95 and calls come back from the traces (`spend` in
   `src/lib/tracing.ts`). A provider without its key reads "no key"; any other
-  failure fails the run
+  failure fails the run. Its table chose the routes: `docs/routing.md` has
+  the measurements and each task's reason (D16). With Opus judging, 2 runs
+  cost about $2
 - `pnpm frameworks [--only langgraph|claude|openai] [--topic id] [--thread id]`:
   run the Day 11 research agent on LangGraph.js, the Claude Agent SDK and the
   OpenAI Agents SDK (`src/lib/frameworks/`) for each of the 5 topics in
@@ -169,7 +172,9 @@ both from `apps/web/.env.local`. `docs/backlog.md` holds the tickets
 with their acceptance criteria, and `docs/architecture.md` describes the
 system as built: what runs, where the state lives, which model does what, and
 what has no fallback. `docs/frameworks.md` measures the research agent on 3
-agent frameworks, and says why WorkBot keeps its own loop (D15).
+agent frameworks, and says why WorkBot keeps its own loop (D15), and
+`docs/routing.md` says where the 2 model providers differ and why each task
+is routed as it is (D16).
 `docs/agentic-development.md` is how the 3 coding
 agents work on the repository, from issue to merged pull request.
 `docs/design/` holds designs for other companies' systems,
