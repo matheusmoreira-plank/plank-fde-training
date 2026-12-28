@@ -29,6 +29,7 @@ import {
   modelFor,
   modelOf,
   type Route,
+  routesFor,
 } from "../src/lib/routing";
 import { SYSTEM_PROMPT } from "../src/lib/system-prompt";
 import {
@@ -114,6 +115,17 @@ const chosen = allRoutes.filter(
 );
 const keyed = (route: Route) =>
   providers[modelOf(route).provider]().hasKey !== false;
+
+// The judge's route: the chat's rows can't be scored without its key, while
+// the other tasks still can.
+const judgeRoute = routesFor("judge")[0];
+
+// Why a task can't be measured on a route, if it can't.
+function missing(task: EvalTask, route: Route): string | undefined {
+  if (!keyed(route)) return "no key";
+  if (task === "chat" && !keyed(judgeRoute)) return "no judge key";
+  return undefined;
+}
 
 // What a route was measured at: its scores, one per case and run, and what
 // its own calls cost.
@@ -215,23 +227,36 @@ async function measure(
   return { scores, bill: await spend(context, since) };
 }
 
+// A route's row: its measurements, or why it has none.
 function row(
   task: EvalTask,
   route: Route,
-  measured: Measured | undefined,
+  measured: Measured | string,
 ): string {
   const model = modelOf(route).id;
-  if (!measured) return `| ${task} | ${route} | ${model} | no key | | | | |`;
+  if (typeof measured === "string") {
+    return `| ${task} | ${route} | ${model} | ${measured} | | | | |`;
+  }
   const { mean, spread } = stats(measured.scores);
   const { calls, dollars, p95 } = measured.bill;
   return `| ${task} | ${route} | ${model} | ${mean.toFixed(2)} | ±${spread.toFixed(2)} | ${formatDollars(dollars / measured.scores.length)} | ${formatMs(p95)} | ${calls} |`;
 }
 
 async function main() {
-  const measuring = chosen.some(keyed);
+  const measuring = tasks.some((task) =>
+    chosen.some((route) => !missing(task, route)),
+  );
   // Read on the database's clock, which dates the traces it reads back.
   const since = measuring ? await traceClock() : new Date();
-  if (measuring && tasks.includes("chat")) {
+  if (tasks.includes("chat") && chosen.some(keyed) && !keyed(judgeRoute)) {
+    console.log(
+      `The judge runs on ${judgeRoute}, which has no key, so the chat's rows read "no judge key".\n`,
+    );
+  }
+  if (
+    tasks.includes("chat") &&
+    chosen.some((route) => !missing("chat", route))
+  ) {
     const { judge: judgeModel, prompt } = await golden();
     const judgeId =
       typeof judgeModel === "string" ? judgeModel : judgeModel.modelId;
@@ -257,7 +282,7 @@ async function main() {
         row(
           task,
           route,
-          keyed(route) ? await measure(task, route, since) : undefined,
+          missing(task, route) ?? (await measure(task, route, since)),
         ),
       );
     }
@@ -266,16 +291,18 @@ async function main() {
   if (measuring) {
     const contexts = await Promise.all(
       tasks.flatMap((task) =>
-        chosen.filter(keyed).map((route) => contextOf(task, route)),
+        chosen
+          .filter((route) => !missing(task, route))
+          .map((route) => contextOf(task, route)),
       ),
     );
     const answering = (
       await Promise.all(contexts.map((context) => spend(context, since)))
     ).reduce((sum, bill) => sum + bill.dollars, 0);
     console.log(
-      `\nScore and noise: the mean and spread over ${runs} ${runs === 1 ? "run" : "runs"} of each case. Per case: the route's own calls${tasks.includes("chat") ? ", the judge's left out" : ""}.`,
+      `\nScore and noise: the mean and spread over ${runs} ${runs === 1 ? "run" : "runs"} of each case. Per case: the route's own calls${tasks.includes("chat") && keyed(judgeRoute) ? ", the judge's left out" : ""}.`,
     );
-    if (tasks.includes("chat")) {
+    if (tasks.includes("chat") && keyed(judgeRoute)) {
       const judging = (
         await spend(
           { tenant: TENANTS.routes, name: "routes/chat/judge" },

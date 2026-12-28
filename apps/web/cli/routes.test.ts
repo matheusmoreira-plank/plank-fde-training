@@ -4,10 +4,19 @@ import { describe, expect, it } from "vitest";
 // Runs the program with the test's empty model keys, so no route can be
 // measured and no model is called.
 function routesWith(...args: string[]) {
+  return routesIn({}, ...args);
+}
+
+function routesIn(env: Record<string, string>, ...args: string[]) {
   return spawnSync(
     process.execPath,
     ["--import", "tsx", "cli/routes.ts", ...args],
-    { cwd: import.meta.dirname + "/..", encoding: "utf8", timeout: 25_000 },
+    {
+      cwd: import.meta.dirname + "/..",
+      encoding: "utf8",
+      env: { ...process.env, ...env },
+      timeout: 25_000,
+    },
   );
 }
 
@@ -40,6 +49,26 @@ describe("pnpm routes", () => {
       /^\| triage \| openai\/large \| [\w.-]+ \| no key \|/m,
     );
     expect(result.stdout).not.toContain("anthropic/");
+    expect(result.stdout).not.toContain("The run cost");
+  });
+
+  it('prints "no judge key" on the chat\'s rows when the judge has no key', () => {
+    // A key that is never used: no chat row can be scored without the judge.
+    const result = routesIn(
+      { OPENAI_API_KEY: "never-used" },
+      "--task",
+      "chat",
+      "--provider",
+      "openai",
+    );
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(
+      `The judge runs on anthropic/small, which has no key, so the chat's rows read "no judge key".`,
+    );
+    expect(result.stdout).toMatch(
+      /^\| chat \| openai\/small \| [\w.-]+ \| no judge key \|/m,
+    );
     expect(result.stdout).not.toContain("The run cost");
   });
 });
