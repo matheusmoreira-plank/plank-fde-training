@@ -141,7 +141,15 @@ const message = z.object({
 });
 
 async function triage(): Promise<string> {
-  // The most recent requests with a body, one per body, as people wrote them.
+  const inSet = (await existing<{ id: string }[]>("intake.json")).map(
+    ({ id }) => id,
+  );
+  // The requests sampled into the set already, by their id's first part.
+  const sampledBefore = inSet
+    .filter((id) => id.startsWith("request-"))
+    .map((id) => id.slice("request-".length));
+  // The most recent requests with a body, one per body, as people wrote them,
+  // leaving out those in the set.
   const rows = z
     .array(
       z.object({
@@ -157,12 +165,14 @@ async function triage(): Promise<string> {
         `select id, details, team, priority from (
            select distinct on (details) id::text, details, team, priority,
              created_at
-           from requests where length(details) > 40
+           from requests
+           where length(details) > 40
+             and left(id::text, 8) <> all($2::text[])
            order by details, created_at desc
          ) latest
          order by created_at desc
          limit $1`,
-        [count],
+        [count, sampledBefore],
       ),
     );
   const sampled = rows.map((row): IntakeCase & { request: string } => ({
@@ -180,9 +190,7 @@ async function triage(): Promise<string> {
   const pairs = TEAMS.flatMap((team) =>
     PRIORITIES.map((priority) => ({ team, priority })),
   );
-  const taken = new Set(
-    (await existing<{ id: string }[]>("intake.json")).map(({ id }) => id),
-  );
+  const taken = new Set(inSet);
   const written = await inPool(
     Array.from({ length: count }, (_, index) => async () => {
       const { team, priority } = pairs[index % pairs.length];
