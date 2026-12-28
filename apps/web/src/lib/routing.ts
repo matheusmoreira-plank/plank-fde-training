@@ -254,9 +254,13 @@ const PREAMBLE = new Set<string>([
   // A keep-alive, as Anthropic sends with pings on.
   "ping",
   // A block's opening, before any of its text: the Anthropic adapter sends
-  // it on content_block_start.
+  // it on content_block_start. A block's end with no text in between, as
+  // OpenAI's adapter can send for an empty reasoning block, is no output
+  // either: a delta between them is.
   "text-start",
   "reasoning-start",
+  "text-end",
+  "reasoning-end",
 ]);
 
 // How long a failed stream is read on for its usage before it is handed on.

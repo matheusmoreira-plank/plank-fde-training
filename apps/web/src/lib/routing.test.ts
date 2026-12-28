@@ -513,6 +513,30 @@ describe("chain", () => {
       ]);
     }
 
+    // An empty reasoning block, before any output, is still preamble.
+    const emptyReasoning = new MockLanguageModelV4({
+      doStream: async () => ({
+        stream: simulateReadableStream({
+          chunks: [
+            { type: "stream-start", warnings: [] },
+            { type: "reasoning-start", id: "r" },
+            { type: "reasoning-end", id: "r" },
+            { type: "error", error: { code: "server_error" } },
+          ],
+        }),
+      }),
+    });
+    expect(
+      await streamText({
+        model: chain([
+          emptyReasoning,
+          streaming("From behind an empty block."),
+        ]),
+        prompt: "Hello",
+        maxRetries: 0,
+      }).text,
+    ).toBe("From behind an empty block.");
+
     // A bad request in the stream, before any output, stays its own.
     const refused = new MockLanguageModelV4({
       doStream: async () => ({
