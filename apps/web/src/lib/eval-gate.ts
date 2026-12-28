@@ -163,3 +163,18 @@ export function reportOf(
     "",
   ].join("\n");
 }
+
+// The report of a run that couldn't set up, such as on a missing key: no
+// verdict, and why, so a pull request's comment never goes missing.
+export function setupReportOf(reason: string, commit: string): string {
+  return [
+    `## Evals at ${commit}`,
+    "",
+    "The run couldn't set up, so it gave no verdict.",
+    "",
+    "**INCONCLUSIVE**",
+    "",
+    `- ${reason}`,
+    "",
+  ].join("\n");
+}

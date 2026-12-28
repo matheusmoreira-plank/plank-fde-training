@@ -1,4 +1,7 @@
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // Runs the program with arguments that it must refuse before it opens the
@@ -154,5 +157,25 @@ describe("pnpm eval's arguments", () => {
     expect(result.stderr).toMatch(
       /^Error: --record keeps the full suite or the smoke subset whole/,
     );
+  });
+
+  it("writes an inconclusive report when a gated run couldn't set up", () => {
+    const report = join(
+      mkdtempSync(join(tmpdir(), "eval-report-")),
+      "report.md",
+    );
+    const result = evalWith(
+      "--task",
+      "triage",
+      "--only",
+      "it-low",
+      "--gate",
+      "--report",
+      report,
+    );
+    expect(result.status).toBe(2);
+    const text = readFileSync(report, "utf8");
+    expect(text).toContain("**INCONCLUSIVE**");
+    expect(text).toMatch(/- .*isn't set/);
   });
 });

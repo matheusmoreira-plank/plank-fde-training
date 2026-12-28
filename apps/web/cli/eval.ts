@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
 import { appendFile, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -21,6 +22,7 @@ import {
   gate,
   lineOf,
   reportOf,
+  setupReportOf,
   type TaskResult,
 } from "../src/lib/eval-gate";
 import { parseScoreboard } from "../src/lib/eval-model";
@@ -71,11 +73,20 @@ const CONCURRENCY = 4;
 
 // An error stops the run with 1, or with 2 under --gate: a run that
 // couldn't set up, such as on a missing key or a database that doesn't
-// answer, gave no verdict, and only a FAIL is 1 there.
+// answer, gave no verdict, and only a FAIL is 1 there. Under --report it
+// still writes the report, inconclusive, with the error.
 let gating = false;
+let reporting: string | undefined;
 
 function fail(message: string): never {
   console.error(`Error: ${message}`);
+  if (gating && reporting !== undefined) {
+    try {
+      writeFileSync(reporting, setupReportOf(message, commitOf()));
+    } catch {
+      // The error above is the one to report.
+    }
+  }
   process.exit(gating ? EXIT_CODES.INCONCLUSIVE : 1);
 }
 
@@ -106,6 +117,7 @@ function readFlags() {
 
 const flags = readFlags();
 gating = flags.gate;
+reporting = flags.report;
 
 const runs = Number(flags.runs);
 if (!Number.isInteger(runs) || runs < 1 || runs > 10) {
