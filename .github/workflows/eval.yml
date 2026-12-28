@@ -39,19 +39,43 @@ on:
 # key in a GitHub environment with required reviewers and name it in the jobs.
 
 jobs:
-  pull-request:
+  # Whether the run's commit is still the pull request's head, asked before
+  # the eval joins the pull request's group: a rerun of an older commit is
+  # skipped there, so it can't cancel the current head's run, while a new
+  # push still cancels the one before it.
+  pull-request-head:
     # Never a fork: its pull requests don't get the secret, and shouldn't.
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
+      pull-requests: read
+    outputs:
+      current: ${{ steps.head.outputs.current }}
+    steps:
+      - id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)
+          if [ "$current" = "$HEAD_SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "The pull request's head is $current, not $HEAD_SHA: no eval for it."
+            echo "current=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  pull-request:
+    needs: pull-request-head
+    if: needs.pull-request-head.outputs.current == 'true'
+    runs-on: ubuntu-latest
+    permissions:
       contents: read
       pull-requests: write
-    # Per head commit: a run of the same commit, as a rerun, cancels the one
-    # in progress, but a rerun of an older commit can't cancel the current
-    # head's, whose report it then wouldn't post. An older head's run left
-    # going posts nothing either, at the cost of its run.
+    # One run per pull request: a new push cancels the one in progress.
     concurrency:
-      group: eval-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+      group: eval-pr-${{ github.event.pull_request.number }}
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@v7
