@@ -478,7 +478,8 @@ export async function failovers(
      from (
        select time, tenant, name, model, ok, error,
          lead(model) over calls as next_model,
-         lead(time) over calls as next_time
+         lead(time) over calls as next_time,
+         lead(ms) over calls as next_ms
        from traces
        where time > now() - make_interval(hours => $1)
          and tenant <> all($3::text[])
@@ -488,7 +489,10 @@ export async function failovers(
        )
      ) paired
      where not ok and next_model <> model
-       and next_time - time < interval '2 minutes'
+       -- From the failure to the next call's start: a trace is written when
+       -- its call ends, so a slow fallback's own time doesn't count.
+       and next_time - make_interval(secs => coalesce(next_ms, 0) / 1000.0)
+         - time < interval '2 minutes'
      order by time desc
      limit $2`,
     // One past the limit, to tell a list that was cut from a whole one.

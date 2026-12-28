@@ -647,6 +647,28 @@ describe("failovers", () => {
     ]);
   });
 
+  test("pairs a fallback that started at once but ran past 2 minutes", async () => {
+    await call("chat", "claude-haiku-5-5", {
+      error: { type: "overloaded_error" },
+      secondsAgo: 200,
+    });
+    // It started as Haiku failed, and took 150 s, ending 50 s ago.
+    await recordTrace({
+      tenant: "visitor-1",
+      name: "chat",
+      prompt: "workbot/system@1",
+      model: "claude-opus-5-5",
+      usage: { inputTokens: 10, outputTokens: 10 },
+      ms: 150_000,
+    });
+    await query(
+      `update traces set time = now() - interval '50 seconds'
+       where seq = (select max(seq) from traces)`,
+    );
+
+    expect((await failovers()).failovers).toHaveLength(1);
+  });
+
   test("says when the list was cut at its limit", async () => {
     for (const secondsAgo of [50, 40, 30]) {
       await call("chat", "claude-haiku-5-5", {
