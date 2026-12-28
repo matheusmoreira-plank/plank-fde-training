@@ -4,13 +4,14 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const FILE = ".github/workflows/eval.yml";
@@ -211,6 +212,8 @@ describe("eval workflow", () => {
     // runs as Actions runs it, under bash -e.
     function rehearse(board: string, meanwhile: (seed: string) => void) {
       const dir = mkdtempSync(path.join(tmpdir(), "eval-nightly-"));
+      // The remote and its 2 clones go with the test, passed or failed.
+      onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
       const remote = path.join(dir, "remote.git");
       git(dir, "init", "-q", "--bare", "-b", "main", remote);
       const seed = path.join(dir, "seed");
