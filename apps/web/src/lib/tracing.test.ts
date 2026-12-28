@@ -683,6 +683,24 @@ describe("failovers", () => {
     expect((await failovers()).failovers).toEqual([]);
   });
 
+  test("pairs no reply that finished with an error, which returns rather than throws", async () => {
+    // A specialist's reply that ended on an error finish, then the analyst's
+    // next step on Opus: the chain handed nothing on.
+    await call("requests/investigate", "claude-haiku-5-5", {
+      error: new UnansweredError("The model stopped with an error.", []),
+      secondsAgo: 20,
+    });
+    await call("requests/investigate", "claude-opus-5-5", { secondsAgo: 19 });
+    // An abort, the same.
+    await call("chat", "claude-haiku-5-5", {
+      error: Object.assign(new Error("aborted"), { name: "AbortError" }),
+      secondsAgo: 10,
+    });
+    await call("chat", "claude-opus-5-5", { secondsAgo: 9 });
+
+    expect((await failovers()).failovers).toEqual([]);
+  });
+
   test("pairs no call that began before the failure, beside it", async () => {
     await call("chat", "claude-haiku-5-5", {
       error: { type: "overloaded_error" },

@@ -96,6 +96,12 @@ function apiError(status: unknown, body: unknown): string {
 // reads as one.
 export const SIMULATED_OUTAGE = "simulated_outage";
 
+// The errors of a call the chain never hands on, as its trace keeps them:
+// an abort, and a reply that finished with an error rather than throwing
+// one. The failovers leave them out.
+const STOPPED = "Stopped before it ended.";
+const ERROR_FINISH = "The model stopped with an error.";
+
 // A failed call's error as its trace keeps it: what kind of failure it was,
 // never a message, because an SDK's message can quote the reply. The AI
 // SDK's JSONParseError holds the text that wasn't JSON, its
@@ -126,7 +132,7 @@ export function traceError(error: unknown): string {
       error?: unknown;
     };
     if (typeof status === "number") return apiError(status, body ?? error);
-    if (error.name === "AbortError") return "Stopped before it ended.";
+    if (error.name === "AbortError") return STOPPED;
     const code = (error.cause as { code?: unknown } | undefined)?.code;
     return typeof code === "string" ? `${error.name} (${code})` : error.name;
   }
@@ -185,7 +191,7 @@ function unanswered(reason: FinishReason | undefined) {
     );
   }
   if (reason?.unified === "error") {
-    return new UnansweredError("The model stopped with an error.", []);
+    return new UnansweredError(ERROR_FINISH, []);
   }
   // A stream whose connection ended before it completed, as OpenAI's
   // adapter reports it.
@@ -492,11 +498,12 @@ export async function failovers(
      ) paired
      where not ok and next_model <> model
        -- A failure the chain never hands on, as traceError writes it: a 4xx
-       -- but a 408 or 429, a refusal, a stop. What follows it is the next
-       -- step of the same work, such as an analyst after its specialist.
+       -- but a 408 or 429, a refusal, a stop, a reply that finished with an
+       -- error. What follows it is the next step of the same work, such as
+       -- an analyst after its specialist.
        and coalesce(error, '') !~ '^API error 4(?!08|29)[0-9]{2}'
        and coalesce(error, '') !~* 'declined to answer'
-       and coalesce(error, '') <> 'Stopped before it ended.'
+       and coalesce(error, '') <> all($5::text[])
        -- From the failure to the next call's start: a trace is written when
        -- its call ends, so a slow fallback's own time doesn't count.
        -- A call that began before the failure, give or take a second of
@@ -506,7 +513,13 @@ export async function failovers(
      order by time desc
      limit $2`,
     // One past the limit, to tell a list that was cut from a whole one.
-    [hours, limit + 1, [TENANTS.eval, TENANTS.routes], TENANTS.terminal],
+    [
+      hours,
+      limit + 1,
+      [TENANTS.eval, TENANTS.routes],
+      TENANTS.terminal,
+      [STOPPED, ERROR_FINISH],
+    ],
   );
   const parsed = rows.map((row) => failover.parse(row));
   return { failovers: parsed.slice(0, limit), more: parsed.length > limit };
