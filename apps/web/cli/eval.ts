@@ -1,6 +1,7 @@
 import { parseArgs } from "node:util";
 import type { LanguageModel } from "ai";
 import { type Browser, chromium, type Page } from "playwright-core";
+import { z } from "zod";
 import { closeDatabase, query } from "../src/lib/db";
 import { inPool, stats, type Verdict } from "../src/lib/eval";
 import {
@@ -26,7 +27,7 @@ import { TENANTS } from "../src/lib/trace-model";
 import type { TraceContext } from "../src/lib/tracing";
 
 // `pnpm eval [--task chat|extract|triage|all] [--prompt name@version]
-// [--runs n] [--only id|kind] [--smoke] [--judge route]`: scores each task's
+// [--runs n] [--only id|kind|source] [--smoke] [--judge route]`: scores each task's
 // suite (src/lib/eval-suite.ts) on its production route, the regression
 // suite to run before a change ships. The chat (the default task) answers the
 // golden set (content/eval/golden.json) on a prompt version with the chat's
@@ -55,7 +56,7 @@ function fail(message: string): never {
 }
 
 const USAGE =
-  "Usage: pnpm eval [--task chat|extract|triage|all] [--prompt name@version] [--runs n] [--only id|kind] [--smoke] [--judge route]";
+  "Usage: pnpm eval [--task chat|extract|triage|all] [--prompt name@version] [--runs n] [--only id|kind|source] [--smoke] [--judge route]";
 
 function readFlags() {
   try {
@@ -221,14 +222,16 @@ async function setUp(task: SuiteTask): Promise<{
   };
 }
 
-// The cases --smoke and --only keep.
+// The cases --smoke and --only keep: --only names an id, a kind or a
+// source, such as synthetic for the generated cases.
 function chosen(cases: Case[]): Case[] {
   return cases.filter(
     (entry) =>
       (!flags.smoke || entry.smoke) &&
       (flags.only === undefined ||
         entry.id === flags.only ||
-        entry.kind === flags.only),
+        entry.kind === flags.only ||
+        entry.source === flags.only),
   );
 }
 
@@ -350,11 +353,18 @@ async function main() {
       `No case${flags.smoke ? " of the smoke subset" : ""} matches${flags.only === undefined ? "" : ` --only ${flags.only}`} in ${tasks.join(", ")}.`,
     );
   }
-  const [spent] = await query<{ dollars: number }>(
+  // This run's own calls, by their names: pnpm eval:generate's are traced
+  // under eval too, and a generation running beside it isn't its cost.
+  const [row] = await query(
     `select coalesce(sum(dollars), 0)::float8 as dollars from traces
-     where tenant = $1 and time >= $2`,
-    [TENANTS.eval, started.toISOString()],
+     where tenant = $1 and name = any($2::text[]) and time >= $3`,
+    [
+      TENANTS.eval,
+      ["eval/answer", "eval/judge", "eval/extract", "eval/triage"],
+      started.toISOString(),
+    ],
   );
+  const spent = z.object({ dollars: z.number() }).parse(row);
   console.log(
     `Cost: $${spent.dollars.toFixed(2)}, the models under test and the judge together.`,
   );

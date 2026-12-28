@@ -1,0 +1,22 @@
+From: Tomasz Wierzbicki <tomasz.wierzbicki@larchfield.example>
+To: Helena Okafor <helena.okafor@larchfield.example>
+Cc: HR Leave <leave@larchfield.example>
+Date: Tue, 9 Mar 2027 08:42:00 +0000
+Subject: Leave request: 19-23 April
+
+Hi Helena,
+
+I'd like to request annual leave from Monday 19 April to Friday 23 April,
+five working days in total. My sister is getting married in Gdansk that
+weekend and I'd like to travel out early to help with the preparations.
+
+I've checked the team calendar and nobody else is off that week. Marek has
+agreed to cover the supplier calls, and I'll have the Q1 inventory report
+finished before I leave.
+
+Could you approve this in the leave system when you get a chance? I'd like
+to book flights by the end of next week, so an answer by then would be
+ideal.
+
+Thanks,
+Tomasz

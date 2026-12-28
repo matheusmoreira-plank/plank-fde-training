@@ -46,3 +46,6 @@ next-env.d.ts
 
 # the Inngest dev server's runs, which pnpm inngest keeps between restarts
 /.inngest/
+
+# eval candidates that pnpm eval:generate writes for review (cli/eval-generate.ts)
+/content/eval/candidates/
