@@ -411,6 +411,47 @@ describe("chain", () => {
     expect(aborts).toHaveLength(1);
     expect(notAfterAbort.doStreamCalls).toHaveLength(0);
 
+    // A stream that ended before any output, or finished as interrupted,
+    // answered nothing: handed on.
+    const empty = new MockLanguageModelV4({
+      doStream: async () => ({
+        stream: simulateReadableStream({
+          chunks: [{ type: "stream-start", warnings: [] }],
+        }),
+      }),
+    });
+    expect(
+      await streamText({
+        model: chain([empty, streaming("From behind an empty one.")]),
+        prompt: "Hello",
+        maxRetries: 0,
+      }).text,
+    ).toBe("From behind an empty one.");
+    const interrupted = new MockLanguageModelV4({
+      doStream: async () => ({
+        stream: simulateReadableStream({
+          chunks: [
+            { type: "stream-start", warnings: [] },
+            {
+              type: "finish",
+              finishReason: { unified: "interrupted", raw: undefined },
+              usage: answered("").usage,
+            },
+          ],
+        }),
+      }),
+    });
+    expect(
+      await streamText({
+        model: chain([
+          interrupted,
+          streaming("From behind an interrupted one."),
+        ]),
+        prompt: "Hello",
+        maxRetries: 0,
+      }).text,
+    ).toBe("From behind an interrupted one.");
+
     // A bad request in the stream, before any output, stays its own.
     const refused = new MockLanguageModelV4({
       doStream: async () => ({

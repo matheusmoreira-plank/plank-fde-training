@@ -339,8 +339,24 @@ function withFallback(model: Model, next: Model): Model {
             if (!passing(error)) throw error;
             return next.doStream(params);
           }
-          if (read.done) break;
+          // A stream that ended before any output, or finished as
+          // interrupted, as OpenAI's adapter does when the connection ends
+          // without its completion, answered nothing: handed on, as a
+          // dropped one is. An empty answer that finished as stopped isn't
+          // one, and goes on as it is.
+          if (read.done) return next.doStream(params);
           const part = read.value;
+          if (
+            part.type === "finish" &&
+            part.finishReason.unified === "interrupted"
+          ) {
+            void reader
+              .cancel(
+                new Error("The stream was interrupted before any output."),
+              )
+              .catch(() => {});
+            return next.doStream(params);
+          }
           if (part.type === "error" && passing(part.error)) {
             // A provider can send the failed attempt's usage after its
             // error, as OpenAI's response.failed does, so the stream is read
