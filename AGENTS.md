@@ -59,7 +59,8 @@ Run from the repo root (pnpm workspace, pnpm only):
   `--as`, it names the document's kind first
 - `pnpm extract:eval`: measure the extraction engine on the 18 labeled
   documents in `apps/web/content/eval/documents`
-  (`apps/web/cli/extract-eval.ts`), printing a row per document, then the
+  (`apps/web/cli/extract-eval.ts`, with the loading and scoring in
+  `src/lib/eval-documents.ts`), printing a row per document, then the
   kinds and the fields right. Chrome
   renders the invoices as PDFs and the letters and forms as images. Run it
   after changing a document schema or the engine, and add each corrected
@@ -80,6 +81,20 @@ Run from the repo root (pnpm workspace, pnpm only):
   are traced under `eval`. Without `--prompt`, it scores the live version.
   Run it before giving a version traffic, and compare its mean with the live
   version's. On the chat model it costs about $0.45 for 2 runs
+- `pnpm routes [--task chat|extract|triage] [--provider anthropic|openai] [--runs n]`:
+  run the 3 tasks' evals on both sizes of each provider
+  (`apps/web/cli/routes.ts`) and print one table of score, noise (the spread),
+  cost per case, p95 and calls, to choose the routes table from. The chat
+  answers the golden set on the live prompt version, judged by the judge
+  task's model; extraction reads the 18 labeled documents, rendered by Chrome;
+  and triage reads the 12 messages in `apps/web/content/eval/intake.json`,
+  each with its team and priority, scored half for each (`triageScore`). Each
+  case runs `--runs` times (2 by default), on the route's model alone. Its
+  calls are traced under `routes`, as `routes/<task>/<route>`, and the judge's
+  as `routes/chat/judge`, so the judge isn't on the bill of the model it
+  judges, and the cost, p95 and calls come back from the traces (`spend` in
+  `src/lib/tracing.ts`). A provider without its key reads "no key"; any other
+  failure fails the run
 - `pnpm frameworks [--only langgraph|claude|openai] [--topic id] [--thread id]`:
   run the Day 11 research agent on LangGraph.js, the Claude Agent SDK and the
   OpenAI Agents SDK (`src/lib/frameworks/`) for each of the 5 topics in
@@ -324,7 +339,8 @@ assistant answers from.
   that calls a model wraps the call in `withTrace({ tenant, name })`: the
   chat's visitor (or `anonymous`), with the prompt version as
   `workbot/system@2`, `api` for the other routes, `admin` for the
-  requests' actions, `workflow` for a step, `terminal` for `pnpm chat`, whose
+  requests' actions, `workflow` for a step, `eval` and `routes` for the
+  evals, `terminal` for `pnpm chat`, whose
   `Session` traces its provider calls itself. A call outside any `withTrace`
   isn't recorded, so the terminal programs that read one file open no
   database. Traces keep no prompt or reply text. `/admin/traces` sums the last
