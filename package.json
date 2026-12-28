@@ -24,6 +24,7 @@
     "extract:eval": "pnpm --silent --filter web extract:eval",
     "eval": "pnpm --silent --filter web eval",
     "routes": "pnpm --silent --filter web routes",
+    "eval:generate": "pnpm --silent --filter web eval:generate",
     "frameworks": "pnpm --silent --filter web frameworks",
     "inngest": "pnpm --filter web inngest",
     "sync:commands": "node scripts/sync-commands.mjs",

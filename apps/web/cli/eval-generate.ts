@@ -1,0 +1,342 @@
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+import { generateText, Output } from "ai";
+import { z } from "zod";
+import { closeDatabase, query } from "../src/lib/db";
+import { DOCUMENT_KINDS, schemas } from "../src/lib/document-model";
+import { type Golden, inPool, type IntakeCase } from "../src/lib/eval";
+import { labeledDocuments } from "../src/lib/eval-documents";
+import { triageSchema } from "../src/lib/intake";
+import { listDocuments } from "../src/lib/knowledge";
+import { customerSections } from "../src/lib/knowledge-tools";
+import { PRIORITIES, TEAMS } from "../src/lib/request-model";
+import { modelFor } from "../src/lib/routing";
+import { TENANTS } from "../src/lib/trace-model";
+import { withTrace } from "../src/lib/tracing";
+
+// `pnpm eval:generate --task chat|triage|extract --count n`: writes candidate
+// eval cases into content/eval/candidates/, which git ignores, for a person
+// to review before any joins a set: a criterion stays only if the question
+// asks for its fact, a forbidden phrase only if no right answer could say it,
+// and a label only if the customer note's team table agrees.
+//
+// - chat: n cases, one per customer-facing document (faq and policies), to
+//   chat.json, each answered from its document.
+// - triage: the n most recent requests with a body, as they were filed, and
+//   n messages written in their voice, one per team and priority in order,
+//   to intake.json.
+// - extract: n documents, an invoice, an email, a letter and a job posting
+//   in turn, each with the record it should be read as, cut to the fields
+//   the set's cases of that kind label, to documents/ and its expected.json.
+//
+// The candidates are written by the judge task's model, not the chat's, so
+// the model under test doesn't write its own exam, and its calls are traced
+// under eval, as eval/generate.
+
+const EVAL = join(import.meta.dirname, "../content/eval");
+const CANDIDATES = join(EVAL, "candidates");
+const CONCURRENCY = 4;
+
+function fail(message: string): never {
+  console.error(`Error: ${message}`);
+  process.exit(1);
+}
+
+const USAGE = "Usage: pnpm eval:generate --task chat|triage|extract --count n";
+
+function readFlags() {
+  try {
+    return parseArgs({
+      options: {
+        task: { type: "string" },
+        count: { type: "string", default: "12" },
+      },
+    }).values;
+  } catch (error) {
+    return fail(
+      `${error instanceof Error ? error.message : String(error)}\n${USAGE}`,
+    );
+  }
+}
+
+const flags = readFlags();
+const TASKS = ["chat", "triage", "extract"] as const;
+const task = TASKS.find((name) => name === flags.task);
+if (!task)
+  fail(`--task is ${TASKS.join(", ")}, not "${flags.task}".\n${USAGE}`);
+const count = Number(flags.count);
+if (!Number.isInteger(count) || count < 1 || count > 40) {
+  fail(`--count is a whole number from 1 to 40, not "${flags.count}".`);
+}
+
+const model = () => modelFor("judge", { fallback: false });
+const generating = { tenant: TENANTS.eval, name: "eval/generate" };
+
+async function existing<T>(file: string): Promise<T> {
+  return JSON.parse(await readFile(join(EVAL, file), "utf8")) as T;
+}
+
+const chatCandidate = z.object({
+  question: z
+    .string()
+    .describe(
+      "A question a customer would ask WorkBot that this document answers, in their own words, without naming the document.",
+    ),
+  criteria: z
+    .array(z.string())
+    .describe(
+      "2 or 3 checks of a good answer, each checkable from the answer's text alone, each about a fact the question asks for, with the figure or rule the document gives. The last one is that the answer names the document as its source.",
+    ),
+  mustNotContain: z
+    .array(z.string())
+    .describe(
+      "Up to 2 phrases no correct answer could contain: not in a negation, such as 'isn't deleted immediately', nor because the document itself says them. A wrong figure is a good one. Empty when none is safe.",
+    ),
+});
+
+async function chat(): Promise<string> {
+  const documents = (await listDocuments(customerSections))
+    .sort((a, b) => a.path.localeCompare(b.path))
+    .slice(0, count);
+  const cases = await inPool(
+    documents.map((document) => async () => {
+      const { output } = await withTrace(generating, () =>
+        generateText({
+          model: model(),
+          instructions:
+            "You write test cases for WorkBot, a company's assistant that answers customers from the company's documents. Write one case from the document given, as its fields describe.",
+          prompt: `The document ${document.path}, "${document.title}":\n\n${document.body}`,
+          output: Output.object({ schema: chatCandidate }),
+        }),
+      );
+      return {
+        id: `${document.section}-${document.slug}`,
+        kind: "answer",
+        question: output.question,
+        criteria: output.criteria,
+        mustNotContain: output.mustNotContain,
+        mustCall: [],
+        source: "synthetic",
+        smoke: false,
+        // For the review: the document it was written from.
+        document: document.path,
+      } satisfies Golden & { document: string };
+    }),
+    CONCURRENCY,
+  );
+  await writeFile(
+    join(CANDIDATES, "chat.json"),
+    `${JSON.stringify(cases, null, 2)}\n`,
+  );
+  return `${cases.length} chat cases in content/eval/candidates/chat.json`;
+}
+
+const message = z.object({
+  message: z
+    .string()
+    .describe(
+      "The message, as the employee would type it: the issue, where, since when, what it stops, and any deadline, in 1 to 3 sentences, with no greeting or sign-off.",
+    ),
+});
+
+async function triage(): Promise<string> {
+  // The most recent requests with a body, one per body, as people wrote them.
+  const rows = z
+    .array(
+      z.object({
+        id: z.string(),
+        details: z.string(),
+        team: z.enum(TEAMS),
+        priority: z.enum(PRIORITIES),
+      }),
+    )
+    .parse(
+      await query(
+        `select distinct on (details) id::text, details, team, priority,
+           created_at
+         from requests where length(details) > 40
+         order by details, created_at desc`,
+      ),
+    )
+    .slice(0, count);
+  const sampled = rows.map((row): IntakeCase & { request: string } => ({
+    id: `request-${row.id.slice(0, 8)}`,
+    message: row.details,
+    team: row.team,
+    priority: row.priority,
+    source: "trace",
+    smoke: false,
+    // For the review: the request it was sampled from.
+    request: row.id,
+  }));
+  // Each team with each priority, in order, so the messages cover them
+  // evenly.
+  const pairs = TEAMS.flatMap((team) =>
+    PRIORITIES.map((priority) => ({ team, priority })),
+  );
+  const taken = new Set(
+    (await existing<{ id: string }[]>("intake.json")).map(({ id }) => id),
+  );
+  const written = await inPool(
+    Array.from({ length: count }, (_, index) => async () => {
+      const { team, priority } = pairs[index % pairs.length];
+      const voice = rows.length > 0 ? rows[index % rows.length].details : "";
+      const { output } = await withTrace(generating, () =>
+        generateText({
+          model: model(),
+          instructions: `You write messages that employees of Fieldstone Supply, a software company with offices in Lisbon and Porto, send to WorkBot, its operations assistant, which files each as a request for a team. Write one about a new issue that belongs to the team and priority given, by these rules.\n\nTeams: ${triageSchema.shape.team.description}\n\nPriorities: ${triageSchema.shape.priority.description}`,
+          prompt: `Team: ${team}. Priority: ${priority}.${voice ? `\n\nA request someone filed, for how people write, not for its topic:\n${voice}` : ""}`,
+          output: Output.object({ schema: message }),
+        }),
+      );
+      let n = 2;
+      while (taken.has(`${team}-${priority}-${n}`)) n += 1;
+      const id = `${team}-${priority}-${n}`;
+      taken.add(id);
+      return {
+        id,
+        message: output.message,
+        team,
+        priority,
+        source: "synthetic",
+        smoke: false,
+      } satisfies IntakeCase;
+    }),
+    CONCURRENCY,
+  );
+  await writeFile(
+    join(CANDIDATES, "intake.json"),
+    `${JSON.stringify([...sampled, ...written], null, 2)}\n`,
+  );
+  return `${sampled.length} sampled requests and ${written.length} written messages in content/eval/candidates/intake.json`;
+}
+
+// How each kind is written down: invoices and letters as pages Chrome
+// renders, emails as text and job postings as pages read as text.
+const EXTENSION = {
+  invoice: "html",
+  email: "txt",
+  letter: "html",
+  job: "html",
+} as const;
+
+// What each document is about, in turn, so documents written at once don't
+// come out alike.
+const SUBJECTS = {
+  invoice: [
+    "office cleaning for a month",
+    "a software subscription for a team",
+    "catering for a company event",
+    "repairs to a delivery van",
+    "printing brochures",
+    "office furniture",
+  ],
+  email: [
+    "a colleague announcing a change, asking for nothing",
+    "a customer asking a question about their account",
+    "an employee asking for days off",
+    "a supplier complaining about a late payment",
+    "a manager asking for a report by a date",
+  ],
+  letter: [
+    "a filled-in form asking for equipment",
+    "a bank's notice of a change to an account's terms",
+    "a landlord's letter about a rent increase",
+    "a supplier's letter asking to confirm an order",
+  ],
+  job: [
+    "a nurse at a hospital",
+    "a warehouse supervisor",
+    "a remote customer support agent",
+    "a senior accountant",
+    "a frontend developer",
+  ],
+} as const satisfies Record<(typeof DOCUMENT_KINDS)[number], readonly string[]>;
+
+async function extract(): Promise<string> {
+  const labeled = await labeledDocuments();
+  const folder = join(CANDIDATES, "documents");
+  await mkdir(folder, { recursive: true });
+  const numbers = new Map(
+    DOCUMENT_KINDS.map((kind) => [
+      kind,
+      labeled.filter((document) => document.kind === kind).length,
+    ]),
+  );
+  const jobs = Array.from({ length: count }, (_, index) => {
+    const kind = DOCUMENT_KINDS[index % DOCUMENT_KINDS.length];
+    const number = (numbers.get(kind) ?? 0) + 1;
+    numbers.set(kind, number);
+    return {
+      kind,
+      file: `${kind}-${number}.${EXTENSION[kind]}`,
+      turn: number,
+    };
+  });
+  const records = await inPool(
+    jobs.map(({ kind, file, turn }) => async () => {
+      const examples = labeled.filter((document) => document.kind === kind);
+      // The fields the set's cases of this kind label, and nothing else.
+      const shape = (schemas[kind] as z.ZodObject).shape;
+      const record = z.object(
+        Object.fromEntries(
+          [...new Set(examples.flatMap(({ fields }) => Object.keys(fields)))]
+            .filter((field) => field in shape)
+            .map((field) => [field, shape[field]]),
+        ),
+      );
+      const example = await readFile(
+        join(EVAL, "documents", examples[turn % examples.length].file),
+        "utf8",
+      );
+      const subject = SUBJECTS[kind][turn % SUBJECTS[kind].length];
+      const { output } = await withTrace(generating, () =>
+        generateText({
+          model: model(),
+          instructions: `You write test documents for a reader that turns documents into records. Write one complete ${kind}, ${EXTENSION[kind] === "txt" ? "as plain text" : "as one HTML page with inline styles"}, like the example in form but with other parties, places, items and numbers, then the record it should be read as. A value in the record is what the document states, or null when it doesn't.`,
+          prompt: `Make it about ${subject}.\n\nAn example ${kind}:\n\n${example}`,
+          output: Output.object({
+            schema: z.object({
+              content: z.string().describe(`The whole ${kind}`),
+              record,
+            }),
+          }),
+        }),
+      );
+      await writeFile(join(folder, file), `${output.content.trim()}\n`);
+      return [file, { kind, source: "synthetic", fields: output.record }];
+    }),
+    CONCURRENCY,
+  );
+  await writeFile(
+    join(folder, "expected.json"),
+    `${JSON.stringify(Object.fromEntries(records), null, 2)}\n`,
+  );
+  return `${records.length} documents in content/eval/candidates/documents/`;
+}
+
+async function main() {
+  await mkdir(CANDIDATES, { recursive: true });
+  const started = new Date();
+  const made =
+    task === "chat"
+      ? await chat()
+      : task === "triage"
+        ? await triage()
+        : await extract();
+  const [spent] = await query<{ dollars: number }>(
+    `select coalesce(sum(dollars), 0)::float8 as dollars from traces
+     where tenant = $1 and name = $2 and time >= $3`,
+    [generating.tenant, generating.name, started.toISOString()],
+  );
+  console.log(
+    `Wrote ${made}, for $${spent.dollars.toFixed(2)}. Review each before it joins a set.`,
+  );
+}
+
+main()
+  .catch((error: unknown) =>
+    fail(error instanceof Error ? error.message : String(error)),
+  )
+  .finally(() => closeDatabase());

@@ -7,3 +7,6 @@ apps/web/AGENTS.md
 # Local data git ignores (apps/web/.gitignore): the embedded database and
 # pnpm frameworks' reports
 apps/web/.data/
+
+# Candidates pnpm eval:generate writes for review, which git ignores
+apps/web/content/eval/candidates/

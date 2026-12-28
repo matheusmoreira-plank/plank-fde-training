@@ -21,6 +21,7 @@
     "extract:eval": "node --env-file-if-exists=.env.local --import tsx cli/extract-eval.ts",
     "eval": "node --env-file-if-exists=.env.local --import tsx cli/eval.ts",
     "routes": "node --env-file-if-exists=.env.local --import tsx cli/routes.ts",
+    "eval:generate": "node --env-file-if-exists=.env.local --import tsx cli/eval-generate.ts",
     "frameworks": "node --env-file-if-exists=.env.local --import tsx cli/frameworks.ts",
     "inngest": "inngest-cli dev --no-discovery --persist -u http://localhost:${PORT:-3000}/api/inngest"
   },
