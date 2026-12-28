@@ -76,7 +76,7 @@ const CONCURRENCY = 4;
 // answer, gave no verdict, and only a FAIL is 1 there. Under --report it
 // still writes the report, inconclusive, with the error.
 let gating = false;
-let reporting: string | undefined;
+let reporting: string | undefined = undefined;
 
 function fail(message: string): never {
   console.error(`Error: ${message}`);
