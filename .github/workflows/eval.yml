@@ -139,11 +139,21 @@ jobs:
           for attempt in 1 2 3; do
             git fetch -q origin main
             git reset -q --hard origin/main
-            # A last line with no newline gets one, so the next starts apart.
-            if [ -s "$board" ] && [ -n "$(tail -c 1 "$board")" ]; then
-              echo >> "$board"
-            fi
-            printf '%s\n' "$lines" >> "$board"
+            # Each line goes in by its time, after every line recorded before
+            # it, so a run that pushes late doesn't become the last one, which
+            # the gate compares with. The other lines stay as they are.
+            node -e '
+              const fs = require("node:fs");
+              const [file, mine] = process.argv.slice(1);
+              const lines = fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
+              const at = (line) => JSON.parse(line).at;
+              for (const line of mine.split("\n").filter(Boolean)) {
+                let index = lines.length;
+                while (index > 0 && at(lines[index - 1]) > at(line)) index--;
+                lines.splice(index, 0, line);
+              }
+              fs.writeFileSync(file, lines.join("\n") + "\n");
+            ' "$board" "$lines"
             git add "$board"
             git commit -q -m "Record the nightly evals at $scored"
             if git push origin HEAD:main; then

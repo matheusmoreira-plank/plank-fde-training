@@ -169,6 +169,12 @@ describe("eval workflow", () => {
 
   describe("the nightly commit step, run against a local remote", () => {
     const BOARD = "apps/web/content/eval/scoreboard.jsonl";
+    // Lines as pnpm eval --record writes them, each with the time it was
+    // recorded, which orders the board.
+    const BASE = '{"at":"2026-12-29T03:00:00.000Z","a":1}';
+    const OTHER = '{"at":"2026-12-29T03:10:00.000Z","run":"other"}';
+    const MINE = '{"at":"2026-12-29T03:20:00.000Z","run":"mine"}';
+    const NEWER = '{"at":"2026-12-29T03:30:00.000Z","run":"newer"}';
     const step = nightly?.steps.find((s) => s.run?.includes(BOARD))?.run ?? "";
     const git = (cwd: string, ...args: string[]) =>
       execFileSync(
@@ -200,7 +206,7 @@ describe("eval workflow", () => {
       const text = readFileSync(file, "utf8");
       writeFileSync(
         file,
-        `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}{"run":"mine"}\n`,
+        `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}${MINE}\n`,
       );
       const result = spawnSync("bash", ["-e", "-c", step], {
         cwd: ci,
@@ -222,25 +228,35 @@ describe("eval workflow", () => {
     }
 
     it("appends after a line another run pushed meanwhile", () => {
-      const result = rehearse('{"a":1}\n', (seed) => {
-        writeFileSync(path.join(seed, BOARD), '{"a":1}\n{"run":"other"}\n');
+      const result = rehearse(`${BASE}\n`, (seed) => {
+        writeFileSync(path.join(seed, BOARD), `${BASE}\n${OTHER}\n`);
         git(seed, "commit", "-qam", "another run");
       });
       expect(result.status).toBe(0);
-      expect(result.board).toBe('{"a":1}\n{"run":"other"}\n{"run":"mine"}\n');
+      expect(result.board).toBe(`${BASE}\n${OTHER}\n${MINE}\n`);
       expect(result.subject).toMatch(
         /^Record the nightly evals at [0-9a-f]{7}/,
       );
     });
 
     it("adds no line twice when the board had no final newline", () => {
-      const result = rehearse('{"a":1}', (seed) => {
+      const result = rehearse(BASE, (seed) => {
         writeFileSync(path.join(seed, "other.txt"), "x\n");
         git(seed, "add", "other.txt");
         git(seed, "commit", "-qm", "main moved");
       });
       expect(result.status).toBe(0);
-      expect(result.board).toBe('{"a":1}\n{"run":"mine"}\n');
+      expect(result.board).toBe(`${BASE}\n${MINE}\n`);
+    });
+
+    it("puts its line before a newer run's that was pushed first", () => {
+      // The gate compares with the last line, which must be the latest run.
+      const result = rehearse(`${BASE}\n`, (seed) => {
+        writeFileSync(path.join(seed, BOARD), `${BASE}\n${NEWER}\n`);
+        git(seed, "commit", "-qam", "a newer run");
+      });
+      expect(result.status).toBe(0);
+      expect(result.board).toBe(`${BASE}\n${MINE}\n${NEWER}\n`);
     });
   });
 
