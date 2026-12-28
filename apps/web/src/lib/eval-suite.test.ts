@@ -113,46 +113,6 @@ describe("chatSuite", () => {
   });
 });
 
-describe("a chat case whose tool never worked", () => {
-  test("fails as a run, measuring nothing, instead of scoring 0", async () => {
-    const judgeModel = new MockLanguageModelV4({
-      doGenerate: async () => reply("{}"),
-    });
-    const cases = await chatSuite({
-      prompt: async () => "You are WorkBot.",
-      judge: async () => judgeModel,
-      judging: { tenant: "eval", name: "eval/judge" },
-    });
-    const share = cases.find(({ id }) => id === "refund-share")!;
-    // It calls the calculator with an expression it can't evaluate, then
-    // says it couldn't work it out.
-    const model = new MockLanguageModelV4({
-      doGenerate: [
-        {
-          ...reply(""),
-          content: [
-            {
-              type: "tool-call",
-              toolCallId: "call-1",
-              toolName: "calculator",
-              input: JSON.stringify({ expression: "thirty percent" }),
-            },
-          ],
-          finishReason: { unified: "tool-calls", raw: undefined },
-        },
-        reply("The calculator failed, so I can't give the amount."),
-      ],
-    });
-
-    await expect(
-      share.run(model, { tenant: "eval", name: "eval/answer" }),
-    ).rejects.toThrow(
-      /^calculator failed every time it ran \(.+\), so the case measured nothing about the model\.$/,
-    );
-    expect(judgeModel.doGenerateCalls).toHaveLength(0);
-  });
-});
-
 describe("extractSuite", () => {
   const email = {
     data: {

@@ -8,7 +8,6 @@ import {
   goldenSet,
   intakeSet,
   judge,
-  neverWorked,
   triageScore,
   type Verdict,
 } from "@/lib/eval";
@@ -78,18 +77,6 @@ export async function chatSuite({
     async run(model, context) {
       const text = await prompt();
       const reply = await withTrace(context, () => answer(golden, text, model));
-      // A tool the case needs that never worked, such as a page that didn't
-      // load, leaves the reply only the failure to report: the run measured
-      // nothing about the model, so it fails as a run, out of the mean.
-      const broken = neverWorked(golden, reply);
-      if (broken.length > 0) {
-        const errors = (reply.failed ?? [])
-          .filter(({ tool }) => broken.includes(tool))
-          .map(({ error }) => error);
-        throw new Error(
-          `${broken.join(" and ")} failed every time it ran (${errors.join("; ")}), so the case measured nothing about the model.`,
-        );
-      }
       const by = await judgeModel();
       return withTrace(judging, () => judge(golden, reply, by));
     },

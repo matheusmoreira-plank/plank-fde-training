@@ -249,10 +249,9 @@ describe("answer", () => {
   test("answers on the prompt under test, cached, with the chat's tools", async () => {
     const model = replying("Your manager approves it.");
 
-    expect(await answer(trip, "You are WorkBot, version 2.", model)).toEqual({
-      ...said("Your manager approves it."),
-      failed: [],
-    });
+    expect(await answer(trip, "You are WorkBot, version 2.", model)).toEqual(
+      said("Your manager approves it."),
+    );
     const [call] = model.doGenerateCalls;
     expect(call.prompt[0]).toEqual({
       role: "system",
@@ -300,7 +299,6 @@ describe("answer", () => {
     expect(reply).toEqual({
       text: "Your trip is approved.\n\nEnjoy Berlin.",
       tools: ["calculator"],
-      failed: [],
     });
     expect(await judge(trip, reply, replying("{}"))).toMatchObject({
       score: 0,
@@ -351,7 +349,6 @@ describe("answer", () => {
     expect(reply).toEqual({
       text: "They get $375 back.",
       tools: ["calculator"],
-      failed: [{ tool: "calculator", error: expect.any(String) }],
     });
   });
 
