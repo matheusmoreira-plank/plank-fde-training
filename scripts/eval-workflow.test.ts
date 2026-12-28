@@ -118,6 +118,15 @@ describe("eval workflow", () => {
     expect(comment?.run).toContain("eval-report.md");
     expect(comment?.run).toMatch(/PATCH/);
     expect(comment?.env?.GH_TOKEN).toBe("${{ github.token }}");
+    // A run started again after a newer push posts nothing over the
+    // current head's verdict.
+    expect(comment?.env?.HEAD_SHA).toBe(
+      "${{ github.event.pull_request.head.sha }}",
+    );
+    expect(comment?.run).toContain('pulls/$PR" --jq .head.sha');
+    expect(comment?.run?.indexOf("HEAD_SHA")).toBeLessThan(
+      comment?.run?.indexOf("PATCH") ?? -1,
+    );
     // The comment is the last step, so the eval's failure is the job's result.
     expect(prJob?.steps.at(-1)).toBe(comment);
   });

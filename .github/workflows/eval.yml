@@ -69,7 +69,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
+          # A run started again after a newer push scored an older commit:
+          # the comment keeps the current head's verdict.
+          current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)
+          if [ "$current" != "$HEAD_SHA" ]; then
+            echo "The pull request's head is $current, not $HEAD_SHA: this run's report isn't posted."
+            exit 0
+          fi
           body="$RUNNER_TEMP/eval-comment.md"
           echo "<!-- workbot-eval -->" > "$body"
           if [ -f "$RUNNER_TEMP/eval-report.md" ]; then
