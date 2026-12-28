@@ -152,14 +152,19 @@ async function triage(): Promise<string> {
       }),
     )
     .parse(
+      // One request per body, its latest, then the latest of those.
       await query(
-        `select distinct on (details) id::text, details, team, priority,
-           created_at
-         from requests where length(details) > 40
-         order by details, created_at desc`,
+        `select id, details, team, priority from (
+           select distinct on (details) id::text, details, team, priority,
+             created_at
+           from requests where length(details) > 40
+           order by details, created_at desc
+         ) latest
+         order by created_at desc
+         limit $1`,
+        [count],
       ),
-    )
-    .slice(0, count);
+    );
   const sampled = rows.map((row): IntakeCase & { request: string } => ({
     id: `request-${row.id.slice(0, 8)}`,
     message: row.details,
