@@ -66,7 +66,7 @@ export function FailoversTable({
       {more ? (
         <p className="text-sm text-muted-foreground">
           These are the latest {failovers.length}; the day had more, which the
-          page doesn't list.
+          page leaves out.
         </p>
       ) : null}
     </>
