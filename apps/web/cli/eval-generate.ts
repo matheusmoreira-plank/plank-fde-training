@@ -117,8 +117,32 @@ function fitting<Case extends { id: string }>(
 
 // The candidates an earlier run wrote that no review has taken yet: a run
 // adds to them, never replaces them, and reserves their ids.
-async function pending<T>(file: string): Promise<T[]> {
-  return JSON.parse((await readMissing(join(CANDIDATES, file))) ?? "[]") as T[];
+// The file is checked before the run adds to it, so one a reviewer left in
+// another shape stops the run before any paid call, rather than taking the
+// new candidates in memory and writing none.
+async function pending<Item extends z.ZodType>(
+  file: string,
+  item: Item,
+): Promise<z.infer<Item>[]> {
+  return candidatesFile(file, z.array(item), "[]");
+}
+
+// A candidates file, parsed by its schema, or the empty value given when
+// there is none.
+async function candidatesFile<Schema extends z.ZodType>(
+  file: string,
+  schema: Schema,
+  empty: string,
+): Promise<z.infer<Schema>> {
+  const parsed = schema.safeParse(
+    JSON.parse((await readMissing(join(CANDIDATES, file))) ?? empty),
+  );
+  if (!parsed.success) {
+    throw new Error(
+      `content/eval/candidates/${file} isn't in a candidates file's shape: ${z.prettifyError(parsed.error)}`,
+    );
+  }
+  return parsed.data;
 }
 
 // Writes a candidates file whole or not at all: to a file beside it, then
@@ -168,7 +192,7 @@ async function customerDocuments() {
 async function chat(): Promise<string> {
   // Each id is the document's, numbered when the set, a pending candidate
   // or this run has it.
-  const earlier = await pending<{ id: string }>("chat.json");
+  const earlier = await pending("chat.json", z.looseObject({ id: z.string() }));
   const taken = new Set(
     [...(await existing<{ id: string }[]>("golden.json")), ...earlier].map(
       ({ id }) => id,
@@ -240,7 +264,10 @@ const message = z.object({
 async function triage(): Promise<string> {
   // The set and the candidates no review has taken yet.
   type Held = { id: string; message: string; source: string };
-  const earlier = await pending<Held>("intake.json");
+  const earlier = await pending(
+    "intake.json",
+    z.looseObject({ id: z.string(), message: z.string(), source: z.string() }),
+  );
   const set = [...(await existing<Held[]>("intake.json")), ...earlier];
   const inSet = set.map(({ id }) => id);
   // The most recent requests with a body, one per body, as people wrote them,
@@ -395,10 +422,17 @@ async function extract(): Promise<string> {
   // time: a run adds to the manifest, never replaces it, and a call that
   // fails leaves no document without its label.
   const manifest = join(folder, "expected.json");
-  const labels = JSON.parse((await readMissing(manifest)) ?? "{}") as Record<
-    string,
-    unknown
-  >;
+  const labels: Record<string, unknown> = await candidatesFile(
+    "documents/expected.json",
+    z.record(
+      z.string(),
+      z.looseObject({
+        kind: z.enum(DOCUMENT_KINDS),
+        fields: z.record(z.string(), z.unknown()),
+      }),
+    ),
+    "{}",
+  );
   let saving: Promise<unknown> = Promise.resolve();
   const save = (file: string, label: unknown, content: string) => {
     const saved = saving.then(async () => {
