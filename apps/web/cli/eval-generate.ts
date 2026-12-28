@@ -13,7 +13,7 @@ import { triageSchema } from "../src/lib/intake";
 import { listDocuments } from "../src/lib/knowledge";
 import { customerSections } from "../src/lib/knowledge-tools";
 import { PRIORITIES, TEAMS } from "../src/lib/request-model";
-import { modelFor } from "../src/lib/routing";
+import { modelFor, modelOf, routesFor } from "../src/lib/routing";
 import { TENANTS } from "../src/lib/trace-model";
 import { withTrace } from "../src/lib/tracing";
 
@@ -378,9 +378,10 @@ async function extract(): Promise<string> {
 
 async function main() {
   // The writer must not be the model its cases will score, as ROUTES can
-  // make it.
-  const writer = model().modelId;
-  const tested = modelFor(task, { fallback: false }).modelId;
+  // make it. Both are read off the routes, so the tested model's provider
+  // needs no key.
+  const writer = modelOf(routesFor("judge")[0]).id;
+  const tested = modelOf(routesFor(task)[0]).id;
   if (writer === tested) {
     fail(
       `The judge task's route gives ${writer}, which the ${task} task runs on too, so it would write its own exam: set ROUTES=judge=<another route>.`,

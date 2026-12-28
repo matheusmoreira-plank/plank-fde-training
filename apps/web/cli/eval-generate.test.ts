@@ -22,18 +22,15 @@ describe("pnpm eval:generate's arguments", () => {
   });
 
   it("refuses to write a task's cases on the model they will score", () => {
-    // The judge routed to the chat's model; the key is never sent.
+    // The judge routed to the chat's model. The test's keys are empty: the
+    // check reads the routes, and makes no model.
     const result = spawnSync(
       process.execPath,
       ["--import", "tsx", "cli/eval-generate.ts", "--task", "chat"],
       {
         cwd: import.meta.dirname + "/..",
         encoding: "utf8",
-        env: {
-          ...process.env,
-          ANTHROPIC_API_KEY: "never-sent",
-          ROUTES: "judge=anthropic/small",
-        },
+        env: { ...process.env, ROUTES: "judge=anthropic/small" },
         timeout: 25_000,
       },
     );
