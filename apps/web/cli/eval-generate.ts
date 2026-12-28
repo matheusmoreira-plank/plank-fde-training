@@ -78,6 +78,15 @@ async function existing<T>(file: string): Promise<T> {
   return JSON.parse(await readFile(join(EVAL, file), "utf8")) as T;
 }
 
+// The candidates an earlier run wrote that no review has taken yet: a run
+// adds to them, never replaces them, and reserves their ids.
+async function pending<T>(file: string): Promise<T[]> {
+  return readFile(join(CANDIDATES, file), "utf8").then(
+    (text) => JSON.parse(text) as T[],
+    () => [],
+  );
+}
+
 const chatCandidate = z.object({
   question: z
     .string()
@@ -97,9 +106,13 @@ const chatCandidate = z.object({
 });
 
 async function chat(): Promise<string> {
-  // Each id is the document's, numbered when the set or this run has it.
+  // Each id is the document's, numbered when the set, a pending candidate
+  // or this run has it.
+  const earlier = await pending<{ id: string }>("chat.json");
   const taken = new Set(
-    (await existing<{ id: string }[]>("golden.json")).map(({ id }) => id),
+    [...(await existing<{ id: string }[]>("golden.json")), ...earlier].map(
+      ({ id }) => id,
+    ),
   );
   const documents = (await listDocuments(customerSections))
     .sort((a, b) => a.path.localeCompare(b.path))
@@ -134,7 +147,7 @@ async function chat(): Promise<string> {
   );
   await writeFile(
     join(CANDIDATES, "chat.json"),
-    `${JSON.stringify(cases, null, 2)}\n`,
+    `${JSON.stringify([...earlier, ...cases], null, 2)}\n`,
   );
   return `${cases.length} chat cases in content/eval/candidates/chat.json`;
 }
@@ -148,11 +161,16 @@ const message = z.object({
 });
 
 async function triage(): Promise<string> {
-  const set = await existing<{ id: string; message: string }[]>("intake.json");
+  // The set and the candidates no review has taken yet.
+  const earlier = await pending<{ id: string; message: string }>("intake.json");
+  const set = [
+    ...(await existing<{ id: string; message: string }[]>("intake.json")),
+    ...earlier,
+  ];
   const inSet = set.map(({ id }) => id);
   // The most recent requests with a body, one per body, as people wrote them,
-  // leaving out the bodies the set holds: an older request with the same
-  // body would add the same message twice.
+  // leaving out the bodies the set or a candidate holds: an older request
+  // with the same body would add the same message twice.
   const rows = z
     .array(
       z.object({
@@ -221,7 +239,7 @@ async function triage(): Promise<string> {
   );
   await writeFile(
     join(CANDIDATES, "intake.json"),
-    `${JSON.stringify([...sampled, ...written], null, 2)}\n`,
+    `${JSON.stringify([...earlier, ...sampled, ...written], null, 2)}\n`,
   );
   return `${sampled.length} sampled requests and ${written.length} written messages in content/eval/candidates/intake.json`;
 }
