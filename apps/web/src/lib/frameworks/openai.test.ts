@@ -87,6 +87,7 @@ describe("the OpenAI Agents SDK research agent", () => {
       "refund",
     ]);
     expect(remitOf("How far away is the nearest planet?")).toEqual([]);
+    expect(remitOf("How do planes fly?")).toEqual([]);
     // Every topic the frameworks run on is within the remit.
     for (const topic of await readTopics()) {
       expect(remitOf(topic.question), topic.id).not.toEqual([]);

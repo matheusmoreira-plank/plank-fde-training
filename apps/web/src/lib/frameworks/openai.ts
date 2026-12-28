@@ -54,13 +54,19 @@ export const REMIT = [
   "retention",
 ] as const;
 
+// A subject's plural: "deliveries", "refunds". No subject ends in s, x, ch
+// or sh, so none takes "es".
+function pluralOf(subject: string): string {
+  return subject.endsWith("y") ? `${subject.slice(0, -1)}ies` : `${subject}s`;
+}
+
 // The remit's subjects a text names, each as a whole word, as written or in
-// the plural, so "plans" counts and "planet" doesn't.
+// its plural, so "plans" counts and "planet" and "planes" don't.
 export function remitOf(text: string): string[] {
   const lower = text.toLowerCase();
   return REMIT.filter((subject) =>
-    [subject, `${subject}s`, `${subject}es`, subject.replace(/y$/, "ies")].some(
-      (form) => new RegExp(`\\b${form}\\b`).test(lower),
+    [subject, pluralOf(subject)].some((form) =>
+      new RegExp(`\\b${form}\\b`).test(lower),
     ),
   );
 }
