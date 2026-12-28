@@ -400,6 +400,46 @@ describe("the Claude Agent SDK research agent", () => {
       ]);
     });
 
+    test("records a stream given up for a whole response as failed", async () => {
+      const run = (() =>
+        (async function* () {
+          yield {
+            type: "stream_event",
+            parent_tool_use_id: null,
+            ttft_ms: 700,
+            event: {
+              type: "message_start",
+              message: { id: "msg-1", usage: responses[0].start },
+            },
+          };
+          // No message_stop: Claude Code asks again, without a stream.
+          yield {
+            type: "assistant",
+            parent_tool_use_id: null,
+            message: {
+              id: "msg-2",
+              content: [],
+              stop_reason: "end_turn",
+              usage: { input_tokens: 1_000, output_tokens: 40 },
+            },
+          };
+          yield { type: "result", ...success };
+        })()) as unknown as QueryRun;
+      await withTrace(traced, () =>
+        runClaude({
+          topic: "refunds",
+          question: "Who can approve a customer refund?",
+          tools,
+          run,
+        }),
+      );
+      const rows = await traces();
+      expect(rows.map((row) => [row.ok, row.error])).toEqual([
+        [false, "The stream broke off, and the SDK asked again."],
+        [true, null],
+      ]);
+    });
+
     test("records an attempt the SDK tried again as a failed call", async () => {
       const retry = {
         type: "system",

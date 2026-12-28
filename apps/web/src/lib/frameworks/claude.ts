@@ -300,6 +300,21 @@ export async function runClaude({
                 [],
               );
         const known = calls.get(message.message.id);
+        // A stream that never stopped, given up for this response: a
+        // failed call, as its partial counts are billed and its answer lost.
+        if (
+          known === undefined &&
+          current !== undefined &&
+          !current.stopped &&
+          current.error === undefined
+        ) {
+          current.error = new UnansweredError(
+            "The stream broke off, and the SDK asked again.",
+            [],
+          );
+          current.stopped = true;
+          current.ms = since(current);
+        }
         if (known === undefined) {
           // A response that came whole, without a stream, as when Claude
           // Code falls back from a stream that failed, or the SDK's error:
