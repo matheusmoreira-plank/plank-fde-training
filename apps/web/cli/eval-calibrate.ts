@@ -1,0 +1,191 @@
+import { readFile, rename, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+import { closeDatabase } from "../src/lib/db";
+import {
+  agreement,
+  answer,
+  askJudge,
+  GOLDEN_KINDS,
+  goldenSet,
+  inPool,
+  type LabelEntry,
+  labelSet,
+} from "../src/lib/eval";
+import { SYSTEM_PROMPT_NAME } from "../src/lib/prompt-model";
+import { liveVersion } from "../src/lib/prompts";
+import { modelFor } from "../src/lib/routing";
+import { SYSTEM_PROMPT } from "../src/lib/system-prompt";
+import { TENANTS } from "../src/lib/trace-model";
+import { withTrace } from "../src/lib/tracing";
+
+// `pnpm eval:calibrate [--collect n]`: how far to trust the judge. With
+// --collect, it answers n golden cases on the chat's route and the live
+// prompt version, the kinds in turn, and writes the replies to
+// content/eval/labels.json, each with an empty human field. A person scores
+// each reply there, from 0 to 1 against its criteria, with a note where the
+// score isn't 1. Without it, the judge task's model scores the same replies,
+// with no check in code before it, and the program prints each pair, then
+// "Agreement k of n": the replies where the judge came within 0.25 of the
+// person, and how far above the person it scores on average. The labels
+// file is the only place a person's scores live; the judge never sees them.
+
+const EVAL = join(import.meta.dirname, "../content/eval");
+const LABELS = join(EVAL, "labels.json");
+const CONCURRENCY = 4;
+
+function fail(message: string): never {
+  console.error(`Error: ${message}`);
+  process.exit(1);
+}
+
+const USAGE = "Usage: pnpm eval:calibrate [--collect n]";
+
+function readFlags() {
+  try {
+    return parseArgs({ options: { collect: { type: "string" } } }).values;
+  } catch (error) {
+    return fail(
+      `${error instanceof Error ? error.message : String(error)}\n${USAGE}`,
+    );
+  }
+}
+
+const flags = readFlags();
+const collect = flags.collect === undefined ? undefined : Number(flags.collect);
+if (
+  collect !== undefined &&
+  (!Number.isInteger(collect) || collect < 1 || collect > 50)
+) {
+  fail(`--collect is a whole number from 1 to 50, not "${flags.collect}".`);
+}
+
+async function labels(): Promise<LabelEntry[] | undefined> {
+  let text: string;
+  try {
+    text = await readFile(LABELS, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+  return labelSet.parse(JSON.parse(text));
+}
+
+// One line of a reply or a note on a table row.
+function oneLine(text: string, max = 90): string {
+  const line = text.replace(/\s+/g, " ").replace(/\|/g, "/").trim();
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+}
+
+async function gather(n: number): Promise<void> {
+  // A person's scores are kept: collecting again would write over them.
+  if ((await labels())?.some(({ human }) => human !== null)) {
+    fail(
+      "content/eval/labels.json holds a person's scores. Move it aside before collecting new replies.",
+    );
+  }
+  const cases = goldenSet.parse(
+    JSON.parse(await readFile(join(EVAL, "golden.json"), "utf8")),
+  );
+  // The kinds in turn, each kind's cases in the set's order.
+  const byKind = GOLDEN_KINDS.map((kind) =>
+    cases.filter((golden) => golden.kind === kind),
+  );
+  const chosen = [];
+  for (let round = 0; chosen.length < n; round++) {
+    const before = chosen.length;
+    for (const group of byKind) {
+      if (round < group.length && chosen.length < n) chosen.push(group[round]);
+    }
+    if (chosen.length === before) break;
+  }
+  const prompt = await liveVersion(SYSTEM_PROMPT_NAME, SYSTEM_PROMPT);
+  const model = modelFor("chat", { fallback: false });
+  const entries = await inPool(
+    chosen.map((golden) => async (): Promise<LabelEntry> => {
+      const reply = await withTrace(
+        {
+          tenant: TENANTS.eval,
+          name: "eval/calibrate/answer",
+          prompt: prompt.label,
+        },
+        () => answer(golden, prompt.text, model),
+      );
+      return {
+        case: golden.id,
+        kind: golden.kind,
+        question: golden.question,
+        criteria: golden.criteria,
+        reply: reply.text,
+        human: null,
+        note: "",
+      };
+    }),
+    CONCURRENCY,
+  );
+  // Written whole, beside itself first, so a cut-off run leaves no half
+  // file.
+  await writeFile(`${LABELS}.tmp`, `${JSON.stringify(entries, null, 2)}\n`);
+  await rename(`${LABELS}.tmp`, LABELS);
+  console.log(
+    `Wrote ${entries.length} replies to content/eval/labels.json, answered on ${model.modelId} with ${prompt.label}. Score each from 0 to 1 against its criteria in its human field, with a note where the score isn't 1, then run pnpm eval:calibrate.`,
+  );
+}
+
+async function calibrate(): Promise<void> {
+  const entries = await labels();
+  if (!entries || entries.length === 0) {
+    fail(
+      "There is no content/eval/labels.json to calibrate on: run pnpm eval:calibrate --collect 20 first.",
+    );
+  }
+  const unscored = entries.filter(({ human }) => human === null);
+  if (unscored.length > 0) {
+    fail(
+      `${unscored.length} of ${entries.length} replies have no person's score yet: ${unscored.map((entry) => entry.case).join(", ")}.`,
+    );
+  }
+  const judgeModel = modelFor("judge", { fallback: false });
+  const chatModel = modelFor("chat", { fallback: false }).modelId;
+  console.log(`The judge is ${judgeModel.modelId}.`);
+  if (judgeModel.modelId === chatModel) {
+    console.log(
+      "It is the chat's own model, so it grades its own answers: read its agreement with care, or set ROUTES=judge=<another route>.",
+    );
+  }
+  console.log("");
+  const judged = await inPool(
+    entries.map((entry) => async () => {
+      const { score, reason } = await withTrace(
+        { tenant: TENANTS.eval, name: "eval/calibrate/judge" },
+        () => askJudge(entry, entry.reply, judgeModel),
+      );
+      return { entry, judge: score, reason };
+    }),
+    CONCURRENCY,
+  );
+
+  console.log(
+    "| Case | Kind | Person | Judge | The person's note | The judge's reason |",
+  );
+  console.log("| --- | --- | --- | --- | --- | --- |");
+  for (const { entry, judge, reason } of judged) {
+    const apart = Math.abs(judge - (entry.human ?? 0)) > 0.25 ? " **" : "";
+    console.log(
+      `| ${entry.case} | ${entry.kind} | ${entry.human?.toFixed(2)} | ${judge.toFixed(2)}${apart} | ${oneLine(entry.note) || "—"} | ${oneLine(reason)} |`,
+    );
+  }
+  const { agree, of, offset } = agreement(
+    judged.map(({ entry, judge }) => ({ human: entry.human ?? 0, judge })),
+  );
+  const partial = entries.filter(({ human }) => human !== null && human < 1);
+  console.log(
+    `\nAgreement ${agree} of ${of}: the judge came within 0.25 of the person on ${agree} of ${of} replies, and scores ${offset >= 0 ? "+" : ""}${offset.toFixed(2)} from the person on average. The person gave less than full marks to ${partial.length} of them, where the judge is tested most.`,
+  );
+}
+
+(collect === undefined ? calibrate() : gather(collect))
+  .catch((error: unknown) =>
+    fail(error instanceof Error ? error.message : String(error)),
+  )
+  .finally(() => closeDatabase());

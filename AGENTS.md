@@ -93,11 +93,26 @@ Run from the repo root (pnpm workspace, pnpm only):
   kind or source, such as `synthetic`. Each model runs alone, with no fallback, so a score is always the
   named model's. It prints a row per case with the mean, the spread over the
   runs (2 by default) and the last reason, then each task's mean, its hard
-  failures and the cost; its calls are traced under `eval`. Without
+  failures and the cost. Each task's summary ends with the smallest change
+  that isn't noise at its size, `detectable(sd, n)`, 1.96 · sd · √(2/n) over n
+  scored answers: a change in a mean under it says nothing, and a
+  3-point change on the chat needs about 490 answers; its calls are traced under `eval`. Without
   `--prompt`, it scores the live version. Run it before giving a version
   traffic, and compare its mean with the live version's. With Haiku
   answering and Opus judging, as the routes have it, the smoke subset costs
   about $0.13 a run
+- `pnpm eval:calibrate [--collect n]`: how far to trust the judge
+  (`apps/web/cli/eval-calibrate.ts`). `--collect 20` answers 20 golden cases
+  on the chat's route, the kinds in turn, and writes the replies to
+  `apps/web/content/eval/labels.json` with an empty `human` field. A person
+  scores each from 0 to 1 against its criteria, with a `note` where it isn't
+  1; collecting again refuses a file that holds a person's scores. Without
+  `--collect`, the judge task's model scores the same replies with no check
+  in code before it (`askJudge`), and it prints each pair and "Agreement k of
+  n": the replies where the judge came within 0.25 of the person, and its
+  average offset. The labels file is the only place a person's scores live,
+  and the judge never sees them. Each week, a person scores 10 more replies,
+  starting with those the judge scored lowest
 - `pnpm eval:generate --task chat|triage|extract --count n`: write candidate
   cases into `apps/web/content/eval/candidates/`, which git ignores
   (`apps/web/cli/eval-generate.ts`), on the judge task's model, so the model
