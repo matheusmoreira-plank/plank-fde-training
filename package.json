@@ -22,7 +22,7 @@
     "video": "pnpm --silent --filter web video",
     "extract": "pnpm --silent --filter web extract",
     "extract:eval": "pnpm --silent --filter web extract:eval",
-    "eval": "pnpm --silent --filter web eval",
+    "eval": "pnpm --silent -C apps/web eval",
     "routes": "pnpm --silent --filter web routes",
     "eval:generate": "pnpm --silent --filter web eval:generate",
     "eval:calibrate": "pnpm --silent --filter web eval:calibrate",

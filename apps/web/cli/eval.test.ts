@@ -232,4 +232,15 @@ describe("pnpm eval's arguments", () => {
     expect(result.status).not.toBe(0);
     expect(readdirSync(dir)).toEqual([]);
   });
+
+  it("keeps the gate's exit code 2 through the root's pnpm eval", () => {
+    // pnpm's --filter turns a script's exit code into 1; the root's script
+    // runs in the app's folder instead, so 2 reaches the caller.
+    const result = spawnSync("pnpm", ["eval", "--gate", "--unknown"], {
+      cwd: join(import.meta.dirname, "..", "..", ".."),
+      encoding: "utf8",
+      timeout: 60_000,
+    });
+    expect(result.status).toBe(2);
+  }, 60_000);
 });
