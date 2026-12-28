@@ -200,4 +200,14 @@ describe("pnpm eval's arguments", () => {
     expect(result.status).toBe(2);
     expect(readFileSync(report, "utf8")).toContain("**INCONCLUSIVE**");
   });
+
+  it("writes the inconclusive report without --gate too", () => {
+    const report = join(
+      mkdtempSync(join(tmpdir(), "eval-report-")),
+      "report.md",
+    );
+    const result = evalWith("--report", report, "--unknown");
+    expect(result.status).toBe(1);
+    expect(readFileSync(report, "utf8")).toContain("**INCONCLUSIVE**");
+  });
 });

@@ -74,8 +74,8 @@ const CONCURRENCY = 4;
 
 // An error stops the run with 1, or with 2 under --gate: a run that
 // couldn't set up, such as on a missing key or a database that doesn't
-// answer, gave no verdict, and only a FAIL is 1 there. Under --report it
-// still writes the report, inconclusive, with the error.
+// answer, gave no verdict, and only a FAIL is 1 there. Under --report,
+// gated or not, it still writes the report, inconclusive, with the error.
 // They are read off the arguments before the flags parse, so an error in
 // the flags, under --gate, still exits 2 with its report.
 const args = process.argv.slice(2);
@@ -86,7 +86,7 @@ let reporting: string | undefined =
 
 function fail(message: string): never {
   console.error(`Error: ${message}`);
-  if (gating && reporting !== undefined) {
+  if (reporting !== undefined) {
     try {
       writeFileSync(reporting, setupReportOf(message, commitOf()));
     } catch {
