@@ -190,7 +190,17 @@ async function collectInto(
   try {
     await link(draft, LABELS);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+      // Any other failure, such as a filesystem without links, puts the
+      // file set aside back, again without replacing one saved meanwhile.
+      if (setAside) {
+        await link(replaced, LABELS).then(
+          () => rm(replaced, { force: true }),
+          () => undefined,
+        );
+      }
+      throw error;
+    }
     throw new Error(
       `content/eval/labels.json was saved while the new replies were put in, so it was left as it is; the new replies are in content/eval/labels.json.${runId}.tmp${setAside ? `, and the version before in content/eval/labels.json.${runId}.replaced` : ""}.`,
     );
