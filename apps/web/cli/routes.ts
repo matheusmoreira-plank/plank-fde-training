@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -55,9 +56,10 @@ import {
 // extraction reads the 18 labeled documents (content/eval/documents), which
 // Chrome renders; triage reads the 12 messages in content/eval/intake.json.
 // Each case runs --runs times (2 by default), and the noise is how far a
-// case's score moves between its runs (runNoise). Each route's calls run under the routes tenant, named
-// routes/<task>/<route>, and the judge's under routes/chat/judge, so its calls
-// aren't on the bill of the model it judges; the cost, p95 and calls come
+// case's score moves between its runs (runNoise). Each route's calls run
+// under the routes tenant, named routes/<run>/<task>/<route> with the run's
+// id, and the judge's under routes/<run>/chat/judge, so its calls aren't on
+// the bill of the model it judges; the cost, p95 and calls come
 // back from the traces. A provider with no key reads "no key"; any other
 // failure fails the run.
 
@@ -114,6 +116,14 @@ const tasks = EVAL_TASKS.filter(
 const chosen = allRoutes.filter(
   (route) => providerFlag === undefined || route.startsWith(`${providerFlag}/`),
 );
+// This run's id, in its trace names, so 2 runs on one database don't read
+// each other's calls.
+const RUN = randomUUID().slice(0, 8);
+const JUDGING: TraceContext = {
+  tenant: TENANTS.routes,
+  name: `routes/${RUN}/chat/judge`,
+};
+
 const keyed = (route: Route) =>
   providers[modelOf(route).provider]().hasKey !== false;
 
@@ -179,9 +189,8 @@ const runsOf: Record<EvalTask, Runs> = {
       const reply = await withTrace(context, () =>
         answer(goldenCase, prompt.text, model),
       );
-      const verdict = await withTrace(
-        { tenant: TENANTS.routes, name: "routes/chat/judge" },
-        () => judge(goldenCase, reply, judgeModel),
+      const verdict = await withTrace(JUDGING, () =>
+        judge(goldenCase, reply, judgeModel),
       );
       return verdict.score;
     });
@@ -206,7 +215,10 @@ const runsOf: Record<EvalTask, Runs> = {
 
 // The chat's calls are traced with the prompt version they answered on.
 async function contextOf(task: EvalTask, route: Route): Promise<TraceContext> {
-  const context = { tenant: TENANTS.routes, name: `routes/${task}/${route}` };
+  const context = {
+    tenant: TENANTS.routes,
+    name: `routes/${RUN}/${task}/${route}`,
+  };
   return task === "chat"
     ? { ...context, prompt: (await golden()).prompt.label }
     : context;
@@ -253,17 +265,21 @@ async function main() {
   const measuring = tasks.some((task) =>
     chosen.some((route) => !missing(task, route)),
   );
+  const judging =
+    tasks.includes("chat") && chosen.some((route) => !missing("chat", route));
   // Read on the database's clock, which dates the traces it reads back.
   const since = measuring ? await traceClock() : new Date();
+  if (measuring) {
+    console.log(
+      `Run ${RUN}: its calls are traced under ${TENANTS.routes}, as routes/${RUN}/<task>/<route>.`,
+    );
+  }
   if (tasks.includes("chat") && chosen.some(keyed) && !keyed(judgeRoute)) {
     console.log(
       `The judge runs on ${judgeRoute}, which has no key, so the chat's rows read "no judge key".\n`,
     );
   }
-  if (
-    tasks.includes("chat") &&
-    chosen.some((route) => !missing("chat", route))
-  ) {
+  if (judging) {
     const { judge: judgeModel, prompt } = await golden();
     const judgeId =
       typeof judgeModel === "string" ? judgeModel : judgeModel.modelId;
@@ -283,41 +299,24 @@ async function main() {
     "| Task | Route | Model | Score | Noise | Per case | p95 | Calls |",
   );
   console.log("| --- | --- | --- | --- | --- | --- | --- | --- |");
+  let answering = 0;
   for (const task of tasks) {
     for (const route of chosen) {
-      console.log(
-        row(
-          task,
-          route,
-          missing(task, route) ?? (await measure(task, route, since)),
-        ),
-      );
+      const measured =
+        missing(task, route) ?? (await measure(task, route, since));
+      if (typeof measured !== "string") answering += measured.bill.dollars;
+      console.log(row(task, route, measured));
     }
   }
 
   if (measuring) {
-    const contexts = await Promise.all(
-      tasks.flatMap((task) =>
-        chosen
-          .filter((route) => !missing(task, route))
-          .map((route) => contextOf(task, route)),
-      ),
-    );
-    const answering = (
-      await Promise.all(contexts.map((context) => spend(context, since)))
-    ).reduce((sum, bill) => sum + bill.dollars, 0);
     console.log(
-      `\nScore: the mean over every case and run. Noise: how far a case's score moves between its runs, the spread of its runs pooled over the cases${runs === 1 ? ", which needs --runs 2 or more" : ""}. Per case: the route's own calls${tasks.includes("chat") && keyed(judgeRoute) ? ", the judge's left out" : ""}.`,
+      `\nScore: the mean over every case and run. Noise: how far a case's score moves between its runs, the spread of its runs pooled over the cases${runs === 1 ? ", which needs --runs 2 or more" : ""}. Per case: the route's own calls${judging ? ", the judge's left out" : ""}.`,
     );
-    if (tasks.includes("chat") && keyed(judgeRoute)) {
-      const judging = (
-        await spend(
-          { tenant: TENANTS.routes, name: "routes/chat/judge" },
-          since,
-        )
-      ).dollars;
+    if (judging) {
+      const judged = (await spend(JUDGING, since)).dollars;
       console.log(
-        `The run cost ${formatDollars(answering + judging)}: ${formatDollars(answering)} on the routes and ${formatDollars(judging)} judging.`,
+        `The run cost ${formatDollars(answering + judged)}: ${formatDollars(answering)} on the routes and ${formatDollars(judged)} judging.`,
       );
     } else {
       console.log(`The run cost ${formatDollars(answering)}.`);

@@ -90,8 +90,8 @@ Run from the repo root (pnpm workspace, pnpm only):
   and triage reads the 12 messages in `apps/web/content/eval/intake.json`,
   each with its team and priority, scored half for each (`triageScore`). Each
   case runs `--runs` times (2 by default), on the route's model alone. Its
-  calls are traced under `routes`, as `routes/<task>/<route>`, and the judge's
-  as `routes/chat/judge`, so the judge isn't on the bill of the model it
+  calls are traced under `routes`, as `routes/<run>/<task>/<route>` with the
+  run's id, and the judge's as `routes/<run>/chat/judge`, so the judge isn't on the bill of the model it
   judges, and the cost, p95 and calls come back from the traces (`spend` in
   `src/lib/tracing.ts`). A provider without its key reads "no key"; any other
   failure fails the run
