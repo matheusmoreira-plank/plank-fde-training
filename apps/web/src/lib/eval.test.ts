@@ -8,9 +8,14 @@ import {
   EVAL_STEPS,
   type Golden,
   goldenSet,
+  inPool,
+  intakeSet,
   judge,
+  runNoise,
   stats,
+  triageScore,
 } from "@/lib/eval";
+import { PRIORITIES, TEAMS } from "@/lib/request-model";
 import { customerTools } from "@/lib/tools";
 
 const usage = {
@@ -74,6 +79,133 @@ describe("the golden set", () => {
 
     expect(result.success).toBe(false);
     expect(result.error?.issues[0]?.message).toContain(trip.id);
+  });
+});
+
+describe("the triage set", () => {
+  test("holds 12 messages: every team, and each priority 3 times", async () => {
+    const cases = intakeSet.parse(
+      JSON.parse(
+        await readFile(
+          join(import.meta.dirname, "../../content/eval/intake.json"),
+          "utf8",
+        ),
+      ),
+    );
+
+    expect(cases).toHaveLength(12);
+    for (const team of TEAMS) {
+      expect(
+        cases.filter((intake) => intake.team === team).length,
+      ).toBeGreaterThanOrEqual(2);
+    }
+    for (const priority of PRIORITIES) {
+      expect(
+        cases.filter((intake) => intake.priority === priority),
+      ).toHaveLength(3);
+    }
+  });
+
+  test("refuses a repeated id and a team that isn't one", () => {
+    const printer = {
+      id: "printer",
+      message: "The printer jams.",
+      team: "operations",
+      priority: "high",
+    };
+
+    const repeated = intakeSet.safeParse([printer, printer]);
+    expect(repeated.success).toBe(false);
+    expect(repeated.error?.issues[0]?.message).toBe(
+      'Intake case id "printer" is repeated',
+    );
+    expect(
+      intakeSet.safeParse([{ ...printer, team: "facilities" }]).success,
+    ).toBe(false);
+  });
+});
+
+describe("triageScore", () => {
+  const expected = { team: "finance", priority: "high" } as const;
+
+  test("gives half for the team and half for the priority", () => {
+    expect(triageScore(expected, { team: "finance", priority: "high" })).toBe(
+      1,
+    );
+    expect(triageScore(expected, { team: "finance", priority: "normal" })).toBe(
+      0.5,
+    );
+    expect(triageScore(expected, { team: "support", priority: "high" })).toBe(
+      0.5,
+    );
+    expect(triageScore(expected, { team: "support", priority: "low" })).toBe(0);
+  });
+});
+
+describe("runNoise", () => {
+  test("measures the runs of each case, not how the cases differ", () => {
+    // One case always passes and one always fails: no noise at all.
+    expect(
+      runNoise([
+        [1, 1],
+        [0, 0],
+      ]),
+    ).toBe(0);
+    // Spreads of 0.5 and 0: a mean variance of 0.125.
+    expect(
+      runNoise([
+        [1, 0],
+        [1, 1],
+      ]),
+    ).toBeCloseTo(Math.sqrt(0.125), 10);
+  });
+
+  test("is null when no case ran twice", () => {
+    expect(runNoise([[1], [0]])).toBeNull();
+    expect(runNoise([])).toBeNull();
+  });
+});
+
+describe("inPool", () => {
+  test("runs at most the pool's size at once, and keeps the results in order", async () => {
+    let running = 0;
+    let most = 0;
+    const tasks = [30, 5, 20, 1, 10].map((ms, index) => async () => {
+      running += 1;
+      most = Math.max(most, running);
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      running -= 1;
+      return index;
+    });
+
+    expect(await inPool(tasks, 2)).toEqual([0, 1, 2, 3, 4]);
+    expect(most).toBe(2);
+  });
+
+  test("on a failure, lets the running tasks finish, starts no more and throws the first", async () => {
+    const finished: number[] = [];
+    const started: number[] = [];
+    const tasks = [
+      async () => {
+        started.push(0);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        throw new Error("The first failure.");
+      },
+      async () => {
+        started.push(1);
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        finished.push(1);
+        return 1;
+      },
+      async () => {
+        started.push(2);
+        return 2;
+      },
+    ];
+
+    await expect(inPool(tasks, 2)).rejects.toThrow("The first failure.");
+    expect(finished).toEqual([1]);
+    expect(started).toEqual([0, 1]);
   });
 });
 

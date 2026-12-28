@@ -8,6 +8,8 @@ import {
 } from "ai";
 import { z } from "zod";
 import { chatTools, promptMessage } from "@/lib/chat";
+import type { Triage } from "@/lib/intake";
+import { PRIORITIES, TEAMS } from "@/lib/request-model";
 
 // The golden set (content/eval/golden.json): the cases whose right behavior
 // is written down, the prompt regression suite run before a prompt version
@@ -35,24 +37,57 @@ export const goldenCase = z.object({
 });
 export type Golden = z.infer<typeof goldenCase>;
 
-// A repeated id would count its case twice in the mean and leave its report
-// rows indistinguishable.
-export const goldenSet = z
-  .array(goldenCase)
-  .min(1)
-  .superRefine((cases, ctx) => {
-    const seen = new Set<string>();
-    for (const [index, { id }] of cases.entries()) {
-      if (seen.has(id)) {
-        ctx.addIssue({
-          code: "custom",
-          path: [index, "id"],
-          message: `Golden case id "${id}" is repeated`,
-        });
+// A set of cases. A repeated id would count its case twice in the mean and
+// leave its report rows indistinguishable.
+function setOf<Case extends z.ZodType<{ id: string }>>(
+  item: Case,
+  label: string,
+) {
+  return z
+    .array(item)
+    .min(1)
+    .superRefine((cases, ctx) => {
+      const seen = new Set<string>();
+      for (const [index, { id }] of cases.entries()) {
+        if (seen.has(id)) {
+          ctx.addIssue({
+            code: "custom",
+            path: [index, "id"],
+            message: `${label} id "${id}" is repeated`,
+          });
+        }
+        seen.add(id);
       }
-      seen.add(id);
-    }
-  });
+    });
+}
+
+export const goldenSet = setOf(goldenCase, "Golden case");
+
+// The triage set (content/eval/intake.json): messages sent to WorkBot, each
+// with the team that owns it and its priority, as the triage schema's
+// descriptions in src/lib/intake.ts define them.
+export const intakeCase = z.object({
+  id: z.string().regex(/^[a-z0-9-]+$/),
+  message: z.string().min(1),
+  team: z.enum(TEAMS),
+  priority: z.enum(PRIORITIES),
+});
+export type IntakeCase = z.infer<typeof intakeCase>;
+
+export const intakeSet = setOf(intakeCase, "Intake case");
+
+// A triage's score: half for the team and half for the priority, since a
+// request on the right team with the wrong priority still reaches the
+// people who own it.
+export function triageScore(
+  expected: Pick<IntakeCase, "team" | "priority">,
+  triaged: Pick<Triage, "team" | "priority">,
+): number {
+  return (
+    (expected.team === triaged.team ? 0.5 : 0) +
+    (expected.priority === triaged.priority ? 0.5 : 0)
+  );
+}
 
 // The chat's tool loop, cut to 6 steps for an eval: the last one calls no
 // tool, so the reply ends with an answer.
@@ -193,4 +228,46 @@ export function stats(scores: readonly number[]): Stats {
   const variance =
     scores.reduce((sum, score) => sum + (score - mean) ** 2, 0) / scores.length;
   return { mean, spread: Math.sqrt(variance), runs: scores.length };
+}
+
+// How far a case's score moves between its runs: the spread of each case's
+// runs, pooled over the cases as the root of their mean variance. It leaves
+// out how the cases differ, which 2 models scored on the same cases share,
+// so it is the noise in comparing them. A case run once has none to give,
+// and with no case run twice it is null.
+export function runNoise(cases: readonly (readonly number[])[]): number | null {
+  const repeated = cases.filter((scores) => scores.length > 1);
+  if (repeated.length === 0) return null;
+  const variance =
+    repeated.reduce((sum, scores) => sum + stats(scores).spread ** 2, 0) /
+    repeated.length;
+  return Math.sqrt(variance);
+}
+
+// Runs the tasks a few at a time, and returns their results in order: enough
+// at once to finish an eval in a minute or two, few enough to stay under the
+// provider's rate limits. A task that fails stops the pool taking new ones,
+// and the ones already running finish, so their calls are traced, before the
+// first failure is thrown.
+export async function inPool<T>(
+  tasks: (() => Promise<T>)[],
+  size: number,
+): Promise<T[]> {
+  const results: T[] = new Array(tasks.length);
+  let next = 0;
+  let failure: { error: unknown } | undefined;
+  await Promise.all(
+    Array.from({ length: Math.min(size, tasks.length) }, async () => {
+      while (next < tasks.length && !failure) {
+        const index = next++;
+        try {
+          results[index] = await tasks[index]();
+        } catch (error) {
+          failure ??= { error };
+        }
+      }
+    }),
+  );
+  if (failure) throw failure.error;
+  return results;
 }

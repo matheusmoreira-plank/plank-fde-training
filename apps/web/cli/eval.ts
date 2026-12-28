@@ -14,12 +14,13 @@ import {
   GOLDEN_KINDS,
   type Golden,
   goldenSet,
+  inPool,
   judge,
   stats,
   type Verdict,
 } from "../src/lib/eval";
 import { promptLabel, SYSTEM_PROMPT_NAME } from "../src/lib/prompt-model";
-import { seedPrompt, versions } from "../src/lib/prompts";
+import { liveVersion, seedPrompt, versions } from "../src/lib/prompts";
 import { SYSTEM_PROMPT } from "../src/lib/system-prompt";
 import { TENANTS } from "../src/lib/trace-model";
 import { withTrace } from "../src/lib/tracing";
@@ -92,17 +93,13 @@ if (
 
 // The version to score: the one --prompt names, or the live one.
 async function promptUnderTest() {
-  await seedPrompt(SYSTEM_PROMPT_NAME, SYSTEM_PROMPT);
   const flag = promptFlag;
+  if (flag === undefined) return liveVersion(SYSTEM_PROMPT_NAME, SYSTEM_PROMPT);
+  await seedPrompt(SYSTEM_PROMPT_NAME, SYSTEM_PROMPT);
   const at = promptAt;
-  const name = flag === undefined ? SYSTEM_PROMPT_NAME : flag.slice(0, at);
+  const name = flag.slice(0, at);
   const all = await versions(name);
   if (all.length === 0) fail(`There is no prompt named ${name}.`);
-  if (flag === undefined) {
-    return all.reduce((live, entry) =>
-      entry.share > live.share ? entry : live,
-    );
-  }
   const version = Number(flag.slice(at + 1));
   const found = all.find((entry) => entry.version === version);
   if (!found) {
@@ -111,24 +108,6 @@ async function promptUnderTest() {
     );
   }
   return found;
-}
-
-// Runs the tasks, a few at a time, and returns their results in order.
-async function inPool<T>(
-  tasks: (() => Promise<T>)[],
-  size: number,
-): Promise<T[]> {
-  const results: T[] = new Array(tasks.length);
-  let next = 0;
-  await Promise.all(
-    Array.from({ length: Math.min(size, tasks.length) }, async () => {
-      while (next < tasks.length) {
-        const index = next++;
-        results[index] = await tasks[index]();
-      }
-    }),
-  );
-  return results;
 }
 
 // A reason on one table row.

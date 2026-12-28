@@ -5,13 +5,16 @@ import {
   wrapLanguageModel,
 } from "ai";
 import { io } from "next/cache";
+import { z } from "zod";
 import { query } from "@/lib/db";
 import { costOf, UnansweredError, type Usage } from "@/lib/providers";
 import {
   promptSpend,
+  type TraceSpend,
   type TraceSummary,
   tenantSpend,
   traceRow,
+  traceSpend,
   traceTotals,
 } from "@/lib/trace-model";
 
@@ -416,4 +419,34 @@ export async function traceSummary(
     byPrompt: byPrompt.map((row) => promptSpend.parse(row)),
     latest: rows.map((row) => traceRow.parse(row)),
   };
+}
+
+// The database's clock, which stamps each trace, so a run that reads back its
+// own calls starts its window on the clock that dated them.
+export async function traceClock(): Promise<Date> {
+  await io();
+  const [row] = await query(`select ${at("now()")} as now`);
+  return new Date(z.object({ now: z.iso.datetime() }).parse(row).now);
+}
+
+// The calls under a trace context since a moment: their count, dollars and
+// 95th-percentile latency, as pnpm routes reads back each route's bill. The
+// context matches by tenant, name and prompt, a context with no prompt
+// matching the calls with none, so a judge under its own name isn't on the
+// bill of the model it judges.
+export async function spend(
+  context: TraceContext,
+  since: Date,
+): Promise<TraceSpend> {
+  await io();
+  const [row] = await query(
+    `select count(*)::int as calls,
+       coalesce(sum(dollars), 0)::float8 as dollars,
+       percentile_cont(0.95) within group (order by ms) as p95
+     from traces
+     where tenant = $1 and name = $2 and prompt is not distinct from $3::text
+       and time >= $4::timestamptz`,
+    [context.tenant, context.name, context.prompt ?? null, since.toISOString()],
+  );
+  return traceSpend.parse(row);
 }

@@ -1,0 +1,74 @@
+[
+  {
+    "id": "operations-urgent",
+    "message": "A pipe burst in the Porto warehouse this morning and the water is spreading toward the electrical panel by the loading bay. We've stopped all work in there and nobody can pack orders until it's fixed.",
+    "team": "operations",
+    "priority": "urgent"
+  },
+  {
+    "id": "operations-high",
+    "message": "The label printer in the Porto warehouse jams on every second job. We can print labels one at a time from the office printer upstairs, but it takes three times as long, and we have 200 orders to ship today.",
+    "team": "operations",
+    "priority": "high"
+  },
+  {
+    "id": "operations-low",
+    "message": "Could we get a few more plants for the kitchen in the Lisbon office at some point? It looks a bit bare since the move. No rush at all.",
+    "team": "operations",
+    "priority": "low"
+  },
+  {
+    "id": "finance-high",
+    "message": "Ribeiro Embalagens, our packaging supplier, says invoice INV-2291 for €4,380 is 30 days overdue, and they will stop deliveries on Friday unless it's paid. Can someone check why it wasn't paid?",
+    "team": "finance",
+    "priority": "high"
+  },
+  {
+    "id": "finance-normal",
+    "message": "Please reimburse my train ticket from Lisbon to the Porto office last Tuesday, €42.80. I've attached the receipt to my expense claim.",
+    "team": "finance",
+    "priority": "normal"
+  },
+  {
+    "id": "finance-low",
+    "message": "It would be nice if the monthly budget report also showed last year's figures beside this year's, so we can compare. Whenever someone has the time.",
+    "team": "finance",
+    "priority": "low"
+  },
+  {
+    "id": "support-urgent",
+    "message": "Atlântico Foods, a customer on the Enterprise plan, says all 40 of their users have been locked out of their accounts since 8:00 this morning. Their whole support desk has stopped and they have no other way in.",
+    "team": "support",
+    "priority": "urgent"
+  },
+  {
+    "id": "support-normal",
+    "message": "A customer on the Starter plan wrote in to complain that the reports page loads slowly for them in the afternoons. Can someone from support follow up with them?",
+    "team": "support",
+    "priority": "normal"
+  },
+  {
+    "id": "people-high",
+    "message": "My parental leave starts on Monday, and my leave request still shows as pending. My manager approved it in person, but I need it approved in the system before then so my pay isn't affected.",
+    "team": "people",
+    "priority": "high"
+  },
+  {
+    "id": "people-normal",
+    "message": "Could you send me the details of our health insurance plan? I'd like to add my partner to it and want to know what it covers.",
+    "team": "people",
+    "priority": "normal"
+  },
+  {
+    "id": "it-urgent",
+    "message": "I clicked a link in an email that looked like it came from our bank and typed my work password before I noticed the address was wrong. I think my account may be compromised.",
+    "team": "it",
+    "priority": "urgent"
+  },
+  {
+    "id": "it-low",
+    "message": "Could I get the latest version of Figma installed on my laptop? The one I have works fine, I'd just like the new features when someone has a moment.",
+    "team": "it",
+    "priority": "low"
+  }
+]

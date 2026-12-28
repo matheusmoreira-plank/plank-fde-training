@@ -106,7 +106,7 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-95 | Measure the frameworks, and choose      | S    |        | 23  | Done   |
 | WB-96 | One routing table per task              | M    |        | 24  | Done   |
 | WB-97 | Fallbacks and a rehearsed outage        | M    |        | 24  | Done   |
-| WB-98 | Evals for every route                   | M    |        | 24  | Todo   |
+| WB-98 | Evals for every route                   | M    |        | 24  | Done   |
 | WB-99 | Choose the routing from the evals       | S    |        | 24  | Todo   |
 
 ## Acceptance criteria
@@ -1178,9 +1178,9 @@ knowledge:index` rebuilds it.
 
 ### WB-98 Evals for every route
 
-- `content/eval/intake.json`: 12 triage cases from the customer note, 4 per
-  team across the 3 priorities, scored by `triageScore` (half for the team,
-  half for the priority).
+- `content/eval/intake.json`: 12 triage cases from the customer note, each
+  of the 5 teams at least twice and each of the 4 priorities 3 times, scored
+  by `triageScore` (half for the team, half for the priority).
 - The documents' loading and scoring move to `src/lib/eval-documents.ts`, which
   `pnpm extract:eval` keeps using; `spend(context, since)` in `tracing.ts`
   gives the calls, dollars and p95 under a trace context.

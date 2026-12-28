@@ -169,3 +169,23 @@ export async function promptOf(
     label: promptLabel(name, chosen.version),
   };
 }
+
+// The live version, the one with the most traffic, which an eval scores by
+// default; of 2 with the same share, the older. On first use it seeds
+// version 1 from the code.
+export async function liveVersion(
+  name: string,
+  seed: string,
+): Promise<LivePrompt> {
+  await seedPrompt(name, seed);
+  const all = await versions(name);
+  const live = all.reduce((most, entry) =>
+    entry.share > most.share ? entry : most,
+  );
+  return {
+    name,
+    version: live.version,
+    text: live.text,
+    label: promptLabel(name, live.version),
+  };
+}
