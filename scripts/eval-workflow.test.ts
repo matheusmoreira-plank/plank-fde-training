@@ -121,6 +121,8 @@ describe("eval workflow", () => {
     // instead of reading as no comment, through a pipe, and posting another.
     expect(comment?.run).toMatch(/^\s*ids=\$\(gh api --paginate /m);
     expect(comment?.run).not.toMatch(/gh api --paginate[^)]*\|\s*head/);
+    // Only the Actions bot's own comment: anyone can type the marker.
+    expect(comment?.run).toContain('.user.login == "github-actions[bot]"');
     expect(comment?.env?.GH_TOKEN).toBe("${{ github.token }}");
     // A run started again after a newer push posts nothing over the
     // current head's verdict.
