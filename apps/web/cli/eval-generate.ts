@@ -351,13 +351,25 @@ async function extract(): Promise<string> {
   const numbers = new Map(
     DOCUMENT_KINDS.map((kind) => [kind, nextNumber(kind, files) - 1]),
   );
-  // The kinds go on from the generated documents the set and the
-  // candidates hold, so small batches still take every kind in turn.
-  const start =
-    labeled.filter(({ source }) => source === "synthetic").length +
-    Object.keys(labels).length;
-  const jobs = Array.from({ length: count }, (_, index) => {
-    const kind = DOCUMENT_KINDS[(start + index) % DOCUMENT_KINDS.length];
+  // Each document takes the kind with the fewest generated so far, in the
+  // set and the candidates, so small batches still cover every kind, and a
+  // kind whose document failed comes first the next time.
+  const made = new Map<string, number>(
+    DOCUMENT_KINDS.map((kind) => [
+      kind,
+      labeled.filter(
+        (document) => document.kind === kind && document.source === "synthetic",
+      ).length +
+        Object.values(labels).filter(
+          (label) => (label as { kind?: string }).kind === kind,
+        ).length,
+    ]),
+  );
+  const jobs = Array.from({ length: count }, () => {
+    const kind = DOCUMENT_KINDS.reduce((fewest, next) =>
+      (made.get(next) ?? 0) < (made.get(fewest) ?? 0) ? next : fewest,
+    );
+    made.set(kind, (made.get(kind) ?? 0) + 1);
     const number = (numbers.get(kind) ?? 0) + 1;
     numbers.set(kind, number);
     return {
