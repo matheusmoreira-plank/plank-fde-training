@@ -1,5 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { link, open, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import {
+  copyFile,
+  open,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { closeDatabase } from "../src/lib/db";
@@ -164,9 +172,8 @@ async function collectInto(
     }),
     CONCURRENCY,
   );
-  // Written whole, beside itself first under this run's own name, so a
-  // cut-off run leaves no half file, and only over the file as it was when
-  // the run began.
+  // Written whole beside it first, under this run's own name, and put in
+  // only over the file as it was when the run began.
   const draft = `${LABELS}.${runId}.tmp`;
   await writeFile(draft, `${JSON.stringify(entries, null, 2)}\n`);
   if ((await labelsText()) !== before) {
@@ -174,46 +181,35 @@ async function collectInto(
       `content/eval/labels.json changed while the replies were collected, so it was left as it is; the new replies are in content/eval/labels.json.${runId}.tmp.`,
     );
   }
-  // The file it replaces is set aside first and kept unless it is the one
-  // the run began with, so scores saved in the instant before the swap
-  // aren't lost.
-  const replaced = `${LABELS}.${runId}.replaced`;
-  const setAside = await rename(LABELS, replaced).then(
+  // The file it replaces is always kept beside it, never deleted, and the
+  // draft goes in by an exclusive copy, which works on any filesystem and
+  // never replaces a file: one saved in the instant since stops the run
+  // with all 3 kept.
+  const previous = `${LABELS}.${runId}.previous`;
+  const keptPrevious = await rename(LABELS, previous).then(
     () => true,
     (error: unknown) => {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
       throw error;
     },
   );
-  // Linked in rather than renamed, so a file saved in the instant since the
-  // set-aside is never replaced: the run stops, and both are kept.
   try {
-    await link(draft, LABELS);
+    await copyFile(draft, LABELS, constants.COPYFILE_EXCL);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
-      // Any other failure, such as a filesystem without links, puts the
-      // file set aside back, again without replacing one saved meanwhile.
-      if (setAside) {
-        await link(replaced, LABELS).then(
-          () => rm(replaced, { force: true }),
-          () => undefined,
-        );
-      }
-      throw error;
-    }
-    throw new Error(
-      `content/eval/labels.json was saved while the new replies were put in, so it was left as it is; the new replies are in content/eval/labels.json.${runId}.tmp${setAside ? `, and the version before in content/eval/labels.json.${runId}.replaced` : ""}.`,
-    );
-  }
-  await rm(draft, { force: true });
-  if (setAside) {
-    if ((await readFile(replaced, "utf8")) === before) {
-      await rm(replaced, { force: true });
-    } else {
-      console.error(
-        `content/eval/labels.json changed just before the new replies took its place; the version they replaced is kept in content/eval/labels.json.${runId}.replaced.`,
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+      throw new Error(
+        `content/eval/labels.json was saved while the new replies were put in, so it was left as it is; the new replies are in content/eval/labels.json.${runId}.tmp${keptPrevious ? `, and the version before in content/eval/labels.json.${runId}.previous` : ""}.`,
       );
     }
+    // The copy failed with no file in place: the one set aside goes back.
+    if (keptPrevious) await rename(previous, LABELS);
+    throw error;
+  }
+  await rm(draft, { force: true });
+  if (keptPrevious) {
+    console.log(
+      `The labels before are kept in content/eval/labels.json.${runId}.previous.`,
+    );
   }
   console.log(
     `Wrote ${entries.length} replies to content/eval/labels.json, answered on ${model.modelId} with ${prompt.label}. Score each from 0 to 1 against its criteria in its human field, with a note where the score isn't 1, then run pnpm eval:calibrate.`,
