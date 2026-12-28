@@ -193,6 +193,17 @@ async function collectInto(
       throw error;
     },
   );
+  // What was set aside must be the file the run began with: one saved in
+  // the instant before goes back in place, and the run stops.
+  if (keptPrevious && (await readFile(previous, "utf8")) !== before) {
+    await copyFile(previous, LABELS, constants.COPYFILE_EXCL).then(
+      () => rm(previous, { force: true }),
+      () => undefined,
+    );
+    throw new Error(
+      `content/eval/labels.json changed just before the new replies took its place, so it was left as it is; the new replies are in content/eval/labels.json.${runId}.tmp.`,
+    );
+  }
   try {
     await copyFile(draft, LABELS, constants.COPYFILE_EXCL);
   } catch (error) {
