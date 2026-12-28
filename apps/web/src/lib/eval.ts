@@ -384,7 +384,30 @@ export const labelEntry = z.object({
     .optional(),
 });
 export type LabelEntry = z.infer<typeof labelEntry>;
-export const labelSet = z.array(labelEntry);
+
+// A score under 1 needs its note, a person's or a stand-in's: what the
+// reply missed is the part a review of the judge reads.
+export const labelSet = z.array(
+  labelEntry.superRefine((entry, ctx) => {
+    const scored = [
+      { score: entry.human, note: entry.note, path: ["note"] },
+      {
+        score: entry.standIn?.score ?? null,
+        note: entry.standIn?.note ?? "",
+        path: ["standIn", "note"],
+      },
+    ];
+    for (const { score, note, path } of scored) {
+      if (score !== null && score < 1 && !note.trim()) {
+        ctx.addIssue({
+          code: "custom",
+          path,
+          message: `${entry.case} scores ${score} and needs a note on what it missed`,
+        });
+      }
+    }
+  }),
+);
 
 // Whether the judge's score came within the given distance of the person's.
 // A hair of float rounding mustn't turn 0.25 apart into disagreement.

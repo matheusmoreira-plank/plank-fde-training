@@ -15,6 +15,7 @@ import {
   inPool,
   intakeSet,
   judge,
+  labelSet,
   type Reply,
   runNoise,
   stats,
@@ -563,5 +564,38 @@ describe("agreement", () => {
     expect(agrees(0.3, 0.55)).toBe(true);
     expect(agrees(0.3, 0.56)).toBe(false);
     expect(agreement([{ human: 0.3, judge: 0.55 }]).agree).toBe(1);
+  });
+});
+
+describe("labelSet", () => {
+  const entry = {
+    case: "refund-approval",
+    kind: "answer",
+    question: "Who approves a $2,400 refund?",
+    criteria: ["Names the team lead."],
+    reply: "Your manager.",
+    human: null,
+    note: "",
+  };
+
+  test("takes an unscored reply, and a full score with no note", () => {
+    expect(labelSet.safeParse([entry, { ...entry, human: 1 }]).success).toBe(
+      true,
+    );
+  });
+
+  test("refuses a score under 1 with no note, a person's or a stand-in's", () => {
+    expect(
+      labelSet.safeParse([{ ...entry, human: 0.5, note: " " }]).success,
+    ).toBe(false);
+    expect(
+      labelSet.safeParse([
+        { ...entry, standIn: { by: "a model", score: 0, note: "" } },
+      ]).success,
+    ).toBe(false);
+    expect(
+      labelSet.safeParse([{ ...entry, human: 0, note: "Names the manager." }])
+        .success,
+    ).toBe(true);
   });
 });
