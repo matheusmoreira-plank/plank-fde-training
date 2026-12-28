@@ -2,7 +2,12 @@ import { MockLanguageModelV4 } from "ai/test";
 import type { Page } from "playwright-core";
 import { beforeEach, describe, expect, test } from "vitest";
 import { query } from "@/lib/db";
-import { chatSuite, extractSuite, triageSuite } from "@/lib/eval-suite";
+import {
+  chatSuite,
+  extractSuite,
+  FixtureError,
+  triageSuite,
+} from "@/lib/eval-suite";
 import { traced } from "@/lib/tracing";
 
 type GenerateResult = Awaited<ReturnType<MockLanguageModelV4["doGenerate"]>>;
@@ -144,6 +149,24 @@ describe("extractSuite", () => {
 
     expect(verdict.violation).toBe(false);
     expect(verdict.score).toBeGreaterThan(0);
+  });
+
+  test("fails a document Chrome couldn't draw as a fixture, not a model's failure", async () => {
+    const cases = await extractSuite(noPage);
+    const invoice = cases.find(({ id }) => id === "invoice-1.html")!;
+    const model = new MockLanguageModelV4({
+      doGenerate: async () => reply("{}"),
+    });
+
+    const failure = await invoice
+      .run(model, { tenant: "eval", name: "eval/extract" })
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(FixtureError);
+    expect(String(failure)).toContain(
+      "Couldn't draw invoice-1.html: The page was asked for.",
+    );
+    expect(model.doGenerateCalls).toHaveLength(0);
   });
 
   test("fails a document read as the wrong kind, as a check in code", async () => {

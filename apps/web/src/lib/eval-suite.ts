@@ -43,6 +43,11 @@ export type Case = {
   run(model: LanguageModel, context: TraceContext): Promise<Verdict>;
 };
 
+// A case that couldn't be set up, such as a document Chrome couldn't draw:
+// it measures nothing about the model, so it fails the run rather than
+// counting as one failed case.
+export class FixtureError extends Error {}
+
 async function readJson(file: string): Promise<unknown> {
   return JSON.parse(await readFile(path.join(EVAL, file), "utf8"));
 }
@@ -114,7 +119,14 @@ export async function extractSuite(
   const renderOnce = (document: LabeledDocument) => {
     let made = rendered.get(document.file);
     if (!made) {
-      made = drawing.then(() => render(document, pageOf));
+      made = drawing.then(() =>
+        render(document, pageOf).catch((cause: unknown) => {
+          throw new FixtureError(
+            `Couldn't draw ${document.file}: ${cause instanceof Error ? cause.message : String(cause)}`,
+            { cause },
+          );
+        }),
+      );
       drawing = made.catch(() => undefined);
       rendered.set(document.file, made);
     }

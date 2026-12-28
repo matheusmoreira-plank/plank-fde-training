@@ -7,6 +7,7 @@ import {
   type Case,
   chatSuite,
   extractSuite,
+  FixtureError,
   SUITE_TASKS,
   type SuiteTask,
   triageSuite,
@@ -249,6 +250,9 @@ async function score(
     try {
       return await entry.run(model, context);
     } catch (error) {
+      // A case that couldn't be set up says nothing about the model, and
+      // leaves the task's cases short, so it fails the run.
+      if (error instanceof FixtureError) throw error;
       return {
         score: 0,
         reason: `The run failed: ${error instanceof Error ? error.message : String(error)}`,
