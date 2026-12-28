@@ -482,6 +482,33 @@ describe("the Claude Agent SDK research agent", () => {
       expect(midRun).toBe(1);
     });
 
+    test("writes no row for a run that failed before Claude Code started", async () => {
+      const startupFailure = {
+        subtype: "error_during_execution",
+        is_error: true,
+        errors: ["The config file doesn't parse."],
+        startup_failure_reason: "config_file_invalid",
+        num_turns: 0,
+        total_cost_usd: 0,
+        usage: resultUsage,
+      };
+      const run = (() =>
+        (async function* () {
+          yield { type: "result", ...startupFailure };
+        })()) as unknown as QueryRun;
+      await expect(
+        withTrace(traced, () =>
+          runClaude({
+            topic: "refunds",
+            question: "Who can approve a customer refund?",
+            tools,
+            run,
+          }),
+        ),
+      ).rejects.toThrow("config file");
+      expect(await traces()).toEqual([]);
+    });
+
     test("records an attempt the SDK tried again as a failed call", async () => {
       const retry = {
         type: "system",

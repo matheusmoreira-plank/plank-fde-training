@@ -269,8 +269,9 @@ class Calls {
   // to the call it cut off, one that started and never stopped, or to the
   // last call when its error was the run's; with neither, it is a row of its
   // own, for a call that failed before it started, as the SDK reports a
-  // failure for the run rather than a call.
-  async finish(failure: unknown) {
+  // failure for the run rather than a call. A failure before Claude Code
+  // started made no call, and makes no row.
+  async finish(failure: unknown, { startup }: { startup: boolean }) {
     const calls = [...this.all.values()];
     const cutOff =
       failure === undefined
@@ -285,6 +286,7 @@ class Calls {
     if (
       failure !== undefined &&
       cutOff === undefined &&
+      !startup &&
       calls.at(-1)?.terminal !== true &&
       this.context
     ) {
@@ -406,7 +408,11 @@ export async function runClaude({
     failure = error;
     throw error;
   } finally {
-    await calls.finish(failure);
+    await calls.finish(failure, {
+      startup:
+        result?.subtype === "error_during_execution" &&
+        result.startup_failure_reason !== undefined,
+    });
   }
 
   const meter = new Meter();
