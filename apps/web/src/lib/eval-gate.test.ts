@@ -4,6 +4,7 @@ import {
   gate,
   lineOf,
   reportOf,
+  shownMean,
   type TaskResult,
 } from "@/lib/eval-gate";
 import type { ScoreLine } from "@/lib/eval-model";
@@ -72,6 +73,12 @@ describe("gate", () => {
     expect(gate([under], none).reasons[0]).toMatch(
       /the mean is 0\.699, under the floor of 0\.7/,
     );
+  });
+
+  test("keeps a mean under the floor shown under it, however close", () => {
+    expect(shownMean(0.6996)).toBe("0.6996");
+    expect(shownMean(0.69999999)).toBe("<0.70");
+    expect(shownMean(0.85)).toBe("0.85");
   });
 
   test("passes a mean at the floor, float residue aside", () => {

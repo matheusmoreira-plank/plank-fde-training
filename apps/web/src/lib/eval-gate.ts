@@ -45,13 +45,18 @@ export const EXIT_CODES: Record<Verdict, number> = {
   INCONCLUSIVE: 2,
 };
 
-// A mean as the reasons and the report show it: 2 decimals, or 3 where 2
-// would hide a crossing of the floor, as 0.699 shows as 0.70.
+// A mean as the reasons and the report show it: 2 decimals, or as many more
+// as a mean under the floor needs to show under it, as 0.6996 would round
+// to 0.700.
 export function shownMean(mean: number): string {
   const two = mean.toFixed(2);
-  return mean < GATE_FLOOR - 1e-9 && Number(two) >= GATE_FLOOR
-    ? mean.toFixed(3)
-    : two;
+  if (!(mean < GATE_FLOOR - 1e-9) || Number(two) < GATE_FLOOR) return two;
+  // As many decimals as it takes to show it under the floor.
+  for (let digits = 3; digits <= 6; digits++) {
+    const shown = mean.toFixed(digits);
+    if (Number(shown) < GATE_FLOOR) return shown;
+  }
+  return `<${GATE_FLOOR.toFixed(2)}`;
 }
 
 export function summaryOf(result: TaskResult) {
