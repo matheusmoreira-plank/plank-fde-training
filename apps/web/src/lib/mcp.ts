@@ -127,11 +127,12 @@ async function open(
   const tools: McpTool[] = [];
   const cursors = new Set<string>();
   let cursor: string | undefined;
+  let pages = 0;
   do {
     if (Date.now() >= deadline) {
       throw new Error("The MCP server's tool list ran past the start's limit.");
     }
-    if (cursors.size >= MAX_TOOL_PAGES) {
+    if (pages >= MAX_TOOL_PAGES) {
       throw new Error(
         `The MCP server's tool list ran past ${MAX_TOOL_PAGES} pages.`,
       );
@@ -142,6 +143,7 @@ async function open(
       }
       cursors.add(cursor);
     }
+    pages += 1;
     const page = await client.listTools(cursor ? { cursor } : undefined);
     tools.push(
       ...page.tools.map((entry) => ({

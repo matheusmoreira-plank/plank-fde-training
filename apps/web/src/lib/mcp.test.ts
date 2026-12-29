@@ -249,7 +249,7 @@ describe("unauthorized", () => {
 
 // A server whose tool list never ends: each page sends a cursor, the same
 // one or a new one each time.
-async function endless(cursor: () => string) {
+async function endless(cursor: () => string | undefined) {
   const server = new Server(
     { name: "endless", version: "1.0.0" },
     { capabilities: { tools: {} } },
@@ -267,6 +267,20 @@ describe("connectMcp's tool list", () => {
   test("refuses a list that sends the same page again", async () => {
     await expect(connectMcp(await endless(() => "same"))).rejects.toThrow(
       "sent the same tool list page again",
+    );
+  });
+
+  test("takes a list of 50 pages, and refuses one of 51", async () => {
+    const pages = (count: number) => {
+      let page = 0;
+      return () => {
+        page += 1;
+        return page < count ? `page-${page}` : undefined;
+      };
+    };
+    expect((await connectMcp(await endless(pages(50)))).tools).toHaveLength(50);
+    await expect(connectMcp(await endless(pages(51)))).rejects.toThrow(
+      "ran past 50 pages",
     );
   });
 
