@@ -17,7 +17,7 @@ import { type Entry, investigate } from "../src/lib/investigate";
 import { research } from "../src/lib/research";
 import { Session } from "../src/lib/session";
 import { SYSTEM_PROMPT } from "../src/lib/system-prompt";
-import { oneAtATime } from "../src/lib/ticket-tools";
+import { oneAtATime, visible } from "../src/lib/ticket-tools";
 import { type ToolCall } from "../src/lib/tool";
 import { employeeTools } from "../src/lib/tools";
 import { TENANTS } from "../src/lib/trace-model";
@@ -269,8 +269,10 @@ function describeCall(call: ToolCall): string {
   const line = dim(
     `${call.failed ? "✗" : "→"} ${call.name} ${input.length > MAX_INPUT_SHOWN ? `${input.slice(0, MAX_INPUT_SHOWN)}…` : input}${call.failed ? `: ${call.result}` : ""}`,
   );
+  // With its control characters written out, as a dry run's holds the
+  // model's text, which could move the cursor or hide a line.
   return !call.failed && WRITE_TOOLS.has(call.name)
-    ? `${line}\n${dim(`  ${call.result}`)}`
+    ? `${line}\n${dim(`  ${visible(call.result)}`)}`
     : line;
 }
 
