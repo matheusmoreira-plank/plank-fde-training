@@ -58,7 +58,9 @@ describe("schema", () => {
     );
 
     for (const statement of schema.filter((text) =>
-      /^(alter table|update) requests\b[\s\S]*updated_at/.test(text),
+      /^(alter table requests\b|do \$\$[\s\S]*'requests')[\s\S]*updated_at/.test(
+        text,
+      ),
     )) {
       await query(statement);
     }

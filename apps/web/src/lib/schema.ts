@@ -399,8 +399,16 @@ export const schema: readonly string[] = [
   // first, so one Day 27 files meanwhile gets a time too.
   `alter table requests add column if not exists updated_at timestamptz`,
   `alter table requests alter column updated_at set default now()`,
-  `update requests set updated_at = created_at where updated_at is null`,
-  `alter table requests alter column updated_at set not null`,
+  // Once, while the column may be null, so a start after it scans nothing.
+  `do $$ begin
+    if exists (select 1 from information_schema.columns
+               where table_schema = current_schema()
+                 and table_name = 'requests' and column_name = 'updated_at'
+                 and is_nullable = 'YES') then
+      update requests set updated_at = created_at where updated_at is null;
+      alter table requests alter column updated_at set not null;
+    end if;
+  end $$`,
   // A change that doesn't move updated_at itself, as Day 27's change of
   // status, deployed on the database previews share, makes, gets a version
   // later than the last, as updateRequestStatus gives one: else 2 reads on
