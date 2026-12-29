@@ -705,6 +705,29 @@ describe("mapRequests and upsertTickets", () => {
     );
   });
 
+  test("writes a request's link under a new address at the same version", async () => {
+    const ticket = {
+      source: WORKBOT,
+      key: "8",
+      title: "Badge reader",
+      body: "",
+      state: "open" as const,
+      assignee: null,
+      labels: [],
+      team: "it",
+      link: "http://localhost:3000/requests/8",
+      updatedAt: "2026-12-29T10:00:00.000Z",
+      raw: {},
+    };
+    await upsertTickets([ticket]);
+
+    expect(
+      await upsertTickets([
+        { ...ticket, link: "https://workbot.example/requests/8" },
+      ]),
+    ).toBe(1);
+  });
+
   test("drops a version older than the row's", async () => {
     const ticket = {
       source: WORKBOT,

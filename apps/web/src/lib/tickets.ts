@@ -250,14 +250,15 @@ const OVERWRITTEN = `number = excluded.number, source = excluded.source,
 
 // A version at the stored one's time that still changes the ticket, as
 // GitHub's times are to the second, read on tickets and the incoming row:
-// its record too, as a change can show there alone, such as a request
-// moving to in progress, which is open in the shape, or a second assignee.
+// its link and its record too, as a change can show there alone, such as a
+// request's link under a new address, a request moving to in progress,
+// which is open in the shape, or a second assignee.
 const changedAtSameTime = (incoming: string) => `(tickets.title,
     tickets.body, tickets.state, tickets.assignee, tickets.labels,
-    tickets.team, tickets.raw)
+    tickets.team, tickets.link, tickets.raw)
   is distinct from (${incoming}.title, ${incoming}.body, ${incoming}.state,
     ${incoming}.assignee, ${incoming}.labels, ${incoming}.team,
-    ${incoming}.raw)`;
+    ${incoming}.link, ${incoming}.raw)`;
 
 // Writes tickets of any source outside a pull, as the requests WorkBot
 // filed, each kept only when its version isn't older than the row's, and,
