@@ -1,9 +1,13 @@
 import { createHash } from "node:crypto";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { customer, parseCustomer } from "@/lib/customer";
 import fieldstoneFile from "@/lib/fixtures/fieldstone-customer.json";
 import { TEAM_LABELS } from "@/lib/request-model";
 import { SYSTEM_PROMPT, systemPromptFor } from "@/lib/system-prompt";
+
+// The deployed customer's prompt, not the fixed one the other tests run on
+// (vitest.setup.ts): its length, parts and teams are checked as deployed.
+vi.unmock("@/lib/customer");
 
 // The first customer's configuration as it was when systemPromptFor began
 // to build the prompt, kept apart from content/customer.json, so a change
