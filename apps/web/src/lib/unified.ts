@@ -205,11 +205,12 @@ const BOUNDED = `[${ATOM}.']+@${DOMAIN}`;
 // but an apostrophe at its start with none after it is, as in
 // 'sales@example.com, the mailbox <'sales@example.com> names. A bare one
 // starts after none of an address's characters, so neither sales&support@
-// nor joséana@ is read as the end of itself, and has a dot only within it.
+// nor joséana@ is read as the end of itself, and has a dot only within it,
+// and an apostrophe anywhere, as in sales'@example.com.
 const ANGLED = new RegExp(`<\\s*(?<angled>${BOUNDED})\\s*>`, "u");
 const ADDRESS = new RegExp(
   `(?<quote>["'])(?<quoted>${BOUNDED})\\k<quote>` +
-    `|[<([]?(?<![${ATOM}.'])(?<bare>[${ATOM}'](?:[${ATOM}.']*[${ATOM}])?@${DOMAIN})[>)\\]]?`,
+    `|[<([]?(?<![${ATOM}.'])(?<bare>[${ATOM}'](?:[${ATOM}.']*[${ATOM}'])?@${DOMAIN})[>)\\]]?`,
   "u",
 );
 
