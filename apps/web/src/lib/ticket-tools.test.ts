@@ -280,6 +280,24 @@ describe("file_ticket", () => {
     expect(writes()).toEqual([]);
   });
 
+  test("finds a lost filing a person has added to since", async () => {
+    const { github, run, writes } = setUp();
+    await query(
+      `insert into filings (source, kind, key, created_at, claimed_at)
+       values ('github:fieldstone/tickets', 'ticket', 'REQ-88',
+         now() - interval '1 hour', now() - interval '1 hour')`,
+    );
+    github.add({
+      title: filing.title,
+      body: `${filing.body}\n\n${signature("ticket", "REQ-88")}\n\nUpdate: it fails at the Porto dock too.`,
+    });
+
+    expect(await run("file_ticket", filing)).toMatch(
+      /^Filed #1 under REQ-88, found in the ticketing system/,
+    );
+    expect(writes()).toEqual([]);
+  });
+
   test("finds a filing whose answer was lost, and makes no second", async () => {
     const { github, run } = setUp();
     github.replace("issue_write", async (args) => {
