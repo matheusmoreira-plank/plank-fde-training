@@ -760,6 +760,25 @@ describe("mapRequests and upsertTickets", () => {
     );
   });
 
+  test("keeps a request's record when its status is set again unchanged", async () => {
+    await query("delete from requests");
+    const filed = await createRequest({
+      title: "Badge reader",
+      details: "",
+      team: "it",
+      priority: "low",
+    });
+    if (!filed.ok) throw new Error("No request");
+    await mapRequests();
+
+    // A newer version with the same record.
+    await updateRequestStatus(filed.request.id, "open");
+    expect(await mapRequests()).toBe(1);
+
+    const [row] = await query(`select raw->>'id' as id from tickets`);
+    expect(row?.id).toBe(filed.request.id);
+  });
+
   test("keeps a request's newer status from a sync that read it before", async () => {
     await query("delete from requests");
     const filed = await createRequest({

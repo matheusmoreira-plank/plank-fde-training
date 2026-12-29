@@ -281,9 +281,11 @@ export const schema: readonly string[] = [
   // trigger gives such a row the key and id its number makes, before the
   // insert's conflict check, so its upsert of an issue lands on the issue's
   // re-keyed row. That pull writes no record of the source, so a row it
-  // inserts keeps the empty default, and one it changes, whose fields move
-  // with its record unchanged, is given an empty one: the next pull reads
-  // every issue again. A later statement drops it with the number.
+  // inserts keeps the empty default, and one it changes, an issue whose
+  // fields move with its record unchanged, is given an empty one: the next
+  // pull reads every issue again. A request's row is WorkBot's own, which
+  // that pull never writes, so it keeps its record. A later statement drops
+  // it with the number.
   `create or replace function tickets_keyed() returns trigger
     language plpgsql as $$
   begin
@@ -291,7 +293,8 @@ export const schema: readonly string[] = [
       new.key := new.number::text;
       new.id := new.source || '#' || new.number;
     end if;
-    if tg_op = 'UPDATE' and new.raw = old.raw
+    if tg_op = 'UPDATE' and new.source like 'github:%'
+       and new.raw = old.raw
        and (new.title, new.body, new.state, new.assignee, new.labels,
             new.updated_at)
        is distinct from (old.title, old.body, old.state, old.assignee,
