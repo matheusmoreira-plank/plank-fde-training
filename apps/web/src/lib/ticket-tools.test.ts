@@ -1,0 +1,258 @@
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { query } from "@/lib/db";
+import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
+import { McpTimeoutError } from "@/lib/mcp";
+import { type Confirm, ticketTools } from "@/lib/ticket-tools";
+import { pullTickets, signature } from "@/lib/tickets";
+
+// The 3 tools on the fake GitHub, through their real copy, claims and
+// finds. Each call opens a connection, as the tools do against GitHub.
+
+beforeEach(async () => {
+  await query("delete from tickets");
+  await query("delete from syncs");
+  await query("delete from filings");
+});
+
+function setUp(options: { confirm?: Confirm } = {}) {
+  const github = fakeGithub();
+  const connect = vi.fn(async () => github.connection);
+  const tools = ticketTools(connect, {
+    repository: FAKE_REPOSITORY,
+    confirm: options.confirm ?? (async () => true),
+  });
+  const run = (name: string, input: object) => {
+    const found = tools.find((entry) => entry.name === name);
+    if (!found) throw new Error(`No tool ${name}`);
+    return found.run(input);
+  };
+  const writes = () =>
+    github.calls.filter(
+      (call) =>
+        call.name === "issue_write" || call.name === "add_issue_comment",
+    );
+  return { github, connect, run, writes };
+}
+
+const LINK = `https://github.com/${FAKE_REPOSITORY.owner}/${FAKE_REPOSITORY.repo}/issues`;
+
+describe("find_ticket", () => {
+  test("finds the tickets in the copy by their words, with the copy's age", async () => {
+    const { github, run } = setUp();
+    github.add({ title: "Label printer in the Porto warehouse jams" });
+    github.add({ title: "Lights flicker in the Tejo room" });
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    const found = await run("find_ticket", { words: "printer porto" });
+
+    expect(found).toContain(
+      `#1 [open] Label printer in the Porto warehouse jams: ${LINK}/1`,
+    );
+    expect(found).not.toContain("Tejo");
+    expect(found).toMatch(/The copy was pulled at \d{4}-\d\d-\d\dT/);
+  });
+
+  test("says when no ticket holds the words", async () => {
+    const { run } = setUp();
+
+    expect(await run("find_ticket", { words: "badge reader" })).toBe(
+      `No ticket in the copy holds every word of "badge reader". The copy hasn't been pulled yet.`,
+    );
+  });
+});
+
+describe("file_ticket", () => {
+  const filing = {
+    title: "Replace the badge reader at the Lisbon dock",
+    body: "It rejects every card since this morning.",
+    key: "REQ-88",
+  };
+
+  test("files nothing on a dry run, and shows what it would", async () => {
+    const { run, writes } = setUp();
+
+    const said = await run("file_ticket", { ...filing, dry_run: true });
+
+    expect(said).toContain(`Dry run: this would file "${filing.title}"`);
+    expect(said).toContain(signature("ticket", "REQ-88"));
+    expect(writes()).toEqual([]);
+  });
+
+  test("files once per key, the body's last line naming the assistant and the key", async () => {
+    const { github, run, writes } = setUp();
+
+    expect(await run("file_ticket", filing)).toBe(`Filed #1: ${LINK}/1`);
+    expect(await run("file_ticket", { ...filing, title: "Again" })).toBe(
+      `Already done under REQ-88: #1, ${LINK}/1. Nothing new was written.`,
+    );
+
+    expect(writes()).toHaveLength(1);
+    expect(github.issues).toHaveLength(1);
+    expect(github.issues[0].body.split("\n").at(-1)).toBe(
+      "Filed by WorkBot (REQ-88).",
+    );
+  });
+
+  test("makes one issue of 2 filings at once under one key", async () => {
+    const { github, run } = setUp();
+
+    const said = await Promise.all([
+      run("file_ticket", filing),
+      run("file_ticket", filing),
+    ]);
+
+    expect(github.issues).toHaveLength(1);
+    expect(said).toContain(`Filed #1: ${LINK}/1`);
+    expect(said.join("\n")).toMatch(/still running|Already done/);
+  });
+
+  test("gives the key back when the write never started", async () => {
+    const { connect, run, github } = setUp();
+    connect.mockRejectedValueOnce(new Error("fetch failed"));
+
+    expect(await run("file_ticket", filing)).toBe(
+      "WorkBot couldn't reach the ticketing system: fetch failed",
+    );
+    expect(await run("file_ticket", filing)).toBe(`Filed #1: ${LINK}/1`);
+    expect(github.issues).toHaveLength(1);
+  });
+
+  test("writes nothing the person declines, and gives the key back", async () => {
+    const confirm = vi.fn<Confirm>(async () => false);
+    const { run, writes } = setUp({ confirm });
+
+    expect(await run("file_ticket", filing)).toBe(
+      "The person didn't agree, so nothing was written.",
+    );
+    expect(confirm).toHaveBeenCalledWith(
+      `File "${filing.title}" in fieldstone/tickets under REQ-88?`,
+    );
+    expect(writes()).toEqual([]);
+    const [{ count }] = await query(
+      "select count(*)::int as count from filings",
+    );
+    expect(count).toBe(0);
+  });
+
+  test("says a claim is in flight, and takes it over once stale", async () => {
+    const { github, run } = setUp();
+    await query(`insert into filings (kind, key) values ('ticket', 'REQ-88')`);
+
+    expect(await run("file_ticket", filing)).toBe(
+      "A write under REQ-88 is still running. Check with find_ticket in a few minutes rather than writing again.",
+    );
+    expect(github.issues).toEqual([]);
+
+    await query(`update filings set claimed_at = now() - interval '6 minutes'`);
+    expect(await run("file_ticket", filing)).toBe(`Filed #1: ${LINK}/1`);
+    expect(github.issues).toHaveLength(1);
+  });
+
+  test("finds a crashed filing that reached the ticketing system, and makes no second", async () => {
+    const { github, run, writes } = setUp();
+    // The crash: the issue was made, its claim never got the result.
+    github.add({
+      title: filing.title,
+      body: `${filing.body}\n\n${signature("ticket", "REQ-88")}`,
+    });
+    await query(
+      `insert into filings (kind, key, claimed_at)
+       values ('ticket', 'REQ-88', now() - interval '6 minutes')`,
+    );
+
+    expect(await run("file_ticket", filing)).toBe(
+      `Filed #1 under REQ-88, found in the ticketing system after a write whose answer was lost: ${LINK}/1. Nothing new was written.`,
+    );
+    expect(writes()).toEqual([]);
+    expect(github.issues).toHaveLength(1);
+  });
+
+  test("finds a filing whose answer was lost, and makes no second", async () => {
+    const { github, run } = setUp();
+    github.replace("issue_write", async (args) => {
+      await github.original.issue_write(args);
+      throw new Error("socket hang up");
+    });
+
+    expect(await run("file_ticket", filing)).toMatch(
+      /^Filed #1 under REQ-88, found in the ticketing system/,
+    );
+    github.replace("issue_write", github.original.issue_write);
+    expect(await run("file_ticket", filing)).toMatch(
+      /^Already done under REQ-88/,
+    );
+    expect(github.issues).toHaveLength(1);
+  });
+
+  test("keeps the claim of a write that timed out, as it may still land", async () => {
+    const { github, run } = setUp();
+    github.replace("issue_write", () => {
+      throw new McpTimeoutError("issue_write", 60);
+    });
+
+    await expect(run("file_ticket", filing)).rejects.toBeInstanceOf(
+      McpTimeoutError,
+    );
+    expect(await run("file_ticket", filing)).toMatch(/still running/);
+  });
+});
+
+describe("comment_on_ticket", () => {
+  test("comments once per key, even under a key the filing used", async () => {
+    const { github, run } = setUp();
+    await run("file_ticket", {
+      title: "Lights flicker",
+      body: "In the Tejo room.",
+      key: "REQ-90",
+    });
+    const comment = {
+      number: 1,
+      text: "An electrician comes Friday.",
+      key: "REQ-90",
+    };
+
+    expect(await run("comment_on_ticket", comment)).toMatch(
+      new RegExp(`^Commented on #1: ${LINK}/1#issuecomment-\\d+$`),
+    );
+    expect(await run("comment_on_ticket", comment)).toMatch(
+      /^Already done under REQ-90: #1/,
+    );
+
+    expect(github.issues[0].comments).toHaveLength(1);
+    expect(github.issues[0].comments[0].body.split("\n").at(-1)).toBe(
+      "Posted by WorkBot (REQ-90).",
+    );
+  });
+
+  test("finds a comment whose answer was lost", async () => {
+    const { github, run } = setUp();
+    github.add({ title: "Lights flicker" });
+    github.replace("add_issue_comment", async (args) => {
+      await github.original.add_issue_comment(args);
+      throw new Error("socket hang up");
+    });
+
+    expect(
+      await run("comment_on_ticket", {
+        number: 1,
+        text: "Friday.",
+        key: "C-1",
+      }),
+    ).toMatch(/^Commented on #1 under C-1, found in the ticketing system/);
+    expect(github.issues[0].comments).toHaveLength(1);
+  });
+
+  test("posts nothing on a dry run", async () => {
+    const { run, writes } = setUp();
+
+    expect(
+      await run("comment_on_ticket", {
+        number: 1,
+        text: "Friday.",
+        key: "C-2",
+        dry_run: true,
+      }),
+    ).toContain("Nothing was posted.");
+    expect(writes()).toEqual([]);
+  });
+});

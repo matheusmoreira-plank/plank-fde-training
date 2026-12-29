@@ -7,8 +7,10 @@ import { z } from "zod";
 // its own API format. The tools themselves are in src/lib/tools.ts and
 // src/lib/knowledge-tools.ts.
 //
-// No tool today changes anything outside WorkBot. One that does needs a
-// confirmation step between the model's call and the run.
+// A tool that changes anything outside WorkBot needs a confirmation step
+// between the model's call and the write: the ticket tools
+// (src/lib/ticket-tools.ts) ask the person through confirm, and write
+// nothing without it.
 
 export type Tool<Input = unknown> = {
   name: string;

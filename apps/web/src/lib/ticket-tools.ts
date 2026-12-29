@@ -1,0 +1,286 @@
+import { z } from "zod";
+import { githubRepository, type Repository } from "@/lib/github";
+import { type McpConnection, withMcp } from "@/lib/mcp";
+import { tool, type Tool } from "@/lib/tool";
+import {
+  type Filing,
+  type FilingKind,
+  findTickets,
+  issuePages,
+  lastSync,
+  linkOf,
+  NothingWritten,
+  once,
+  type OnceResult,
+  signature,
+  signedWith,
+  sourceOf,
+} from "@/lib/tickets";
+
+// The 3 tools the model sees for the customer's ticketing system, in place
+// of the vendor server's 10: they say what WorkBot means, and the adapter
+// supplies the vendor's methods and arguments. find_ticket reads the copy;
+// file_ticket and comment_on_ticket write through the server, once per
+// idempotency key (once in src/lib/tickets.ts), can run as a dry run, and
+// ask the person first. No tool closes, reassigns or deletes a ticket.
+
+// Asks the person whether a write may go ahead, with what it would do.
+export type Confirm = (question: string) => Promise<boolean>;
+
+// What names a write: a request's id, an invoice number or the like.
+const KEY = z
+  .string()
+  .trim()
+  .regex(
+    /^[A-Za-z0-9][A-Za-z0-9._:#/-]{0,99}$/,
+    "A key is up to 100 letters, digits and . _ : # / -, such as REQ-88.",
+  )
+  .describe(
+    "What the write is about, such as a request's id (REQ-88) or an invoice number: the same key again returns the first write instead of making a second",
+  );
+
+const DRY_RUN = z
+  .boolean()
+  .default(false)
+  .describe("true describes the write and makes none");
+
+// An issue's or a comment's answer from GitHub's server: an id and a link.
+const written = z.object({ url: z.url() });
+
+// The issue a link points to: its number is the link's last path segment.
+function numberOf(link: string): number {
+  const number = Number(new URL(link).pathname.split("/").at(-1));
+  if (!Number.isInteger(number) || number < 1) {
+    throw new Error(`GitHub's answer named no issue: ${link}`);
+  }
+  return number;
+}
+
+// The pages of an issue's comments, as GitHub's server returns them.
+const commentPage = z.object({
+  comments: z.array(z.object({ body: z.string(), html_url: z.url() })),
+});
+const COMMENTS_PER_PAGE = 100;
+const MAX_COMMENT_PAGES = 50;
+
+// Looks back an hour before the first claim, for the clocks' skew.
+const SKEW_MS = 60 * 60_000;
+
+// The issue filed under a signature since a time, found by its last line.
+async function findFiled(
+  mcp: McpConnection,
+  repository: Repository,
+  line: string,
+  since: Date,
+): Promise<Filing | undefined> {
+  for await (const issues of issuePages(mcp, repository, {
+    since: new Date(since.getTime() - SKEW_MS).toISOString(),
+  })) {
+    const issue = issues.find((entry) => signedWith(entry.body, line));
+    if (issue) {
+      return { number: issue.number, link: linkOf(repository, issue.number) };
+    }
+  }
+  return undefined;
+}
+
+// The comment posted on an issue under a signature, page by page.
+async function findPosted(
+  mcp: McpConnection,
+  repository: Repository,
+  number: number,
+  line: string,
+): Promise<Filing | undefined> {
+  for (let page = 1; page <= MAX_COMMENT_PAGES; page += 1) {
+    const { comments } = commentPage.parse(
+      JSON.parse(
+        await mcp.call("issue_read", {
+          method: "get_comments",
+          owner: repository.owner,
+          repo: repository.repo,
+          issue_number: number,
+          page,
+          perPage: COMMENTS_PER_PAGE,
+        }),
+      ),
+    );
+    const comment = comments.find((entry) => signedWith(entry.body, line));
+    if (comment) return { number, link: comment.html_url };
+    if (comments.length < COMMENTS_PER_PAGE) return undefined;
+  }
+  return undefined;
+}
+
+// What the model hears about a write, made, repeated or in flight.
+function told(kind: FilingKind, key: string, result: OnceResult): string {
+  const what = kind === "ticket" ? "Filed" : "Commented on";
+  switch (result.status) {
+    case "made":
+      return `${what} #${result.filing.number}: ${result.filing.link}`;
+    case "found":
+      return `${what} #${result.filing.number} under ${key}, found in the ticketing system after a write whose answer was lost: ${result.filing.link}. Nothing new was written.`;
+    case "repeated":
+      return `Already done under ${key}: #${result.filing.number}, ${result.filing.link}. Nothing new was written.`;
+    case "in-flight":
+      return `A write under ${key} is still running. Check with find_ticket in a few minutes rather than writing again.`;
+  }
+}
+
+export function ticketTools(
+  connect: () => Promise<McpConnection>,
+  options: { repository?: Repository; confirm?: Confirm } = {},
+): Tool[] {
+  const repository = options.repository ?? githubRepository();
+  if (!repository) return [];
+  const place = `${repository.owner}/${repository.repo}`;
+  // A write the person didn't agree to never starts. With no one to ask,
+  // as in a run with no terminal, nothing is written.
+  const agreed = async (question: string) => {
+    if (!(await (options.confirm?.(question) ?? Promise.resolve(false)))) {
+      throw new NothingWritten(
+        "The person didn't agree, so nothing was written.",
+      );
+    }
+  };
+  // A connection that fails to open reaches nothing, so its write never
+  // started.
+  const opened = (work: (mcp: McpConnection) => Promise<Filing>) =>
+    withMcp(
+      () =>
+        connect().catch((cause: unknown) => {
+          throw new NothingWritten(
+            `WorkBot couldn't reach the ticketing system: ${cause instanceof Error ? cause.message : String(cause)}`,
+            { cause },
+          );
+        }),
+      work,
+    );
+  const run = async (
+    kind: FilingKind,
+    key: string,
+    write: () => Promise<Filing>,
+    find: (since: Date) => Promise<Filing | undefined>,
+  ) => {
+    try {
+      return told(kind, key, await once(kind, key, write, find));
+    } catch (error) {
+      if (error instanceof NothingWritten) return error.message;
+      throw error;
+    }
+  };
+
+  return [
+    tool({
+      name: "find_ticket",
+      description: `Searches WorkBot's copy of the company's ticketing system (GitHub issues in ${place}) for the tickets whose title or body holds every word given, and returns up to 10, each with its number, state, title and link, and how old the copy is. Call it before file_ticket, to see whether the issue is filed already, and to answer a question about tickets. The copy is pulled every 15 minutes, so a ticket filed in the last minutes may be missing.`,
+      input: z.object({
+        words: z
+          .string()
+          .trim()
+          .min(1)
+          .max(200)
+          .describe("The words to find, such as printer Porto"),
+      }),
+      async run({ words }) {
+        const [tickets, sync] = await Promise.all([
+          findTickets(words),
+          lastSync(sourceOf(repository)),
+        ]);
+        const age = sync
+          ? `The copy was pulled at ${sync.pulledAt}.`
+          : "The copy hasn't been pulled yet.";
+        if (tickets.length === 0) {
+          return `No ticket in the copy holds every word of "${words}". ${age}`;
+        }
+        return [
+          ...tickets.map(
+            (ticket) =>
+              `#${ticket.number} [${ticket.state}] ${ticket.title}: ${ticket.link}`,
+          ),
+          age,
+        ].join("\n");
+      },
+    }),
+    tool({
+      name: "file_ticket",
+      description: `Files a ticket in the company's ticketing system (GitHub issues in ${place}), which everyone with access to it can see. Call find_ticket first, and file only for work someone has to do, never for a question you can answer. The same key again returns the first filing instead of a second. dry_run: true describes the filing and makes none. Put nothing personal in the title or body, such as a salary, an address or a health matter. The body ends with a line that names WorkBot and the key. The person is asked before it files.`,
+      input: z.object({
+        title: z.string().trim().min(1).max(200),
+        body: z.string().trim().min(1).max(4_000),
+        key: KEY,
+        dry_run: DRY_RUN,
+      }),
+      async run({ title, body, key, dry_run }) {
+        const line = signature("ticket", key);
+        const text = `${body}\n\n${line}`;
+        if (dry_run) {
+          return `Dry run: this would file "${title}" in ${place}, with this body:\n${text}\nNothing was filed.`;
+        }
+        return run(
+          "ticket",
+          key,
+          async () => {
+            await agreed(`File "${title}" in ${place} under ${key}?`);
+            return opened(async (mcp) => {
+              const { url } = written.parse(
+                JSON.parse(
+                  await mcp.call("issue_write", {
+                    method: "create",
+                    owner: repository.owner,
+                    repo: repository.repo,
+                    title,
+                    body: text,
+                  }),
+                ),
+              );
+              return { number: numberOf(url), link: url };
+            });
+          },
+          (since) =>
+            withMcp(connect, (mcp) => findFiled(mcp, repository, line, since)),
+        );
+      },
+    }),
+    tool({
+      name: "comment_on_ticket",
+      description: `Adds a comment to a ticket in the company's ticketing system (GitHub issues in ${place}), which everyone with access to it can see. Call find_ticket first for the ticket's number. The same key again returns the first comment instead of a second. dry_run: true describes the comment and makes none. Put nothing personal in it, such as a salary, an address or a health matter. The comment ends with a line that names WorkBot and the key. The person is asked before it posts.`,
+      input: z.object({
+        number: z.number().int().positive().describe("The ticket's number"),
+        text: z.string().trim().min(1).max(4_000),
+        key: KEY,
+        dry_run: DRY_RUN,
+      }),
+      async run({ number, text, key, dry_run }) {
+        const line = signature("comment", key);
+        const body = `${text}\n\n${line}`;
+        if (dry_run) {
+          return `Dry run: this would comment on #${number} in ${place}:\n${body}\nNothing was posted.`;
+        }
+        return run(
+          "comment",
+          key,
+          async () => {
+            await agreed(`Comment on #${number} in ${place} under ${key}?`);
+            return opened(async (mcp) => {
+              const { url } = written.parse(
+                JSON.parse(
+                  await mcp.call("add_issue_comment", {
+                    owner: repository.owner,
+                    repo: repository.repo,
+                    issue_number: number,
+                    body,
+                  }),
+                ),
+              );
+              return { number, link: url };
+            });
+          },
+          () =>
+            withMcp(connect, (mcp) =>
+              findPosted(mcp, repository, number, line),
+            ),
+        );
+      },
+    }),
+  ];
+}
