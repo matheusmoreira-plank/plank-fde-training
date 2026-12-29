@@ -30,6 +30,12 @@ import { z } from "zod";
 
 const SOURCE = sourceOf(FAKE_REPOSITORY);
 
+// The database as it is, but where a test steps between 2 statements.
+vi.mock("@/lib/db", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/db")>();
+  return { ...actual, query: vi.fn(actual.query) };
+});
+
 beforeEach(async () => {
   await query("delete from tickets");
   await query("delete from ticket_tombstones");
@@ -1574,6 +1580,32 @@ describe("reconcileTickets", () => {
     );
   });
 
+  test("stamps nothing for a chain whose lease another run took", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    const actual = await vi.importActual<typeof import("@/lib/db")>("@/lib/db");
+    // The lease lapses and another run takes it just before the stamp.
+    vi.mocked(query).mockImplementation(async (text, params) => {
+      if (text.includes("set seen_by")) {
+        await actual.query(`update syncs set lease = 'another'`);
+      }
+      return actual.query(text, params);
+    });
+    try {
+      await expect(
+        reconcileTickets(github.connection, FAKE_REPOSITORY),
+      ).rejects.toThrow("stalled past its lease");
+    } finally {
+      vi.mocked(query).mockImplementation(actual.query);
+    }
+
+    expect(
+      await query(
+        `select count(*)::int as count from tickets where seen_by is not null`,
+      ),
+    ).toEqual([{ count: 0 }]);
+  });
+
   test("finds nothing on a copy that matches", async () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);
@@ -1726,6 +1758,7 @@ describe("reconcileTickets", () => {
       `update syncs set reconcile_state = 'OPEN', reconcile_after = 'stale',
          reconcile_began = now(), reconcile_chain = 'a-chain'`,
     );
+    github.calls.length = 0;
     github.replace("list_issues", (args) => {
       if (args.after === "stale") {
         throw new McpToolError(
@@ -1739,6 +1772,10 @@ describe("reconcileTickets", () => {
     expect(
       await reconcileTickets(github.connection, FAKE_REPOSITORY),
     ).toMatchObject({ listed: 3, gone: 0, complete: true });
+    // The saved cursor was asked first, then the state from its start.
+    expect(listCalls(github)[0]?.args.after).toBe("stale");
+    expect(listCalls(github)[1]?.args).toMatchObject({ state: "OPEN" });
+    expect(listCalls(github)[1]?.args).not.toHaveProperty("after");
   });
 
   test("drops an issue GitHub answers as gone, as it does a deleted one", async () => {
@@ -1780,11 +1817,6 @@ describe("reconcileTickets", () => {
     expect(
       await reconcileTickets(github.connection, FAKE_REPOSITORY),
     ).toMatchObject({ listed: 3, gone: 0, complete: true });
-    // The saved cursor was asked first, then the state from its start.
-    expect(listCalls(github).map((call) => call.args.after ?? null)).toEqual(
-      expect.arrayContaining(["stale", null]),
-    );
-    expect(listCalls(github)[0]?.args.after).toBe("stale");
   });
 
   test("drops an issue moved to another repository", async () => {
