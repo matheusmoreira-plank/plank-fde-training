@@ -204,21 +204,28 @@ const BOUNDED = `[${ATOM}.']+@${DOMAIN}`;
 // first address in the text: a pair of quotes around it is no part of it,
 // but an apostrophe at its start with none after it is, as in
 // 'sales@example.com, the mailbox <'sales@example.com> names. A bare one
-// starts after none of an address's characters, so neither sales&support@
-// nor joséana@ is read as the end of itself, and has a dot only within it,
-// and an apostrophe anywhere, as in sales'@example.com.
+// starts at the text's start, after a space or after a mark that opens
+// one, so neither sales&support@, joséana@ nor 📦sales@ is read as the
+// end of itself, and has a dot only within it, and an apostrophe
+// anywhere, as in sales'@example.com.
 const ANGLED = new RegExp(`<\\s*(?<angled>${BOUNDED})\\s*>`, "u");
 const ADDRESS = new RegExp(
   `(?<quote>["'])(?<quoted>${BOUNDED})\\k<quote>` +
-    `|[<([]?(?<![${ATOM}.'])(?<bare>[${ATOM}'](?:[${ATOM}.']*[${ATOM}'])?@${DOMAIN})[>)\\]]?`,
+    `|[<([]?(?<=^|[\\s<(\\[{,;:"])(?<bare>[${ATOM}'](?:[${ATOM}.']*[${ATOM}'])?@${DOMAIN})[>)\\]]?`,
   "u",
 );
+// A mailbox in angle brackets, whether or not it reads as an address.
+const MARKED = /<[^<>]*@[^<>]*>/u;
 
-// The address in a text, with where its match starts and ends.
+// The address in a text, with where its match starts and ends. A mailbox
+// in angle brackets that doesn't read as an address leaves the text with
+// none, rather than another address in it, as in its display name.
 function addressIn(
   text: string,
 ): { address: string; start: number; end: number } | undefined {
-  const match = ANGLED.exec(text) ?? ADDRESS.exec(text);
+  const angled = ANGLED.exec(text);
+  if (!angled && MARKED.test(text)) return undefined;
+  const match = angled ?? ADDRESS.exec(text);
   const address =
     match?.groups?.angled ?? match?.groups?.quoted ?? match?.groups?.bare;
   return match && address

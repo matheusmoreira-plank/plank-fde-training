@@ -282,6 +282,15 @@ describe("idOf and emailIn", () => {
     expect(emailIn("<sales'@x.example>")).toBe("sales'@x.example");
     expect(emailIn("'sales@x.example' wrote")).toBe("sales@x.example");
     expect(emailIn("It's from ana@x.example")).toBe("ana@x.example");
+    // An address with a character no pattern reads is none, never its end,
+    // nor another address beside it.
+    for (const text of [
+      "Desk <📦sales@x.example>",
+      "📦sales@x.example",
+      '"sales@old.example" <📦billing@new.example>',
+    ]) {
+      expect(emailIn(text)).toBeNull();
+    }
     // The mailbox in angle brackets, not an address in the display name.
     expect(emailIn('"sales@old.example" <Billing@New.example>')).toBe(
       "billing@new.example",
