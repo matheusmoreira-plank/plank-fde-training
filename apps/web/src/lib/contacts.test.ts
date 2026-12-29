@@ -109,6 +109,8 @@ describe("mapContacts", () => {
     await filed("email", { from: "Ana <ana@acme.example>" });
     await filed("email", { from: "Desk <'sales@acme.example>" });
     await filed("email", { from: "Sales <sales@acme.example>" });
+    // The desk's mailbox again, bare: the same contact.
+    await filed("email", { from: "'sales@acme.example" });
 
     expect(await mapContacts()).toBe(6);
     expect((await listContacts()).map((contact) => contact.key).sort()).toEqual(

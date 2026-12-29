@@ -188,33 +188,47 @@ export function peopleOf(raw: unknown): { login: string; raw: unknown }[] {
 }
 
 // An address's characters before the @: every one an address may hold
-// unquoted, letters of any script among them. A dot or an apostrophe goes
-// only within it, so a quote around it stays out.
+// unquoted, letters of any script among them.
 const ATOM = "\\p{L}\\p{M}\\p{N}_!#$%&*+/=?^`{|}~\\-";
 const DOMAIN = "[\\p{L}\\p{M}\\p{N}\\-]+(?:\\.[\\p{L}\\p{M}\\p{N}\\-]+)+";
-const MAILBOX = `[${ATOM}](?:[${ATOM}.']*[${ATOM}])?@${DOMAIN}`;
+// An address between marks that bound it, angle brackets or a pair of
+// quotes, read whole, a dot or an apostrophe at either end too.
+const BOUNDED = `[${ATOM}.']+@${DOMAIN}`;
 
-// The address in "Ana Costa <ana@example.com>", "(ana@example.com)" or
-// bare: the match takes the marks around it, so the name before it is read
-// without them, and the address leaves them out, so a sender is one key
-// however a document wrote the address. It starts after none of an
-// address's characters, so neither sales&support@ nor joséana@ is read as
-// the end of itself. One in angle brackets is the mailbox, and is taken
-// before any other, as one in a display name, as in
-// "sales@old.example" <billing@new.example>: the brackets mark where it
-// starts and ends, so it is read whole, an apostrophe or a dot at either
-// end too, as in <'sales@example.com>.
-const ANGLED = new RegExp(`<\\s*([${ATOM}.']+@${DOMAIN})\\s*>`, "u");
-const ADDRESS = new RegExp(`[<([]?(?<![${ATOM}.])(${MAILBOX})[>)\\]]?`, "u");
+// The address in "Ana Costa <ana@example.com>", "(ana@example.com)",
+// 'ana@example.com' or bare: the match takes the marks around it, so the
+// name before it is read without them, and the address leaves them out,
+// so a sender is one key however a document wrote the address. One in
+// angle brackets is the mailbox, taken before any other, as one in a
+// display name, as in "sales@old.example" <billing@new.example>. Else the
+// first address in the text: a pair of quotes around it is no part of it,
+// but an apostrophe at its start with none after it is, as in
+// 'sales@example.com, the mailbox <'sales@example.com> names. A bare one
+// starts after none of an address's characters, so neither sales&support@
+// nor joséana@ is read as the end of itself, and has a dot only within it.
+const ANGLED = new RegExp(`<\\s*(?<angled>${BOUNDED})\\s*>`, "u");
+const ADDRESS = new RegExp(
+  `(?<quote>["'])(?<quoted>${BOUNDED})\\k<quote>` +
+    `|[<([]?(?<![${ATOM}.'])(?<bare>[${ATOM}'](?:[${ATOM}.']*[${ATOM}])?@${DOMAIN})[>)\\]]?`,
+  "u",
+);
 
-function addressIn(text: string): RegExpExecArray | null {
-  return ANGLED.exec(text) ?? ADDRESS.exec(text);
+// The address in a text, with where its match starts and ends.
+function addressIn(
+  text: string,
+): { address: string; start: number; end: number } | undefined {
+  const match = ANGLED.exec(text) ?? ADDRESS.exec(text);
+  const address =
+    match?.groups?.angled ?? match?.groups?.quoted ?? match?.groups?.bare;
+  return match && address
+    ? { address, start: match.index, end: match.index + match[0].length }
+    : undefined;
 }
 
 // An address longer than 254 characters, the most one can have, isn't one:
 // read from a document's free text, it would fail a contact's key.
 export function emailIn(text: string): string | null {
-  const address = addressIn(text)?.[1]?.toLowerCase();
+  const address = addressIn(text)?.address.toLowerCase();
   return address && address.length <= 254 ? address : null;
 }
 
@@ -226,8 +240,7 @@ export function emailIn(text: string): string | null {
 function nameBefore(text: string): string {
   const address = addressIn(text);
   const rest = address
-    ? text.slice(0, address.index) +
-      text.slice(address.index + address[0].length)
+    ? text.slice(0, address.start) + text.slice(address.end)
     : text;
   return rest
     .trim()

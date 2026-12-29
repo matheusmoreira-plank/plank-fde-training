@@ -274,8 +274,12 @@ describe("idOf and emailIn", () => {
     }
     expect(emailIn("o'brien@x.example")).toBe("o'brien@x.example");
     expect(emailIn("'ana@x.example'")).toBe("ana@x.example");
-    // The mailbox in angle brackets whole, a leading apostrophe too.
+    // The mailbox in angle brackets whole, a leading apostrophe too, and
+    // the same mailbox bare; a pair of quotes around one is no part of it.
     expect(emailIn("Desk <'sales@x.example>")).toBe("'sales@x.example");
+    expect(emailIn("'sales@x.example")).toBe("'sales@x.example");
+    expect(emailIn("'sales@x.example' wrote")).toBe("sales@x.example");
+    expect(emailIn("It's from ana@x.example")).toBe("ana@x.example");
     // The mailbox in angle brackets, not an address in the display name.
     expect(emailIn('"sales@old.example" <Billing@New.example>')).toBe(
       "billing@new.example",
