@@ -287,6 +287,37 @@ describe("comment_on_ticket", () => {
     expect(github.issues[0].comments).toHaveLength(1);
   });
 
+  test("posts nothing when it can't finish looking for a lost comment", async () => {
+    const { github, run, writes } = setUp();
+    github.add({ title: "Lights flicker" });
+    // A stale claim, and an issue whose comments fill every page.
+    await query(
+      `insert into filings (kind, key, created_at, claimed_at)
+       values ('comment', 'REQ-92', now() - interval '1 hour',
+         now() - interval '1 hour')`,
+    );
+    github.replace("issue_read", () => ({
+      comments: Array.from({ length: 100 }, (_, index) => ({
+        id: index,
+        body: "Someone else's comment.",
+        html_url: `${LINK}/1#issuecomment-${index}`,
+      })),
+    }));
+
+    await expect(
+      run("comment_on_ticket", {
+        number: 1,
+        text: "An electrician comes Friday.",
+        key: "REQ-92",
+      }),
+    ).rejects.toThrow("couldn't finish looking");
+    expect(writes()).toEqual([]);
+    const [{ count }] = await query(
+      `select count(*)::int as count from filings where key = 'REQ-92'`,
+    );
+    expect(count).toBe(1);
+  });
+
   test("posts nothing on a dry run", async () => {
     const { run, writes } = setUp();
 

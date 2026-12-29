@@ -120,7 +120,11 @@ async function findPosted(
     if (comment) return { number, link: comment.html_url };
     if (comments.length < COMMENTS_PER_PAGE) return undefined;
   }
-  return undefined;
+  // Past the last page read, the comment may still be there: not finding it
+  // would post it again, so the look fails, and the claim stays.
+  throw new Error(
+    `WorkBot couldn't finish looking for its comment on #${number}, which has over ${COMMENTS_PER_PAGE * MAX_COMMENT_PAGES} comments, so it posts nothing.`,
+  );
 }
 
 // What the model hears about a write, made, repeated or in flight.
