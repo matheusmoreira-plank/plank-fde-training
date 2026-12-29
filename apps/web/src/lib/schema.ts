@@ -290,6 +290,22 @@ export const schema: readonly string[] = [
       alter table tickets alter column number drop not null;
     end if;
   end $$`,
+  // Day 27's pull, deployed while this is reviewed on a preview that shares
+  // production's database, writes rows with a number and no key: this
+  // trigger gives such a row the key and id its number makes, before the
+  // insert's conflict check, so its upsert of an issue lands on the issue's
+  // re-keyed row. A later statement drops it with the number.
+  `create or replace function tickets_keyed() returns trigger
+    language plpgsql as $$
+  begin
+    if new.key is null and new.number is not null then
+      new.key := new.number::text;
+      new.id := new.source || '#' || new.number;
+    end if;
+    return new;
+  end $$`,
+  `create or replace trigger tickets_keyed before insert on tickets
+    for each row execute function tickets_keyed()`,
   `alter table tickets alter column key set not null`,
   // The people and companies WorkBot can reach, in one shape: a document's
   // sender, keyed by its email when it has one, so one seen twice is one

@@ -568,7 +568,10 @@ describe("pullTickets", () => {
   test("re-keys Day 27's rows by their source and key, once", async () => {
     // A row as Day 27 stored it, keyed by its number under the repository,
     // with no key.
+    // The trigger that keys such a row on insert is off, as the row is
+    // older than it.
     await query(`alter table tickets alter column key drop not null`);
+    await query(`alter table tickets disable trigger tickets_keyed`);
     await query(
       `insert into tickets (id, source, number, title, state, link,
          updated_at)
@@ -576,6 +579,7 @@ describe("pullTickets", () => {
          'https://github.com/fieldstone/tickets/issues/7', now())`,
       [SOURCE],
     );
+    await query(`alter table tickets enable trigger tickets_keyed`);
     const rekey = schema.find((statement) => statement.startsWith("do $$"));
     if (!rekey) throw new Error("No re-keying block in the schema");
 
@@ -587,6 +591,42 @@ describe("pullTickets", () => {
     expect(await listTickets()).toEqual([
       expect.objectContaining({ id: `${SOURCE}#7`, key: "7" }),
     ]);
+  });
+
+  test("keys a row Day 27's pull writes, and lands its upsert on the issue's row", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // Day 27's pull upserts issue #1 and a new #9 as it did: numbered, keyed
+    // by the repository's name, with no key.
+    const day27 = (number: number, title: string) =>
+      query(
+        `insert into tickets (id, source, number, title, body, state,
+           assignee, labels, link, updated_at, synced_at)
+         values ($1, $2, $3, $4, '', 'closed', null, '[]', $5,
+           now() + interval '1 day', now())
+         on conflict (id) do update set number = excluded.number,
+           title = excluded.title, state = excluded.state,
+           updated_at = excluded.updated_at`,
+        [
+          `fieldstone/tickets#${number}`,
+          SOURCE,
+          number,
+          title,
+          linkOf(FAKE_REPOSITORY, number),
+        ],
+      );
+
+    await day27(1, "Label printer fixed");
+    await day27(9, "Badge reader rejects cards");
+
+    const tickets = await listTickets();
+    expect(tickets).toHaveLength(4);
+    expect(tickets.find((entry) => entry.key === "1")).toMatchObject({
+      id: `${SOURCE}#1`,
+      title: "Label printer fixed",
+      state: "closed",
+    });
+    expect(tickets.find((entry) => entry.key === "9")?.id).toBe(`${SOURCE}#9`);
   });
 
   test("refuses to pull without a repository", async () => {
