@@ -404,9 +404,16 @@ async function chat(): Promise<void> {
   // it is asked only when that is a terminal too: an output sent to a file
   // would ask for a yes to a text no one saw.
   if (interactive && process.stdout.isTTY) {
-    confirmWrite = oneAtATime(async (question) =>
-      /^y(es)?$/i.test((await lines.question(`\n${question} [y/N] `)).trim()),
-    );
+    confirmWrite = oneAtATime(async (question) => {
+      // Text typed while the model worked stays in readline's line, which
+      // the question would take as its answer, so a "y" typed before the
+      // question showed would approve it: the line is cleared first, with
+      // Ctrl-E and Ctrl-U, so only an answer typed after counts.
+      lines.write(null, { ctrl: true, name: "e" });
+      lines.write(null, { ctrl: true, name: "u" });
+      const answer = await lines.question(`\n${question} [y/N] `);
+      return /^y(es)?$/i.test(answer.trim());
+    });
   }
   const prompt = () => {
     if (!interactive) return;
