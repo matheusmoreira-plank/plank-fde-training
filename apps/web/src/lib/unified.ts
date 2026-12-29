@@ -218,14 +218,10 @@ const ADDRESS = new RegExp(
 );
 // A mailbox in angle brackets, whether or not it reads as an address.
 const MARKED = /<[^<>]*@[^<>]*>/u;
-// An address that fills a quoted part, a comment or brackets by itself, as
-// in Ana Costa (ana@example.com), unlike one among other words, as in
+// An address that fills what encloses it by itself, as in
+// Ana Costa (ana@example.com), unlike one among other words, as in
 // (formerly ana@old.example).
-const ENCLOSED = new RegExp(
-  `(?<quote>["'])\\s*(?<quoted>${BOUNDED})\\s*\\k<quote>` +
-    `|\\(\\s*(?<parened>${BOUNDED})\\s*\\)|\\[\\s*(?<bracketed>${BOUNDED})\\s*\\]`,
-  "u",
-);
+const WHOLE = new RegExp(`^\\s*(${BOUNDED})\\s*$`, "u");
 
 // A part of a text blanked to its length, so every index after it stays.
 const blank = (part: string) => " ".repeat(part.length);
@@ -234,14 +230,34 @@ const COMMENT = /\((?:[^()\\]|\\.)*\)/g;
 
 // The text with its quoted parts and its comments in parentheses blanked,
 // each read past an escaped character within it, a comment within a
-// comment too.
-function outsideNames(text: string): string {
-  let rest = text.replace(QUOTED_PART, blank);
+// comment too, and the parts blanked at the top, each a quoted part or a
+// comment no other part holds, in the order the text has them.
+function outsideNames(text: string): {
+  rest: string;
+  parts: { start: number; end: number }[];
+} {
+  const blanked: { start: number; end: number }[] = [];
+  const record = (part: string, start: number) => {
+    blanked.push({ start, end: start + part.length });
+    return blank(part);
+  };
+  let rest = text.replace(QUOTED_PART, record);
   for (let before = ""; before !== rest;) {
     before = rest;
-    rest = rest.replace(COMMENT, blank);
+    rest = rest.replace(COMMENT, record);
   }
-  return rest;
+  const parts = blanked
+    .filter(
+      (part) =>
+        !blanked.some(
+          (other) =>
+            other !== part &&
+            other.start <= part.start &&
+            part.end <= other.end,
+        ),
+    )
+    .sort((a, b) => a.start - b.start);
+  return { rest, parts };
 }
 
 // The address in a text, with where its match starts and ends. A mailbox
@@ -251,27 +267,28 @@ function outsideNames(text: string): string {
 // can hold one of their own, as in "Sales <sales@old.example>"
 // <billing@new.example> or Ana (formerly <ana@old.example>)
 // <ana@new.example>, and so is a bare one, as in (formerly
-// old@example.com) new@example.com; an address that fills parentheses or
-// quotes by itself is still read, and one among a comment's words isn't.
+// old@example.com) new@example.com. Last, an address that fills a quoted
+// part or a comment at the top by itself is read, and one among a
+// comment's words, quoted or not, isn't.
 function addressIn(
   text: string,
 ): { address: string; start: number; end: number } | undefined {
-  const unquoted = outsideNames(text);
-  const angled = ANGLED.exec(unquoted);
-  if (!angled && MARKED.test(unquoted)) return undefined;
-  // An address outside the names and comments first, then one that fills
-  // a name or a comment by itself.
-  const match = angled ?? ADDRESS.exec(unquoted) ?? ENCLOSED.exec(text);
-  const groups = match?.groups ?? {};
-  const address =
-    groups.angled ??
-    groups.quoted ??
-    groups.bare ??
-    groups.parened ??
-    groups.bracketed;
-  return match && address
-    ? { address, start: match.index, end: match.index + match[0].length }
-    : undefined;
+  const { rest, parts } = outsideNames(text);
+  const angled = ANGLED.exec(rest);
+  if (!angled && MARKED.test(rest)) return undefined;
+  const match = angled ?? ADDRESS.exec(rest);
+  if (match) {
+    const groups = match.groups ?? {};
+    const address = groups.angled ?? groups.quoted ?? groups.bare;
+    return address
+      ? { address, start: match.index, end: match.index + match[0].length }
+      : undefined;
+  }
+  for (const part of parts) {
+    const whole = WHOLE.exec(text.slice(part.start + 1, part.end - 1));
+    if (whole?.[1]) return { address: whole[1], ...part };
+  }
+  return undefined;
 }
 
 // An address longer than 254 characters, the most one can have, isn't one:
