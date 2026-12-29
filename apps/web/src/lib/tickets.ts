@@ -958,12 +958,23 @@ async function writeListed(
     throw new LeaseLost(source);
   }
   // Stamped apart from the write, which leaves a row unchanged as it was:
-  // one statement can't write a row twice.
-  await query(
-    `update tickets set seen_by = $2
-     where id in (select jsonb_array_elements_text($1::text::jsonb))`,
-    [JSON.stringify(rows.map((row) => row.id)), chain],
+  // one statement can't write a row twice. It holds the lease too, so a
+  // run that stalled past it stamps nothing for the chain that followed.
+  const [stamped] = await query(
+    `with leased as (
+       select source from syncs where source = $3 and lease = $4 for update
+     ),
+     stamped as (
+       update tickets set seen_by = $2
+       where id in (select jsonb_array_elements_text($1::text::jsonb))
+         and exists (select 1 from leased)
+     )
+     select exists (select 1 from leased) as held`,
+    [JSON.stringify(rows.map((row) => row.id)), chain, source, lease],
   );
+  if (!z.object({ held: z.boolean() }).parse(stamped).held) {
+    throw new LeaseLost(source);
+  }
 }
 
 // Ends a run: drops the rows found gone and logs them, records the run with
