@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { findContacts } from "@/lib/contacts";
-import { githubRepository } from "@/lib/github";
+import { githubEnabled, githubRepository } from "@/lib/github";
 import { tool } from "@/lib/tool";
 import { sourceOf, WORKBOT } from "@/lib/unified";
 
@@ -8,7 +8,8 @@ import { sourceOf, WORKBOT } from "@/lib/unified";
 // copy, the documents' senders and the people on the tickets
 // (src/lib/contacts.ts). It reads the configured repository's people, as
 // find_ticket reads its issues, read at each call, so people left from a
-// repository configured before aren't found.
+// repository configured before aren't found, and none while the ticketing
+// system is off, a token and a repository being both needed for it.
 export const findContact = tool({
   name: "find_contact",
   description:
@@ -22,7 +23,7 @@ export const findContact = tool({
       .describe("The words to find, such as a name, an email or a phone"),
   }),
   async run({ words }) {
-    const repository = githubRepository();
+    const repository = githubEnabled() ? githubRepository() : undefined;
     const contacts = await findContacts(words, {
       sources: repository ? [WORKBOT, sourceOf(repository)] : [WORKBOT],
     });

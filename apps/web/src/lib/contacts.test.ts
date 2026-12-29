@@ -9,7 +9,7 @@ import {
 import { query } from "@/lib/db";
 import { saveDocument } from "@/lib/document-store";
 import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
-import { githubRepository } from "@/lib/github";
+import { githubEnabled, githubRepository } from "@/lib/github";
 import { createRequest } from "@/lib/requests";
 import { pullTickets } from "@/lib/tickets";
 import { sourceOf, WORKBOT } from "@/lib/unified";
@@ -17,6 +17,7 @@ import { sourceOf, WORKBOT } from "@/lib/unified";
 // The configured repository, which find_contact reads the people of.
 vi.mock("@/lib/github", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/github")>()),
+  githubEnabled: vi.fn(() => true),
   githubRepository: vi.fn(() => FAKE_REPOSITORY),
 }));
 
@@ -301,6 +302,11 @@ describe("find_contact", () => {
     ]);
     // With no repository configured, WorkBot's own alone.
     vi.mocked(githubRepository).mockReturnValueOnce(undefined);
+    expect(await findContact.run({ words: "rita" })).toBe(
+      "rita, <rita@x.example>",
+    );
+    // And with the repository but no token, as the system is off then.
+    vi.mocked(githubEnabled).mockReturnValueOnce(false);
     expect(await findContact.run({ words: "rita" })).toBe(
       "rita, <rita@x.example>",
     );
