@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { query } from "@/lib/db";
 import { FAKE_REPOSITORY } from "@/lib/fixtures/fake-github";
+import { githubEnabled } from "@/lib/github";
 import { signatureOf } from "@/lib/github-webhook";
 import { listTickets, sourceOf } from "@/lib/tickets";
 import { POST } from "./route";
@@ -16,6 +17,7 @@ vi.mock("@/lib/config", async (importOriginal) => {
 });
 vi.mock("@/lib/github", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/github")>()),
+  githubEnabled: vi.fn(() => true),
   githubRepository: vi.fn(() => FAKE_REPOSITORY),
 }));
 
@@ -154,6 +156,15 @@ describe("POST /api/webhooks/github", () => {
         "The signature doesn't match the body.",
       );
     }
+    expect(await listTickets()).toEqual([]);
+  });
+
+  test("changes nothing while the ticketing system is off", async () => {
+    vi.mocked(githubEnabled).mockReturnValueOnce(false);
+
+    const response = await delivery(event("edited"));
+
+    expect(response.status).toBe(204);
     expect(await listTickets()).toEqual([]);
   });
 

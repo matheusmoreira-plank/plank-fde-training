@@ -54,7 +54,8 @@ owner/name in 2 places:
   comment, and `pnpm github:probe` checks these local settings, not
   Vercel's.
 
-Without both settings, nothing syncs and the chat has no ticket tools.
+Without both settings, nothing syncs, the webhook changes nothing, and the chat
+has no ticket tools.
 `/admin/tickets` still shows the copy pulled before, as removing the settings
 deletes nothing. [`docs/integrations.md`](docs/integrations.md) says why
 this route, against Composio and Nango.

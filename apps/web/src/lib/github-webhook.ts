@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { config } from "@/lib/config";
-import { githubRepository, type Repository } from "@/lib/github";
+import { githubEnabled, githubRepository, type Repository } from "@/lib/github";
 import { dropTicket, upsertTickets } from "@/lib/tickets";
 import { fromIssue, githubIssue, sourceOf } from "@/lib/unified";
 
@@ -23,7 +23,9 @@ export const githubDelivery = z.looseObject({
 });
 
 // What the webhook needs: the secret GitHub signs with, and the repository
-// whose copy it keeps.
+// whose copy it keeps, while the ticketing system is on, a token and a
+// repository being both needed: with it off, a delivery changes nothing,
+// as the copy stays as it was pulled.
 export type WebhookSettings = {
   secret: string | undefined;
   repository: Repository | undefined;
@@ -32,7 +34,7 @@ export type WebhookSettings = {
 export function webhookSettings(): WebhookSettings {
   return {
     secret: config.githubWebhookSecret,
-    repository: githubRepository(),
+    repository: githubEnabled() ? githubRepository() : undefined,
   };
 }
 
