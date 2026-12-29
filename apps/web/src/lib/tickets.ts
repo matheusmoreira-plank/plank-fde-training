@@ -257,12 +257,20 @@ const OVERWRITTEN = `number = excluded.number, source = excluded.source,
 // its link and its record too, as a change can show there alone, such as a
 // request's link under a new address, a request moving to in progress,
 // which is open in the shape, or a second assignee.
-const changedAtSameTime = (incoming: string) => `(tickets.title,
-    tickets.body, tickets.state, tickets.assignee, tickets.labels,
-    tickets.team, tickets.link, tickets.raw)
-  is distinct from (${incoming}.title, ${incoming}.body, ${incoming}.state,
-    ${incoming}.assignee, ${incoming}.labels, ${incoming}.team,
-    ${incoming}.link, ${incoming}.raw)`;
+const CHANGED_AT_SAME_TIME = `(tickets.title, tickets.body, tickets.state,
+    tickets.assignee, tickets.labels, tickets.team, tickets.link,
+    tickets.raw)
+  is distinct from (excluded.title, excluded.body, excluded.state,
+    excluded.assignee, excluded.labels, excluded.team, excluded.link,
+    excluded.raw)`;
+
+// When an incoming version replaces the stored row: when it is newer, or
+// at the same time when it changes something. It is read at the conflict,
+// on the row as committed, so a newer version another writer stored after
+// the statement began, such as a delivered issue, is never overwritten.
+const NEWER = `tickets.updated_at < excluded.updated_at
+  or (tickets.updated_at = excluded.updated_at
+    and ${CHANGED_AT_SAME_TIME})`;
 
 // Writes tickets of any source outside a pull, as the requests WorkBot
 // filed, each kept only when its version isn't older than the row's, and,
@@ -282,9 +290,7 @@ export async function upsertTickets(
        insert into tickets (${INSERTED})
        select ${INSERTED_FROM("incoming")} from incoming
        on conflict (id) do update set ${OVERWRITTEN}
-       where tickets.updated_at < excluded.updated_at
-         or (tickets.updated_at = excluded.updated_at
-           and ${changedAtSameTime("excluded")})
+       where ${NEWER}
        returning id
      )
      select count(*)::int as changed from changed`,
@@ -484,31 +490,36 @@ async function pullHeld(
     rowOf(fromIssue(repository, issue, issue.raw)),
   );
   // One statement writes the copy and the pull's record, with the lease
-  // given back, so neither lands without the other. held updates the
+  // given back, so neither lands without the other. leased locks the
   // source's row only while the pull holds its lease, rechecked as
-  // committed, and the copy changes only if it did, so a pull that outran
-  // its lease, which another has claimed since, writes nothing. A row is
-  // written when its incoming version is newer, or, as GitHub's times are
-  // to the second, as new with other fields; so the boundary's rows, which
-  // come again unchanged, write nothing, and the pull counts only what
-  // changed. A pull that ends its chain records when the chain began, for
-  // the next to read from; one stopped at a limit keeps the last chain's,
-  // and records its own chain's start beside its cursor.
+  // committed, and the copy and the record change only if it did, so a
+  // pull that outran its lease, which another has claimed since, writes
+  // nothing. A row is written when its incoming version is newer, or, as
+  // GitHub's times are to the second, as new with other fields (NEWER); so
+  // the boundary's rows, which come again unchanged, write nothing, and the
+  // record counts only the rows that changed. A pull that ends its chain
+  // records when the chain began, for the next to read from; one stopped at
+  // a limit keeps the last chain's, and records its own chain's start
+  // beside its cursor.
   const [written] = await query(
     `with incoming as (
        select * from jsonb_to_recordset($2::text::jsonb) as t(${ROW_FIELDS})
      ),
-     fresh as (
-       select incoming.* from incoming
-       left join tickets on tickets.id = incoming.id
-       where tickets.id is null
-         or tickets.updated_at < incoming.updated_at
-         or (tickets.updated_at = incoming.updated_at
-           and ${changedAtSameTime("incoming")})
+     leased as (
+       select source from syncs where source = $1 and lease = $5 for update
+     ),
+     changed as (
+       insert into tickets (${INSERTED})
+       select ${INSERTED_FROM("incoming")}
+       from incoming
+       where exists (select 1 from leased)
+       on conflict (id) do update set ${OVERWRITTEN}
+       where ${NEWER}
+       returning id
      ),
      held as (
        update syncs set pulled_at = now(),
-         pulled = (select count(*) from fresh), resume_after = $3::text,
+         pulled = (select count(*) from changed), resume_after = $3::text,
          resume_since = $4::timestamptz,
          read_from = case when $3::text is null then $6::timestamptz
            else read_from end,
@@ -516,7 +527,7 @@ async function pullHeld(
            else $6::timestamptz end,
          chain_full = $3::text is not null and $7::boolean,
          lease = null, lease_until = null
-       where source = $1 and lease = $5
+       where source = $1 and exists (select 1 from leased)
        returning pulled
      ),
      -- A full chain that ends has read every issue GitHub lists, so a row
@@ -527,18 +538,9 @@ async function pullHeld(
        where source = $1 and raw = '{}'::jsonb
          and $3::text is null and $7::boolean
          and id not in (select id from incoming)
-         and exists (select 1 from held)
-     ),
-     changed as (
-       insert into tickets (${INSERTED})
-       select ${INSERTED_FROM("fresh")}
-       from fresh
-       where exists (select 1 from held)
-       on conflict (id) do update set ${OVERWRITTEN}
-       returning id
+         and exists (select 1 from leased)
      )
-     select (select pulled from held) as pulled,
-       (select count(*) from changed)::int as changed`,
+     select (select pulled from held) as pulled`,
     [
       source,
       JSON.stringify(rows),

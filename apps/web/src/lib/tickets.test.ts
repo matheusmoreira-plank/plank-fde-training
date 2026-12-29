@@ -735,6 +735,37 @@ describe("pullTickets", () => {
     expect(tickets.find((entry) => entry.key === "9")?.id).toBe(`${SOURCE}#9`);
   });
 
+  test("keeps a newer version another writer stored, and counts only what changed", async () => {
+    const github = fakeGithub();
+    github.add({ title: "Label printer jams" });
+    github.add({ title: "Lights flicker" });
+    // Issue #1, delivered as changed after the version the pull reads.
+    await upsertTickets([
+      {
+        source: SOURCE,
+        key: "1",
+        title: "Label printer fixed",
+        body: "",
+        state: "closed",
+        assignee: null,
+        labels: [],
+        team: null,
+        link: linkOf(FAKE_REPOSITORY, 1),
+        updatedAt: "2099-01-01T00:00:00.000Z",
+        raw: { number: 1 },
+      },
+    ]);
+
+    const pull = await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(pull.pulled).toBe(1);
+    const [record] = await query(`select pulled from syncs`);
+    expect(record?.pulled).toBe(1);
+    expect(
+      (await listTickets()).find((ticket) => ticket.key === "1")?.title,
+    ).toBe("Label printer fixed");
+  });
+
   test("refuses to pull without a repository", async () => {
     await expect(
       pullTickets(fakeGithub().connection, undefined),
