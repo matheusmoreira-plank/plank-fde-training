@@ -295,6 +295,10 @@ describe("idOf and emailIn", () => {
       expect(emailIn(text)).toBeNull();
     }
     expect(emailIn("Write to ana@x.example.")).toBe("ana@x.example");
+    // The mailbox, not one in angle brackets in a quoted display name.
+    expect(emailIn('"Sales <sales@old.example>" <billing@new.example>')).toBe(
+      "billing@new.example",
+    );
     // The mailbox in angle brackets, not an address in the display name.
     expect(emailIn('"sales@old.example" <Billing@New.example>')).toBe(
       "billing@new.example",

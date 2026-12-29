@@ -221,12 +221,16 @@ const MARKED = /<[^<>]*@[^<>]*>/u;
 
 // The address in a text, with where its match starts and ends. A mailbox
 // in angle brackets that doesn't read as an address leaves the text with
-// none, rather than another address in it, as in its display name.
+// none, rather than another address in it, as in its display name. The
+// mailbox is looked for outside a quoted display name, which can hold one
+// of its own, as in "Sales <sales@old.example>" <billing@new.example>:
+// each quoted part is blanked to its length, so every index stays.
 function addressIn(
   text: string,
 ): { address: string; start: number; end: number } | undefined {
-  const angled = ANGLED.exec(text);
-  if (!angled && MARKED.test(text)) return undefined;
+  const unquoted = text.replace(/"[^"]*"/g, (part) => " ".repeat(part.length));
+  const angled = ANGLED.exec(unquoted);
+  if (!angled && MARKED.test(unquoted)) return undefined;
   const match = angled ?? ADDRESS.exec(text);
   const address =
     match?.groups?.angled ?? match?.groups?.quoted ?? match?.groups?.bare;
