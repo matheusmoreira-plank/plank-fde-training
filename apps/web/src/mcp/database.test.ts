@@ -131,7 +131,6 @@ test("schema returns the columns and constraints of each table", async () => {
     "ticket_tombstones",
     "tickets",
     "traces",
-    "webhook_deliveries",
   ]);
   const requests = tables[12];
   expect(requests.columns[0]).toMatchObject({
@@ -200,7 +199,7 @@ describe("describe-table", () => {
 
     expect(result.isError).toBe(true);
     expect(result.text).toContain(
-      "Tables: chunks, contacts, documents, filings, inbox, memories, notes, notifications, prompts, reconciliations, recordings, reports, requests, syncs, ticket_log, ticket_tombstones, tickets, traces, webhook_deliveries.",
+      "Tables: chunks, contacts, documents, filings, inbox, memories, notes, notifications, prompts, reconciliations, recordings, reports, requests, syncs, ticket_log, ticket_tombstones, tickets, traces.",
     );
     expect(await query("select count(*)::int as count from requests")).toEqual([
       { count: 3 },
@@ -472,10 +471,6 @@ test("the tables resource lists each table with its columns", async () => {
         "ok boolean",
         "error text",
       ],
-    },
-    {
-      name: "webhook_deliveries",
-      columns: ["id text", "received_at timestamp with time zone"],
     },
   ]);
 });

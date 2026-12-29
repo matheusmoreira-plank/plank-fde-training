@@ -93,8 +93,6 @@ export async function receiveDelivery(
     body: Uint8Array;
     signature: string | null;
     event: string | null;
-    // X-GitHub-Delivery, which a redelivery carries again.
-    id?: string | null;
   },
   settings: WebhookSettings = webhookSettings(),
 ): Promise<DeliveryResult> {
@@ -151,7 +149,7 @@ export async function receiveDelivery(
   }
   const changed = await upsertTickets(
     [fromIssue(repository, issue.data, parsed.data.issue)],
-    { path: "webhook", delivery: delivery.id?.slice(0, 200) || undefined },
+    { path: "webhook" },
   );
   return { status: 200, body: { ticket, changed: changed > 0 } };
 }

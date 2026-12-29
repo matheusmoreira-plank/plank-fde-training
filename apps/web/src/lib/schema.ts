@@ -498,11 +498,4 @@ export const schema: readonly string[] = [
     id text primary key,
     dropped_at timestamptz not null default now()
   )`,
-  // Each webhook delivery taken, by its X-GitHub-Delivery id, which a
-  // redelivery carries again, so a redelivered edit can't undo a later one
-  // of the same second; kept a week, past GitHub's redeliveries.
-  `create table if not exists webhook_deliveries (
-    id text primary key check (length(id) between 1 and 200),
-    received_at timestamptz not null default now()
-  )`,
 ];

@@ -25,7 +25,6 @@ beforeEach(async () => {
   await query("delete from tickets");
   await query("delete from ticket_tombstones");
   await query("delete from ticket_log");
-  await query("delete from webhook_deliveries");
 });
 
 // An issue as a webhook delivers it: labels and assignees as objects, a
@@ -49,7 +48,7 @@ function issue(fields: Record<string, unknown> = {}) {
 // A delivery as GitHub sends it, signed with the secret unless told not to.
 function delivery(
   payload: unknown,
-  options: { event?: string; signature?: string | null; id?: string } = {},
+  options: { event?: string; signature?: string | null } = {},
 ) {
   const body = typeof payload === "string" ? payload : JSON.stringify(payload);
   const headers: Record<string, string> = {
@@ -61,7 +60,6 @@ function delivery(
       ? signatureOf(body, SECRET)
       : options.signature;
   if (signature !== null) headers["x-hub-signature-256"] = signature;
-  if (options.id) headers["x-github-delivery"] = options.id;
   return POST(
     new Request("http://localhost/api/webhooks/github", {
       method: "POST",
@@ -134,28 +132,6 @@ describe("POST /api/webhooks/github", () => {
     expect(await older.json()).toEqual({ ticket: "#164", changed: false });
     expect((await listTickets())[0]?.title).toBe("Label printer jams");
     expect(await query(`select id from ticket_log`)).toHaveLength(1);
-  });
-
-  test("takes a redelivery once, so it can't undo a later edit of the same second", async () => {
-    const at = "2026-12-29T11:00:00Z";
-    await delivery(event("edited", { title: "A", updated_at: at }), {
-      id: "delivery-1",
-    });
-    await delivery(event("edited", { title: "B", updated_at: at }), {
-      id: "delivery-2",
-    });
-
-    const redelivered = await delivery(
-      event("edited", { title: "A", updated_at: at }),
-      { id: "delivery-1" },
-    );
-
-    expect(await redelivered.json()).toEqual({
-      ticket: "#164",
-      changed: false,
-    });
-    expect((await listTickets())[0]?.title).toBe("B");
-    expect(await query(`select id from ticket_log`)).toHaveLength(2);
   });
 
   test("drops a deleted issue's row", async () => {
