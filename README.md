@@ -42,13 +42,20 @@ WorkBot runs on 3 hosted services, each set up once:
 
 The customer's ticketing system is optional: GitHub issues in one repository,
 through GitHub's remote MCP server. Make a fine-grained token with Issues:
-read and write on that repository alone, and set it as `GITHUB_TOKEN`, marked
-Sensitive, with `GITHUB_REPO` as owner/name, on Vercel for production and
-preview. Check them with `pnpm github:probe`. Then the sync copies the issues
-every 15 minutes, `/admin/tickets` shows the copy, and the terminal chat gets
-the ticket tools. Without both settings, none of these runs.
-[`docs/integrations.md`](docs/integrations.md) says why this route, against
-Composio and Nango.
+read and write on that repository alone, and set it as `GITHUB_TOKEN` with
+`GITHUB_REPO` as owner/name in 2 places:
+
+- **On Vercel,** for production and preview, the token marked Sensitive.
+  There the sync copies the issues every 15 minutes, and `/admin/tickets`
+  shows the copy, with Sync now.
+- **In `apps/web/.env.local`,** for the machine. The terminal chat gets the
+  ticket tools there, and `pnpm github:probe` checks these local settings,
+  not Vercel's.
+
+Without both settings, nothing syncs and the chat has no ticket tools.
+`/admin/tickets` still shows the copy pulled before, as removing the settings
+deletes nothing. [`docs/integrations.md`](docs/integrations.md) says why
+this route, against Composio and Nango.
 
 Give each environment its own keys and its own database:
 
