@@ -56,8 +56,15 @@ const MAX_PAGES = 100;
 // minute, and the write a moment.
 const PULL_BUDGET_MS = 120_000;
 
-export function sourceOf({ owner, repo }: Repository): string {
-  return `github:${owner}/${repo}`;
+// A repository's name as WorkBot keeps it: GitHub reads owner and name in
+// any case, so one repository configured as Fieldstone/Tickets and then as
+// fieldstone/tickets keeps one copy, under one source and one lease.
+function nameOf({ owner, repo }: Repository): string {
+  return `${owner}/${repo}`.toLowerCase();
+}
+
+export function sourceOf(repository: Repository): string {
+  return `github:${nameOf(repository)}`;
 }
 
 // The issues carry no link, so it is built from the repository and number.
@@ -315,7 +322,7 @@ async function pullHeld(
   }
   const { newest, next, since } = pulledPages;
   const rows = [...newest.values()].map((issue) => ({
-    id: `${repository.owner}/${repository.repo}#${issue.number}`,
+    id: `${nameOf(repository)}#${issue.number}`,
     number: issue.number,
     title: issue.title,
     body: issue.body,

@@ -423,6 +423,27 @@ describe("pullTickets", () => {
     expect(Date.now() - Date.parse(sync?.pulledAt ?? "")).toBeLessThan(60_000);
   });
 
+  test("keeps one copy of a repository whatever the case of its name", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, {
+      owner: "Fieldstone",
+      repo: "Tickets",
+    });
+    github.close(2);
+
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    const tickets = await listTickets();
+    expect(tickets).toHaveLength(3);
+    expect(new Set(tickets.map((entry) => entry.source))).toEqual(
+      new Set([SOURCE]),
+    );
+    expect(tickets.find((entry) => entry.number === 2)).toMatchObject({
+      id: "fieldstone/tickets#2",
+      state: "closed",
+    });
+  });
+
   test("refuses to pull without a repository", async () => {
     await expect(
       pullTickets(fakeGithub().connection, undefined),
