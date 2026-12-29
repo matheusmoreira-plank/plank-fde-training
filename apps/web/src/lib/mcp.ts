@@ -260,6 +260,13 @@ export async function connectMcp(
       if (closing)
         throw new Error(`The connection is closed, so ${name} can't run.`);
       let result: Awaited<ReturnType<typeof client.callTool>>;
+      // Set by a timer of the client's own, started before the SDK's, so a
+      // timeout the server reports, with the same error code, keeps its
+      // message and leaves the connection open.
+      let expired = false;
+      const deadline = setTimeout(() => {
+        expired = true;
+      }, callTimeout);
       try {
         result = await client.callTool({ name, arguments: args }, undefined, {
           timeout: callTimeout,
@@ -268,6 +275,7 @@ export async function connectMcp(
         // The SDK's timeout rejects the call but leaves its request open, so
         // the connection is closed, which aborts it.
         if (
+          expired &&
           error instanceof McpError &&
           error.code === ErrorCode.RequestTimeout
         ) {
@@ -275,6 +283,8 @@ export async function connectMcp(
           throw new McpTimeoutError(name, callTimeout / 1000);
         }
         throw error;
+      } finally {
+        clearTimeout(deadline);
       }
       const parts = ("content" in result ? result.content : []) as
         ContentPart[] | undefined;

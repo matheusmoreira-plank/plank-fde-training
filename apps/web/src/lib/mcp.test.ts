@@ -10,7 +10,12 @@ import {
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import {
+  CallToolRequestSchema,
+  ErrorCode,
+  ListToolsRequestSchema,
+  McpError,
+} from "@modelcontextprotocol/sdk/types.js";
 import { describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 import { githubConnect, githubEnabled, githubRepository } from "@/lib/github";
@@ -360,6 +365,38 @@ async function endless(cursor: () => string | undefined) {
   await server.connect(served);
   return client;
 }
+
+describe("a call's timeout", () => {
+  test("keeps a timeout the server reports apart from the call's own limit", async () => {
+    // A server whose tool answers at once with a JSON-RPC timeout error of
+    // its own, the code the SDK's own timeout carries.
+    const server = new Server(
+      { name: "upstream", version: "1.0.0" },
+      { capabilities: { tools: {} } },
+    );
+    server.setRequestHandler(ListToolsRequestSchema, () => ({
+      tools: [{ name: "slow", inputSchema: { type: "object" as const } }],
+    }));
+    server.setRequestHandler(CallToolRequestSchema, () => {
+      throw new McpError(
+        ErrorCode.RequestTimeout,
+        "The upstream API timed out",
+      );
+    });
+    const [client, served] = InMemoryTransport.createLinkedPair();
+    await server.connect(served);
+    const mcp = await connectMcp(client);
+
+    const call = mcp.call("slow", {});
+    await expect(call).rejects.toThrow("The upstream API timed out");
+    await expect(call).rejects.not.toBeInstanceOf(McpTimeoutError);
+    // The connection stays open for the next call.
+    await expect(mcp.call("slow", {})).rejects.toThrow(
+      "The upstream API timed out",
+    );
+    await mcp.close();
+  });
+});
 
 describe("connectMcp's tool list", () => {
   test("refuses a list that sends the same page again", async () => {
