@@ -5,6 +5,7 @@ import {
   StreamableHTTPError,
 } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
+import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 
 // A client for a vendor's own MCP server. Day 5 built WorkBot's servers, for
 // the coding CLIs; this connects WorkBot to someone else's, such as GitHub's
@@ -115,6 +116,21 @@ async function closeClient(
   await client.close();
 }
 
+// A call that ran past its limit. It was cut off, with its connection,
+// which aborts the request, but the server may still have run it, so a
+// write that timed out has an unknown outcome.
+export class McpTimeoutError extends Error {
+  constructor(
+    readonly tool: string,
+    seconds: number,
+  ) {
+    super(
+      `The ${tool} call took over ${seconds} s, so it was cut off; whether it ran is unknown.`,
+    );
+    this.name = "McpTimeoutError";
+  }
+}
+
 // The most pages a tool list may take. The SDK's listTools keeps the
 // metadata of the last page it read, such as output-schema validators, so on
 // a list of several pages the earlier pages' tools skip those checks: a
@@ -171,9 +187,10 @@ async function open(
 // server may have given, then closes the client, which aborts what is left.
 export async function connectMcp(
   transport: Transport,
-  options: { timeout?: number } = {},
+  options: { timeout?: number; callTimeout?: number } = {},
 ): Promise<McpConnection> {
   const timeout = options.timeout ?? CALL_TIMEOUT_MS;
+  const callTimeout = options.callTimeout ?? CALL_TIMEOUT_MS;
   const client = new Client({ name: "workbot", version: "1.0.0" });
   const opening = open(client, transport, Date.now() + timeout);
   // Its failure after the limit has nothing left to tell.
@@ -202,14 +219,32 @@ export async function connectMcp(
   } finally {
     clearTimeout(timer);
   }
+  // One close, however many ask for it: a call that times out closes the
+  // connection itself, and withMcp closes it again.
+  let closing: Promise<void> | undefined;
+  const close = () => (closing ??= closeClient(client, transport));
   return {
     tools,
     async call(name, args) {
-      const result = await client.callTool(
-        { name, arguments: args },
-        undefined,
-        { timeout: CALL_TIMEOUT_MS },
-      );
+      if (closing)
+        throw new Error(`The connection is closed, so ${name} can't run.`);
+      let result: Awaited<ReturnType<typeof client.callTool>>;
+      try {
+        result = await client.callTool({ name, arguments: args }, undefined, {
+          timeout: callTimeout,
+        });
+      } catch (error) {
+        // The SDK's timeout rejects the call but leaves its request open, so
+        // the connection is closed, which aborts it.
+        if (
+          error instanceof McpError &&
+          error.code === ErrorCode.RequestTimeout
+        ) {
+          await close();
+          throw new McpTimeoutError(name, callTimeout / 1000);
+        }
+        throw error;
+      }
       const parts = ("content" in result ? result.content : []) as
         ContentPart[] | undefined;
       const text = (parts ?? [])
@@ -222,7 +257,7 @@ export async function connectMcp(
       }
       return text;
     },
-    close: () => closeClient(client, transport),
+    close,
   };
 }
 

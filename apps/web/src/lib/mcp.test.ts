@@ -16,6 +16,7 @@ import { z } from "zod";
 import { githubConnect, githubEnabled, githubRepository } from "@/lib/github";
 import {
   connectMcp,
+  McpTimeoutError,
   McpToolError,
   remote,
   unauthorized,
@@ -228,6 +229,28 @@ describe("remote", () => {
 
       expect(Date.now() - started).toBeLessThan(5_000);
       expect(served.ended).toHaveLength(1);
+    } finally {
+      await served.stop();
+    }
+  });
+
+  test("cuts off a call past its limit, with its request and its connection", async () => {
+    const served = await listening();
+    try {
+      const mcp = await connectMcp(remote(served.url, "token-1"), {
+        callTimeout: 300,
+      });
+      const call = mcp.call("hang", {});
+      await expect(call).rejects.toBeInstanceOf(McpTimeoutError);
+      await expect(call).rejects.toThrow(
+        "took over 0.3 s, so it was cut off; whether it ran is unknown",
+      );
+      await vi.waitFor(() => expect(served.aborted).toEqual(["tools/call"]));
+      expect(served.ended).toHaveLength(1);
+      await expect(mcp.call("echo", { text: "hi" })).rejects.toThrow(
+        "The connection is closed",
+      );
+      await mcp.close();
     } finally {
       await served.stop();
     }
