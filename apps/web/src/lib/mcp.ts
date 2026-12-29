@@ -54,15 +54,26 @@ export function unauthorized(error: unknown): boolean {
 
 type ContentPart = { type: string; text?: string };
 
+// The longest a close waits for the server to end its session.
+const SESSION_END_MS = 2_000;
+
 // Ends a connection. Over HTTP, a server that gave the connection a session
-// id keeps it until told, so the session is ended first; a server that
-// can't end one, or is already gone, doesn't stop the close.
+// id keeps it until told, so the session is ended first. A server that
+// can't end one, is gone or doesn't answer within SESSION_END_MS doesn't
+// stop the close, which then aborts the request.
 async function release(client: Client, transport: Transport): Promise<void> {
   if (
     transport instanceof StreamableHTTPClientTransport &&
     transport.sessionId
   ) {
-    await transport.terminateSession().catch(() => {});
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      transport.terminateSession().catch(() => {}),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, SESSION_END_MS);
+      }),
+    ]);
+    clearTimeout(timer);
   }
   await client.close();
 }

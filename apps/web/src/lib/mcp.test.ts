@@ -81,46 +81,75 @@ describe("connectMcp", () => {
   });
 });
 
+// A Streamable HTTP server on this machine that gives each connection a
+// session, as a remote server may, and notes the tokens it gets and the
+// sessions that end. A stalled one never answers the request that ends a
+// session.
+async function listening(options: { stalled?: boolean } = {}) {
+  const ended: string[] = [];
+  const tokens: (string | undefined)[] = [];
+  const transport = new StreamableHTTPServerTransport({
+    sessionIdGenerator: () => randomUUID(),
+    onsessionclosed: (id) => {
+      ended.push(id);
+    },
+  });
+  const server = new McpServer({ name: "remote", version: "1.0.0" });
+  server.registerTool(
+    "echo",
+    { inputSchema: { text: z.string() } },
+    ({ text }) => ({ content: [{ type: "text", text }] }),
+  );
+  await server.connect(transport);
+  const http = createServer((request, response) => {
+    tokens.push(request.headers.authorization);
+    if (options.stalled && request.method === "DELETE") return;
+    void transport.handleRequest(request, response);
+  });
+  await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+  const { port } = http.address() as AddressInfo;
+  return {
+    url: `http://127.0.0.1:${port}/mcp`,
+    ended,
+    tokens,
+    async stop() {
+      http.closeAllConnections();
+      await server.close();
+      await new Promise((resolve) => http.close(resolve));
+    },
+  };
+}
+
 describe("remote", () => {
   test("sends the token, and ends the server's session on close", async () => {
-    // A Streamable HTTP server on this machine that gives each connection a
-    // session, as a remote server may, and notes the token and the end.
-    const ended: string[] = [];
-    const tokens: (string | undefined)[] = [];
-    const transport = new StreamableHTTPServerTransport({
-      sessionIdGenerator: () => randomUUID(),
-      onsessionclosed: (id) => {
-        ended.push(id);
-      },
-    });
-    const server = new McpServer({ name: "remote", version: "1.0.0" });
-    server.registerTool(
-      "echo",
-      { inputSchema: { text: z.string() } },
-      ({ text }) => ({
-        content: [{ type: "text", text }],
-      }),
-    );
-    await server.connect(transport);
-    const http = createServer((request, response) => {
-      tokens.push(request.headers.authorization);
-      void transport.handleRequest(request, response);
-    });
-    await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
-    const { port } = http.address() as AddressInfo;
-
+    const served = await listening();
     try {
       const mcp = await connectMcp(
-        remote(`http://127.0.0.1:${port}/mcp`, "token-1", { "X-Test": "1" }),
+        remote(served.url, "token-1", { "X-Test": "1" }),
       );
       expect(await mcp.call("echo", { text: "hello" })).toBe("hello");
       await mcp.close();
 
-      expect(tokens.every((token) => token === "Bearer token-1")).toBe(true);
-      expect(ended).toHaveLength(1);
+      expect(served.tokens.every((token) => token === "Bearer token-1")).toBe(
+        true,
+      );
+      expect(served.ended).toHaveLength(1);
     } finally {
-      await server.close();
-      await new Promise((resolve) => http.close(resolve));
+      await served.stop();
+    }
+  });
+
+  test("closes within its bound when the server never ends the session", async () => {
+    const served = await listening({ stalled: true });
+    try {
+      const mcp = await connectMcp(remote(served.url, "token-1"));
+      const started = Date.now();
+      await mcp.close();
+
+      expect(Date.now() - started).toBeLessThan(5_000);
+      expect(served.ended).toEqual([]);
+    } finally {
+      await served.stop();
     }
   });
 });
