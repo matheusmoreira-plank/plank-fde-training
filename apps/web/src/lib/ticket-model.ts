@@ -29,6 +29,11 @@ export const ticket = z.object({
 });
 export type Ticket = z.infer<typeof ticket>;
 
+// A ticket as a list shows it, without its body, which can run to 65,536
+// characters.
+export const ticketSummary = ticket.omit({ body: true });
+export type TicketSummary = z.infer<typeof ticketSummary>;
+
 // A source's last pull: when, how many tickets it added or changed, and
 // whether it read every change, or stopped at its page or time limit for the next
 // pull to read on.

@@ -497,6 +497,7 @@ describe("ticketsView", () => {
 
     expect(view.tickets.map((entry) => entry.number)).toEqual([3, 2]);
     expect(view.tickets[0]).toMatchObject({ source: SOURCE, labels: [] });
+    expect(view.tickets[0]).not.toHaveProperty("body");
     expect(view.total).toBe(3);
     expect(view.syncs).toEqual([
       expect.objectContaining({ source: SOURCE, pulled: 3, complete: true }),

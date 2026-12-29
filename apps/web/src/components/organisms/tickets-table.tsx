@@ -8,7 +8,7 @@ import {
   TableRow,
 } from "@/components/atoms/table";
 import { FiledAt } from "@/components/molecules/filed-at";
-import { type Ticket, TICKET_STATE_LABELS } from "@/lib/ticket-model";
+import { type TicketSummary, TICKET_STATE_LABELS } from "@/lib/ticket-model";
 
 // The copy of the customer's tickets, the latest change first: each with its
 // number, which opens it in the ticketing system, its title and labels, its
@@ -18,7 +18,7 @@ export function TicketsTable({
   tickets,
   total = tickets.length,
 }: {
-  tickets: readonly Ticket[];
+  tickets: readonly TicketSummary[];
   total?: number;
 }) {
   if (tickets.length === 0) {

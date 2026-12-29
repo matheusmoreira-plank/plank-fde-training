@@ -6,6 +6,8 @@ import { type McpConnection, McpToolError } from "@/lib/mcp";
 import {
   type Ticket,
   ticket,
+  type TicketSummary,
+  ticketSummary,
   type TicketSync,
   ticketSync,
 } from "@/lib/ticket-model";
@@ -435,9 +437,11 @@ async function pullHeld(
   return { source, since: since ?? null, pulled, complete: !next };
 }
 
-const COLUMNS = `id, source, number, title, body, state, assignee, labels,
+// A ticket's columns but its body, which a list leaves out.
+const SUMMARY_COLUMNS = `id, source, number, title, state, assignee, labels,
   link, to_char(updated_at at time zone 'UTC',
     'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "updatedAt"`;
+const COLUMNS = `body, ${SUMMARY_COLUMNS}`;
 
 function parseTicket(row: Row): Ticket {
   return ticket.parse(row);
@@ -518,15 +522,20 @@ export async function lastSync(
 
 // What /admin/tickets shows, in one statement, so the pulls it reports are
 // those of the tickets it lists, though a pull commits while it reads: the
-// newest tickets of one source, or of every source given none, how many the
-// copy holds of them, and the last pull of each source it reads.
+// newest tickets of one source, or of every source given none, without
+// their bodies, how many the copy holds of them, and the last pull of each
+// source it reads.
 export async function ticketsView(
   options: { source?: string; limit?: number } = {},
-): Promise<{ tickets: Ticket[]; total: number; syncs: TicketSync[] }> {
+): Promise<{
+  tickets: TicketSummary[];
+  total: number;
+  syncs: TicketSync[];
+}> {
   const [row] = await query(
     `select
        (select coalesce(jsonb_agg(t order by t.place), '[]'::jsonb)
-        from (select ${COLUMNS},
+        from (select ${SUMMARY_COLUMNS},
                 row_number() over (order by updated_at desc, id) as place
               from tickets where $1::text is null or source = $1
               order by updated_at desc, id limit $2) t) as tickets,
@@ -540,7 +549,7 @@ export async function ticketsView(
   );
   return z
     .object({
-      tickets: z.array(ticket),
+      tickets: z.array(ticketSummary),
       total: z.number().int(),
       syncs: z.array(ticketSync),
     })
