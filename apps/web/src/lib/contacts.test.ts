@@ -86,6 +86,27 @@ describe("mapContacts", () => {
     expect((await listContacts())[0]?.id).toBe(`${WORKBOT}#${document.id}`);
   });
 
+  test("maps in batches, keeping the first sighting across them", async () => {
+    for (const vendor of ["Acme Supplies Co.", "ACME Corp", "Acme Again"]) {
+      await filed("invoice", {
+        vendor,
+        vendorEmail: "billing@acme.example",
+        vendorPhone: vendor === "Acme Again" ? "+15550102030" : null,
+      });
+    }
+    await filed("email", { from: "Ana <ana@brightline-retail.example>" });
+
+    // Batches of one document, so every sighting is a batch of its own.
+    expect(await mapContacts({ batch: 1 })).toBe(3);
+    expect(await listContacts()).toEqual([
+      expect.objectContaining({
+        name: "Acme Supplies Co.",
+        phone: "+15550102030",
+      }),
+      expect.objectContaining({ name: "Ana" }),
+    ]);
+  });
+
   test("keeps the first filed sighting's name for a sender", async () => {
     await filed("invoice", {
       vendor: "Acme Supplies Co.",

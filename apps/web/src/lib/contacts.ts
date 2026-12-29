@@ -82,45 +82,73 @@ export async function upsertContacts(
   return z.object({ changed: z.number().int() }).parse(row).changed;
 }
 
-// Every contact WorkBot can find, mapped whole on each run: each filed
-// document's sender, and each person on an issue in the copy, its author
-// and its assignees. A document whose record doesn't parse names no one,
-// and is passed over. Gives the count it wrote.
-export async function mapContacts(): Promise<number> {
+// How many rows a batch of the mapping reads, so the mapping holds a
+// batch at a time, however many documents and issues there are.
+const BATCH = 500;
+
+const documentRow = z.object({
+  id: z.string(),
+  seq: z.coerce.number().int(),
+  type: z.enum(["invoice", "email", "letter", "job"]),
+  data: z.record(z.string(), z.unknown()),
+});
+
+// Every contact WorkBot can find, mapped whole on each run, a batch at a
+// time: each filed document's sender, and each person on an issue in the
+// copy, its author and its assignees, read without the rest of the issue.
+// A document whose record doesn't parse names no one, and is passed over.
+// Gives the count it wrote.
+export async function mapContacts(
+  options: { batch?: number } = {},
+): Promise<number> {
+  const batch = options.batch ?? BATCH;
+  let written = 0;
   // Oldest first, as the first sighting of a sender keeps its name and
   // fields, and a later one only fills what it lacks.
-  const documents = await query(
-    `select id, type, data from documents order by created_at, seq`,
-  );
-  const senders = documents.flatMap((row) => {
-    try {
-      const sender = fromDocument(
-        z
-          .object({
-            id: z.string(),
-            type: z.enum(["invoice", "email", "letter", "job"]),
-            data: z.record(z.string(), z.unknown()),
-          })
-          .parse(row),
-      );
-      return sender ? [sender] : [];
-    } catch {
-      return [];
-    }
-  });
-  const issues = await query(
-    `select source, raw from tickets where source like 'github:%'
-     order by updated_at, id`,
-  );
-  const people = issues.flatMap((row) => {
-    const { source, raw } = z
-      .object({ source: z.string(), raw: z.unknown() })
-      .parse(row);
-    return peopleOf(raw).map((person) =>
-      fromLogin(source, person.login, person.raw),
+  for (let after = 0; ;) {
+    const rows = await query(
+      `select id, seq, type, data from documents where seq > $1
+       order by seq limit $2`,
+      [after, batch],
     );
-  });
-  return upsertContacts([...senders, ...people]);
+    const senders = rows.flatMap((row) => {
+      const document = documentRow.parse(row);
+      after = document.seq;
+      try {
+        const sender = fromDocument(document);
+        return sender ? [sender] : [];
+      } catch {
+        return [];
+      }
+    });
+    written += await upsertContacts(senders);
+    if (rows.length < batch) break;
+  }
+  for (let after = ""; ;) {
+    const rows = await query(
+      `select id, source, raw->'user' as "user", raw->'assignees' as assignees
+       from tickets where source like 'github:%' and id > $1
+       order by id limit $2`,
+      [after, batch],
+    );
+    const people = rows.flatMap((row) => {
+      const { id, source, user, assignees } = z
+        .object({
+          id: z.string(),
+          source: z.string(),
+          user: z.unknown(),
+          assignees: z.unknown(),
+        })
+        .parse(row);
+      after = id;
+      return peopleOf({ user, assignees }).map((person) =>
+        fromLogin(source, person.login, person.raw),
+      );
+    });
+    written += await upsertContacts(people);
+    if (rows.length < batch) break;
+  }
+  return written;
 }
 
 const COLUMNS = `id, source, key, name, email, phone, company, applied,
