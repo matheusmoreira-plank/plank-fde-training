@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { contact, type Contact } from "@/lib/contact-model";
 import { query } from "@/lib/db";
-import { wordsOf } from "@/lib/tickets";
+import { IN_SOURCES, sourcesParam, wordsOf } from "@/lib/tickets";
 import {
   fromDocument,
   fromLogin,
@@ -177,10 +177,11 @@ const COLUMNS = `id, source, key, name, email, phone, company, applied,
     as "updatedAt"`;
 
 // The contacts whose name, email, phone or company holds every word, by
-// name: an exact search, as find_ticket's is.
+// name: an exact search, as find_ticket's is, of the given sources, or of
+// every source given none.
 export async function findContacts(
   words: string,
-  options: { limit?: number } = {},
+  options: { sources?: readonly string[]; limit?: number } = {},
 ): Promise<Contact[]> {
   const { patterns, holdsAll } = wordsOf(words, [
     "name",
@@ -190,9 +191,10 @@ export async function findContacts(
   ]);
   if (patterns.length === 0) return [];
   const rows = await query(
-    `select ${COLUMNS} from contacts where ${holdsAll}
-     order by lower(name), id limit $${patterns.length + 1}`,
-    [...patterns, options.limit ?? 10],
+    `select ${COLUMNS} from contacts
+     where ${holdsAll} and ${IN_SOURCES(patterns.length + 1)}
+     order by lower(name), id limit $${patterns.length + 2}`,
+    [...patterns, sourcesParam(options.sources), options.limit ?? 10],
   );
   return rows.map((row) => contact.parse(row));
 }

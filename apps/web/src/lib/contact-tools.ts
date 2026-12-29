@@ -1,10 +1,14 @@
 import { z } from "zod";
 import { findContacts } from "@/lib/contacts";
+import { githubRepository } from "@/lib/github";
 import { tool } from "@/lib/tool";
+import { sourceOf, WORKBOT } from "@/lib/unified";
 
 // find_contact: the people and companies WorkBot can reach, from its own
 // copy, the documents' senders and the people on the tickets
-// (src/lib/contacts.ts).
+// (src/lib/contacts.ts). It reads the configured repository's people, as
+// find_ticket reads its issues, read at each call, so people left from a
+// repository configured before aren't found.
 export const findContact = tool({
   name: "find_contact",
   description:
@@ -18,7 +22,10 @@ export const findContact = tool({
       .describe("The words to find, such as a name, an email or a phone"),
   }),
   async run({ words }) {
-    const contacts = await findContacts(words);
+    const repository = githubRepository();
+    const contacts = await findContacts(words, {
+      sources: repository ? [WORKBOT, sourceOf(repository)] : [WORKBOT],
+    });
     if (contacts.length === 0) {
       return `No contact holds every word of "${words}".`;
     }

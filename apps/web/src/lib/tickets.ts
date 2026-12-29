@@ -589,11 +589,11 @@ function parseTicket(row: Row): Ticket {
 }
 
 // Sources as a parameter: a list as JSON text, or null for every source.
-const IN_SOURCES = (n: number) =>
+export const IN_SOURCES = (n: number) =>
   `($${n}::text is null
     or source in (select jsonb_array_elements_text($${n}::text::jsonb)))`;
 
-const sourcesParam = (sources?: readonly string[]) =>
+export const sourcesParam = (sources?: readonly string[]) =>
   sources ? JSON.stringify(sources) : null;
 
 // The copy, the latest change first: the given sources' tickets, such as

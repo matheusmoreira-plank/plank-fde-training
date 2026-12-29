@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { findContact } from "@/lib/contact-tools";
 import {
   findContacts,
@@ -9,9 +9,16 @@ import {
 import { query } from "@/lib/db";
 import { saveDocument } from "@/lib/document-store";
 import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
+import { githubRepository } from "@/lib/github";
 import { createRequest } from "@/lib/requests";
 import { pullTickets } from "@/lib/tickets";
-import { WORKBOT } from "@/lib/unified";
+import { sourceOf, WORKBOT } from "@/lib/unified";
+
+// The configured repository, which find_contact reads the people of.
+vi.mock("@/lib/github", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/github")>()),
+  githubRepository: vi.fn(() => FAKE_REPOSITORY),
+}));
 
 beforeEach(async () => {
   await query("delete from contacts");
@@ -232,6 +239,33 @@ describe("upsertContacts", () => {
 });
 
 describe("find_contact", () => {
+  test("finds WorkBot's contacts and the configured repository's people alone", async () => {
+    const rita = (source: string) => ({
+      source,
+      key: "rita",
+      name: "rita",
+      email: null,
+      phone: null,
+      company: null,
+      raw: {},
+    });
+    await upsertContacts([
+      rita(sourceOf(FAKE_REPOSITORY)),
+      rita("github:fieldstone/archive"),
+      { ...rita(WORKBOT), key: "rita@x.example", email: "rita@x.example" },
+    ]);
+
+    expect((await findContact.run({ words: "rita" })).split("\n")).toEqual([
+      "rita",
+      "rita, <rita@x.example>",
+    ]);
+    // With no repository configured, WorkBot's own alone.
+    vi.mocked(githubRepository).mockReturnValueOnce(undefined);
+    expect(await findContact.run({ words: "rita" })).toBe(
+      "rita, <rita@x.example>",
+    );
+  });
+
   test("shows a contact with no name by its email", async () => {
     await upsertContacts([
       {
