@@ -182,6 +182,7 @@ describe("describe-table", () => {
       "priority",
       "status",
       "created_at",
+      "updated_at",
     ]);
     expect(result.rowCount).toBe(7);
     expect(result.sampleRows).toHaveLength(5);
@@ -376,6 +377,7 @@ test("the tables resource lists each table with its columns", async () => {
         "priority text",
         "status text",
         "created_at timestamp with time zone",
+        "updated_at timestamp with time zone",
       ],
     },
     {
