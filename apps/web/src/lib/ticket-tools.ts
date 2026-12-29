@@ -382,7 +382,7 @@ export function ticketTools(
           ? "The copy hasn't been pulled yet."
           : sync.complete
             ? `The copy was pulled at ${sync.pulledAt}.`
-            : `The copy was pulled at ${sync.pulledAt}, and is still filling, so an older ticket may be missing.`;
+            : `The copy was pulled at ${sync.pulledAt}, and is still filling: the pull reads the oldest changes first, so the newest tickets and changes may be missing.`;
         if (tickets.length === 0) {
           return `No ticket in the copy holds every word of "${words}". ${age}`;
         }

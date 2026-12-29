@@ -98,7 +98,7 @@ describe("find_ticket", () => {
     await pullTickets(github.connection, FAKE_REPOSITORY, { maxPages: 1 });
 
     expect(await run("find_ticket", { words: "printer" })).toContain(
-      "is still filling, so an older ticket may be missing.",
+      "is still filling: the pull reads the oldest changes first, so the newest tickets and changes may be missing.",
     );
   });
 
