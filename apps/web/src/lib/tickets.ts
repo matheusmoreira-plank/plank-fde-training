@@ -672,7 +672,7 @@ async function record(
 ): Promise<boolean> {
   const [row] = await query(
     `update filings set number = $4, link = $5
-     where ${IDENTITY} and link is null and claimed_at = $6::timestamptz
+     where ${IDENTITY} and link is null and claimed_at = $6::text::timestamptz
      returning key`,
     [...identity(claim), filing.number, filing.link, attempt],
   );
@@ -684,7 +684,7 @@ async function record(
 async function giveBack(claim: FilingKey, attempt: string) {
   await query(
     `delete from filings where ${IDENTITY} and link is null
-       and claimed_at = $4::timestamptz`,
+       and claimed_at = $4::text::timestamptz`,
     [...identity(claim), attempt],
   );
 }
@@ -692,7 +692,10 @@ async function giveBack(claim: FilingKey, attempt: string) {
 // The record of a key's write, if it was claimed: the write's result once
 // recorded, and whether a claim with none has gone stale. attempt names the
 // claim, the time it was made or last taken over, to the microsecond, so a
-// takeover can check it takes over the claim it looked at.
+// takeover can check it takes over the claim it looked at. It goes back as
+// $n::text::timestamptz, so the server reads the text, whatever a driver
+// does with a timestamptz parameter, as one through a JavaScript Date would
+// lose the microseconds.
 async function claimOf(claim: FilingKey) {
   const [row] = await query(
     `select ${FILING_COLUMNS}, claimed_at < now() - make_interval(secs => $4)
@@ -775,7 +778,7 @@ export async function once(
     const [taken] = await query(
       `update filings set claimed_at = now(), target = $5
        where ${IDENTITY} and link is null
-         and claimed_at = $6::timestamptz
+         and claimed_at = $6::text::timestamptz
          and claimed_at < now() - make_interval(secs => $4)
        returning claimed_at::text as attempt`,
       [...identity(claim), STALE_CLAIM_MS / 1000, target, existing.attempt],
@@ -805,7 +808,7 @@ export async function once(
   const held = async () => {
     const [renewed] = await query(
       `update filings set claimed_at = now()
-       where ${IDENTITY} and link is null and claimed_at = $4::timestamptz
+       where ${IDENTITY} and link is null and claimed_at = $4::text::timestamptz
        returning claimed_at::text as attempt`,
       [...identity(claim), attempt],
     );
