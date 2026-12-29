@@ -444,4 +444,35 @@ export const schema: readonly string[] = [
   // no record once every row has its own.
   `create index if not exists tickets_unfilled on tickets (source)
     where raw = '{}'::jsonb`,
+  // How far behind each path left the copy (src/lib/tickets.ts): a row per
+  // change the pull, a webhook or the nightly reconciliation wrote, with
+  // its lag in seconds, the time since the issue changed, and a row per
+  // drift the reconciliation found, missed (the copy had the issue older,
+  // or not at all) or gone (the copy held one GitHub no longer lists).
+  // Seconds, as a backfill's issues can be years old.
+  `create table if not exists ticket_log (
+    id bigint generated always as identity primary key,
+    source text not null,
+    key text not null,
+    path text not null check (path in ('pull', 'webhook', 'reconcile')),
+    kind text not null check (kind in ('change', 'missed', 'gone')),
+    lag_seconds integer check (lag_seconds >= 0),
+    logged_at timestamptz not null default now()
+  )`,
+  `create index if not exists ticket_log_recent
+    on ticket_log (source, path, logged_at desc)`,
+  // Each reconciliation: how many issues GitHub listed, how many it found
+  // missed and gone, and whether it read them all, as one stopped at its
+  // time limit drops no row.
+  `create table if not exists reconciliations (
+    id bigint generated always as identity primary key,
+    source text not null,
+    listed integer not null,
+    missed integer not null,
+    gone integer not null,
+    complete boolean not null,
+    reconciled_at timestamptz not null default now()
+  )`,
+  `create index if not exists reconciliations_recent
+    on reconciliations (source, reconciled_at desc)`,
 ];

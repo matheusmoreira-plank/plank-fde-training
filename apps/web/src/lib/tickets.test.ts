@@ -8,6 +8,8 @@ import { schema } from "@/lib/schema";
 import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
 import { McpToolError } from "@/lib/mcp";
 import {
+  copyFreshness,
+  dropTicket,
   findTickets,
   lastSync,
   mapRequests,
@@ -15,6 +17,7 @@ import {
   listTickets,
   PullRunning,
   pullTickets,
+  reconcileTickets,
   searchCopy,
   signature,
   signedWith,
@@ -30,7 +33,15 @@ const SOURCE = sourceOf(FAKE_REPOSITORY);
 beforeEach(async () => {
   await query("delete from tickets");
   await query("delete from syncs");
+  await query("delete from ticket_log");
+  await query("delete from reconciliations");
 });
+
+// The log's rows, oldest first, without their ids and times.
+const logged = () =>
+  query(
+    `select source, key, path, kind, lag_seconds from ticket_log order by id`,
+  );
 
 // The fake pages by 2, so 3 issues take 2 pages.
 function seeded() {
@@ -1236,5 +1247,273 @@ describe("findTickets", () => {
     expect(
       (await findTickets("100% order_42")).map((entry) => entry.key),
     ).toEqual(["1"]);
+  });
+});
+
+describe("the lag log", () => {
+  test("logs each change a pull from a lower bound writes, and none of a backfill", async () => {
+    const github = seeded();
+    // The backfill: its issues' age says nothing of the pull.
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    expect(await logged()).toEqual([]);
+
+    github.close(2);
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    // Issue #2, changed a moment ago, as the fake's clock runs.
+    const rows = await logged();
+    expect(rows).toEqual([
+      {
+        source: SOURCE,
+        key: "2",
+        path: "pull",
+        kind: "change",
+        lag_seconds: expect.any(Number),
+      },
+    ]);
+    expect(rows[0]?.lag_seconds).toBeLessThan(600);
+    // Pulled again, nothing changed, and nothing more is logged.
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    expect(await logged()).toHaveLength(1);
+  });
+
+  test("logs a webhook's change once, and a replay of it not again", async () => {
+    const ticket = {
+      source: SOURCE,
+      key: "4",
+      title: "Badge reader",
+      body: "",
+      state: "open" as const,
+      assignee: null,
+      labels: [],
+      team: null,
+      link: linkOf(FAKE_REPOSITORY, 4),
+      updatedAt: new Date(Date.now() - 90_000).toISOString(),
+      raw: { number: 4 },
+    };
+
+    expect(await upsertTickets([ticket], { path: "webhook" })).toBe(1);
+    expect(await upsertTickets([ticket], { path: "webhook" })).toBe(0);
+
+    const rows = await logged();
+    expect(rows).toEqual([
+      expect.objectContaining({ key: "4", path: "webhook", kind: "change" }),
+    ]);
+    // 90 seconds, give or take the test's own.
+    expect(rows[0]?.lag_seconds).toBeGreaterThanOrEqual(89);
+    expect(rows[0]?.lag_seconds).toBeLessThan(120);
+    // Written without a path, as the requests are mapped, nothing is.
+    await upsertTickets([{ ...ticket, title: "Badge reader fixed" }]);
+    expect(await logged()).toHaveLength(1);
+  });
+
+  test("drops a deleted issue's row and logs it gone", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(await dropTicket(SOURCE, "2")).toBe(true);
+    expect(await dropTicket(SOURCE, "2")).toBe(false);
+
+    expect((await listTickets()).map((entry) => entry.key).sort()).toEqual([
+      "1",
+      "3",
+    ]);
+    expect(await logged()).toEqual([
+      {
+        source: SOURCE,
+        key: "2",
+        path: "webhook",
+        kind: "gone",
+        lag_seconds: null,
+      },
+    ]);
+  });
+});
+
+describe("reconcileTickets", () => {
+  test("fixes an issue changed behind the copy and one that vanished, and logs both", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // A change no pull or webhook brought, and an issue deleted in GitHub.
+    github.edit(1, { title: "Label printer fixed", state: "CLOSED" });
+    github.remove(3);
+    github.calls.length = 0;
+
+    const found = await reconcileTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(found).toEqual({
+      source: SOURCE,
+      listed: 2,
+      missed: 1,
+      gone: 1,
+      complete: true,
+    });
+    // Open and closed each asked for by name.
+    expect(listCalls(github).map((call) => call.args.state)).toEqual([
+      "OPEN",
+      "CLOSED",
+    ]);
+    const tickets = await listTickets();
+    expect(tickets.map((entry) => entry.key).sort()).toEqual(["1", "2"]);
+    expect(tickets.find((entry) => entry.key === "1")).toMatchObject({
+      title: "Label printer fixed",
+      state: "closed",
+    });
+    expect(await logged()).toEqual([
+      {
+        source: SOURCE,
+        key: "1",
+        path: "reconcile",
+        kind: "missed",
+        lag_seconds: expect.any(Number),
+      },
+      {
+        source: SOURCE,
+        key: "3",
+        path: "reconcile",
+        kind: "gone",
+        lag_seconds: null,
+      },
+    ]);
+    const [record] = await query(
+      `select listed, missed, gone, complete from reconciliations`,
+    );
+    expect(record).toEqual({ listed: 2, missed: 1, gone: 1, complete: true });
+    // The lease went back.
+    await expect(
+      pullTickets(github.connection, FAKE_REPOSITORY),
+    ).resolves.toBeDefined();
+  });
+
+  test("finds nothing on a copy that matches", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ listed: 3, missed: 0, gone: 0, complete: true });
+    expect(await logged()).toEqual([]);
+  });
+
+  test("logs no drift on a copy no pull has filled, which it fills", async () => {
+    const github = seeded();
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ listed: 3, missed: 0, gone: 0 });
+    expect(await listTickets()).toHaveLength(3);
+    expect(await logged()).toEqual([]);
+  });
+
+  test("drops no row when it stops at its time limit", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.remove(3);
+
+    // Pages of one issue and no time, so it stops after the first.
+    const found = await reconcileTickets(github.connection, FAKE_REPOSITORY, {
+      perPage: 1,
+      budgetMs: 0,
+    });
+
+    expect(found).toMatchObject({ complete: false, gone: 0 });
+    expect(await listTickets()).toHaveLength(3);
+    const [record] = await query(`select complete from reconciliations`);
+    expect(record?.complete).toBe(false);
+  });
+
+  test("keeps a row written since it began, as a delivered new issue", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // An issue delivered while the reconciliation reads, after its listing.
+    github.replace("list_issues", async (args) => {
+      const page = github.original.list_issues(args);
+      if (args.state === "CLOSED") {
+        await upsertTickets(
+          [
+            {
+              source: SOURCE,
+              key: "9",
+              title: "Delivered meanwhile",
+              body: "",
+              state: "open",
+              assignee: null,
+              labels: [],
+              team: null,
+              link: linkOf(FAKE_REPOSITORY, 9),
+              updatedAt: new Date().toISOString(),
+              raw: { number: 9 },
+            },
+          ],
+          { path: "webhook" },
+        );
+      }
+      return page;
+    });
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ gone: 0 });
+    expect((await listTickets()).map((entry) => entry.key)).toContain("9");
+  });
+
+  test("leaves the source to a pull already running", async () => {
+    const github = seeded();
+    await query(
+      `insert into syncs (source, lease, lease_until)
+       values ($1, 'another', now() + interval '1 minute')`,
+      [SOURCE],
+    );
+
+    await expect(
+      reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).rejects.toThrow(PullRunning);
+  });
+});
+
+describe("copyFreshness", () => {
+  test("gives the copy's size, each path's median lag and the last reconciliation", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    await query(
+      `insert into ticket_log (source, key, path, kind, lag_seconds)
+       values ($1, '1', 'webhook', 'change', 2), ($1, '2', 'webhook', 'change', 4),
+         ($1, '3', 'webhook', 'change', 30), ($1, '1', 'pull', 'change', 80),
+         ($1, '2', 'reconcile', 'gone', null),
+         ($1, '3', 'pull', 'change', 9000)`,
+      [SOURCE],
+    );
+    // A change older than a day counts no more.
+    await query(
+      `update ticket_log set logged_at = now() - interval '2 days'
+       where lag_seconds = 9000`,
+    );
+    github.remove(3);
+    await reconcileTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(await copyFreshness(SOURCE)).toEqual({
+      issues: 2,
+      requests: 0,
+      lags: {
+        webhook: { median: 4, changes: 3 },
+        pull: { median: 80, changes: 1 },
+      },
+      reconciliation: {
+        reconciledAt: expect.any(String),
+        listed: 2,
+        missed: 0,
+        gone: 1,
+        complete: true,
+      },
+    });
+  });
+
+  test("gives no lag and no reconciliation before any", async () => {
+    expect(await copyFreshness(SOURCE)).toEqual({
+      issues: 0,
+      requests: 0,
+      lags: {},
+      reconciliation: null,
+    });
   });
 });

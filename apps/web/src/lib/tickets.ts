@@ -6,6 +6,8 @@ import { query, type Row } from "@/lib/db";
 import { githubRepository, type Repository } from "@/lib/github";
 import { type McpConnection, McpToolError } from "@/lib/mcp";
 import {
+  type CopyFreshness,
+  copyFreshness as copyFreshnessSchema,
   type Ticket,
   ticket,
   type TicketSummary,
@@ -22,6 +24,7 @@ import {
   idOf,
   sourceOf,
   type UnifiedTicket,
+  WORKBOT,
 } from "@/lib/unified";
 
 export { linkOf, sourceOf } from "@/lib/unified";
@@ -72,7 +75,12 @@ const MAX_BATCH_BYTES = 16_000_000;
 export async function* issuePages(
   mcp: McpConnection,
   repository: Repository,
-  options: { since?: string; after?: string; perPage?: number } = {},
+  options: {
+    since?: string;
+    after?: string;
+    perPage?: number;
+    state?: "OPEN" | "CLOSED";
+  } = {},
 ): AsyncGenerator<{ issues: Issue[]; next?: string }> {
   let after = options.after;
   for (;;) {
@@ -83,6 +91,7 @@ export async function* issuePages(
       direction: "ASC",
       perPage: options.perPage ?? PAGE_SIZE,
       ...(options.since ? { since: options.since } : {}),
+      ...(options.state ? { state: options.state } : {}),
       ...(after ? { after } : {}),
     });
     const { issues: listed, pageInfo } = issuePage.parse(JSON.parse(text));
@@ -276,6 +285,12 @@ const CHANGED_AT_SAME_TIME = `(tickets.title, tickets.body, tickets.state,
     excluded.assignee, excluded.labels, excluded.team, excluded.link,
     excluded.raw)`;
 
+// How far behind the copy was when a change landed, in whole seconds: the
+// time since the issue changed, as GitHub's clock says, or none when the
+// clocks disagree the other way.
+const LAG = (changedAt: string) =>
+  `greatest(0, round(extract(epoch from now() - ${changedAt})))::int`;
+
 // When an incoming version replaces the stored row: when it is newer, or
 // at the same time when it changes something. It is read at the conflict,
 // on the row as committed, so a newer version another writer stored after
@@ -301,8 +316,14 @@ function microsOf(time: string): number {
 // row twice. Gives the count it wrote.
 export async function upsertTickets(
   tickets: readonly UnifiedTicket[],
-  legacyNumbers: ReadonlyMap<string, number> = new Map(),
+  options: {
+    // A number for each id, for Day 27's reader (rowOf).
+    legacyNumbers?: ReadonlyMap<string, number>;
+    // The path that brought them, whose changes are logged with their lag.
+    path?: "webhook";
+  } = {},
 ): Promise<number> {
+  const legacyNumbers = options.legacyNumbers ?? new Map<string, number>();
   if (tickets.length === 0) return 0;
   const newest = new Map<string, UnifiedTicket>();
   for (const ticket of tickets) {
@@ -320,7 +341,12 @@ export async function upsertTickets(
        select ${INSERTED_FROM("incoming")} from incoming
        on conflict (id) do update set ${OVERWRITTEN}
        where ${NEWER}
-       returning id
+       returning source, key, updated_at
+     ),
+     logged as (
+       insert into ticket_log (source, key, path, kind, lag_seconds)
+       select source, key, $2::text, 'change', ${LAG("updated_at")}
+       from changed where $2::text is not null
      )
      select count(*)::int as changed from changed`,
     [
@@ -329,6 +355,7 @@ export async function upsertTickets(
           rowOf(ticket, legacyNumbers.get(idOf(ticket))),
         ),
       ),
+      options.path ?? null,
     ],
   );
   return z.object({ changed: z.number().int() }).parse(row).changed;
@@ -373,7 +400,7 @@ export async function mapRequests(
       legacy.set(idOf(tickets[index]), seq);
       after = seq;
     });
-    written += await upsertTickets(tickets, legacy);
+    written += await upsertTickets(tickets, { legacyNumbers: legacy });
     if (rows.length < batch) return written;
   }
 }
@@ -403,10 +430,23 @@ export async function pullTickets(
     throw new Error("No ticketing system: set GITHUB_REPO as owner/name.");
   }
   const source = sourceOf(repository);
-  // One pull a source at a time, so 2 never write versions of one issue
-  // that each read at a different moment: a pull claims the source's lease,
-  // which lapses after LEASE_SECONDS for a pull that crashed. The claim
-  // also gives the time the pull began, less the clocks' margin.
+  const { lease, began } = await claim(source);
+  try {
+    return await pullHeld(mcp, repository, { source, lease, began }, options);
+  } catch (error) {
+    await release(source, lease);
+    throw error;
+  }
+}
+
+// One pull or reconciliation a source at a time, so 2 never write versions
+// of one issue that each read at a different moment: each claims the
+// source's lease, which lapses after LEASE_SECONDS for one that crashed.
+// The claim gives when it was made, to the microsecond, and that time less
+// the clocks' margin, when a pull's reading counts from.
+async function claim(
+  source: string,
+): Promise<{ lease: string; at: string; began: string }> {
   const lease = randomUUID();
   const [claimed] = await query(
     `insert into syncs (source, lease, lease_until)
@@ -414,23 +454,26 @@ export async function pullTickets(
      on conflict (source) do update
        set lease = excluded.lease, lease_until = excluded.lease_until
        where syncs.lease is null or syncs.lease_until < now()
-     returning to_char((now() - make_interval(secs => $4)) at time zone 'UTC',
-       'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as began`,
+     returning to_char(now() at time zone 'UTC',
+         'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at,
+       to_char((now() - make_interval(secs => $4)) at time zone 'UTC',
+         'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as began`,
     [source, lease, LEASE_SECONDS, CLOCK_MARGIN_SECONDS],
   );
   if (!claimed) throw new PullRunning(source);
-  const began = z.string().parse(claimed.began);
-  try {
-    return await pullHeld(mcp, repository, { source, lease, began }, options);
-  } catch (error) {
-    // The lease goes back, if this pull still holds it.
-    await query(
-      `update syncs set lease = null, lease_until = null
-       where source = $1 and lease = $2`,
-      [source, lease],
-    );
-    throw error;
-  }
+  return {
+    lease,
+    ...z.object({ at: z.string(), began: z.string() }).parse(claimed),
+  };
+}
+
+// The lease goes back, if its holder still holds it.
+async function release(source: string, lease: string): Promise<void> {
+  await query(
+    `update syncs set lease = null, lease_until = null
+     where source = $1 and lease = $2`,
+    [source, lease],
+  );
 }
 
 // The pull itself, under its lease.
@@ -546,7 +589,14 @@ async function pullHeld(
        where exists (select 1 from leased)
        on conflict (id) do update set ${OVERWRITTEN}
        where ${NEWER}
-       returning id
+       returning id, key, updated_at
+     ),
+     -- Each change's lag, but a chain's that reads every issue, a
+     -- backfill, whose issues' age says nothing of the path.
+     logged as (
+       insert into ticket_log (source, key, path, kind, lag_seconds)
+       select $1, key, 'pull', 'change', ${LAG("updated_at")}
+       from changed where not $7::boolean
      ),
      held as (
        update syncs set pulled_at = now(),
@@ -589,6 +639,223 @@ async function pullHeld(
     .parse(written);
   if (pulled === null) throw new LeaseLost(source);
   return { source, since: since ?? null, pulled, complete: !next };
+}
+
+// What a reconciliation found: the issues GitHub lists, the rows the copy
+// had older than GitHub or not at all (missed), and those it held that
+// GitHub no longer lists (gone), each fixed. complete is false when it
+// stopped at its time limit, and then it drops no row.
+export type Reconciliation = {
+  source: string;
+  listed: number;
+  missed: number;
+  gone: number;
+  complete: boolean;
+};
+
+// The nightly reconciliation: it reads every issue GitHub lists, the open
+// and the closed each asked for by name rather than trusting the server's
+// default, writes each the copy had older or lacked, and drops each row
+// the copy holds that GitHub no longer lists, as a deleted issue, which no
+// pull sees. It holds the source's lease, as a pull does, so the 2 never
+// write at once; a webhook may, so it writes through the version check,
+// and drops no row written since it began. Each row it fixed is logged as
+// drift, but on a copy no chain of pulls has filled yet, which it reads as
+// a backfill; a gone row is logged either way.
+export async function reconcileTickets(
+  mcp: McpConnection,
+  repository: Repository | undefined = githubRepository(),
+  options: { perPage?: number; budgetMs?: number } = {},
+): Promise<Reconciliation> {
+  if (!repository) {
+    throw new Error("No ticketing system: set GITHUB_REPO as owner/name.");
+  }
+  const source = sourceOf(repository);
+  const { lease, at } = await claim(source);
+  try {
+    return await reconcileHeld(mcp, repository, { source, lease, at }, options);
+  } catch (error) {
+    await release(source, lease);
+    throw error;
+  }
+}
+
+async function reconcileHeld(
+  mcp: McpConnection,
+  repository: Repository,
+  { source, lease, at }: { source: string; lease: string; at: string },
+  options: { perPage?: number; budgetMs?: number },
+): Promise<Reconciliation> {
+  const [record] = await query(
+    `select read_from is not null as filled from syncs where source = $1`,
+    [source],
+  );
+  const drift = z.object({ filled: z.boolean() }).parse(record).filled;
+  const deadline = Date.now() + (options.budgetMs ?? PULL_BUDGET_MS);
+  const listed = new Set<string>();
+  let missed = 0;
+  let complete = true;
+  reading: for (const state of ["OPEN", "CLOSED"] as const) {
+    for await (const page of issuePages(mcp, repository, {
+      state,
+      perPage: options.perPage,
+    })) {
+      for (const issue of page.issues) listed.add(String(issue.number));
+      // Each page written as it comes, so a long read holds no more than a
+      // page, and the lease is renewed with it.
+      const [written] = await query(
+        `with incoming as (
+           select * from jsonb_to_recordset($2::text::jsonb) as t(${ROW_FIELDS})
+         ),
+         leased as (
+           select source from syncs where source = $1 and lease = $3
+           for update
+         ),
+         missed as (
+           select incoming.key, incoming.updated_at from incoming
+           left join tickets on tickets.id = incoming.id
+           where $4::boolean
+             and (tickets.id is null or tickets.updated_at < incoming.updated_at)
+         ),
+         changed as (
+           insert into tickets (${INSERTED})
+           select ${INSERTED_FROM("incoming")} from incoming
+           where exists (select 1 from leased)
+           on conflict (id) do update set ${OVERWRITTEN}
+           where ${NEWER}
+           returning id
+         ),
+         logged as (
+           insert into ticket_log (source, key, path, kind, lag_seconds)
+           select $1, key, 'reconcile', 'missed', ${LAG("updated_at")}
+           from missed where exists (select 1 from leased)
+         ),
+         renewed as (
+           update syncs set lease_until = now() + make_interval(secs => $5)
+           where source = $1 and exists (select 1 from leased)
+         )
+         select exists (select 1 from leased) as held,
+           (select count(*) from missed)::int as missed`,
+        [
+          source,
+          JSON.stringify(
+            page.issues.map((issue) =>
+              rowOf(fromIssue(repository, issue, issue.raw)),
+            ),
+          ),
+          lease,
+          drift,
+          LEASE_SECONDS,
+        ],
+      );
+      const page_ = z
+        .object({ held: z.boolean(), missed: z.number().int() })
+        .parse(written);
+      if (!page_.held) throw new LeaseLost(source);
+      missed += page_.missed;
+      if (page.next && Date.now() >= deadline) {
+        complete = false;
+        break reading;
+      }
+    }
+  }
+  // A row no listing holds is gone, once every issue was read: one written
+  // since the reconciliation began, as a delivered new issue, isn't.
+  const [finished] = await query(
+    `with leased as (
+       select source from syncs where source = $1 and lease = $2 for update
+     ),
+     gone as (
+       delete from tickets
+       where source = $1 and $3::boolean
+         and synced_at <= $4::text::timestamptz
+         and key not in (select jsonb_array_elements_text($5::text::jsonb))
+         and exists (select 1 from leased)
+       returning key
+     ),
+     logged as (
+       insert into ticket_log (source, key, path, kind)
+       select $1, key, 'reconcile', 'gone' from gone
+     ),
+     recorded as (
+       insert into reconciliations (source, listed, missed, gone, complete)
+       select $1, $6, $7, (select count(*) from gone), $3::boolean
+       where exists (select 1 from leased)
+     ),
+     released as (
+       update syncs set lease = null, lease_until = null
+       where source = $1 and exists (select 1 from leased)
+     )
+     select exists (select 1 from leased) as held,
+       (select count(*) from gone)::int as gone`,
+    [
+      source,
+      lease,
+      complete,
+      at,
+      JSON.stringify([...listed]),
+      listed.size,
+      missed,
+    ],
+  );
+  const { held, gone } = z
+    .object({ held: z.boolean(), gone: z.number().int() })
+    .parse(finished);
+  if (!held) throw new LeaseLost(source);
+  return { source, listed: listed.size, missed, gone, complete };
+}
+
+// Drops an issue's row, as a delivery says GitHub deleted it, and logs it
+// gone. Gives whether the copy held it.
+export async function dropTicket(
+  source: string,
+  key: string,
+): Promise<boolean> {
+  const [row] = await query(
+    `with gone as (
+       delete from tickets where id = $1 returning source, key
+     ),
+     logged as (
+       insert into ticket_log (source, key, path, kind)
+       select source, key, 'webhook', 'gone' from gone
+     )
+     select count(*)::int as dropped from gone`,
+    [idOf({ source, key })],
+  );
+  return z.object({ dropped: z.number().int() }).parse(row).dropped > 0;
+}
+
+// How fresh the copy of a source is, for /admin/tickets: its size, beside
+// WorkBot's requests, the median lag each path left it with over the last
+// day, a reconciliation's being that of the rows it found missed, and the
+// last day's latest reconciliation.
+export async function copyFreshness(source: string): Promise<CopyFreshness> {
+  const [row] = await query(
+    `select
+       (select count(*)::int from tickets where source = $1) as issues,
+       (select count(*)::int from tickets where source = $2) as requests,
+       (select coalesce(jsonb_object_agg(path,
+          jsonb_build_object('median', median, 'changes', changes)),
+          '{}'::jsonb)
+        from (select path,
+                percentile_cont(0.5) within group (order by lag_seconds)
+                  as median,
+                count(*)::int as changes
+              from ticket_log
+              where source = $1 and kind <> 'gone'
+                and logged_at > now() - interval '1 day'
+              group by path) lags) as lags,
+       (select to_jsonb(latest) from (
+          select to_char(reconciled_at at time zone 'UTC',
+              'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "reconciledAt",
+            listed, missed, gone, complete
+          from reconciliations
+          where source = $1 and reconciled_at > now() - interval '1 day'
+          order by reconciled_at desc, id desc limit 1) latest)
+         as reconciliation`,
+    [source, WORKBOT],
+  );
+  return copyFreshnessSchema.parse(row);
 }
 
 // A ticket's columns but its body, which a list leaves out.

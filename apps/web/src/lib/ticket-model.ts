@@ -60,3 +60,37 @@ export const ticketSync = z.object({
   complete: z.boolean(),
 });
 export type TicketSync = z.infer<typeof ticketSync>;
+
+// How far behind a path left the copy over the last day: the median of its
+// changes' lags, in seconds, and how many changes it wrote.
+export const pathLag = z.object({
+  median: z.number().nonnegative(),
+  changes: z.number().int().positive(),
+});
+export type PathLag = z.infer<typeof pathLag>;
+
+// The paths that keep the copy fresh, each logging its changes' lag.
+export const COPY_PATHS = ["webhook", "pull", "reconcile"] as const;
+export type CopyPath = (typeof COPY_PATHS)[number];
+
+// A reconciliation's record: what GitHub listed, what it found missed and
+// gone, and whether it read every issue.
+export const reconciliationRecord = z.object({
+  reconciledAt: z.iso.datetime(),
+  listed: z.number().int().nonnegative(),
+  missed: z.number().int().nonnegative(),
+  gone: z.number().int().nonnegative(),
+  complete: z.boolean(),
+});
+export type ReconciliationRecord = z.infer<typeof reconciliationRecord>;
+
+// How fresh a source's copy is: its size beside WorkBot's requests, each
+// path's lag over the last day, a path with no change there left out, and
+// the last day's latest reconciliation, or null.
+export const copyFreshness = z.object({
+  issues: z.number().int().nonnegative(),
+  requests: z.number().int().nonnegative(),
+  lags: z.partialRecord(z.enum(COPY_PATHS), pathLag),
+  reconciliation: reconciliationRecord.nullable(),
+});
+export type CopyFreshness = z.infer<typeof copyFreshness>;

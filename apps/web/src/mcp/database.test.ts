@@ -122,14 +122,16 @@ test("schema returns the columns and constraints of each table", async () => {
     "notes",
     "notifications",
     "prompts",
+    "reconciliations",
     "recordings",
     "reports",
     "requests",
     "syncs",
+    "ticket_log",
     "tickets",
     "traces",
   ]);
-  const requests = tables[11];
+  const requests = tables[12];
   expect(requests.columns[0]).toMatchObject({
     name: "id",
     type: "uuid",
@@ -154,7 +156,7 @@ test("schema returns the columns and constraints of each table", async () => {
     ),
   ).toHaveLength(2);
   // A report's foreign key shows how it relates to its request.
-  expect(tables[10].constraints).toContainEqual({
+  expect(tables[11].constraints).toContainEqual({
     name: "reports_request_id_fkey",
     type: "foreign key",
     definition:
@@ -196,7 +198,7 @@ describe("describe-table", () => {
 
     expect(result.isError).toBe(true);
     expect(result.text).toContain(
-      "Tables: chunks, contacts, documents, filings, inbox, memories, notes, notifications, prompts, recordings, reports, requests, syncs, tickets, traces.",
+      "Tables: chunks, contacts, documents, filings, inbox, memories, notes, notifications, prompts, reconciliations, recordings, reports, requests, syncs, ticket_log, tickets, traces.",
     );
     expect(await query("select count(*)::int as count from requests")).toEqual([
       { count: 3 },
@@ -342,6 +344,18 @@ test("the tables resource lists each table with its columns", async () => {
       ],
     },
     {
+      name: "reconciliations",
+      columns: [
+        "id bigint",
+        "source text",
+        "listed integer",
+        "missed integer",
+        "gone integer",
+        "complete boolean",
+        "reconciled_at timestamp with time zone",
+      ],
+    },
+    {
       name: "recordings",
       columns: [
         "id uuid",
@@ -394,6 +408,18 @@ test("the tables resource lists each table with its columns", async () => {
         "lease_until timestamp with time zone",
         "full_after text",
         "full_began timestamp with time zone",
+      ],
+    },
+    {
+      name: "ticket_log",
+      columns: [
+        "id bigint",
+        "source text",
+        "key text",
+        "path text",
+        "kind text",
+        "lag_seconds integer",
+        "logged_at timestamp with time zone",
       ],
     },
     {

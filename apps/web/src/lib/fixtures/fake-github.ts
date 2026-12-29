@@ -63,9 +63,11 @@ export function fakeGithub(options: { pageSize?: number } = {}) {
     return issue;
   };
 
+  // GitHub never gives a deleted issue's number to another.
+  let numbered = 0;
   const add = (fields: Partial<FakeIssue> & { title: string }): FakeIssue => {
     const issue: FakeIssue = {
-      number: issues.length + 1,
+      number: (numbered += 1),
       body: "",
       state: "OPEN",
       labels: [],
@@ -86,8 +88,12 @@ export function fakeGithub(options: { pageSize?: number } = {}) {
   > = {
     list_issues(args) {
       const since = typeof args.since === "string" ? Date.parse(args.since) : 0;
+      // A state asked for by name, as the server takes OPEN or CLOSED;
+      // without one, both.
+      const state = typeof args.state === "string" ? args.state : undefined;
       const changed = issues
         .filter((issue) => Date.parse(issue.updated_at) >= since)
+        .filter((issue) => !state || issue.state === state)
         .sort(
           (a, b) =>
             a.updated_at.localeCompare(b.updated_at) || a.number - b.number,
@@ -187,6 +193,14 @@ export function fakeGithub(options: { pageSize?: number } = {}) {
       const issue = find(number);
       issue.state = "CLOSED";
       issue.updated_at = tick();
+    },
+    // Edits an issue in GitHub, as a person would.
+    edit(number: number, fields: Partial<Omit<FakeIssue, "number">>) {
+      Object.assign(find(number), fields, { updated_at: tick() });
+    },
+    // Deletes an issue in GitHub, which no list shows after.
+    remove(number: number) {
+      issues.splice(issues.indexOf(find(number)), 1);
     },
     // Replaces a tool, such as one that fails after it writes.
     replace(name: string, run: (args: Record<string, unknown>) => unknown) {
