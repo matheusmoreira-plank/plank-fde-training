@@ -1702,6 +1702,28 @@ describe("reconcileTickets", () => {
     ).toMatchObject({ gone: 1, complete: true });
   });
 
+  test("reads an issue GitHub answers wrapped, as { issue }", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // #3 left the listings, and GitHub still has it, answered wrapped.
+    github.replace("list_issues", (args) => {
+      const page = github.original.list_issues(args) as {
+        issues: { number: number }[];
+      };
+      return {
+        ...page,
+        issues: page.issues.filter((issue) => issue.number !== 3),
+      };
+    });
+    github.replace("issue_read", (args) => ({
+      issue: github.original.issue_read(args),
+    }));
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ listed: 3, gone: 0, complete: true });
+  });
+
   test("drops an issue moved to another repository", async () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);

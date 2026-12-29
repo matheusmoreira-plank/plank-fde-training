@@ -22,6 +22,7 @@ import {
   type GithubIssue,
   githubIssue,
   idOf,
+  issueOf,
   linkOf,
   sourceOf,
   type UnifiedTicket,
@@ -749,7 +750,7 @@ async function issueNow(
     }
     throw error;
   }
-  const raw: unknown = JSON.parse(text);
+  const raw = issueOf(JSON.parse(text));
   const place = z.looseObject({ html_url: z.string() }).safeParse(raw);
   if (
     place.success &&

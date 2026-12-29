@@ -102,6 +102,15 @@ export const githubIssue = z.looseObject({
 });
 export type GithubIssue = z.infer<typeof githubIssue>;
 
+// The issue in an answer of GitHub's issue_read, which its remote server
+// gives bare on WorkBot's connection and wrapped as { issue } on the one
+// Claude Code's sessions reach (both checked on 29 Dec).
+export function issueOf(answer: unknown): unknown {
+  return answer && typeof answer === "object" && "issue" in answer
+    ? answer.issue
+    : answer;
+}
+
 // An issue as a ticket. raw is the record as the source sent it, before
 // any parse.
 export function fromIssue(

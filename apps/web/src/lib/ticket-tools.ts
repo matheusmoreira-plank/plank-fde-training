@@ -18,7 +18,7 @@ import {
   signedWith,
   sourceOf,
 } from "@/lib/tickets";
-import { WORKBOT } from "@/lib/unified";
+import { issueOf, WORKBOT } from "@/lib/unified";
 
 // The 3 tools the model sees for the customer's ticketing system, in place
 // of the vendor server's 10: they say what WorkBot means, and the adapter
@@ -90,10 +90,7 @@ function numberOf(link: string): number {
 // get: the issue's link, which says whether the number is an issue's or a
 // pull request's, and its count of comments, left out when there are none.
 const issueAnswer = z.preprocess(
-  (answer) =>
-    answer && typeof answer === "object" && "issue" in answer
-      ? answer.issue
-      : answer,
+  issueOf,
   z.object({
     html_url: z.url(),
     comments: z.number().int().nonnegative().default(0),
