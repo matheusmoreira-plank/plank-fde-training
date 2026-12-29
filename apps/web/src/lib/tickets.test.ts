@@ -139,6 +139,19 @@ describe("pullTickets", () => {
     expect(tickets.find((entry) => entry.number === 1)?.state).toBe("closed");
   });
 
+  test("takes a change made in the same second as the stored version", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // #3 closes within the second its stored version was made.
+    github.issues[2].state = "CLOSED";
+
+    const pull = await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(pull.pulled).toBe(1);
+    const tickets = await listTickets();
+    expect(tickets.find((entry) => entry.number === 3)?.state).toBe("closed");
+  });
+
   test("leaves the copy as it was when a later page is refused", async () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);

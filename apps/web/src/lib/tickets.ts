@@ -145,9 +145,11 @@ export async function pullTickets(
   // Every field but the id is overwritten, as excluded names the incoming
   // row, unless the row holds a change as new or newer, as when an
   // overlapping pull, the cron's and Sync now's, read the issue before the
-  // other stored its closure. So the inclusive boundary's row, which comes
-  // again unchanged, writes nothing, and the pull, recorded in the same
-  // statement, counts only what changed.
+  // other stored its closure. GitHub's times are to the second, so a change
+  // in the same second as the stored version is taken when its fields
+  // differ. So the inclusive boundary's row, which comes again unchanged,
+  // writes nothing, and the pull, recorded in the same statement, counts
+  // only what changed.
   const [recorded] = await query(
     `with changed as (
        insert into tickets (id, source, number, title, body, state, assignee,
@@ -164,6 +166,11 @@ export async function pullTickets(
          link = excluded.link, updated_at = excluded.updated_at,
          synced_at = excluded.synced_at
        where tickets.updated_at < excluded.updated_at
+         or (tickets.updated_at = excluded.updated_at
+           and (tickets.title, tickets.body, tickets.state, tickets.assignee,
+             tickets.labels)
+           is distinct from (excluded.title, excluded.body, excluded.state,
+             excluded.assignee, excluded.labels))
        returning id
      )
      insert into syncs (source, pulled_at, pulled)
