@@ -94,3 +94,12 @@ export const copyFreshness = z.object({
   reconciliation: reconciliationRecord.nullable(),
 });
 export type CopyFreshness = z.infer<typeof copyFreshness>;
+
+// A lag as a person reads it: seconds up to 2 minutes, then minutes, hours
+// and days, each rounded.
+export function formatLag(seconds: number): string {
+  if (seconds < 120) return `${Math.round(seconds)} s`;
+  if (seconds < 2 * 3600) return `${Math.round(seconds / 60)} min`;
+  if (seconds < 2 * 86_400) return `${Math.round(seconds / 3600)} h`;
+  return `${Math.round(seconds / 86_400)} d`;
+}
