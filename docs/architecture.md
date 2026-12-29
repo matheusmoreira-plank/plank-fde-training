@@ -37,7 +37,7 @@ flowchart TB
     direction TB
     small["Claude Haiku 5.5:<br/>chat, triage, extraction, reading"]
     large["Claude Opus 5.5:<br/>analyst, pages, judge;<br/>behind the small one"]
-    openai["OpenAI: each chain's last route,<br/>no key yet"]
+    openai["OpenAI: each chain's last route,<br/>left out with no key"]
   end
   subgraph outside["Outside services"]
     direction TB
@@ -345,10 +345,11 @@ to add one.
 1. **How many places does adding a field touch?** 9 files, or 16 for a
    required field.
 2. **What happens when a provider is down?** A call that fails for a passing
-   reason goes to the other size, then to OpenAI's model, which has no key.
-   So an Anthropic outage stops the chat, the documents' extraction, triage
-   and every agent, and the chat says so in one sentence, as rehearsed with
-   `OUTAGE` on Day 24.
+   reason goes to the other size. OpenAI's model, last in each chain, is left
+   out without its key, which no environment has, so the chain ends after the
+   second Anthropic model. An Anthropic outage stops the chat, the documents'
+   extraction, triage and every agent, and the chat says so in one sentence,
+   as rehearsed with `OUTAGE` on Day 24.
 3. **Can one engineer run the whole thing locally?** Yes: `pnpm dev` and
    `pnpm inngest`, on Homebrew's Postgres or the embedded one, with the model
    key in the app's local env file. The reply pipeline and the Claude Agent
