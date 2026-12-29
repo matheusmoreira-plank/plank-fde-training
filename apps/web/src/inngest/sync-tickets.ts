@@ -1,8 +1,8 @@
-import { cron } from "inngest";
+import { cron, NonRetriableError } from "inngest";
 import { inngest } from "@/inngest/client";
 import { ticketsSyncRequested } from "@/inngest/events";
 import { githubConnect, githubEnabled } from "@/lib/github";
-import { withMcp } from "@/lib/mcp";
+import { unauthorized, withMcp } from "@/lib/mcp";
 import { PullRunning, pullTickets } from "@/lib/tickets";
 
 // The tickets' sync: every 15 minutes, and whenever someone asks from
@@ -34,6 +34,14 @@ export const syncTickets = inngest.createFunction(
         );
       } catch (error) {
         if (error instanceof PullRunning) return { skipped: error.message };
+        // A refused token stays refused until someone replaces it, so the
+        // run fails at once rather than asking again.
+        if (unauthorized(error)) {
+          throw new NonRetriableError(
+            "GitHub refused the token, which may have expired: replace GITHUB_TOKEN.",
+            { cause: error },
+          );
+        }
         throw error;
       }
     });

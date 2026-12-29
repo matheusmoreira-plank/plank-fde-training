@@ -1,4 +1,5 @@
 import { InngestTestEngine } from "@inngest/test";
+import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { syncTickets } from "@/inngest/sync-tickets";
 import { query } from "@/lib/db";
@@ -74,5 +75,28 @@ describe("syncTickets", () => {
       skipped: `Another pull of ${sourceOf(FAKE_REPOSITORY)} is running.`,
     });
     expect(await listTickets()).toEqual([]);
+  });
+
+  test("fails without retrying when GitHub refuses the token", async () => {
+    vi.mocked(githubEnabled).mockReturnValue(true);
+    vi.mocked(githubConnect).mockRejectedValue(
+      new StreamableHTTPError(401, "Bad credentials"),
+    );
+
+    const { error } = await run();
+
+    // The engine gives the error back serialized, so by its name.
+    expect(error).toMatchObject({ name: "NonRetriableError" });
+    expect((error as Error).message).toContain("replace GITHUB_TOKEN");
+  });
+
+  test("leaves another failure to the engine's retries", async () => {
+    vi.mocked(githubEnabled).mockReturnValue(true);
+    vi.mocked(githubConnect).mockRejectedValue(new Error("fetch failed"));
+
+    const { error } = await run();
+
+    expect(error).not.toMatchObject({ name: "NonRetriableError" });
+    expect((error as Error).message).toBe("fetch failed");
   });
 });
