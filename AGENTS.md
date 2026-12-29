@@ -572,8 +572,9 @@ its 4 questions are answered with a count or a name.
   toolset, and read-only for a reader; without `GITHUB_TOKEN` and
   `GITHUB_REPO`, it is off. WorkBot reads a copy of the tickets, not the
   vendor: `pullTickets` (`src/lib/tickets.ts`) pulls what changed since the
-  last pull began, less 5 minutes for the clocks' difference, as an issue
-  can change again within its second behind the cursor, a page at a time,
+  earlier of the latest stored `updated_at` and the last pull's start, less
+  5 minutes for the clocks' difference, as an issue can change again within
+  its second behind the cursor, a page at a time,
   and upserts each ticket into
   `tickets` in one shape (`src/lib/ticket-model.ts`), whatever the system, so
   a closure overwrites its row; `syncs` records each pull's time, even with

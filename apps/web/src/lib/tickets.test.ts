@@ -299,6 +299,33 @@ describe("pullTickets", () => {
     expect(await listTickets()).toHaveLength(3);
   });
 
+  test("reads every unread issue, however old, when its stored cursor is refused", async () => {
+    const github = fakeGithub({ pageSize: 2 });
+    for (let index = 1; index <= 5; index += 1) {
+      github.add({ title: `Ticket ${index}` });
+    }
+    // A backfill of issues changed 3 days ago, well before any pull began.
+    const days = Date.now() - 3 * 24 * 60 * 60_000;
+    for (const [index, issue] of github.issues.entries()) {
+      issue.updated_at = new Date(Math.floor(days / 1000) * 1000 + index * 1000)
+        .toISOString()
+        .replace(".000Z", "Z");
+    }
+    await pullTickets(github.connection, FAKE_REPOSITORY, { maxPages: 1 });
+    const stale = await storedCursor();
+    github.replace("list_issues", (args) => {
+      if (args.after === stale) {
+        throw new McpToolError("list_issues", "Bad cursor");
+      }
+      return github.original.list_issues(args);
+    });
+
+    expect(await pullTickets(github.connection, FAKE_REPOSITORY)).toMatchObject(
+      { complete: true },
+    );
+    expect(await listTickets()).toHaveLength(5);
+  });
+
   test("fails, rather than starting again, when a later page of a resumed pull fails", async () => {
     const github = fakeGithub({ pageSize: 2 });
     for (let index = 1; index <= 7; index += 1) {

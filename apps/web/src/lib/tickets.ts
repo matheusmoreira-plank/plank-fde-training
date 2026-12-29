@@ -270,14 +270,24 @@ async function pullHeld(
     }
     return { newest, next, since: from.since };
   };
-  // A pull that starts afresh reads from when the last one began, less the
-  // clocks' margin, not from the latest stored change: an issue a pull read
-  // on an early page can change again within its second, behind the cursor,
-  // while a later page brings a newer change. Its new version is newer than
-  // that pull's start, so the next pull reads it. Before any pull, it reads
-  // from the latest stored change, if any.
-  const afresh = async () =>
-    read({ since: start.readFrom ?? (await latestChange(source)) });
+  // A pull that starts afresh, as one whose stored cursor was refused,
+  // reads from the earlier of 2 times. The latest stored change, as the
+  // list comes in order of change, so every issue a pull hasn't read yet
+  // changed then or later. And when the last pull that started afresh
+  // began, less the clocks' margin: an issue a pull read on an early page
+  // can change again within its second, behind the cursor, while a later
+  // page brings a newer change, and its new version is newer than that
+  // pull's start. Before any pull, both are unset, and it reads every issue.
+  const afresh = async () => {
+    const latest = await latestChange(source);
+    const since =
+      latest && start.readFrom
+        ? Date.parse(latest) < Date.parse(start.readFrom)
+          ? latest
+          : start.readFrom
+        : (latest ?? start.readFrom);
+    return read({ since });
+  };
   let pulledPages: Awaited<ReturnType<typeof read>>;
   let resumed = false;
   if (start.resume) {
