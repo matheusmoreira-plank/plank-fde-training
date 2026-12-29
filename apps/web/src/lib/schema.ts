@@ -258,4 +258,12 @@ export const schema: readonly string[] = [
   // comment whose answer was lost searches the ticket it went to.
   `alter table filings add column if not exists target integer
     check (target >= 1)`,
+  // A key is once per ticketing system: the same key in another repository
+  // is another write. So a filing names its source, as a ticket does, and
+  // the key is unique per source, not overall.
+  `alter table filings add column if not exists source text not null
+    default '' check (length(source) <= 300)`,
+  `alter table filings drop constraint if exists filings_pkey`,
+  `create unique index if not exists filings_source_kind_key
+    on filings (source, kind, key)`,
 ];

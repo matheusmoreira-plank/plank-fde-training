@@ -149,6 +149,7 @@ export function ticketTools(
   const repository = options.repository ?? githubRepository();
   if (!repository) return [];
   const place = `${repository.owner}/${repository.repo}`;
+  const source = sourceOf(repository);
   // A write the person didn't agree to never starts. With no one to ask,
   // as in a run with no terminal, nothing is written.
   const agreed = async (question: string) => {
@@ -174,10 +175,10 @@ export function ticketTools(
   const run = async (
     kind: FilingKind,
     key: string,
-    steps: Parameters<typeof once>[2],
+    steps: Parameters<typeof once>[1],
   ) => {
     try {
-      return told(kind, key, await once(kind, key, steps));
+      return told(kind, key, await once({ source, kind, key }, steps));
     } catch (error) {
       if (error instanceof NothingWritten) return error.message;
       throw error;
@@ -197,7 +198,6 @@ export function ticketTools(
           .describe("The words to find, such as printer Porto"),
       }),
       async run({ words }) {
-        const source = sourceOf(repository);
         const [tickets, sync] = await Promise.all([
           findTickets(words, { source }),
           lastSync(source),

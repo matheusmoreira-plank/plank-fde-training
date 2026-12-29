@@ -194,8 +194,8 @@ describe("file_ticket", () => {
   test("takes over only the stale claim it looked for", async () => {
     // A stale claim, whose look finds nothing.
     await query(
-      `insert into filings (kind, key, created_at, claimed_at)
-       values ('ticket', 'REQ-88', now() - interval '1 hour',
+      `insert into filings (source, kind, key, created_at, claimed_at)
+       values ('github:fieldstone/tickets', 'ticket', 'REQ-88', now() - interval '1 hour',
          now() - interval '1 hour')`,
     );
     let agree: (agreed: boolean) => void = () => {};
@@ -228,7 +228,9 @@ describe("file_ticket", () => {
 
   test("says a claim is in flight, and takes it over once stale", async () => {
     const { github, run } = setUp();
-    await query(`insert into filings (kind, key) values ('ticket', 'REQ-88')`);
+    await query(
+      `insert into filings (source, kind, key) values ('github:fieldstone/tickets', 'ticket', 'REQ-88')`,
+    );
 
     expect(await run("file_ticket", filing)).toBe(
       "A write under REQ-88 is still running. Check with find_ticket in a few minutes rather than writing again.",
@@ -248,8 +250,8 @@ describe("file_ticket", () => {
       body: `${filing.body}\n\n${signature("ticket", "REQ-88")}`,
     });
     await query(
-      `insert into filings (kind, key, claimed_at)
-       values ('ticket', 'REQ-88', now() - interval '6 minutes')`,
+      `insert into filings (source, kind, key, claimed_at)
+       values ('github:fieldstone/tickets', 'ticket', 'REQ-88', now() - interval '6 minutes')`,
     );
 
     expect(await run("file_ticket", filing)).toBe(
@@ -311,6 +313,23 @@ describe("file_ticket", () => {
       McpTimeoutError,
     );
     expect(await run("file_ticket", filing)).toMatch(/still running/);
+  });
+
+  test("files under a key again in another repository", async () => {
+    const { run } = setUp();
+    expect(await run("file_ticket", filing)).toBe(`Filed #1: ${LINK}/1`);
+
+    // GITHUB_REPO now names another repository, with the same keys.
+    const other = fakeGithub();
+    const archive = { owner: "fieldstone", repo: "archive" };
+    const file = ticketTools(async () => other.connection, {
+      repository: archive,
+      confirm: async () => true,
+    }).find((entry) => entry.name === "file_ticket");
+
+    // The fake names its own repository in each link.
+    expect(await file?.run(filing)).toMatch(/^Filed #1: /);
+    expect(other.issues).toHaveLength(1);
   });
 });
 
@@ -381,8 +400,8 @@ describe("comment_on_ticket", () => {
     github.add({ title: "VPN drops" });
     // A comment under REQ-93 reached #1, and its answer was lost.
     await query(
-      `insert into filings (kind, key, target, created_at, claimed_at)
-       values ('comment', 'REQ-93', 1, now() - interval '1 hour',
+      `insert into filings (source, kind, key, target, created_at, claimed_at)
+       values ('github:fieldstone/tickets', 'comment', 'REQ-93', 1, now() - interval '1 hour',
          now() - interval '1 hour')`,
     );
     github.issues[0].comments.push({
@@ -409,8 +428,8 @@ describe("comment_on_ticket", () => {
     github.add({ title: "Lights flicker" });
     // A stale claim, and an issue whose comments fill every page.
     await query(
-      `insert into filings (kind, key, created_at, claimed_at)
-       values ('comment', 'REQ-92', now() - interval '1 hour',
+      `insert into filings (source, kind, key, created_at, claimed_at)
+       values ('github:fieldstone/tickets', 'comment', 'REQ-92', now() - interval '1 hour',
          now() - interval '1 hour')`,
     );
     github.replace("issue_read", () => ({

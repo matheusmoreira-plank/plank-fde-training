@@ -596,30 +596,38 @@ const filingRow = z.object({
   createdAt: z.iso.datetime(),
 });
 
-async function record(kind: FilingKind, key: string, filing: Filing) {
-  await query(
-    `update filings set number = $3, link = $4 where kind = $1 and key = $2`,
-    [kind, key, filing.number, filing.link],
-  );
+// What a write is once per: its ticketing system's source, as a key filed
+// in one repository says nothing of another, its kind and its key.
+export type FilingKey = { source: string; kind: FilingKind; key: string };
+
+const IDENTITY = `source = $1 and kind = $2 and key = $3`;
+
+const identity = ({ source, kind, key }: FilingKey) => [source, kind, key];
+
+async function record(claim: FilingKey, filing: Filing) {
+  await query(`update filings set number = $4, link = $5 where ${IDENTITY}`, [
+    ...identity(claim),
+    filing.number,
+    filing.link,
+  ]);
 }
 
-async function giveBack(kind: FilingKind, key: string) {
-  await query(
-    `delete from filings where kind = $1 and key = $2 and link is null`,
-    [kind, key],
-  );
+async function giveBack(claim: FilingKey) {
+  await query(`delete from filings where ${IDENTITY} and link is null`, [
+    ...identity(claim),
+  ]);
 }
 
 // The record of a key's write, if it was claimed: the write's result once
-// recorded, and whether a claim with none has gone stale.
-// attempt names the claim, the time it was made or last taken over, to the
-// microsecond, so a takeover can check it takes over the claim it looked at.
-async function claimOf(kind: FilingKind, key: string) {
+// recorded, and whether a claim with none has gone stale. attempt names the
+// claim, the time it was made or last taken over, to the microsecond, so a
+// takeover can check it takes over the claim it looked at.
+async function claimOf(claim: FilingKey) {
   const [row] = await query(
-    `select ${FILING_COLUMNS}, claimed_at < now() - make_interval(secs => $3)
+    `select ${FILING_COLUMNS}, claimed_at < now() - make_interval(secs => $4)
        as stale, claimed_at::text as attempt
-     from filings where kind = $1 and key = $2`,
-    [kind, key, STALE_CLAIM_MS / 1000],
+     from filings where ${IDENTITY}`,
+    [...identity(claim), STALE_CLAIM_MS / 1000],
   );
   return (
     row && {
@@ -632,22 +640,23 @@ async function claimOf(kind: FilingKind, key: string) {
 
 // What a call hears when another took the key between its look and its
 // claim: the other's result, or that it is in flight.
-async function settled(kind: FilingKind, key: string): Promise<OnceResult> {
-  const claim = await claimOf(kind, key);
-  return claim?.number && claim.link
-    ? { status: "repeated", filing: { number: claim.number, link: claim.link } }
+async function settled(claim: FilingKey): Promise<OnceResult> {
+  const found = await claimOf(claim);
+  return found?.number && found.link
+    ? { status: "repeated", filing: { number: found.number, link: found.link } }
     : { status: "in-flight" };
 }
 
-// Makes a write once per kind and key, as both the model and the workflow
-// engine repeat calls. The key is claimed with an insert before the write,
-// so of 2 calls at once only one writes, and the result is recorded after
-// it; the same key again gets the recorded result, or hears that the write
-// is in flight. Twice once can't trust its own record, and looks in the
-// ticketing system first, with find, for what was made under the key since
-// the first claim: a claim with no result after STALE_CLAIM_MS, a write
-// that crashed, and a write that threw, which may have reached the system
-// before it failed. Only when find comes back empty does it write.
+// Makes a write once per source, kind and key, as both the model and the
+// workflow engine repeat calls. The key is claimed with an insert before
+// the write, so of 2 calls at once only one writes, and the result is
+// recorded after it; the same key again gets the recorded result, or hears
+// that the write is in flight. Twice once can't trust its own record, and
+// looks in the ticketing system first, with find, for what was made under
+// the key since the first claim: a claim with no result after
+// STALE_CLAIM_MS, a write that crashed, and a write that threw, which may
+// have reached the system before it failed. Only when find comes back empty
+// does it write.
 //
 // ask, the person's agreement, comes before the claim, so no claim waits
 // on a person and goes stale while they read: a claim that went stale then
@@ -655,8 +664,7 @@ async function settled(kind: FilingKind, key: string): Promise<OnceResult> {
 // their yes. target, the ticket a comment goes on, is kept with the claim,
 // so a later look searches where the first write went.
 export async function once(
-  kind: FilingKind,
-  key: string,
+  claim: FilingKey,
   steps: {
     write: () => Promise<Filing>;
     find: (since: Date, target: number | null) => Promise<Filing | undefined>;
@@ -666,7 +674,7 @@ export async function once(
 ): Promise<OnceResult> {
   const { write, find } = steps;
   const target = steps.target ?? null;
-  const existing = await claimOf(kind, key);
+  const existing = await claimOf(claim);
   if (existing?.number && existing.link) {
     return {
       status: "repeated",
@@ -677,7 +685,7 @@ export async function once(
   if (existing) {
     const made = await find(new Date(existing.createdAt), existing.target);
     if (made) {
-      await record(kind, key, made);
+      await record(claim, made);
       return { status: "found", filing: made };
     }
   }
@@ -690,23 +698,24 @@ export async function once(
     // first: one that took it over since, wrote and crashed leaves a claim
     // stale again, whose write this call's look came too early to find.
     const [taken] = await query(
-      `update filings set claimed_at = now(), target = $4
-       where kind = $1 and key = $2 and link is null
-         and claimed_at = $5::timestamptz
-         and claimed_at < now() - make_interval(secs => $3)
+      `update filings set claimed_at = now(), target = $5
+       where ${IDENTITY} and link is null
+         and claimed_at = $6::timestamptz
+         and claimed_at < now() - make_interval(secs => $4)
        returning key`,
-      [kind, key, STALE_CLAIM_MS / 1000, target, existing.attempt],
+      [...identity(claim), STALE_CLAIM_MS / 1000, target, existing.attempt],
     );
-    if (!taken) return settled(kind, key);
+    if (!taken) return settled(claim);
     since = new Date(existing.createdAt);
   } else {
     const [claimed] = await query(
-      `insert into filings (kind, key, target) values ($1, $2, $3)
+      `insert into filings (source, kind, key, target)
+       values ($1, $2, $3, $4)
        on conflict do nothing
        returning ${FILING_COLUMNS}`,
-      [kind, key, target],
+      [...identity(claim), target],
     );
-    if (!claimed) return settled(kind, key);
+    if (!claimed) return settled(claim);
     since = new Date(filingRow.parse(claimed).createdAt);
   }
 
@@ -715,7 +724,7 @@ export async function once(
     filing = await write();
   } catch (error) {
     if (error instanceof NothingWritten) {
-      await giveBack(kind, key);
+      await giveBack(claim);
       throw error;
     }
     // The write may have been made before it failed. Only the server's own
@@ -725,14 +734,14 @@ export async function once(
     // it does when find can't say.
     const made = await find(since, target).catch(() => null);
     if (made) {
-      await record(kind, key, made);
+      await record(claim, made);
       return { status: "found", filing: made };
     }
     if (made === undefined && error instanceof McpToolError) {
-      await giveBack(kind, key);
+      await giveBack(claim);
     }
     throw error;
   }
-  await record(kind, key, filing);
+  await record(claim, filing);
   return { status: "made", filing };
 }
