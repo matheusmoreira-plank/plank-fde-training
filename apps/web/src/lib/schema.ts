@@ -283,15 +283,22 @@ export const schema: readonly string[] = [
   // re-keyed row. That pull writes no record of the source, so a row it
   // inserts keeps the empty default, and one it changes, an issue whose
   // fields move with its record unchanged, is given an empty one: the next
-  // pull reads every issue again. A request's row is WorkBot's own, which
-  // that pull never writes, so it keeps its record. A later statement drops
-  // it with the number.
+  // pull reads every issue again. That pull checks an issue's version on
+  // its own id, which no row has since the re-key, so it takes every issue
+  // as newer: an update of an issue to an older version than its row's,
+  // which this code never writes, is skipped. A request's row is WorkBot's
+  // own, which that pull never writes, so it keeps its record. A later
+  // statement drops it with the number.
   `create or replace function tickets_keyed() returns trigger
     language plpgsql as $$
   begin
     if tg_op = 'INSERT' and new.key is null and new.number is not null then
       new.key := new.number::text;
       new.id := new.source || '#' || new.number;
+    end if;
+    if tg_op = 'UPDATE' and new.source like 'github:%'
+       and new.updated_at < old.updated_at then
+      return null;
     end if;
     if tg_op = 'UPDATE' and new.source like 'github:%'
        and new.raw = old.raw

@@ -735,6 +735,32 @@ describe("pullTickets", () => {
     expect(await installed()).toBe(1);
   });
 
+  test("skips Day 27's write of an issue's older version over its row", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // Day 27's pull upserts #1 at a version older than the copy's, as its
+    // check of versions, on its own ids, finds no row to compare with.
+    await query(
+      `insert into tickets (id, source, number, title, body, state,
+         assignee, labels, link, updated_at, synced_at)
+       values ('fieldstone/tickets#1', $1, 1, 'An old title', '', 'closed',
+         null, '[]', $2, now() - interval '1 day', now())
+       on conflict (id) do update set number = excluded.number,
+         title = excluded.title, state = excluded.state,
+         updated_at = excluded.updated_at`,
+      [SOURCE, linkOf(FAKE_REPOSITORY, 1)],
+    );
+
+    expect(
+      (await listTickets()).find((entry) => entry.key === "1"),
+    ).toMatchObject({
+      title: "Label printer in the Porto warehouse jams",
+      state: "open",
+    });
+    const [row] = await query(`select raw from tickets where key = '1'`);
+    expect(row?.raw).toMatchObject({ number: 1 });
+  });
+
   test("keys a row Day 27's pull writes, and lands its upsert on the issue's row", async () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);
