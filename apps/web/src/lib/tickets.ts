@@ -790,6 +790,10 @@ async function reconcileHeld(
     );
     if (!saved) throw new LeaseLost(source);
   };
+  // A new chain is recorded before its first page, so a run that stops
+  // between a page's write and its place, as on a lost connection, leaves
+  // the page's drift logged under the chain the next run reads on.
+  if (!resumed) await save(state, after);
   let spent = false;
   while (state !== "VERIFY" && !spent) {
     let read = 0;

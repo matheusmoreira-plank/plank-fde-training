@@ -1483,6 +1483,21 @@ describe("reconcileTickets", () => {
     ).toBe("Label printer fixed");
   });
 
+  test("records a new chain before it writes its first page", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    const chains: unknown[] = [];
+    github.replace("list_issues", async (args) => {
+      const [row] = await query(`select reconcile_chain from syncs`);
+      chains.push(row?.reconcile_chain);
+      return github.original.list_issues(args);
+    });
+
+    await reconcileTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(chains[0]).toEqual(expect.any(String));
+  });
+
   test("finds nothing on a copy that matches", async () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);
