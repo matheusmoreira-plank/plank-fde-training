@@ -546,12 +546,13 @@ describe("pullTickets", () => {
   });
 
   test("re-keys Day 27's rows by their source and key, once", async () => {
-    // A row as Day 27 stored it, keyed by its number under the repository.
-    await query(`alter table tickets add column number integer`);
+    // A row as Day 27 stored it, keyed by its number under the repository,
+    // with no key.
+    await query(`alter table tickets alter column key drop not null`);
     await query(
-      `insert into tickets (id, source, number, key, title, state, link,
+      `insert into tickets (id, source, number, title, state, link,
          updated_at)
-       values ('fieldstone/tickets#7', $1, 7, '', 'Lights flicker', 'open',
+       values ('fieldstone/tickets#7', $1, 7, 'Lights flicker', 'open',
          'https://github.com/fieldstone/tickets/issues/7', now())`,
       [SOURCE],
     );
@@ -559,17 +560,13 @@ describe("pullTickets", () => {
     if (!rekey) throw new Error("No re-keying block in the schema");
 
     await query(rekey);
-    // A second run finds no number, and changes nothing.
+    // A second run finds every row keyed, and changes nothing.
     await query(rekey);
+    await query(`alter table tickets alter column key set not null`);
 
     expect(await listTickets()).toEqual([
       expect.objectContaining({ id: `${SOURCE}#7`, key: "7" }),
     ]);
-    const [column] = await query(
-      `select count(*)::int as count from information_schema.columns
-       where table_name = 'tickets' and column_name = 'number'`,
-    );
-    expect(column?.count).toBe(0);
   });
 
   test("refuses to pull without a repository", async () => {

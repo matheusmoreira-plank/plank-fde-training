@@ -277,14 +277,17 @@ export const schema: readonly string[] = [
   `alter table tickets add column if not exists applied jsonb not null
     default '[]'::jsonb`,
   // Day 27's rows, keyed by an issue's number under the repository's name,
-  // are keyed by their source and key, once: the number goes, as a key
-  // isn't a number in every source.
+  // are keyed by their source and key, once: a row with no key yet takes
+  // its number. The number column stays, nullable and unread, as previews
+  // share production's database, whose deployed code still reads it until
+  // this merges; a later statement drops it.
   `do $$ begin
     if exists (select 1 from information_schema.columns
                where table_schema = current_schema()
                  and table_name = 'tickets' and column_name = 'number') then
-      update tickets set key = number::text, id = source || '#' || number;
-      alter table tickets drop column number;
+      update tickets set key = number::text, id = source || '#' || number
+        where key is null;
+      alter table tickets alter column number drop not null;
     end if;
   end $$`,
   `alter table tickets alter column key set not null`,

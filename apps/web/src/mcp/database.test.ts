@@ -397,6 +397,7 @@ test("the tables resource lists each table with its columns", async () => {
       columns: [
         "id text",
         "source text",
+        "number integer",
         "title text",
         "body text",
         "state text",
