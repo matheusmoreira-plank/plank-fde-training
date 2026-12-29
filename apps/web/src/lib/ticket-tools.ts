@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { customer } from "@/lib/customer";
 import { githubRepository, type Repository } from "@/lib/github";
 import { type McpConnection, withMcp } from "@/lib/mcp";
 import { tool, type Tool } from "@/lib/tool";
@@ -248,7 +249,7 @@ export function ticketTools(
     }),
     tool({
       name: "file_ticket",
-      description: `Files a ticket in the company's ticketing system (GitHub issues in ${place}), which everyone with access to it can see. Call find_ticket first, and file only for work someone has to do, never for a question you can answer. The same key again returns the first filing instead of a second. dry_run: true describes the filing and makes none. Put nothing personal in the title or body, such as a salary, an address or a health matter. The body ends with a line that names WorkBot and the key. The person is asked before it files.`,
+      description: `Files a ticket in the company's ticketing system (GitHub issues in ${place}), which everyone with access to it can see. Call find_ticket first, and file only for work someone has to do, never for a question you can answer. The same key again returns the first filing instead of a second. dry_run: true describes the filing and makes none. Put nothing personal in the title or body, such as a salary, an address or a health matter. The body ends with a line that names ${customer.assistant} and the key. The person is asked before it files.`,
       input: z.object({
         title: z.string().trim().min(1).max(200),
         body: z.string().trim().min(1).max(4_000),
@@ -291,7 +292,7 @@ export function ticketTools(
     }),
     tool({
       name: "comment_on_ticket",
-      description: `Adds a comment to a ticket in the company's ticketing system (GitHub issues in ${place}), which everyone with access to it can see. Call find_ticket first for the ticket's number. The same key again returns the first comment instead of a second. dry_run: true describes the comment and makes none. Put nothing personal in it, such as a salary, an address or a health matter. The comment ends with a line that names WorkBot and the key. The person is asked before it posts.`,
+      description: `Adds a comment to a ticket in the company's ticketing system (GitHub issues in ${place}), which everyone with access to it can see. Call find_ticket first for the ticket's number. The same key again returns the first comment instead of a second. dry_run: true describes the comment and makes none. Put nothing personal in it, such as a salary, an address or a health matter. The comment ends with a line that names ${customer.assistant} and the key. The person is asked before it posts.`,
       input: z.object({
         number: z.number().int().positive().describe("The ticket's number"),
         text: z.string().trim().min(1).max(4_000),
