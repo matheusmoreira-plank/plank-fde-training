@@ -549,7 +549,8 @@ export async function lastSync(
 // A ticket in a source's copy signed as a filing under a key, by its
 // number, if one is: the copy keeps a ticket GitHub no longer lists, as
 // one transferred away, so a filing whose answer was lost can show here
-// when the server no longer has it.
+// when the server no longer has it. Every ticket that mentions the key is
+// read, as only its signature line counts, and prose may name the key too.
 export async function signedInCopy(
   source: string,
   key: string,
@@ -557,7 +558,7 @@ export async function signedInCopy(
   const rows = await query(
     `select number, body from tickets
      where source = $1 and body like $2
-     order by number limit 20`,
+     order by number`,
     [source, `%(${key.replace(/[\\%_]/g, (mark) => `\\${mark}`)}).%`],
   );
   return rows
