@@ -613,6 +613,11 @@ its 4 questions are answered with a count or a name.
   take one over on the same look. A write that threw looks at once. Only a
   write that never started (`NothingWritten`) gives its key back, and only
   its own claim; any other failure keeps it, as the write may still land.
+  Just before the call to GitHub, a write checks its claim is still its own
+  and renews it, and it records its result only on its own claim. A known
+  limit: a process stopped between that check and the call, past 5
+  minutes, can still write twice; closing it would need the ticketing
+  system to take a fencing token.
   No tool closes, reassigns or
   deletes a ticket. A known limit: a server that doesn't list a write yet,
   seconds after making it, could let a stale claim's look miss it.
