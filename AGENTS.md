@@ -370,8 +370,11 @@ assistant answers from.
   too, through the request model, so it holds nothing secret. The tests run
   on a fixed copy of the first customer's file
   (`src/lib/fixtures/fieldstone-customer.json`, mocked in `vitest.setup.ts`),
-  so a change to the deployed one breaks no test; `customer.test.ts` checks
-  the deployed file parses and its examples exist, and the live suite runs
+  with the deployed file's other teams after its own, so a change to the
+  deployed one breaks no test of the code and its content still parses.
+  `customer.test.ts` checks the deployed file parses, that its examples
+  exist and that its documents' owners and triage cases name its teams;
+  `system-prompt.test.ts` checks the deployed prompt, and the live suite runs
   on it.
 - **Atomic design.** Components are atoms, molecules, organisms or
   templates under `src/components/`; see File organization. Reuse an
