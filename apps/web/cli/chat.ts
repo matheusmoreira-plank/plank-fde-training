@@ -442,8 +442,14 @@ async function chat(): Promise<void> {
       }
     });
   }
+  // Input closed during a turn, as by Ctrl-D at a write's question, ends
+  // the chat once the turn does, with no prompt drawn on a closed input.
+  let open = true;
+  lines.once("close", () => {
+    open = false;
+  });
   const prompt = () => {
-    if (!interactive) return;
+    if (!interactive || !open) return;
     process.stdout.write("\n");
     lines.prompt();
   };
