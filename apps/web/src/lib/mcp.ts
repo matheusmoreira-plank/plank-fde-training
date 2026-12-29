@@ -54,6 +54,19 @@ export function unauthorized(error: unknown): boolean {
 
 type ContentPart = { type: string; text?: string };
 
+// Ends a connection. Over HTTP, a server that gave the connection a session
+// id keeps it until told, so the session is ended first; a server that
+// can't end one, or is already gone, doesn't stop the close.
+async function release(client: Client, transport: Transport): Promise<void> {
+  if (
+    transport instanceof StreamableHTTPClientTransport &&
+    transport.sessionId
+  ) {
+    await transport.terminateSession().catch(() => {});
+  }
+  await client.close();
+}
+
 export async function connectMcp(transport: Transport): Promise<McpConnection> {
   const client = new Client({ name: "workbot", version: "1.0.0" });
   await client.connect(transport);
@@ -92,10 +105,10 @@ export async function connectMcp(transport: Transport): Promise<McpConnection> {
         }
         return text;
       },
-      close: () => client.close(),
+      close: () => release(client, transport),
     };
   } catch (error) {
-    await client.close();
+    await release(client, transport);
     throw error;
   }
 }

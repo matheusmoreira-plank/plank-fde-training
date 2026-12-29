@@ -1,11 +1,21 @@
+import { randomUUID } from "node:crypto";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 import { githubConnect, githubEnabled, githubRepository } from "@/lib/github";
-import { connectMcp, McpToolError, unauthorized, withMcp } from "@/lib/mcp";
+import {
+  connectMcp,
+  McpToolError,
+  remote,
+  unauthorized,
+  withMcp,
+} from "@/lib/mcp";
 
 // A server of 2 tools, on the SDK's in-memory transport: one that echoes in
 // 2 text parts, and one that fails with the server's own message.
@@ -68,6 +78,50 @@ describe("connectMcp", () => {
     await expect(failure).rejects.toBeInstanceOf(McpToolError);
     await expect(failure).rejects.toThrow("Resource not accessible by token");
     await mcp.close();
+  });
+});
+
+describe("remote", () => {
+  test("sends the token, and ends the server's session on close", async () => {
+    // A Streamable HTTP server on this machine that gives each connection a
+    // session, as a remote server may, and notes the token and the end.
+    const ended: string[] = [];
+    const tokens: (string | undefined)[] = [];
+    const transport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: () => randomUUID(),
+      onsessionclosed: (id) => {
+        ended.push(id);
+      },
+    });
+    const server = new McpServer({ name: "remote", version: "1.0.0" });
+    server.registerTool(
+      "echo",
+      { inputSchema: { text: z.string() } },
+      ({ text }) => ({
+        content: [{ type: "text", text }],
+      }),
+    );
+    await server.connect(transport);
+    const http = createServer((request, response) => {
+      tokens.push(request.headers.authorization);
+      void transport.handleRequest(request, response);
+    });
+    await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+    const { port } = http.address() as AddressInfo;
+
+    try {
+      const mcp = await connectMcp(
+        remote(`http://127.0.0.1:${port}/mcp`, "token-1", { "X-Test": "1" }),
+      );
+      expect(await mcp.call("echo", { text: "hello" })).toBe("hello");
+      await mcp.close();
+
+      expect(tokens.every((token) => token === "Bearer token-1")).toBe(true);
+      expect(ended).toHaveLength(1);
+    } finally {
+      await server.close();
+      await new Promise((resolve) => http.close(resolve));
+    }
   });
 });
 
