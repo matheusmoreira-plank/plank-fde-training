@@ -4,6 +4,7 @@ import {
   findContacts,
   listContacts,
   mapContacts,
+  mapPeople,
   upsertContacts,
 } from "@/lib/contacts";
 import { query } from "@/lib/db";
@@ -243,6 +244,25 @@ describe("mapContacts", () => {
     await mapContacts();
 
     expect((await listContacts())[0]?.name).toBe("Acme Supplies Co.");
+  });
+
+  test("maps the assignee of an issue Day 27 stored and GitHub no longer lists", async () => {
+    await query(
+      `insert into tickets (id, source, key, number, title, state, assignee,
+         link, raw, updated_at)
+       values ($1, $2, '5', 5, 'Old issue', 'closed', 'Rita', $3,
+         '{"unlisted": true}', now())`,
+      [
+        `${sourceOf(FAKE_REPOSITORY)}#5`,
+        sourceOf(FAKE_REPOSITORY),
+        "https://github.com/fieldstone/tickets/issues/5",
+      ],
+    );
+
+    expect(await mapPeople()).toBe(1);
+    expect(await listContacts()).toEqual([
+      expect.objectContaining({ key: "rita", name: "Rita" }),
+    ]);
   });
 
   test("maps the people on the issues in the copy", async () => {

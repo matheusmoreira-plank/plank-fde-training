@@ -164,7 +164,10 @@ export async function mapSenders(
 
 // Each person on an issue in the copy, its author and its assignees, read
 // without the rest of the issue, mapped whole on each run, a batch at a
-// time, after a pull. Gives the count it wrote.
+// time, after a pull. The row's assignee is read too, for a row Day 27
+// stored with no record, which an issue GitHub no longer lists keeps; on
+// a row with its record, it is the record's first assignee again, and
+// merges with it. Gives the count it wrote.
 export async function mapPeople(
   options: { batch?: number } = {},
 ): Promise<number> {
@@ -172,24 +175,29 @@ export async function mapPeople(
   let written = 0;
   for (let after = ""; ;) {
     const rows = await query(
-      `select id, source, raw->'user' as "user", raw->'assignees' as assignees
+      `select id, source, raw->'user' as "user", raw->'assignees' as assignees,
+         assignee
        from tickets where source like 'github:%' and id > $1
        order by id limit $2`,
       [after, batch],
     );
     const people = rows.flatMap((row) => {
-      const { id, source, user, assignees } = z
+      const { id, source, user, assignees, assignee } = z
         .object({
           id: z.string(),
           source: z.string(),
           user: z.unknown(),
           assignees: z.unknown(),
+          assignee: z.string().nullable(),
         })
         .parse(row);
       after = id;
-      return peopleOf({ user, assignees }).map((person) =>
-        fromLogin(source, person.login, person.raw),
-      );
+      return [
+        ...peopleOf({ user, assignees }).map((person) =>
+          fromLogin(source, person.login, person.raw),
+        ),
+        ...(assignee ? [fromLogin(source, assignee)] : []),
+      ];
     });
     written += await upsertContacts(people);
     if (rows.length < batch) return written;
