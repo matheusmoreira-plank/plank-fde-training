@@ -37,3 +37,9 @@ export const watchRequested = eventType("watch/requested", {
 export const ticketsSyncRequested = eventType("tickets/sync.requested", {
   schema: z.object({}),
 });
+
+// Someone asked for the tickets' reconciliation now, rather than at night.
+export const ticketsReconcileRequested = eventType(
+  "tickets/reconcile.requested",
+  { schema: z.object({}) },
+);

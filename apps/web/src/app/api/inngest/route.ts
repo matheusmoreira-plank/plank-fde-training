@@ -1,6 +1,7 @@
 import { serve } from "inngest/next";
 import { inngest } from "@/inngest/client";
 import { documentApproval } from "@/inngest/document-approval";
+import { reconcile } from "@/inngest/reconcile-tickets";
 import { reminders } from "@/inngest/reminders";
 import { syncTickets } from "@/inngest/sync-tickets";
 import { watch } from "@/inngest/watch";
@@ -11,5 +12,5 @@ import { watch } from "@/inngest/watch";
 // learns of a function only from this list.
 export const { GET, POST, PUT } = serve({
   client: inngest,
-  functions: [documentApproval, reminders, watch, syncTickets],
+  functions: [documentApproval, reminders, watch, syncTickets, reconcile],
 });
