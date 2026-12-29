@@ -75,7 +75,7 @@ describe("find_ticket", () => {
       `#1 [open] Label printer in the Porto warehouse jams: ${LINK}/1`,
     );
     expect(found).not.toContain("Tejo");
-    expect(found).toMatch(/The copy was pulled at \d{4}-\d\d-\d\dT/);
+    expect(found).toMatch(/The issues were pulled at \d{4}-\d\d-\d\dT/);
   });
 
   test("reads only the configured repository's tickets", async () => {
@@ -95,7 +95,7 @@ describe("find_ticket", () => {
     expect(found).not.toContain("old archive");
   });
 
-  test("finds a request WorkBot filed, with its team", async () => {
+  test("finds a request WorkBot filed, with its team, and the issues' age apart", async () => {
     const { run } = setUp();
     await query("delete from requests");
     const filed = await createRequest({
@@ -107,8 +107,12 @@ describe("find_ticket", () => {
     if (!filed.ok) throw new Error("No request");
     await mapRequests();
 
-    expect(await run("find_ticket", { words: "printer porto" })).toContain(
-      `Request ${filed.request.id} [open, operations] Label printer in the Porto warehouse jams: ${config.appUrl}/requests/${filed.request.id}`,
+    // The request is copied though the issues never were.
+    expect(await run("find_ticket", { words: "printer porto" })).toBe(
+      [
+        `Request ${filed.request.id} [open, operations] Label printer in the Porto warehouse jams: ${config.appUrl}/requests/${filed.request.id}`,
+        "The issues haven't been pulled yet.",
+      ].join("\n"),
     );
   });
 
@@ -120,7 +124,7 @@ describe("find_ticket", () => {
     await pullTickets(github.connection, FAKE_REPOSITORY, { maxPages: 1 });
 
     expect(await run("find_ticket", { words: "printer" })).toContain(
-      "is still filling: the pull reads the oldest changes first, so the newest tickets and changes may be missing.",
+      "are still filling: the pull reads the oldest changes first, so the newest issues and changes may be missing.",
     );
   });
 
@@ -128,7 +132,7 @@ describe("find_ticket", () => {
     const { run } = setUp();
 
     expect(await run("find_ticket", { words: "badge reader" })).toBe(
-      `No ticket in the copy holds every word of "badge reader". The copy hasn't been pulled yet.`,
+      `No ticket in the copy holds every word of "badge reader". The issues haven't been pulled yet.`,
     );
   });
 });
