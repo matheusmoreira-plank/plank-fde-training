@@ -233,6 +233,23 @@ describe("fromDocument", () => {
     }
   });
 
+  test("takes a form's first email and phone with a value", () => {
+    const data = {
+      from: "Ana Costa",
+      fields: [
+        { name: "Email", value: " " },
+        { name: "Contact email", value: "ana@x.example" },
+        { name: "Phone", value: "" },
+        { name: "Mobile", value: "+351 912 345 678" },
+      ],
+    };
+
+    expect(fromDocument({ id, type: "letter", data })).toMatchObject({
+      key: "ana@x.example",
+      phone: "+351 912 345 678",
+    });
+  });
+
   test("takes no one else's field for a letter's writer", () => {
     const data = {
       from: "Rui Lopes <rui@fieldstone.example>",

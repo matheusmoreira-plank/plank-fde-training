@@ -319,14 +319,20 @@ const EMAIL = /^(your |contact )?e-?mail( address)?:?$/i;
 const PHONE =
   /^(your |contact )?(phone|telephone|tel\.?|mobile|cell)( number| no\.?)?:?$/i;
 
-// A field of a form or letter by its label, such as Email or Phone.
+// A field of a form or letter by its label, such as Email or Phone: the
+// first so labeled whose value reads, so an empty Email before a filled
+// Contact email gives the second.
 function fieldOf(
   fields: readonly { name: string; value: string }[],
   label: RegExp,
+  read: (value: string) => string | null,
 ): string | null {
-  return (
-    fields.find((field) => label.test(field.name.trim()))?.value.trim() || null
-  );
+  for (const field of fields) {
+    if (!label.test(field.name.trim())) continue;
+    const value = read(field.value.trim());
+    if (value) return value;
+  }
+  return null;
 }
 
 const documentData = {
@@ -387,11 +393,11 @@ export function fromDocument(
       // The writer's own address first, then a field labeled as the
       // writer's, matched whole: a form's Manager email or Hotel name is
       // someone else's, or no phone at all.
-      const email = emailIn(from) ?? emailIn(fieldOf(fields, EMAIL) ?? "");
+      const email = emailIn(from) ?? fieldOf(fields, EMAIL, emailIn);
       return contact({
         name: nameBefore(from),
         email,
-        phone: fieldOf(fields, PHONE),
+        phone: fieldOf(fields, PHONE, (value) => value || null),
         company: null,
       });
     }
