@@ -117,6 +117,19 @@ describe("schema", () => {
     ).toEqual([{ tablename: "documents" }, { tablename: "requests" }]);
   });
 
+  test("indexes the tickets still without their record by source", async () => {
+    expect(
+      await query(
+        `select indexdef from pg_indexes
+         where tablename = 'tickets' and indexdef like '%WHERE (raw =%'`,
+      ),
+    ).toEqual([
+      {
+        indexdef: expect.stringContaining("(source) WHERE (raw = '{}'::jsonb)"),
+      },
+    ]);
+  });
+
   test("the database leaves a request's team to the configuration", async () => {
     // A customer's teams come from content/customer.json, which the request
     // model checks, so the database takes a team the first customer didn't

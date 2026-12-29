@@ -436,4 +436,9 @@ export const schema: readonly string[] = [
   // src/lib/contacts.ts), so each batch starts at its place in an index.
   `create index if not exists requests_seq on requests (seq)`,
   `create index if not exists documents_seq on documents (seq)`,
+  // A pull asks whether a source has a row still without its record, so
+  // the rows that have none are indexed by source, and the answer reads
+  // no record once every row has its own.
+  `create index if not exists tickets_unfilled on tickets (source)
+    where raw = '{}'::jsonb`,
 ];
