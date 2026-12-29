@@ -596,15 +596,19 @@ its 4 questions are answered with a count or a name.
   `employeeTools` when one is configured): `find_ticket` reads the copy, and
   `file_ticket` and `comment_on_ticket` write through the server. Each write
   takes an idempotency key, such as a request's id, can run as a dry run,
-  asks the person first through `confirm` (the terminal chat asks y/N, and
-  with no one to ask nothing is written), and ends with a line that names
+  asks the person first through `confirm`, with the text it would publish
+  (the terminal chat asks y/N, one question at a time, and only at a
+  terminal; with no one to ask nothing is written), and ends with a line that names
   the assistant and the key, such as "Filed by WorkBot (REQ-88).", so the
   write can be found in the ticketing system by its key. `once` in
-  `src/lib/tickets.ts` claims the key in `filings` before the write and
-  records the result after it, so the same key returns the first write or
-  says it is in flight. A claim with no result after 5 minutes, and a write
-  that threw, first look in the ticketing system for that line since the
-  first claim, less an hour, and write only when nothing is there; a write
+  `src/lib/tickets.ts` asks the person, then claims the key in `filings`
+  before the write, so no claim waits on a person, and records the result
+  after it, so the same key returns the first write or says it is in
+  flight. A claim with no result after 5 minutes, and a write that threw,
+  first look in the ticketing system for that line since the first claim,
+  less an hour, on the ticket the first comment went to, kept with its
+  claim, and write only when nothing is there, or fail when the look can't
+  finish; a write
   that never started (`NothingWritten`) gives its key back, and one that
   timed out keeps it, as it may still land. No tool closes, reassigns or
   deletes a ticket. A known limit: a server that doesn't list a write yet,
