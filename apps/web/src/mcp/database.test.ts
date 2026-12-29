@@ -115,6 +115,7 @@ test("schema returns the columns and constraints of each table", async () => {
   expect(tables.map((table: { name: string }) => table.name)).toEqual([
     "chunks",
     "documents",
+    "filings",
     "inbox",
     "memories",
     "notes",
@@ -123,9 +124,11 @@ test("schema returns the columns and constraints of each table", async () => {
     "recordings",
     "reports",
     "requests",
+    "syncs",
+    "tickets",
     "traces",
   ]);
-  const requests = tables[9];
+  const requests = tables[10];
   expect(requests.columns[0]).toMatchObject({
     name: "id",
     type: "uuid",
@@ -150,7 +153,7 @@ test("schema returns the columns and constraints of each table", async () => {
     ),
   ).toHaveLength(2);
   // A report's foreign key shows how it relates to its request.
-  expect(tables[8].constraints).toContainEqual({
+  expect(tables[9].constraints).toContainEqual({
     name: "reports_request_id_fkey",
     type: "foreign key",
     definition:
@@ -191,7 +194,7 @@ describe("describe-table", () => {
 
     expect(result.isError).toBe(true);
     expect(result.text).toContain(
-      "Tables: chunks, documents, inbox, memories, notes, notifications, prompts, recordings, reports, requests, traces.",
+      "Tables: chunks, documents, filings, inbox, memories, notes, notifications, prompts, recordings, reports, requests, syncs, tickets, traces.",
     );
     expect(await query("select count(*)::int as count from requests")).toEqual([
       { count: 3 },
@@ -236,6 +239,17 @@ test("the tables resource lists each table with its columns", async () => {
         "confidence jsonb",
         "review jsonb",
         "created_at timestamp with time zone",
+      ],
+    },
+    {
+      name: "filings",
+      columns: [
+        "kind text",
+        "key text",
+        "number integer",
+        "link text",
+        "created_at timestamp with time zone",
+        "claimed_at timestamp with time zone",
       ],
     },
     {
@@ -344,6 +358,34 @@ test("the tables resource lists each table with its columns", async () => {
         "priority text",
         "status text",
         "created_at timestamp with time zone",
+      ],
+    },
+    {
+      name: "syncs",
+      columns: [
+        "source text",
+        "pulled_at timestamp with time zone",
+        "pulled integer",
+        "resume_after text",
+        "resume_since timestamp with time zone",
+        "lease text",
+        "lease_until timestamp with time zone",
+      ],
+    },
+    {
+      name: "tickets",
+      columns: [
+        "id text",
+        "source text",
+        "number integer",
+        "title text",
+        "body text",
+        "state text",
+        "assignee text",
+        "labels jsonb",
+        "link text",
+        "updated_at timestamp with time zone",
+        "synced_at timestamp with time zone",
       ],
     },
     {
