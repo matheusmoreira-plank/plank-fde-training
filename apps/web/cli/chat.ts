@@ -423,10 +423,20 @@ async function chat(): Promise<void> {
         lines.write(null, { ctrl: true, name: "u" });
       }
       asking = true;
+      // Ctrl-D closes the input without answering the question, which would
+      // wait for ever: closing is a no.
+      const closed = new AbortController();
+      const abort = () => closed.abort();
+      lines.once("close", abort);
       try {
-        const answer = await lines.question(`\n${question} [y/N] `);
+        const answer = await lines.question(`\n${question} [y/N] `, {
+          signal: closed.signal,
+        });
         return /^y(es)?$/i.test(answer.trim());
+      } catch {
+        return false;
       } finally {
+        lines.off("close", abort);
         asking = false;
         for (const line of held.splice(0)) process.stdout.write(line);
       }
