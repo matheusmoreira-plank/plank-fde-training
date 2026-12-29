@@ -891,12 +891,19 @@ export async function once(
   // the call can still write twice; closing that would need the ticketing
   // system to take a fencing token.
   const held = async () => {
+    // A database that fails here fails before the write goes out, so the
+    // key is given back, as for a write that never started.
     const [renewed] = await query(
       `update filings set claimed_at = clock_timestamp()
        where ${IDENTITY} and link is null and claimed_at = $4::text::timestamptz
        returning claimed_at::text as attempt`,
       [...identity(claim), attempt],
-    );
+    ).catch((cause: unknown) => {
+      throw new NothingWritten(
+        `WorkBot couldn't check its claim before writing: ${cause instanceof Error ? cause.message : String(cause)}`,
+        { cause, failed: true },
+      );
+    });
     if (!renewed) throw new ClaimLost();
     attempt = z.string().parse(renewed.attempt);
   };

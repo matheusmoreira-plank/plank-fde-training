@@ -14,13 +14,15 @@ import { pullTickets, signature } from "@/lib/tickets";
 // finds. Each call opens a connection, as the tools do against GitHub.
 
 // The database as it is, but for a test that makes recording a result fail.
-const failRecording = vi.hoisted(() => ({ on: false }));
+const failRecording = vi.hoisted(() => ({ on: false, renewal: false }));
 vi.mock("@/lib/db", async (importOriginal) => {
   const db = await importOriginal<typeof import("@/lib/db")>();
   return {
     ...db,
     query: (text: string, params?: unknown[]) =>
-      failRecording.on && text.includes("set number")
+      (failRecording.on && text.includes("set number")) ||
+      (failRecording.renewal &&
+        text.includes("set claimed_at = clock_timestamp()\n"))
         ? Promise.reject(new Error("Connection terminated"))
         : db.query(text, params),
   };
@@ -28,6 +30,7 @@ vi.mock("@/lib/db", async (importOriginal) => {
 
 beforeEach(async () => {
   failRecording.on = false;
+  failRecording.renewal = false;
   await query("delete from tickets");
   await query("delete from syncs");
   await query("delete from filings");
@@ -678,6 +681,18 @@ describe("file_ticket", () => {
       `Already done under REQ-88: #9, ${LINK}/9. Nothing new was written.`,
     );
     expect(writes()).toEqual([]);
+  });
+
+  test("gives the key back when its claim can't be checked before the write", async () => {
+    const { run, writes } = setUp();
+    failRecording.renewal = true;
+
+    await expect(run("file_ticket", filing)).rejects.toThrow(
+      "couldn't check its claim before writing: Connection terminated",
+    );
+    expect(writes()).toEqual([]);
+    failRecording.renewal = false;
+    expect(await run("file_ticket", filing)).toBe(`Filed #1: ${LINK}/1`);
   });
 
   test("keeps the claim of a write that timed out, as it may still land", async () => {
