@@ -777,6 +777,13 @@ async function issueNow(
       return undefined;
     }
   }
+  // Not moved, it must be the issue asked for, so another is never
+  // written in its place.
+  if (issue.number !== number) {
+    throw new Error(
+      `GitHub answered #${number} with #${issue.number}, and named no move.`,
+    );
+  }
   return { ...issue, raw };
 }
 

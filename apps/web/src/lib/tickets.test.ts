@@ -1939,6 +1939,36 @@ describe("reconcileTickets", () => {
     expect(await query(`select id from ticket_tombstones`)).toEqual([]);
   });
 
+  test("drops and writes nothing for an answer of another number", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.replace("list_issues", (args) => {
+      const page = github.original.list_issues(args) as {
+        issues: { number: number }[];
+      };
+      return {
+        ...page,
+        issues: page.issues.filter((issue) => issue.number !== 3),
+      };
+    });
+    // Asked for #3, GitHub answers #2, with no page to say it moved.
+    github.replace("issue_read", () => ({
+      ...(github.original.issue_read({
+        method: "get",
+        issue_number: 2,
+      }) as object),
+    }));
+
+    await expect(
+      reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).rejects.toThrow("GitHub answered #3 with #2");
+    expect((await listTickets()).map((entry) => entry.key).sort()).toEqual([
+      "1",
+      "2",
+      "3",
+    ]);
+  });
+
   test("drops nothing when GitHub fails as a row is checked", async () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);
