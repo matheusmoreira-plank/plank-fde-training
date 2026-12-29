@@ -4,12 +4,18 @@ import { refresh } from "next/cache";
 import type { ActionButtonState } from "@/components/molecules/action-button";
 import { githubConnect, githubEnabled } from "@/lib/github";
 import { unauthorized, withMcp } from "@/lib/mcp";
-import { type Pull, PullRunning, pullTickets } from "@/lib/tickets";
+import { mapContacts } from "@/lib/contacts";
+import {
+  mapRequests,
+  type Pull,
+  PullRunning,
+  pullTickets,
+} from "@/lib/tickets";
 
-// Pulls the ticketing system's changes into the copy now, on a read-only
-// connection, as the sync does every 15 minutes, then refreshes the page.
-// A refused token is said as such, since its fix is a new token, not a
-// retry.
+// Syncs the copy now, as the sync does every 15 minutes: it maps the
+// requests, pulls the ticketing system's changes on a read-only
+// connection, and maps the contacts, then refreshes the page. A refused
+// token is said as such, since its fix is a new token, not a retry.
 export async function syncNow(): Promise<ActionButtonState> {
   if (!githubEnabled()) {
     return {
@@ -19,6 +25,7 @@ export async function syncNow(): Promise<ActionButtonState> {
   }
   let pull: Pull;
   try {
+    await mapRequests();
     pull = await withMcp(
       () => githubConnect({ readOnly: true }),
       (mcp) => pullTickets(mcp),
@@ -34,6 +41,14 @@ export async function syncNow(): Promise<ActionButtonState> {
       error: unauthorized(cause)
         ? "GitHub refused the token, which may have expired: the copy stays as it was until GITHUB_TOKEN is replaced."
         : `WorkBot couldn't pull the tickets: ${cause instanceof Error ? cause.message : String(cause)}`,
+    };
+  }
+  try {
+    await mapContacts();
+  } catch (cause) {
+    refresh();
+    return {
+      error: `The tickets were pulled, but WorkBot couldn't map the contacts: ${cause instanceof Error ? cause.message : String(cause)}`,
     };
   }
   refresh();

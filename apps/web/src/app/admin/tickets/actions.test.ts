@@ -5,7 +5,10 @@ import { syncNow } from "@/app/admin/tickets/actions";
 import { query } from "@/lib/db";
 import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
 import { githubConnect, githubEnabled } from "@/lib/github";
+import { listContacts } from "@/lib/contacts";
+import { createRequest } from "@/lib/requests";
 import { listTickets, sourceOf } from "@/lib/tickets";
+import { WORKBOT } from "@/lib/unified";
 
 vi.mock("next/cache", () => ({ refresh: vi.fn() }));
 vi.mock("@/lib/github", async (importOriginal) => ({
@@ -18,6 +21,8 @@ vi.mock("@/lib/github", async (importOriginal) => ({
 beforeEach(async () => {
   await query("delete from tickets");
   await query("delete from syncs");
+  await query("delete from requests");
+  await query("delete from contacts");
   vi.mocked(refresh).mockReset();
   vi.mocked(githubEnabled).mockReturnValue(true);
   vi.mocked(githubConnect).mockReset();
@@ -57,6 +62,26 @@ describe("syncNow", () => {
     expect((await syncNow()).done).toBe(
       "Pulled 100 changes from the ticketing system. More remain, and the next pull reads on from where this one stopped.",
     );
+  });
+
+  test("maps the requests and the contacts too", async () => {
+    await createRequest({
+      title: "Replace the badge reader",
+      details: "",
+      team: "operations",
+      priority: "high",
+    });
+    const github = fakeGithub();
+    github.add({ title: "Label printer jams" });
+    vi.mocked(githubConnect).mockResolvedValue(github.connection);
+
+    await syncNow();
+
+    expect((await listTickets()).map((ticket) => ticket.source).sort()).toEqual(
+      [sourceOf(FAKE_REPOSITORY), WORKBOT].sort(),
+    );
+    // The issue's author, from the fake.
+    expect(await listContacts()).toHaveLength(1);
   });
 
   test("says when no ticketing system is configured", async () => {
