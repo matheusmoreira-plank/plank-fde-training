@@ -97,8 +97,14 @@ export async function updateRequestStatus(
     .safeParse({ id, status });
   if (!parsed.success) return undefined;
 
+  // Each change a version later than the last, even within the clock's
+  // tick, so a sync that read the request before it can't write over it.
   const [row] = await query(
-    `update requests set status = $2 where id = $1 returning ${COLUMNS}`,
+    `update requests
+     set status = $2,
+       updated_at = greatest(now(), updated_at + interval '1 microsecond')
+     where id = $1
+     returning ${COLUMNS}`,
     [parsed.data.id, parsed.data.status],
   );
   return row && parseRow(row);

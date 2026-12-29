@@ -337,4 +337,9 @@ export const schema: readonly string[] = [
     applied jsonb not null default '[]'::jsonb,
     updated_at timestamptz not null default now()
   )`,
+  // When a request last changed, set by a change of its status, so its
+  // ticket has a version: a sync that read it before the change can't
+  // write its older status over the newer one.
+  `alter table requests add column if not exists updated_at timestamptz
+    not null default now()`,
 ];

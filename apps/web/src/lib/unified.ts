@@ -125,12 +125,12 @@ export function fromIssue(
 }
 
 // A request WorkBot filed as a ticket. Its team is set already, so no rule
-// routes it. A request keeps no time of its last change, so its version is
-// when it was filed, and a change of status, at the same version with
-// another state, still replaces the row.
+// routes it. Its version is when it last changed, its updated_at, or when
+// it was filed.
 export function fromRequest(
   request: WorkRequest,
   appUrl: string,
+  version: string = request.createdAt,
 ): UnifiedTicket {
   return {
     source: WORKBOT,
@@ -142,7 +142,7 @@ export function fromRequest(
     labels: [request.priority],
     team: request.team,
     link: `${appUrl}/requests/${request.id}`,
-    updatedAt: request.createdAt,
+    updatedAt: version,
     raw: request,
   };
 }

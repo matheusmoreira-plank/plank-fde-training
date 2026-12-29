@@ -314,12 +314,20 @@ export async function mapRequests(
     const rows = await query(
       `select id, seq, title, details, team, priority, status,
          to_char(created_at at time zone 'UTC',
-           'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "createdAt"
+           'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "createdAt",
+         to_char(updated_at at time zone 'UTC',
+           'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as version
        from requests where seq > $1 order by seq limit $2`,
       [after, batch],
     );
+    // Each version to the microsecond, as Postgres keeps it, so 2 changes
+    // within a millisecond are 2 versions.
     const tickets = rows.map((row) =>
-      fromRequest(workRequest.parse(row), config.appUrl),
+      fromRequest(
+        workRequest.parse(row),
+        config.appUrl,
+        z.string().parse(row.version),
+      ),
     );
     // Each request's sequence, as the number Day 27's reader wants.
     const legacy = new Map<string, number>();

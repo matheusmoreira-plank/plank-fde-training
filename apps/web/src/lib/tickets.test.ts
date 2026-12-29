@@ -22,7 +22,8 @@ import {
   ticketsView,
   upsertTickets,
 } from "@/lib/tickets";
-import { WORKBOT } from "@/lib/unified";
+import { fromRequest, WORKBOT } from "@/lib/unified";
+import { z } from "zod";
 
 const SOURCE = sourceOf(FAKE_REPOSITORY);
 
@@ -744,6 +745,35 @@ describe("mapRequests and upsertTickets", () => {
 
     await updateRequestStatus(filed.request.id, "done");
     expect(await mapRequests()).toBe(1);
+    expect((await listTickets({ sources: [WORKBOT] }))[0]?.state).toBe(
+      "closed",
+    );
+  });
+
+  test("keeps a request's newer status from a sync that read it before", async () => {
+    await query("delete from requests");
+    const filed = await createRequest({
+      title: "Badge reader",
+      details: "",
+      team: "it",
+      priority: "low",
+    });
+    if (!filed.ok) throw new Error("No request");
+    // An overlapping sync's snapshot, read before the status changed.
+    const [read] = await query(
+      `select to_char(updated_at at time zone 'UTC',
+         'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as version from requests`,
+    );
+    const stale = fromRequest(
+      filed.request,
+      config.appUrl,
+      z.string().parse(read?.version),
+    );
+
+    await updateRequestStatus(filed.request.id, "done");
+    expect(await mapRequests()).toBe(1);
+
+    expect(await upsertTickets([stale])).toBe(0);
     expect((await listTickets({ sources: [WORKBOT] }))[0]?.state).toBe(
       "closed",
     );

@@ -44,6 +44,7 @@ describe("schema", () => {
         "priority",
         "status",
         "created_at",
+        "updated_at",
       ].map((column_name) => ({ column_name })),
     );
   });
