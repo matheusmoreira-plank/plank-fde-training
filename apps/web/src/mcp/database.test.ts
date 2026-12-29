@@ -408,6 +408,9 @@ test("the tables resource lists each table with its columns", async () => {
         "lease_until timestamp with time zone",
         "full_after text",
         "full_began timestamp with time zone",
+        "reconcile_state text",
+        "reconcile_after text",
+        "reconcile_began timestamp with time zone",
       ],
     },
     {
@@ -440,6 +443,7 @@ test("the tables resource lists each table with its columns", async () => {
         "team text",
         "raw jsonb",
         "applied jsonb",
+        "seen_at timestamp with time zone",
       ],
     },
     {
