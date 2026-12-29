@@ -84,16 +84,25 @@ const MAX_COMMENT_PAGES = 50;
 const SKEW_MS = 60 * 60_000;
 
 // The issue filed under a key since a time, found by its signature line.
+// GitHub's since reads the last change, so an older issue signed with the
+// key, edited since, comes too: only one created since the first claim,
+// less the hour of skew, is this write.
 async function findFiled(
   mcp: McpConnection,
   repository: Repository,
   key: string,
   since: Date,
 ): Promise<Filing | undefined> {
+  const from = since.getTime() - SKEW_MS;
   for await (const { issues } of issuePages(mcp, repository, {
-    since: new Date(since.getTime() - SKEW_MS).toISOString(),
+    since: new Date(from).toISOString(),
   })) {
-    const issue = issues.find((entry) => signedWith(entry.body, "ticket", key));
+    const issue = issues.find(
+      (entry) =>
+        entry.created_at !== undefined &&
+        Date.parse(entry.created_at) >= from &&
+        signedWith(entry.body, "ticket", key),
+    );
     if (issue) {
       return { number: issue.number, link: linkOf(repository, issue.number) };
     }

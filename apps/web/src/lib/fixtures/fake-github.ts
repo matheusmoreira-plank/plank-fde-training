@@ -12,6 +12,7 @@ export type FakeIssue = {
   state: "OPEN" | "CLOSED";
   labels: string[];
   assignees: string[];
+  created_at: string;
   updated_at: string;
   comments: {
     id: number;
@@ -72,7 +73,9 @@ export function fakeGithub(options: { pageSize?: number } = {}) {
       comments: [],
       ...fields,
       updated_at: tick(),
+      created_at: "",
     };
+    issue.created_at = fields.created_at ?? issue.updated_at;
     issues.push(issue);
     return issue;
   };
@@ -97,7 +100,7 @@ export function fakeGithub(options: { pageSize?: number } = {}) {
           ...issue,
           // GitHub's server leaves labels out when there are none.
           ...(labels.length > 0 ? { labels } : {}),
-          created_at: issue.updated_at,
+          created_at: issue.created_at,
           user: { login: "fieldstone-bot" },
           comments: comments.length,
         })),

@@ -35,6 +35,9 @@ const issuePage = z.object({
       state: z.enum(["OPEN", "CLOSED"]),
       assignees: z.array(z.string()).default([]),
       labels: z.array(z.string()).default([]),
+      // Read by a look for a lost filing only, so a page without it still
+      // syncs; GitHub's server sends it (checked on 29 Dec).
+      created_at: z.iso.datetime().optional(),
       updated_at: z.iso.datetime(),
     }),
   ),

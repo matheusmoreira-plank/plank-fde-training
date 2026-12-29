@@ -298,6 +298,24 @@ describe("file_ticket", () => {
     expect(writes()).toEqual([]);
   });
 
+  test("takes no older issue edited since for its lost filing", async () => {
+    const { github, run, writes } = setUp();
+    await query(
+      `insert into filings (source, kind, key, created_at, claimed_at)
+       values ('github:fieldstone/tickets', 'ticket', 'REQ-88',
+         now() - interval '10 minutes', now() - interval '10 minutes')`,
+    );
+    // An issue filed under the key days before, edited just now.
+    github.add({
+      title: filing.title,
+      body: `${filing.body}\n\n${signature("ticket", "REQ-88")}`,
+      created_at: new Date(Date.now() - 3 * 24 * 60 * 60_000).toISOString(),
+    });
+
+    expect(await run("file_ticket", filing)).toBe(`Filed #2: ${LINK}/2`);
+    expect(writes()).toHaveLength(1);
+  });
+
   test("finds a filing whose answer was lost, and makes no second", async () => {
     const { github, run } = setUp();
     github.replace("issue_write", async (args) => {
