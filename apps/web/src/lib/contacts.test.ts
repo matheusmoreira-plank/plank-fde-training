@@ -142,6 +142,28 @@ describe("mapContacts", () => {
     ]);
   });
 
+  test("names a sender first seen with no name by a later sighting", async () => {
+    for (const batch of [1, 500]) {
+      await query("delete from contacts");
+      await query("delete from documents");
+      // A form with an email field and no writer, then an email with one.
+      await filed("letter", {
+        from: "",
+        fields: [{ name: "Email", value: "ana@brightline-retail.example" }],
+      });
+      await filed("email", {
+        from: "Ana Costa <ana@brightline-retail.example>",
+      });
+
+      // In one batch, and across 2.
+      await mapContacts({ batch });
+
+      expect((await listContacts()).map((entry) => entry.name)).toEqual([
+        "Ana Costa",
+      ]);
+    }
+  });
+
   test("keeps the first filed sighting's name for a sender", async () => {
     await filed("invoice", {
       vendor: "Acme Supplies Co.",

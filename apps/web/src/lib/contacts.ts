@@ -15,7 +15,8 @@ import {
 // (src/lib/unified.ts).
 
 // Contacts under one id merged, the first sighting first, each later one
-// filling only what the first lacks, as the upsert does with a stored row.
+// filling only what the first lacks, a blank name too, as the upsert does
+// with a stored row.
 function merged(contacts: readonly UnifiedContact[]): UnifiedContact[] {
   const byId = new Map<string, UnifiedContact>();
   for (const sighting of contacts) {
@@ -26,6 +27,7 @@ function merged(contacts: readonly UnifiedContact[]): UnifiedContact[] {
       kept
         ? {
             ...kept,
+            name: kept.name.trim() ? kept.name : sighting.name,
             email: kept.email ?? sighting.email,
             phone: kept.phone ?? sighting.phone,
             company: kept.company ?? sighting.company,
@@ -37,8 +39,9 @@ function merged(contacts: readonly UnifiedContact[]): UnifiedContact[] {
 }
 
 // Writes contacts, a new one whole, and a sighting of a stored one only to
-// fill the fields its row lacks, keeping the rest. Gives the count it
-// wrote.
+// fill the fields its row lacks, a blank name among them, as a letter
+// with no writer but an email field gives, keeping the rest. Gives the
+// count it wrote.
 export async function upsertContacts(
   contacts: readonly UnifiedContact[],
 ): Promise<number> {
@@ -67,11 +70,14 @@ export async function upsertContacts(
          now()
        from incoming
        on conflict (id) do update set
+         name = case when btrim(contacts.name) = '' then excluded.name
+           else contacts.name end,
          email = coalesce(contacts.email, excluded.email),
          phone = coalesce(contacts.phone, excluded.phone),
          company = coalesce(contacts.company, excluded.company),
          updated_at = now()
-       where (contacts.email is null and excluded.email is not null)
+       where (btrim(contacts.name) = '' and btrim(excluded.name) <> '')
+         or (contacts.email is null and excluded.email is not null)
          or (contacts.phone is null and excluded.phone is not null)
          or (contacts.company is null and excluded.company is not null)
        returning id
