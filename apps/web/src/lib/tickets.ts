@@ -859,7 +859,7 @@ export async function once(
     // first: one that took it over since, wrote and crashed leaves a claim
     // stale again, whose write this call's look came too early to find.
     const [taken] = await query(
-      `update filings set claimed_at = now(), target = $5
+      `update filings set claimed_at = clock_timestamp(), target = $5
        where ${IDENTITY} and link is null
          and claimed_at = $6::text::timestamptz
          and claimed_at < now() - make_interval(secs => $4)
@@ -871,8 +871,8 @@ export async function once(
     attempt = z.string().parse(taken.attempt);
   } else {
     const [claimed] = await query(
-      `insert into filings (source, kind, key, target)
-       values ($1, $2, $3, $4)
+      `insert into filings (source, kind, key, target, claimed_at)
+       values ($1, $2, $3, $4, clock_timestamp())
        on conflict do nothing
        returning ${FILING_COLUMNS}, claimed_at::text as attempt`,
       [...identity(claim), target],
@@ -883,14 +883,16 @@ export async function once(
   }
 
   // Checks, just before the write goes out, that the claim is still this
-  // call's, and renews it: a call held up past STALE_CLAIM_MS between its
+  // call's, and renews it, by the clock when the statement runs, as now()
+  // is when it began, and one that waited on a lock would stamp a claim
+  // already stale: a call held up past STALE_CLAIM_MS between its
   // claim and its write, as by a suspended process, writes nothing once
   // another took the claim over. A process stopped between this check and
   // the call can still write twice; closing that would need the ticketing
   // system to take a fencing token.
   const held = async () => {
     const [renewed] = await query(
-      `update filings set claimed_at = now()
+      `update filings set claimed_at = clock_timestamp()
        where ${IDENTITY} and link is null and claimed_at = $4::text::timestamptz
        returning claimed_at::text as attempt`,
       [...identity(claim), attempt],
