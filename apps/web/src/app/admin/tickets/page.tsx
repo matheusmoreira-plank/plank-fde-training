@@ -1,0 +1,72 @@
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import { ActionButton } from "@/components/molecules/action-button";
+import { FiledAt } from "@/components/molecules/filed-at";
+import { TicketsTable } from "@/components/organisms/tickets-table";
+import { syncNow } from "@/app/admin/tickets/actions";
+import { githubEnabled, githubRepository } from "@/lib/github";
+import { lastSync, listTickets, sourceOf } from "@/lib/tickets";
+
+export const metadata: Metadata = { title: "Tickets" };
+
+export default function TicketsPage() {
+  return (
+    <>
+      <div className="flex flex-col gap-1">
+        <h1 className="text-2xl font-semibold tracking-tight">Tickets</h1>
+        <p className="text-sm text-muted-foreground">
+          The copy of the customer&apos;s ticketing system that WorkBot
+          searches, pulled from GitHub&apos;s MCP server every 15 minutes, in
+          one shape whatever the system.
+        </p>
+      </div>
+      {/* Each pull changes the copy, so it renders at request time and the
+          static shell holds the fallback. */}
+      <Suspense
+        fallback={<p className="text-muted-foreground">Loading the tickets…</p>}
+      >
+        <Tickets />
+      </Suspense>
+    </>
+  );
+}
+
+async function Tickets() {
+  const repository = githubRepository();
+  const [tickets, sync] = await Promise.all([
+    listTickets(),
+    repository ? lastSync(sourceOf(repository)) : undefined,
+  ]);
+  return (
+    <>
+      <section
+        aria-labelledby="the-copy"
+        className="flex flex-wrap items-start justify-between gap-4 rounded-xl border p-4"
+      >
+        <div className="flex flex-col gap-1">
+          <h2 id="the-copy" className="font-medium">
+            {repository
+              ? `${repository.owner}/${repository.repo}`
+              : "No ticketing system"}
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            {!githubEnabled() ? (
+              "Set GITHUB_TOKEN and GITHUB_REPO to connect one; the copy below is what was pulled before."
+            ) : sync ? (
+              <>
+                Last pulled <FiledAt createdAt={sync.pulledAt} /> UTC, with{" "}
+                {sync.pulled} {sync.pulled === 1 ? "change" : "changes"}.
+              </>
+            ) : (
+              "Not pulled yet."
+            )}
+          </p>
+        </div>
+        {githubEnabled() && (
+          <ActionButton action={syncNow} label="Sync now" busy="Pulling…" />
+        )}
+      </section>
+      <TicketsTable tickets={tickets} />
+    </>
+  );
+}
