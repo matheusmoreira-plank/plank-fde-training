@@ -130,11 +130,13 @@ is enough, and a loop would only add ways to fail.
   embeddings; the outbox (`notifications`); `traces`; `prompts`; and, from
   Day 27, the ticketing system's `tickets`, `syncs` and `filings`.
 - **The tickets** are a copy of the customer's GitHub issues, pulled every
-  15 minutes and on demand by `sync-tickets` on Inngest, one pull of a
-  repository at a time, so the ticket tools search a table, not GitHub, and
-  keep answering when GitHub or the token fails. A write goes through
-  GitHub's MCP server, once per key in `filings`. The copy deletes nothing,
-  so a ticket deleted in GitHub stays
+  15 minutes by `sync-tickets` on Inngest, which retries a failed run, and on
+  demand by Sync now on `/admin/tickets`, which pulls in the page's Server
+  Action, with no Inngest run and no retry, and says how it went. One pull
+  of a repository runs at a time, whichever starts it, so the ticket tools
+  search a table, not GitHub, and keep answering when GitHub or the token
+  fails. A write goes through GitHub's MCP server, once per key in
+  `filings`. The copy deletes nothing, so a ticket deleted in GitHub stays
   ([`docs/integrations.md`](integrations.md), D19).
 - **The knowledge base** is Markdown in `content/knowledge`, deployed with
   the code, because a policy changes through a reviewed commit.

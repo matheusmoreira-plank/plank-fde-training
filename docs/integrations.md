@@ -25,7 +25,7 @@ its route is the one open today.
 flowchart LR
   issues["GitHub issues:<br/>workbot-tickets"]
   server["GitHub's MCP server:<br/>api.githubcopilot.com/mcp/"]
-  sync["sync-tickets on Inngest:<br/>every 15 minutes and on demand"]
+  sync["sync-tickets on Inngest, every 15 minutes;<br/>Sync now, in the page's Server Action"]
   copy[("tickets in Postgres:<br/>the copy")]
   tools["find_ticket, file_ticket,<br/>comment_on_ticket"]
   chat["The employee chat:<br/>pnpm chat"]
