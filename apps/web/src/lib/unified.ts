@@ -187,21 +187,31 @@ export function peopleOf(raw: unknown): { login: string; raw: unknown }[] {
   );
 }
 
+// An address's characters before the @: every one an address may hold
+// unquoted, letters of any script among them. A dot or an apostrophe goes
+// only within it, so a quote around it stays out.
+const ATOM = "\\p{L}\\p{M}\\p{N}_!#$%&*+/=?^`{|}~\\-";
+const MAILBOX = `[${ATOM}](?:[${ATOM}.']*[${ATOM}])?@[\\p{L}\\p{M}\\p{N}\\-]+(?:\\.[\\p{L}\\p{M}\\p{N}\\-]+)+`;
+
 // The address in "Ana Costa <ana@example.com>", "(ana@example.com)" or
 // bare: the match takes the marks around it, so the name before it is read
 // without them, and the address leaves them out, so a sender is one key
-// however a document wrote the address. Its part before the @ takes every
-// character an address may hold unquoted, letters of any script among
-// them, and starts after none of them, so neither sales&support@ nor
-// joséana@ is read as the end of itself; a dot or an apostrophe only
-// within it, so a quote around it stays out.
-const ADDRESS =
-  /[<([]?(?<![\p{L}\p{M}\p{N}_.!#$%&*+/=?^`{|}~-])([\p{L}\p{M}\p{N}_!#$%&*+/=?^`{|}~-](?:[\p{L}\p{M}\p{N}_.'!#$%&*+/=?^`{|}~-]*[\p{L}\p{M}\p{N}_!#$%&*+/=?^`{|}~-])?@[\p{L}\p{M}\p{N}-]+(?:\.[\p{L}\p{M}\p{N}-]+)+)[>)\]]?/u;
+// however a document wrote the address. It starts after none of an
+// address's characters, so neither sales&support@ nor joséana@ is read as
+// the end of itself. One in angle brackets is the mailbox, and is taken
+// before any other, as one in a display name, as in
+// "sales@old.example" <billing@new.example>.
+const ANGLED = new RegExp(`<\\s*(${MAILBOX})\\s*>`, "u");
+const ADDRESS = new RegExp(`[<([]?(?<![${ATOM}.])(${MAILBOX})[>)\\]]?`, "u");
+
+function addressIn(text: string): RegExpExecArray | null {
+  return ANGLED.exec(text) ?? ADDRESS.exec(text);
+}
 
 // An address longer than 254 characters, the most one can have, isn't one:
 // read from a document's free text, it would fail a contact's key.
 export function emailIn(text: string): string | null {
-  const address = ADDRESS.exec(text)?.[1]?.toLowerCase();
+  const address = addressIn(text)?.[1]?.toLowerCase();
   return address && address.length <= 254 ? address : null;
 }
 
@@ -209,8 +219,12 @@ export function emailIn(text: string): string | null {
 // text itself when it has none: the quotes around a name go, and one
 // within it, as in O'Brien, stays.
 function nameBefore(text: string): string {
-  const before = text
-    .replace(ADDRESS, "")
+  const address = addressIn(text);
+  const rest = address
+    ? text.slice(0, address.index) +
+      text.slice(address.index + address[0].length)
+    : text;
+  const before = rest
     .trim()
     .replace(/^["']+|["']+$/g, "")
     .trim();

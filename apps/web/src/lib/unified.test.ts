@@ -174,6 +174,15 @@ describe("fromDocument", () => {
     });
   });
 
+  test("keys an email's sender by its mailbox, not a display name like one", () => {
+    const data = { from: '"sales@old.example" <billing@new.example>' };
+
+    expect(fromDocument({ id, type: "email", data })).toMatchObject({
+      key: "billing@new.example",
+      name: "sales@old.example",
+    });
+  });
+
   test("maps an email's sender, by the name before the address", () => {
     const data = { from: '"Ana Costa" <ana@brightline-retail.example>' };
 
@@ -259,6 +268,10 @@ describe("idOf and emailIn", () => {
     }
     expect(emailIn("o'brien@x.example")).toBe("o'brien@x.example");
     expect(emailIn("'ana@x.example'")).toBe("ana@x.example");
+    // The mailbox in angle brackets, not an address in the display name.
+    expect(emailIn('"sales@old.example" <Billing@New.example>')).toBe(
+      "billing@new.example",
+    );
     // An address whole, never the end of one, so 2 senders stay 2.
     for (const address of [
       "sales&support@x.example",
