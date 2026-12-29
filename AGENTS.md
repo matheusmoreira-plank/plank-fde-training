@@ -575,9 +575,16 @@ its 4 questions are answered with a count or a name.
   latest stored `updated_at`, a page at a time, and upserts each ticket into
   `tickets` in one shape (`src/lib/ticket-model.ts`), whatever the system, so
   a closure overwrites its row; `syncs` records each pull's time, even with
-  nothing new. A pull deletes nothing, so a ticket deleted in the system
+  nothing new. One pull of a source runs at a time: a pull claims the
+  source's lease in `syncs`, renews it after each page and writes only while
+  it holds it, and a pull that finds it taken throws `PullRunning`, which
+  Sync now reports and the scheduled run skips; a crashed pull's lease
+  lapses 5 minutes after its last page. A pull reads at most 100 pages, and
+  one stopped there records its cursor, for the next to read on from. A
+  pull deletes nothing, so a ticket deleted in the system
   stays in the copy, and a token that stays refused leaves the copy as it
-  was: `/admin/tickets` shows the copy, when it was last pulled, and Sync
+  was: `/admin/tickets` shows the copy, when it was last pulled, whether
+  more remain, and Sync
   now. The tests run on a fake GitHub (`src/lib/fixtures/fake-github.ts`)
   that answers in the server's shapes.
 - **Generated pages from one catalog.** A page the model builds
