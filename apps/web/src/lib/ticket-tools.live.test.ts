@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { githubConnect, githubEnabled, githubRepository } from "@/lib/github";
 import { withMcp } from "@/lib/mcp";
 import { ticketTools } from "@/lib/ticket-tools";
+import { issuePages, signedWith } from "@/lib/tickets";
 
 // Calls GitHub's real MCP server (pnpm test:live), with GITHUB_TOKEN and
 // GITHUB_REPO from the app's env file, and calls no model. It files an issue
@@ -29,15 +30,17 @@ describe.skipIf(!githubEnabled())("the ticket tools, live", () => {
       key,
     };
 
+    const started = new Date(Date.now() - 60_000).toISOString();
+    const repository = githubRepository();
+    if (!repository) throw new Error("No repository");
     const filed = await run("file_ticket", filing);
     console.log(filed);
-    // The number, from a filing made or found after a lost answer, so the
-    // issue closes whatever fails from here, and a failed run leaves no
-    // open test ticket.
-    const number = Number(/^Filed #(\d+)/.exec(filed)?.[1]);
-    expect(number).toBeGreaterThan(0);
-
+    // The number, from a filing made or found after a lost answer, or, when
+    // its outcome came back unknown, looked up by its signature, so the issue
+    // closes whatever fails, and a failed run leaves no open test ticket.
+    let number = Number(/^Filed #(\d+)/.exec(filed)?.[1]) || undefined;
     try {
+      expect(number).toBeGreaterThan(0);
       const match = /^Filed #\d+: (https:\/\/github\.com\/\S+)$/.exec(filed);
       expect(match).not.toBeNull();
       expect(await run("file_ticket", filing)).toBe(
@@ -53,17 +56,29 @@ describe.skipIf(!githubEnabled())("the ticket tools, live", () => {
         new RegExp(`^Commented on #${number}: .*#issuecomment-\\d+$`),
       );
     } finally {
-      const repository = githubRepository();
-      if (!repository) throw new Error("No repository");
-      await withMcp(githubConnect, (mcp) =>
-        mcp.call("issue_write", {
+      await withMcp(githubConnect, async (mcp) => {
+        if (number === undefined) {
+          // At most 5 pages of the issues changed since the test began.
+          let pages = 0;
+          for await (const { issues } of issuePages(mcp, repository, {
+            since: started,
+          })) {
+            number = issues.find((issue) =>
+              signedWith(issue.body, "ticket", key),
+            )?.number;
+            pages += 1;
+            if (number !== undefined || pages === 5) break;
+          }
+        }
+        if (number === undefined) return;
+        await mcp.call("issue_write", {
           method: "update",
           ...repository,
           issue_number: number,
           state: "closed",
           state_reason: "completed",
-        }),
-      );
+        });
+      });
     }
   });
 });
