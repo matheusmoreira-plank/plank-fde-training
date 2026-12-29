@@ -39,9 +39,9 @@ export async function setStatus(id: string, status: string): Promise<void> {
   refresh();
 }
 
-// The request page allows 300 seconds (maxDuration), so the analyst stops
-// at 270, leaving time to save the report.
-const ANALYST_SECONDS = 270;
+// The request page allows 300 seconds (maxDuration), so the investigation
+// stops at 270, leaving time to save the report.
+const INVESTIGATION_SECONDS = 270;
 
 // Runs the research analyst on the request's title and details, and saves
 // its report on the request. Anyone who can open the page can read the
@@ -60,10 +60,10 @@ export async function investigateRequest(id: string): Promise<void> {
     () =>
       investigate(
         question,
-        { analyst: modelFor("research"), specialist: modelFor("read") },
+        modelFor("research"),
         {
           sections: customerSections,
-          limits: { analyst: { seconds: ANALYST_SECONDS } },
+          limits: { seconds: INVESTIGATION_SECONDS },
         },
       ),
   );

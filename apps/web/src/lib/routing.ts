@@ -21,7 +21,8 @@ export const TASKS = [
   "chat",
   // A page the model lays out (/dashboards).
   "generate",
-  // The research analyst, which plans and writes the report.
+  // The research analyst, one agent that reads the sources and writes the
+  // report.
   "research",
   // A chat history cut to its budget, and a recording's summary.
   "summarize",
@@ -29,8 +30,8 @@ export const TASKS = [
   "extract",
   // A message's team and priority, and the voice line's turns.
   "triage",
-  // The specialists' reading, a recording's frames, a scraped page and the
-  // browser agent's screenshots.
+  // A recording's frames, a scraped page and the browser agent's
+  // screenshots.
   "read",
   // The eval's judge, which scores another model's answers.
   "judge",
@@ -54,13 +55,14 @@ export const allRoutes: readonly Route[] = PROVIDER_NAMES.flatMap((name) =>
 // the other size, then the other provider's, which is left out without a
 // key. The first routes follow what pnpm routes measured, and
 // docs/routing.md gives each row's reason: the chat, extraction and triage
-// score the same on the small model at a thirtieth of the price or less,
-// pages and reports have no eval and stay large, and the judge is large so
-// it doesn't grade the chat's own answers.
+// score the same on the small model at a thirtieth of the price or less, as
+// the research analyst does on the golden set's answer cases (Day 26),
+// pages have no eval and stay large, and the judge is large so it doesn't
+// grade the chat's own answers.
 export const routes: Readonly<Record<Task, readonly Route[]>> = {
   chat: ["anthropic/small", "anthropic/large", "openai/small"],
   generate: ["anthropic/large", "anthropic/small", "openai/large"],
-  research: ["anthropic/large", "anthropic/small", "openai/large"],
+  research: ["anthropic/small", "anthropic/large", "openai/small"],
   summarize: ["anthropic/small", "anthropic/large", "openai/small"],
   extract: ["anthropic/small", "anthropic/large", "openai/small"],
   triage: ["anthropic/small", "anthropic/large", "openai/small"],
