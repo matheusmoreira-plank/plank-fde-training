@@ -1,9 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import {
   type Customer,
-  customer,
   parseCustomer,
   phrase,
   teamLabel,
@@ -49,18 +48,25 @@ function harbor(): Customer {
   };
 }
 
+// The deployed customer, as the app reads it: the other tests run on a fixed
+// one (vitest.setup.ts).
+const deployed = async () =>
+  (await vi.importActual<typeof import("@/lib/customer")>("@/lib/customer"))
+    .customer;
+
 describe("parseCustomer", () => {
-  test("parses content/customer.json, the customer the code reads", () => {
-    const deployed = JSON.parse(
+  test("parses content/customer.json, the customer the code reads", async () => {
+    const file = JSON.parse(
       readFileSync(
         path.join(process.cwd(), "content", "customer.json"),
         "utf8",
       ),
     );
-    expect(parseCustomer(deployed)).toEqual(customer);
+    expect(parseCustomer(file)).toEqual(await deployed());
   });
 
-  test("names example documents and phrases the knowledge base has", () => {
+  test("names example documents and phrases the knowledge base has", async () => {
+    const customer = await deployed();
     const read = (document: string) =>
       readFileSync(
         path.join(process.cwd(), "content", "knowledge", `${document}.md`),

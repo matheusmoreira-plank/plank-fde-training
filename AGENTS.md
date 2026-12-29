@@ -367,7 +367,12 @@ assistant answers from.
   first. The knowledge base's 5 sections are WorkBot's own layout
   (`src/lib/knowledge-model.ts`, described in `content/knowledge/AGENTS.md`),
   which a customer's documents fill. The file goes into the browser bundle
-  too, through the request model, so it holds nothing secret.
+  too, through the request model, so it holds nothing secret. The tests run
+  on a fixed copy of the first customer's file
+  (`src/lib/fixtures/fieldstone-customer.json`, mocked in `vitest.setup.ts`),
+  so a change to the deployed one breaks no test; `customer.test.ts` checks
+  the deployed file parses and its examples exist, and the live suite runs
+  on it.
 - **Atomic design.** Components are atoms, molecules, organisms or
   templates under `src/components/`; see File organization. Reuse an
   existing piece before writing a new one. Use `<Button asChild>` around
