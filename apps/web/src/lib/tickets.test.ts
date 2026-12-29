@@ -242,21 +242,61 @@ describe("pullTickets", () => {
     expect(await listTickets()).toHaveLength(5);
   });
 
-  test("starts again from its latest change when its cursor is refused", async () => {
+  // The cursor a pull that stopped at its page limit left.
+  async function storedCursor() {
+    const [row] = await query(
+      `select resume_after from syncs where source = $1`,
+      [SOURCE],
+    );
+    return row?.resume_after;
+  }
+
+  test("starts afresh when its stored cursor is refused", async () => {
     const github = fakeGithub({ pageSize: 2 });
     for (let index = 1; index <= 3; index += 1) {
       github.add({ title: `Ticket ${index}` });
     }
     await pullTickets(github.connection, FAKE_REPOSITORY, { maxPages: 1 });
+    // The stored cursor went stale: the server refuses it once, and takes
+    // the one a fresh read gives.
+    const stale = await storedCursor();
+    let refused = false;
     github.replace("list_issues", (args) => {
-      if (args.after) throw new McpToolError("list_issues", "Bad cursor");
+      if (args.after === stale && !refused) {
+        refused = true;
+        throw new McpToolError("list_issues", "Bad cursor");
+      }
       return github.original.list_issues(args);
     });
 
     expect(await pullTickets(github.connection, FAKE_REPOSITORY)).toMatchObject(
       { complete: true },
     );
+    expect(refused).toBe(true);
     expect(await listTickets()).toHaveLength(3);
+  });
+
+  test("fails, rather than starting again, when a later page of a resumed pull fails", async () => {
+    const github = fakeGithub({ pageSize: 2 });
+    for (let index = 1; index <= 7; index += 1) {
+      github.add({ title: `Ticket ${index}` });
+    }
+    await pullTickets(github.connection, FAKE_REPOSITORY, { maxPages: 1 });
+    const stale = await storedCursor();
+    github.calls.length = 0;
+    // The stored cursor reads, and the cursor after it is refused.
+    github.replace("list_issues", (args) => {
+      if (args.after && args.after !== stale) {
+        throw new McpToolError("list_issues", "Server error");
+      }
+      return github.original.list_issues(args);
+    });
+
+    await expect(
+      pullTickets(github.connection, FAKE_REPOSITORY),
+    ).rejects.toThrow("Server error");
+    expect(listCalls(github)).toHaveLength(2);
+    expect(await storedCursor()).toBe(stale);
   });
 
   test("fails, and changes nothing, on a page that says more come with no cursor", async () => {

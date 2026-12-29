@@ -227,9 +227,10 @@ async function pullHeld(
   // they were.
   // An issue changed while the pull reads can come again on a later page:
   // its newest version is kept, as one statement can't write a row twice.
+  // The pages count across a restart, so a pull reads at most maxPages.
+  let pages = 0;
   const read = async (start: { since?: string; after?: string }) => {
     const newest = new Map<number, Issue>();
-    let pages = 0;
     let next: string | undefined;
     for await (const page of issuePages(mcp, repository, {
       ...start,
@@ -256,9 +257,11 @@ async function pullHeld(
     try {
       pulledPages = await read(resume);
     } catch (error) {
-      // A cursor the server no longer takes would stall every pull, so the
-      // pull starts again from the latest stored change.
-      if (!(error instanceof McpToolError)) throw error;
+      // A stored cursor the server no longer takes would stall every pull,
+      // so a pull whose first page is refused starts again from the latest
+      // stored change. A failure on a later page, on a cursor the server
+      // just gave, fails the pull.
+      if (!(error instanceof McpToolError) || pages > 0) throw error;
       pulledPages = await read({ since: await latestChange(source) });
     }
   } else {
