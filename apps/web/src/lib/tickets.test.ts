@@ -186,6 +186,23 @@ describe("findTickets", () => {
     expect(await findTickets("   ")).toEqual([]);
   });
 
+  test("keeps to one source when asked, and reads every source otherwise", async () => {
+    await pullTickets(seeded().connection, FAKE_REPOSITORY);
+    const other = { owner: "fieldstone", repo: "old-tickets" };
+    const old = fakeGithub();
+    old.add({ title: "Label printer in the old warehouse jams" });
+    await pullTickets(old.connection, other);
+
+    expect(
+      (await findTickets("printer", { source: SOURCE })).map(
+        (entry) => entry.id,
+      ),
+    ).toEqual(["fieldstone/tickets#1"]);
+    expect(await findTickets("printer")).toHaveLength(2);
+    expect(await listTickets({ source: sourceOf(other) })).toHaveLength(1);
+    expect(await listTickets()).toHaveLength(4);
+  });
+
   test("matches % and _ as written, not as wildcards", async () => {
     const github = fakeGithub();
     github.add({ title: "Refund 100% of order_42" });

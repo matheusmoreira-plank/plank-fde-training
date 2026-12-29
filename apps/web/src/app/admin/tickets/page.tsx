@@ -33,9 +33,11 @@ export default function TicketsPage() {
 
 async function Tickets() {
   const repository = githubRepository();
+  // The configured system's tickets, or, with none, every source's.
+  const source = repository ? sourceOf(repository) : undefined;
   const [tickets, sync] = await Promise.all([
-    listTickets(),
-    repository ? lastSync(sourceOf(repository)) : undefined,
+    listTickets({ source }),
+    source ? lastSync(source) : undefined,
   ]);
   return (
     <>

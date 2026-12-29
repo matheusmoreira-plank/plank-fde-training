@@ -176,20 +176,27 @@ function parseTicket(row: Row): Ticket {
   return ticket.parse(row);
 }
 
-// The copy, the latest change first.
-export async function listTickets(limit = 200): Promise<Ticket[]> {
+// The copy, the latest change first: one source's tickets, as the
+// configured system's, or, given none, every source's, as when no system is
+// configured and the page shows what was pulled before.
+export async function listTickets(
+  options: { source?: string; limit?: number } = {},
+): Promise<Ticket[]> {
   const rows = await query(
-    `select ${COLUMNS} from tickets order by updated_at desc, id limit $1`,
-    [limit],
+    `select ${COLUMNS} from tickets
+     where $1::text is null or source = $1
+     order by updated_at desc, id limit $2`,
+    [options.source ?? null, options.limit ?? 200],
   );
   return rows.map(parseTicket);
 }
 
 // The tickets whose title or body holds every word, the latest change
-// first: an exact search of the copy, with no call to the vendor.
+// first: an exact search of the copy, with no call to the vendor, of one
+// source's tickets, or every source's given none.
 export async function findTickets(
   words: string,
-  limit = 10,
+  options: { source?: string; limit?: number } = {},
 ): Promise<Ticket[]> {
   const terms = words
     .split(/\s+/)
@@ -201,16 +208,18 @@ export async function findTickets(
   const patterns = terms.map(
     (term) => `%${term.replace(/[\\%_]/g, (mark) => `\\${mark}`)}%`,
   );
+  const source = patterns.length + 1;
   const rows = await query(
     `select ${COLUMNS} from tickets
-     where ${patterns
-       .map(
-         (_, index) =>
-           `(title ilike $${index + 1} or body ilike $${index + 1})`,
-       )
-       .join(" and ")}
-     order by updated_at desc, id limit $${patterns.length + 1}`,
-    [...patterns, limit],
+     where ($${source}::text is null or source = $${source})
+       and ${patterns
+         .map(
+           (_, index) =>
+             `(title ilike $${index + 1} or body ilike $${index + 1})`,
+         )
+         .join(" and ")}
+     order by updated_at desc, id limit $${source + 1}`,
+    [...patterns, options.source ?? null, options.limit ?? 10],
   );
   return rows.map(parseTicket);
 }
