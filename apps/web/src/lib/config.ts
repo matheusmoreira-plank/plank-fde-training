@@ -32,6 +32,11 @@ export const config = {
   // Without it, the knowledge base is searched by its words only
   // (src/lib/embeddings.ts).
   voyageApiKey: process.env.VOYAGE_API_KEY || undefined,
+  // The customer's ticketing system (src/lib/github.ts): a GitHub token that
+  // can read and write the issues of one repository, and that repository, as
+  // owner/name. Without both, WorkBot has no ticket tools and syncs nothing.
+  githubToken: process.env.GITHUB_TOKEN || undefined,
+  githubRepo: process.env.GITHUB_REPO || undefined,
   // Overrides of the routing table (src/lib/routing.ts), as
   // task=provider/size pairs such as "chat=anthropic/small", each in place of
   // its task's first route.

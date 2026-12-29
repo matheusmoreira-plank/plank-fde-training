@@ -1,0 +1,114 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
+
+// A client for a vendor's own MCP server. Day 5 built WorkBot's servers, for
+// the coding CLIs; this connects WorkBot to someone else's, such as GitHub's
+// for the customer's tickets (src/lib/github.ts). A connection lists the
+// server's tools and calls them: a call gives back the text its tool
+// returned, or throws the server's own message.
+
+export type McpTool = {
+  name: string;
+  description: string;
+  inputSchema: unknown;
+};
+
+export type McpConnection = {
+  tools: McpTool[];
+  // The tool's text parts, joined; throws McpToolError when the server says
+  // the call failed.
+  call(name: string, args: Record<string, unknown>): Promise<string>;
+  close(): Promise<void>;
+};
+
+// A call that takes longer is cut off, so no write is still running when
+// its claim turns stale (once in src/lib/tickets.ts).
+export const CALL_TIMEOUT_MS = 60_000;
+
+// A tool the server ran, which answered with an error: its message is the
+// server's, such as GitHub's for a repository the token can't reach.
+export class McpToolError extends Error {
+  constructor(
+    readonly tool: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "McpToolError";
+  }
+}
+
+type ContentPart = { type: string; text?: string };
+
+export async function connectMcp(transport: Transport): Promise<McpConnection> {
+  const client = new Client({ name: "workbot", version: "1.0.0" });
+  await client.connect(transport);
+  try {
+    // The list can come in pages.
+    const tools: McpTool[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await client.listTools(cursor ? { cursor } : undefined);
+      tools.push(
+        ...page.tools.map((entry) => ({
+          name: entry.name,
+          description: entry.description ?? "",
+          inputSchema: entry.inputSchema,
+        })),
+      );
+      cursor = page.nextCursor;
+    } while (cursor);
+    return {
+      tools,
+      async call(name, args) {
+        const result = await client.callTool(
+          { name, arguments: args },
+          undefined,
+          { timeout: CALL_TIMEOUT_MS },
+        );
+        const parts = ("content" in result ? result.content : []) as
+          ContentPart[] | undefined;
+        const text = (parts ?? [])
+          .flatMap((part) =>
+            part.type === "text" && part.text ? [part.text] : [],
+          )
+          .join("\n");
+        if (result.isError) {
+          throw new McpToolError(name, text || `The ${name} tool failed.`);
+        }
+        return text;
+      },
+      close: () => client.close(),
+    };
+  } catch (error) {
+    await client.close();
+    throw error;
+  }
+}
+
+// A remote server over Streamable HTTP, with a bearer token and the
+// server's own headers, such as GitHub's toolset.
+export function remote(
+  url: string,
+  token: string,
+  headers: Record<string, string> = {},
+): Transport {
+  return new StreamableHTTPClientTransport(new URL(url), {
+    requestInit: {
+      headers: { Authorization: `Bearer ${token}`, ...headers },
+    },
+  });
+}
+
+// Opens a connection, runs fn on it, and closes it, even when fn throws.
+export async function withMcp<T>(
+  connect: () => Promise<McpConnection>,
+  fn: (mcp: McpConnection) => Promise<T>,
+): Promise<T> {
+  const mcp = await connect();
+  try {
+    return await fn(mcp);
+  } finally {
+    await mcp.close();
+  }
+}
