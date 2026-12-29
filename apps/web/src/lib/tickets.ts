@@ -639,7 +639,11 @@ export type OnceResult =
   // Written before under the same key.
   | { status: "repeated"; filing: Filing }
   // Another write under the key is running.
-  | { status: "in-flight" };
+  | { status: "in-flight" }
+  // This call's write failed in a way that leaves it unknown whether it
+  // went through, and the look after found nothing yet: the claim stays,
+  // and the same key again settles it.
+  | { status: "unknown"; reason: string };
 
 // A claim with no result after this long is a write that crashed: no write
 // runs this long, as a call is cut off after a minute (src/lib/mcp.ts).
@@ -841,7 +845,12 @@ export async function once(
       if (!(await record(claim, made, attempt))) return settled(claim);
       return { status: "found", filing: made };
     }
-    throw error;
+    // An answer, not a failure: a call told only that it failed could try
+    // again under another key, and write twice.
+    return {
+      status: "unknown",
+      reason: error instanceof Error ? error.message : String(error),
+    };
   }
   // A call held up while another took its claim over and recorded hears
   // the recorded result, the one the key returns from now on.

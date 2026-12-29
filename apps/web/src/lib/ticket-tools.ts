@@ -180,6 +180,7 @@ async function findPosted(
 // What the model hears about a write, made, repeated or in flight.
 function told(kind: FilingKind, key: string, result: OnceResult): string {
   const what = kind === "ticket" ? "Filed" : "Commented on";
+  const again = kind === "ticket" ? "file_ticket" : "comment_on_ticket";
   switch (result.status) {
     case "made":
       return `${what} #${result.filing.number}: ${result.filing.link}`;
@@ -191,7 +192,9 @@ function told(kind: FilingKind, key: string, result: OnceResult): string {
     // recorded, and after 5 minutes looks for it, writing only if it's
     // missing. find_ticket reads no comments, and a copy pulled since.
     case "in-flight":
-      return `A write under ${key} is still running, or stopped before its answer came. Call ${kind === "ticket" ? "file_ticket" : "comment_on_ticket"} again with the same key in a few minutes: it returns the write once it is recorded, or looks for it and writes only if it's missing.`;
+      return `A write under ${key} is still running, or stopped before its answer came. Call ${again} again with the same key in a few minutes: it returns the write once it is recorded, or looks for it and writes only if it's missing.`;
+    case "unknown":
+      return `The write under ${key} may or may not have gone through (${result.reason}). Call ${again} again with the same key in a few minutes, never another key: it looks for the write and makes it only if it's missing.`;
   }
 }
 

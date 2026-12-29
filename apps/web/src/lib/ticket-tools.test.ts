@@ -443,7 +443,9 @@ describe("file_ticket", () => {
       throw new Error("socket hang up");
     });
 
-    await expect(run("file_ticket", filing)).rejects.toThrow("socket hang up");
+    expect(await run("file_ticket", filing)).toBe(
+      "The write under REQ-88 may or may not have gone through (socket hang up). Call file_ticket again with the same key in a few minutes, never another key: it looks for the write and makes it only if it's missing.",
+    );
     github.replace("issue_write", github.original.issue_write);
     expect(await run("file_ticket", filing)).toMatch(/still running/);
     expect(github.issues).toEqual([]);
@@ -455,8 +457,8 @@ describe("file_ticket", () => {
       throw new McpToolError("issue_write", "upstream request timeout");
     });
 
-    await expect(run("file_ticket", filing)).rejects.toThrow(
-      "upstream request timeout",
+    expect(await run("file_ticket", filing)).toMatch(
+      /may or may not have gone through \(upstream request timeout\)/,
     );
     github.replace("issue_write", github.original.issue_write);
     expect(await run("file_ticket", filing)).toMatch(/still running/);
@@ -532,8 +534,8 @@ describe("file_ticket", () => {
       throw new McpTimeoutError("issue_write", 60);
     });
 
-    await expect(run("file_ticket", filing)).rejects.toBeInstanceOf(
-      McpTimeoutError,
+    expect(await run("file_ticket", filing)).toMatch(
+      /^The write under REQ-88 may or may not have gone through/,
     );
     expect(await run("file_ticket", filing)).toMatch(/still running/);
   });
