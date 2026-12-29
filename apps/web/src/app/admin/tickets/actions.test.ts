@@ -88,7 +88,7 @@ describe("syncNow", () => {
     await held();
 
     expect((await syncNow()).error).toBe(
-      "A pull is already running, by the schedule or another person: its changes show when it ends.",
+      "A pull is already running, by the schedule or another person: reload the page in a minute to see its changes.",
     );
     expect(await listTickets()).toEqual([]);
   });

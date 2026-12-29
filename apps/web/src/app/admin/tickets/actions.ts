@@ -27,7 +27,7 @@ export async function syncNow(): Promise<ActionButtonState> {
     if (cause instanceof PullRunning) {
       return {
         error:
-          "A pull is already running, by the schedule or another person: its changes show when it ends.",
+          "A pull is already running, by the schedule or another person: reload the page in a minute to see its changes.",
       };
     }
     return {
