@@ -358,6 +358,11 @@ describe("idOf and emailIn", () => {
     // the address its quotes hold.
     expect(emailIn('"sales@old.example"@new.example')).toBeNull();
     expect(emailIn('Billing <"sales team"@x.example>')).toBeNull();
+    // So does an encoded word, and a mailbox beside one still reads.
+    expect(emailIn("=?UTF-8?Q?ana@example.com?=")).toBeNull();
+    expect(emailIn("=?UTF-8?Q?Ana_Costa?= <ana@x.example>")).toBe(
+      "ana@x.example",
+    );
     // So does an address group, which names no one sender.
     expect(emailIn("Billing: ana@x.example, bob@x.example;")).toBeNull();
     expect(emailIn("Attn: ana@x.example")).toBe("ana@x.example");

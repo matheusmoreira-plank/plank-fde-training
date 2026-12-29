@@ -229,12 +229,16 @@ const WHOLE = new RegExp(`^\\s*(${BOUNDED})\\s*$`, "u");
 // A part of a text blanked to its length, so every index after it stays.
 const blank = (part: string) => " ".repeat(part.length);
 const QUOTED_PART = /"(?:[^"\\]|\\.)*"/g;
+// A MIME encoded word, as in =?UTF-8?Q?Ana_Costa?=, which this doesn't
+// decode, so an address in one, a known limit, reads as none.
+const ENCODED_WORD = /=\?[^?\s]+\?[bq]\?[^?\s]*\?=/giu;
 const COMMENT = /\((?:[^()\\]|\\.)*\)/g;
 
-// The text with its quoted parts and its comments in parentheses blanked,
-// each read past an escaped character within it, a comment within a
-// comment too, and the parts blanked at the top, each a quoted part or a
-// comment no other part holds, in the order the text has them.
+// The text with its encoded words, quoted parts and comments in
+// parentheses blanked, each read past an escaped character within it, a
+// comment within a comment too, and the parts blanked at the top, each a
+// quoted part or a comment no other part holds, in the order the text has
+// them.
 function outsideNames(text: string): {
   rest: string;
   parts: { start: number; end: number }[];
@@ -244,7 +248,7 @@ function outsideNames(text: string): {
     blanked.push({ start, end: start + part.length });
     return blank(part);
   };
-  let rest = text.replace(QUOTED_PART, record);
+  let rest = text.replace(ENCODED_WORD, blank).replace(QUOTED_PART, record);
   for (let before = ""; before !== rest;) {
     before = rest;
     rest = rest.replace(COMMENT, record);
