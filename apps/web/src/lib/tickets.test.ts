@@ -869,6 +869,41 @@ describe("mapRequests and upsertTickets", () => {
     expect(row?.id).toBe(filed.request.id);
   });
 
+  test("versions a status change that doesn't move updated_at itself", async () => {
+    await query("delete from requests");
+    const filed = await createRequest({
+      title: "Badge reader",
+      details: "",
+      team: "it",
+      priority: "low",
+    });
+    if (!filed.ok) throw new Error("No request");
+    await mapRequests();
+    const stale = fromRequest(
+      filed.request,
+      config.appUrl,
+      z.string().parse(
+        (
+          await query(
+            `select to_char(updated_at at time zone 'UTC',
+                 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as version from requests`,
+          )
+        )[0]?.version,
+      ),
+    );
+
+    // As Day 27's code changes a status.
+    await query(`update requests set status = 'done' where id = $1`, [
+      filed.request.id,
+    ]);
+    expect(await mapRequests()).toBe(1);
+
+    expect(await upsertTickets([stale])).toBe(0);
+    expect((await listTickets({ sources: [WORKBOT] }))[0]?.state).toBe(
+      "closed",
+    );
+  });
+
   test("keeps a request's newer status from a sync that read it before", async () => {
     await query("delete from requests");
     const filed = await createRequest({

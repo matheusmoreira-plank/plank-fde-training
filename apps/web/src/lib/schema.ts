@@ -359,6 +359,23 @@ export const schema: readonly string[] = [
   `alter table requests alter column updated_at set default now()`,
   `update requests set updated_at = created_at where updated_at is null`,
   `alter table requests alter column updated_at set not null`,
+  // A change that doesn't move updated_at itself, as Day 27's change of
+  // status, deployed on the database previews share, makes, gets a version
+  // later than the last, as updateRequestStatus gives one: else 2 reads on
+  // either side of it would share a version.
+  `create or replace function requests_versioned() returns trigger
+    language plpgsql as $$
+  begin
+    if new.updated_at = old.updated_at
+       and (new.title, new.details, new.team, new.priority, new.status)
+       is distinct from (old.title, old.details, old.team, old.priority,
+            old.status) then
+      new.updated_at := greatest(now(), old.updated_at + interval '1 microsecond');
+    end if;
+    return new;
+  end $$`,
+  `create or replace trigger requests_versioned before update on requests
+    for each row execute function requests_versioned()`,
   // The mappings into the one shape read the requests and the documents a
   // batch at a time, in the order they were filed (src/lib/tickets.ts and
   // src/lib/contacts.ts), so each batch starts at its place in an index.
