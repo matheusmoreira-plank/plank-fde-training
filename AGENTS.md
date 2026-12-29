@@ -591,7 +591,24 @@ its 4 questions are answered with a count or a name.
   was: `/admin/tickets` shows the copy, when it was last pulled, whether
   more remain, and Sync
   now. The tests run on a fake GitHub (`src/lib/fixtures/fake-github.ts`)
-  that answers in the server's shapes.
+  that answers in the server's shapes. The model sees 3 tools for the
+  ticketing system, not the server's 10 (`src/lib/ticket-tools.ts`, in
+  `employeeTools` when one is configured): `find_ticket` reads the copy, and
+  `file_ticket` and `comment_on_ticket` write through the server. Each write
+  takes an idempotency key, such as a request's id, can run as a dry run,
+  asks the person first through `confirm` (the terminal chat asks y/N, and
+  with no one to ask nothing is written), and ends with a line that names
+  the assistant and the key, such as "Filed by WorkBot (REQ-88).", so the
+  write can be found in the ticketing system by its key. `once` in
+  `src/lib/tickets.ts` claims the key in `filings` before the write and
+  records the result after it, so the same key returns the first write or
+  says it is in flight. A claim with no result after 5 minutes, and a write
+  that threw, first look in the ticketing system for that line since the
+  first claim, less an hour, and write only when nothing is there; a write
+  that never started (`NothingWritten`) gives its key back, and one that
+  timed out keeps it, as it may still land. No tool closes, reassigns or
+  deletes a ticket. A known limit: a server that doesn't list a write yet,
+  seconds after making it, could let a stale claim's look miss it.
 - **Generated pages from one catalog.** A page the model builds
   (`/dashboards`) uses only the components in `src/lib/catalog.ts`, drawn by
   the registry in `src/components/organisms/generated-ui.tsx`. Add a component
