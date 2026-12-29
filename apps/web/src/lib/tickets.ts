@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { config } from "@/lib/config";
 import { customer } from "@/lib/customer";
 import { query, type Row } from "@/lib/db";
 import { githubRepository, type Repository } from "@/lib/github";
@@ -198,10 +199,17 @@ async function startOf(source: string): Promise<{
 }
 
 // A ticket as a row to write, read back in SQL by jsonb_to_recordset with
-// ROW_FIELDS. The upserts write every field but the id from it.
-function rowOf(ticket: UnifiedTicket) {
+// ROW_FIELDS. The upserts write every field but the id from it. number is
+// for Day 27's code alone, deployed while this is reviewed on a preview that
+// shares production's database, which reads every row's number as a
+// positive integer: an issue's own, or a request's sequence; nothing here
+// reads it, and a later statement drops it.
+function rowOf(ticket: UnifiedTicket, legacyNumber?: number) {
   return {
     id: idOf(ticket),
+    number: ticket.source.startsWith("github:")
+      ? Number(ticket.key)
+      : (legacyNumber ?? null),
     source: ticket.source,
     key: ticket.key,
     title: ticket.title,
@@ -217,19 +225,21 @@ function rowOf(ticket: UnifiedTicket) {
   };
 }
 
-const ROW_FIELDS = `id text, source text, key text, title text, body text,
-  state text, assignee text, labels jsonb, team text, link text, raw jsonb,
+const ROW_FIELDS = `id text, number int, source text, key text, title text,
+  body text, state text, assignee text, labels jsonb, team text, link text, raw jsonb,
   applied jsonb, updated_at timestamptz`;
 
-const INSERTED = `id, source, key, title, body, state, assignee, labels, team,
-  link, raw, applied, updated_at, synced_at`;
+const INSERTED = `id, number, source, key, title, body, state, assignee,
+  labels, team, link, raw, applied, updated_at, synced_at`;
 
 const INSERTED_FROM = (from: string) =>
-  `${from}.id, ${from}.source, ${from}.key, ${from}.title, ${from}.body,
+  `${from}.id, ${from}.number, ${from}.source, ${from}.key, ${from}.title,
+   ${from}.body,
    ${from}.state, ${from}.assignee, ${from}.labels, ${from}.team,
    ${from}.link, ${from}.raw, ${from}.applied, ${from}.updated_at, now()`;
 
-const OVERWRITTEN = `source = excluded.source, key = excluded.key,
+const OVERWRITTEN = `number = excluded.number, source = excluded.source,
+  key = excluded.key,
   title = excluded.title, body = excluded.body, state = excluded.state,
   assignee = excluded.assignee, labels = excluded.labels,
   team = excluded.team, link = excluded.link, raw = excluded.raw,
@@ -254,6 +264,7 @@ const changedAtSameTime = (incoming: string) => `(tickets.title,
 // Gives the count it wrote.
 export async function upsertTickets(
   tickets: readonly UnifiedTicket[],
+  legacyNumbers: ReadonlyMap<string, number> = new Map(),
 ): Promise<number> {
   if (tickets.length === 0) return 0;
   const [row] = await query(
@@ -270,7 +281,11 @@ export async function upsertTickets(
        returning id
      )
      select count(*)::int as changed from changed`,
-    [JSON.stringify(tickets.map(rowOf))],
+    [
+      JSON.stringify(
+        tickets.map((ticket) => rowOf(ticket, legacyNumbers.get(idOf(ticket)))),
+      ),
+    ],
   );
   return z.object({ changed: z.number().int() }).parse(row).changed;
 }
@@ -281,12 +296,22 @@ export async function upsertTickets(
 // changed. Gives the count it wrote.
 export async function mapRequests(): Promise<number> {
   const rows = await query(
-    `select id, title, details, team, priority, status,
+    `select id, seq, title, details, team, priority, status,
        to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
          as "createdAt"
      from requests`,
   );
-  return upsertTickets(rows.map((row) => fromRequest(workRequest.parse(row))));
+  const tickets = rows.map((row) =>
+    fromRequest(workRequest.parse(row), config.appUrl),
+  );
+  // Each request's sequence, as the number Day 27's reader wants.
+  const legacy = new Map(
+    rows.map((row, index) => [
+      idOf(tickets[index]),
+      z.coerce.number().int().positive().parse(row.seq),
+    ]),
+  );
+  return upsertTickets(tickets, legacy);
 }
 
 // pulled counts the tickets the pull added or changed; complete is false

@@ -25,7 +25,8 @@ export type UnifiedTicket = {
   labels: string[];
   // The team that owns it: a request's own, or null until a rule routes it.
   team: string | null;
-  // Where a person opens it: an issue's page, or a request's.
+  // Where a person opens it: an issue's page, or a request's, in full, as a
+  // search's answer is read outside WorkBot's pages.
   link: string;
   updatedAt: string;
   raw: unknown;
@@ -127,7 +128,10 @@ export function fromIssue(
 // routes it. A request keeps no time of its last change, so its version is
 // when it was filed, and a change of status, at the same version with
 // another state, still replaces the row.
-export function fromRequest(request: WorkRequest): UnifiedTicket {
+export function fromRequest(
+  request: WorkRequest,
+  appUrl: string,
+): UnifiedTicket {
   return {
     source: WORKBOT,
     key: request.id,
@@ -137,7 +141,7 @@ export function fromRequest(request: WorkRequest): UnifiedTicket {
     assignee: null,
     labels: [request.priority],
     team: request.team,
-    link: `/requests/${request.id}`,
+    link: `${appUrl}/requests/${request.id}`,
     updatedAt: request.createdAt,
     raw: request,
   };

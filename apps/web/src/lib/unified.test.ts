@@ -97,7 +97,7 @@ describe("fromRequest", () => {
       createdAt: "2026-12-29T08:00:00.000Z",
     };
 
-    expect(fromRequest(request)).toEqual({
+    expect(fromRequest(request, "https://workbot.example")).toEqual({
       source: WORKBOT,
       key: request.id,
       title: "Replace the badge reader",
@@ -106,7 +106,7 @@ describe("fromRequest", () => {
       assignee: null,
       labels: ["high"],
       team: "operations",
-      link: `/requests/${request.id}`,
+      link: `https://workbot.example/requests/${request.id}`,
       updatedAt: "2026-12-29T08:00:00.000Z",
       raw: request,
     });

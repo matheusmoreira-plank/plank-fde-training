@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { config } from "@/lib/config";
 import { query } from "@/lib/db";
 import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
 import { McpTimeoutError, McpToolError } from "@/lib/mcp";
@@ -107,7 +108,7 @@ describe("find_ticket", () => {
     await mapRequests();
 
     expect(await run("find_ticket", { words: "printer porto" })).toContain(
-      `Request ${filed.request.id} [open, operations] Label printer in the Porto warehouse jams: /requests/${filed.request.id}`,
+      `Request ${filed.request.id} [open, operations] Label printer in the Porto warehouse jams: ${config.appUrl}/requests/${filed.request.id}`,
     );
   });
 

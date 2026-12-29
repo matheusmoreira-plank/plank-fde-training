@@ -1,5 +1,6 @@
 import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { config } from "@/lib/config";
 import { customer } from "@/lib/customer";
 import { query } from "@/lib/db";
 import { createRequest, updateRequestStatus } from "@/lib/requests";
@@ -87,6 +88,9 @@ describe("pullTickets", () => {
 
     const tickets = await listTickets();
     expect(tickets.map((entry) => entry.key)).toEqual(["3", "2", "1"]);
+    // The issue's number for Day 27's reader too.
+    const [legacy] = await query(`select number from tickets where key = '1'`);
+    expect(legacy?.number).toBe(1);
     expect(tickets.at(-1)).toEqual({
       id: `${SOURCE}#1`,
       source: SOURCE,
@@ -654,9 +658,12 @@ describe("mapRequests and upsertTickets", () => {
         key: filed.request.id,
         team: "operations",
         state: "open",
-        link: `/requests/${filed.request.id}`,
+        link: `${config.appUrl}/requests/${filed.request.id}`,
       }),
     ]);
+    // A number for Day 27's reader, from the request's sequence.
+    const [legacy] = await query(`select number from tickets`);
+    expect(legacy?.number).toBeGreaterThan(0);
     // The same requests again write nothing.
     expect(await mapRequests()).toBe(0);
 
