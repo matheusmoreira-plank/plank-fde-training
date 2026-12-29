@@ -165,7 +165,7 @@ describe("file_ticket", () => {
 
   test("claims the key only after the person agrees, so no claim waits on them", async () => {
     let claimsWhileAsking = -1;
-    let agree = (_: boolean) => {};
+    let agree: (agreed: boolean) => void = () => {};
     const confirm = vi.fn<Confirm>(async () => {
       const [{ count }] = await query(
         "select count(*)::int as count from filings",
@@ -364,7 +364,7 @@ describe("comment_on_ticket", () => {
 describe("oneAtATime", () => {
   test("asks each question once the one before is answered", async () => {
     const asked: string[] = [];
-    let answer = (_: boolean) => {};
+    let answer: (agreed: boolean) => void = () => {};
     const confirm = oneAtATime(
       (question) =>
         new Promise<boolean>((resolve) => {
