@@ -303,6 +303,26 @@ describe("file_ticket", () => {
     expect(await run("file_ticket", filing)).toBe(`Filed #1: ${LINK}/1`);
   });
 
+  test("leaves alone a claim another call took over while it failed", async () => {
+    const { github, run } = setUp();
+    github.replace("issue_write", async () => {
+      // Another call takes the claim over meanwhile.
+      await query(
+        `update filings set claimed_at = now() + interval '1 second'
+         where key = 'REQ-88'`,
+      );
+      throw new McpToolError("issue_write", "Validation Failed");
+    });
+
+    await expect(run("file_ticket", filing)).rejects.toThrow(
+      "Validation Failed",
+    );
+    const [{ count }] = await query(
+      `select count(*)::int as count from filings where key = 'REQ-88'`,
+    );
+    expect(count).toBe(1);
+  });
+
   test("keeps the claim of a write that timed out, as it may still land", async () => {
     const { github, run } = setUp();
     github.replace("issue_write", () => {

@@ -612,10 +612,14 @@ async function record(claim: FilingKey, filing: Filing) {
   ]);
 }
 
-async function giveBack(claim: FilingKey) {
-  await query(`delete from filings where ${IDENTITY} and link is null`, [
-    ...identity(claim),
-  ]);
+// Gives the key back, if this call's claim still holds it: a call whose
+// claim went stale and was taken over leaves the other's claim alone.
+async function giveBack(claim: FilingKey, attempt: string) {
+  await query(
+    `delete from filings where ${IDENTITY} and link is null
+       and claimed_at = $4::timestamptz`,
+    [...identity(claim), attempt],
+  );
 }
 
 // The record of a key's write, if it was claimed: the write's result once
@@ -693,6 +697,8 @@ export async function once(
   await steps.ask?.();
 
   let since: Date;
+  // This call's claim, by its claimed_at, as claimOf names it.
+  let attempt: string;
   if (existing) {
     // Takes over the stale claim it looked for, unless another call took it
     // first: one that took it over since, wrote and crashed leaves a claim
@@ -702,21 +708,23 @@ export async function once(
        where ${IDENTITY} and link is null
          and claimed_at = $6::timestamptz
          and claimed_at < now() - make_interval(secs => $4)
-       returning key`,
+       returning claimed_at::text as attempt`,
       [...identity(claim), STALE_CLAIM_MS / 1000, target, existing.attempt],
     );
     if (!taken) return settled(claim);
     since = new Date(existing.createdAt);
+    attempt = z.string().parse(taken.attempt);
   } else {
     const [claimed] = await query(
       `insert into filings (source, kind, key, target)
        values ($1, $2, $3, $4)
        on conflict do nothing
-       returning ${FILING_COLUMNS}`,
+       returning ${FILING_COLUMNS}, claimed_at::text as attempt`,
       [...identity(claim), target],
     );
     if (!claimed) return settled(claim);
     since = new Date(filingRow.parse(claimed).createdAt);
+    attempt = z.string().parse(claimed.attempt);
   }
 
   let filing: Filing;
@@ -724,7 +732,7 @@ export async function once(
     filing = await write();
   } catch (error) {
     if (error instanceof NothingWritten) {
-      await giveBack(claim);
+      await giveBack(claim, attempt);
       throw error;
     }
     // The write may have been made before it failed. Only the server's own
@@ -738,7 +746,7 @@ export async function once(
       return { status: "found", filing: made };
     }
     if (made === undefined && error instanceof McpToolError) {
-      await giveBack(claim);
+      await giveBack(claim, attempt);
     }
     throw error;
   }
