@@ -700,6 +700,12 @@ export async function reconcileTickets(
   }
 }
 
+// How GitHub's server says the repository holds no such issue: the
+// response's status after the address it read, as in "failed to get
+// issue: GET https://api.github.com/repos/o/r/issues/3: 404 Not Found []"
+// (measured on 29 Dec), so a 503 for issue 404 isn't read as one.
+export const MISSING = /\/issues\/\d+: 404 Not Found\b/;
+
 // The issue as GitHub has it now, asked for alone, or undefined when the
 // repository no longer has it: deleted, which GitHub's server answers with
 // a 404, or transferred, which it answers with the issue's new place.
@@ -717,10 +723,7 @@ async function issueNow(
       issue_number: number,
     });
   } catch (error) {
-    if (
-      error instanceof McpToolError &&
-      /\b404\b|not found/i.test(error.message)
-    ) {
+    if (error instanceof McpToolError && MISSING.test(error.message)) {
       return undefined;
     }
     throw error;

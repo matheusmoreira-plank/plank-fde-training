@@ -1626,17 +1626,21 @@ describe("reconcileTickets", () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);
     github.remove(3);
-    github.replace("issue_read", () => {
-      throw new McpToolError(
-        "issue_read",
-        "failed to get issue: 502 Bad Gateway",
-      );
-    });
+    // A failure on issue 3, and one whose address holds a 404 but whose
+    // status doesn't.
+    for (const answer of [
+      "failed to get issue: GET https://api.github.com/repos/fieldstone/tickets/issues/3: 502 Bad Gateway []",
+      "failed to get issue: GET https://api.github.com/repos/fieldstone/tickets/issues/404: 503 Service Unavailable []",
+    ]) {
+      github.replace("issue_read", () => {
+        throw new McpToolError("issue_read", answer);
+      });
 
-    await expect(
-      reconcileTickets(github.connection, FAKE_REPOSITORY),
-    ).rejects.toThrow("502 Bad Gateway");
-    expect(await listTickets()).toHaveLength(3);
+      await expect(
+        reconcileTickets(github.connection, FAKE_REPOSITORY),
+      ).rejects.toThrow(answer);
+      expect(await listTickets()).toHaveLength(3);
+    }
   });
 });
 

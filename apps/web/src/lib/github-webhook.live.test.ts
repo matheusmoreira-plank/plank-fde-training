@@ -5,6 +5,7 @@ import { McpToolError, withMcp } from "@/lib/mcp";
 import {
   copyFreshness,
   issuePages,
+  MISSING,
   listTickets,
   pullTickets,
   reconcileTickets,
@@ -98,7 +99,7 @@ describe.skipIf(!githubEnabled())("the copy's paths, live", () => {
     console.log(answer);
     // As issueNow in src/lib/tickets.ts reads a deleted issue.
     expect(answer).toBeInstanceOf(McpToolError);
-    expect((answer as Error).message).toMatch(/\b404\b|not found/i);
+    expect((answer as Error).message).toMatch(MISSING);
   });
 
   test("the reconciliation reads the real repository", async () => {
