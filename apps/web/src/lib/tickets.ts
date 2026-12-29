@@ -3,7 +3,7 @@ import { z } from "zod";
 import { customer } from "@/lib/customer";
 import { query, type Row } from "@/lib/db";
 import { githubRepository, type Repository } from "@/lib/github";
-import { type McpConnection, McpTimeoutError, McpToolError } from "@/lib/mcp";
+import { type McpConnection, McpToolError } from "@/lib/mcp";
 import {
   type Ticket,
   ticket,
@@ -707,15 +707,17 @@ export async function once(
       await giveBack(kind, key);
       throw error;
     }
-    // The write may have been made before it failed. When find can't say,
-    // or the write timed out and may still land after the look, the claim
-    // stays, and turns stale for a later call to look again.
+    // The write may have been made before it failed. Only the server's own
+    // refusal, a tool error, says it wasn't: after a timeout or a dropped
+    // connection, the server may have the write and not list it yet, so
+    // the claim stays, and turns stale for a later call to look again, as
+    // it does when find can't say.
     const made = await find(since, target).catch(() => null);
     if (made) {
       await record(kind, key, made);
       return { status: "found", filing: made };
     }
-    if (made === undefined && !(error instanceof McpTimeoutError)) {
+    if (made === undefined && error instanceof McpToolError) {
       await giveBack(kind, key);
     }
     throw error;

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { query } from "@/lib/db";
 import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
-import { McpTimeoutError } from "@/lib/mcp";
+import { McpTimeoutError, McpToolError } from "@/lib/mcp";
 import { type Confirm, oneAtATime, ticketTools } from "@/lib/ticket-tools";
 import { pullTickets, signature } from "@/lib/tickets";
 
@@ -239,6 +239,31 @@ describe("file_ticket", () => {
       /^Already done under REQ-88/,
     );
     expect(github.issues).toHaveLength(1);
+  });
+
+  test("keeps the claim of a write whose connection dropped, as it may still land", async () => {
+    const { github, run } = setUp();
+    github.replace("issue_write", () => {
+      throw new Error("socket hang up");
+    });
+
+    await expect(run("file_ticket", filing)).rejects.toThrow("socket hang up");
+    github.replace("issue_write", github.original.issue_write);
+    expect(await run("file_ticket", filing)).toMatch(/still running/);
+    expect(github.issues).toEqual([]);
+  });
+
+  test("gives the key back when the server refuses the write", async () => {
+    const { github, run } = setUp();
+    github.replace("issue_write", () => {
+      throw new McpToolError("issue_write", "Validation Failed");
+    });
+
+    await expect(run("file_ticket", filing)).rejects.toThrow(
+      "Validation Failed",
+    );
+    github.replace("issue_write", github.original.issue_write);
+    expect(await run("file_ticket", filing)).toBe(`Filed #1: ${LINK}/1`);
   });
 
   test("keeps the claim of a write that timed out, as it may still land", async () => {
