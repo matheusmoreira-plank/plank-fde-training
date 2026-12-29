@@ -69,16 +69,34 @@ export const customerSchema = z
     customerSections: z.array(z.enum(SECTIONS)).min(1),
   })
   .superRefine((customer, context) => {
+    // A team, a research team or a section listed twice would be read
+    // twice, such as a section's documents in the knowledge tools.
+    const once = (
+      values: readonly string[],
+      path: (index: number) => (string | number)[],
+      what: string,
+    ) =>
+      values.forEach((value, index) => {
+        if (values.indexOf(value) !== index) {
+          context.addIssue({
+            code: "custom",
+            path: path(index),
+            message: `${what} "${value}" is named twice.`,
+          });
+        }
+      });
     const ids = customer.teams.map((team) => team.id);
-    ids.forEach((id, index) => {
-      if (ids.indexOf(id) !== index) {
-        context.addIssue({
-          code: "custom",
-          path: ["teams", index, "id"],
-          message: `The team "${id}" is named twice.`,
-        });
-      }
-    });
+    once(ids, (index) => ["teams", index, "id"], "The team");
+    once(
+      customer.handles.research,
+      (index) => ["handles", "research", index],
+      "The research team",
+    );
+    once(
+      customer.customerSections,
+      (index) => ["customerSections", index],
+      "The section",
+    );
     // Every rule that names a team names one of the teams.
     const rules: [(string | number)[], string][] = [
       [["handles", "security"], customer.handles.security],

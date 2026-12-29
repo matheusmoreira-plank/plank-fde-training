@@ -84,6 +84,20 @@ describe("parseCustomer", () => {
     );
   });
 
+  test("refuses a section or a research team named twice", () => {
+    const sections = harbor();
+    sections.customerSections = ["faq", "policies", "faq"];
+    expect(() => parseCustomer(sections)).toThrow(
+      /The section "faq" is named twice\.[\s\S]*customerSections\[2\]/,
+    );
+
+    const research = harbor();
+    research.handles.research = ["docks", "docks"];
+    expect(() => parseCustomer(research)).toThrow(
+      /The research team "docks" is named twice\.[\s\S]*handles\.research\[1\]/,
+    );
+  });
+
   test("refuses a team id that isn't lowercase letters a to z", () => {
     for (const id of ["Docks", "help-desk", "team2", ""]) {
       const wrong = harbor();
