@@ -408,9 +408,12 @@ async function chat(): Promise<void> {
       // Text typed while the model worked stays in readline's line, which
       // the question would take as its answer, so a "y" typed before the
       // question showed would approve it: the line is cleared first, with
-      // Ctrl-E and Ctrl-U, so only an answer typed after counts.
-      lines.write(null, { ctrl: true, name: "e" });
-      lines.write(null, { ctrl: true, name: "u" });
+      // Ctrl-E and Ctrl-U, so only an answer typed after counts. Only when
+      // there is text, as the clearing redraws the prompt.
+      if (lines.line) {
+        lines.write(null, { ctrl: true, name: "e" });
+        lines.write(null, { ctrl: true, name: "u" });
+      }
       const answer = await lines.question(`\n${question} [y/N] `);
       return /^y(es)?$/i.test(answer.trim());
     });
