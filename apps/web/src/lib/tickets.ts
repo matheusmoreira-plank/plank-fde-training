@@ -782,31 +782,44 @@ async function reconcileHeld(
   };
   let spent = false;
   while (state !== "VERIFY" && !spent) {
-    for await (const page of issuePages(mcp, repository, {
-      state,
-      after,
-      perPage: options.perPage,
-    })) {
-      await writeListed(
-        source,
-        lease,
-        page.issues.map((issue) =>
-          rowOf(fromIssue(repository, issue, issue.raw)),
-        ),
-        stored.filled,
-      );
-      const next = page.next
-        ? { state, after: page.next }
-        : { state: state === "OPEN" ? "CLOSED" : "VERIFY", after: undefined };
-      await save(next.state as ReconcileState, next.after);
-      if (Date.now() >= deadline) spent = true;
-      // The budget is checked before any further page, of this state or
-      // the next.
-      if (spent || !page.next) {
-        state = next.state as ReconcileState;
-        after = next.after;
-        break;
+    let read = 0;
+    try {
+      for await (const page of issuePages(mcp, repository, {
+        state,
+        after,
+        perPage: options.perPage,
+      })) {
+        read += 1;
+        await writeListed(
+          source,
+          lease,
+          page.issues.map((issue) =>
+            rowOf(fromIssue(repository, issue, issue.raw)),
+          ),
+          stored.filled,
+        );
+        const next = page.next
+          ? { state, after: page.next }
+          : { state: state === "OPEN" ? "CLOSED" : "VERIFY", after: undefined };
+        await save(next.state as ReconcileState, next.after);
+        if (Date.now() >= deadline) spent = true;
+        // The budget is checked before any further page, of this state or
+        // the next.
+        if (spent || !page.next) {
+          state = next.state as ReconcileState;
+          after = next.after;
+          break;
+        }
       }
+    } catch (error) {
+      // A saved cursor the server no longer takes would stall every run,
+      // so the state's listing starts again from its first page; the rows
+      // it listed keep their stamp. Any other failure, or one past the
+      // first page, on a cursor the server just gave, fails the run.
+      if (!refusedCursor(error) || after === undefined || read > 0) {
+        throw error;
+      }
+      after = undefined;
     }
   }
   if (state === "VERIFY" && !spent) {

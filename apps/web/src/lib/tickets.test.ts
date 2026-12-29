@@ -1560,6 +1560,30 @@ describe("reconcileTickets", () => {
     expect(chain?.reconcile_state).toBeNull();
   });
 
+  test("lists a state again from its start when GitHub refuses the saved cursor", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // A chain stopped in the open issues, at a cursor GitHub no longer
+    // takes.
+    await query(
+      `update syncs set reconcile_state = 'OPEN', reconcile_after = 'stale',
+         reconcile_began = now()`,
+    );
+    github.replace("list_issues", (args) => {
+      if (args.after === "stale") {
+        throw new McpToolError(
+          "list_issues",
+          "failed to list issues: `stale` does not appear to be a valid cursor.",
+        );
+      }
+      return github.original.list_issues(args);
+    });
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ listed: 3, gone: 0, complete: true });
+  });
+
   test("drops an issue moved to another repository", async () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);
