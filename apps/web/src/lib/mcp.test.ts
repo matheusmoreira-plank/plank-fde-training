@@ -90,6 +90,7 @@ async function listening(
     stalled?: boolean;
     failStart?: boolean;
     stallStart?: boolean;
+    stallList?: boolean;
     requireVersion?: boolean;
   } = {},
 ) {
@@ -139,6 +140,7 @@ async function listening(
       }
       if (options.stallStart) return;
     }
+    if (options.stallList && method === "tools/list") return;
     void transport.handleRequest(request, response, body);
   });
   await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
@@ -187,6 +189,21 @@ describe("remote", () => {
 
   test("gives up on a server that stalls on the start, and ends its session", async () => {
     const served = await listening({ stallStart: true });
+    try {
+      const started = Date.now();
+      await expect(
+        connectMcp(remote(served.url, "token-1"), { timeout: 500 }),
+      ).rejects.toThrow("didn't finish starting within 0.5 s");
+
+      expect(Date.now() - started).toBeLessThan(5_000);
+      expect(served.ended).toHaveLength(1);
+    } finally {
+      await served.stop();
+    }
+  });
+
+  test("gives up on a server that stalls on the tool list, within the same limit", async () => {
+    const served = await listening({ stallList: true });
     try {
       const started = Date.now();
       await expect(

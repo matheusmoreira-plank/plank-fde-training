@@ -61,7 +61,10 @@ const SESSION_END_MS = 2_000;
 // id keeps it until told, so the session is ended first. A server that
 // can't end one, is gone or doesn't answer within SESSION_END_MS doesn't
 // stop the close, which then aborts the request.
-async function release(client: Client, transport: Transport): Promise<void> {
+export async function closeClient(
+  client: Client,
+  transport: Transport,
+): Promise<void> {
   if (
     transport instanceof StreamableHTTPClientTransport &&
     transport.sessionId
@@ -105,18 +108,45 @@ async function endSession(transport: Transport): Promise<void> {
   }).catch(() => {});
 }
 
-// Starts a connection within the limit. The SDK bounds the initialize
-// request but not the notice that follows it, so a server that stalls there
-// would hold the start for as long as it stalls.
-async function start(
-  client: Client,
+// Starts a connection and lists the server's tools, in pages, as the list
+// can come split.
+async function open(client: Client, transport: Transport): Promise<McpTool[]> {
+  await client.connect(transport);
+  const tools: McpTool[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await client.listTools(cursor ? { cursor } : undefined);
+    tools.push(
+      ...page.tools.map((entry) => ({
+        name: entry.name,
+        description: entry.description ?? "",
+        inputSchema: entry.inputSchema,
+      })),
+    );
+    cursor = page.nextCursor;
+  } while (cursor);
+  return tools;
+}
+
+// Opens a connection within one limit, for the start and every page of the
+// tool list: the SDK bounds each request on its own, but not the notice
+// after initialize, and a server that kept sending a cursor would never
+// finish. A start that fails or runs out of time ends the session the
+// server may have given, then closes the client, which aborts what is left.
+export async function connectMcp(
   transport: Transport,
-  timeout: number,
-): Promise<void> {
+  options: { timeout?: number } = {},
+): Promise<McpConnection> {
+  const timeout = options.timeout ?? CALL_TIMEOUT_MS;
+  const client = new Client({ name: "workbot", version: "1.0.0" });
+  const opening = open(client, transport);
+  // Its failure after the limit has nothing left to tell.
+  opening.catch(() => {});
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let tools: McpTool[];
   try {
-    await Promise.race([
-      client.connect(transport),
+    tools = await Promise.race([
+      opening,
       new Promise<never>((_, reject) => {
         timer = setTimeout(
           () =>
@@ -129,65 +159,35 @@ async function start(
         );
       }),
     ]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-export async function connectMcp(
-  transport: Transport,
-  options: { timeout?: number } = {},
-): Promise<McpConnection> {
-  const client = new Client({ name: "workbot", version: "1.0.0" });
-  try {
-    await start(client, transport, options.timeout ?? CALL_TIMEOUT_MS);
   } catch (error) {
-    // A server can give the connection a session and still fail its start.
     await endSession(transport);
     await client.close().catch(() => {});
     throw error;
+  } finally {
+    clearTimeout(timer);
   }
-  try {
-    // The list can come in pages.
-    const tools: McpTool[] = [];
-    let cursor: string | undefined;
-    do {
-      const page = await client.listTools(cursor ? { cursor } : undefined);
-      tools.push(
-        ...page.tools.map((entry) => ({
-          name: entry.name,
-          description: entry.description ?? "",
-          inputSchema: entry.inputSchema,
-        })),
+  return {
+    tools,
+    async call(name, args) {
+      const result = await client.callTool(
+        { name, arguments: args },
+        undefined,
+        { timeout: CALL_TIMEOUT_MS },
       );
-      cursor = page.nextCursor;
-    } while (cursor);
-    return {
-      tools,
-      async call(name, args) {
-        const result = await client.callTool(
-          { name, arguments: args },
-          undefined,
-          { timeout: CALL_TIMEOUT_MS },
-        );
-        const parts = ("content" in result ? result.content : []) as
-          ContentPart[] | undefined;
-        const text = (parts ?? [])
-          .flatMap((part) =>
-            part.type === "text" && part.text ? [part.text] : [],
-          )
-          .join("\n");
-        if (result.isError) {
-          throw new McpToolError(name, text || `The ${name} tool failed.`);
-        }
-        return text;
-      },
-      close: () => release(client, transport),
-    };
-  } catch (error) {
-    await release(client, transport);
-    throw error;
-  }
+      const parts = ("content" in result ? result.content : []) as
+        ContentPart[] | undefined;
+      const text = (parts ?? [])
+        .flatMap((part) =>
+          part.type === "text" && part.text ? [part.text] : [],
+        )
+        .join("\n");
+      if (result.isError) {
+        throw new McpToolError(name, text || `The ${name} tool failed.`);
+      }
+      return text;
+    },
+    close: () => closeClient(client, transport),
+  };
 }
 
 // A remote server over Streamable HTTP, with a bearer token and the
