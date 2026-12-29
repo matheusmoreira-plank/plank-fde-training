@@ -8,12 +8,12 @@ the tool definitions or a sync.
 
 ## The customer's systems
 
-| System                                                             | Route                                                    | What the route needs                                                       | Its result                                                              |
-| ------------------------------------------------------------------ | -------------------------------------------------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| Ticketing: GitHub issues in `matheusmoreira-plank/workbot-tickets` | GitHub's remote MCP server, with a sync built in WorkBot | A fine-grained token with Issues: read and write, on that repository alone | Measured                                                                |
-| A CRM: contacts, deals and activities                              | Composio                                                 | A Composio account, and a CRM sandbox connected per user                   | From documentation: no account was opened                               |
-| Ticketing synced from Linear or a Zendesk sandbox                  | Nango                                                    | A Nango account, the provider's OAuth app and a sync                       | From documentation: no account was opened                               |
-| A calendar, for appointment reminders                              | A calendar integration                                   | A calendar account                                                         | Out of scope: no account, so Day 18's reminders keep their own schedule |
+| System                                                             | Route                                                    | What the route needs                                                                                                                  | Its result                                                              |
+| ------------------------------------------------------------------ | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Ticketing: GitHub issues in `matheusmoreira-plank/workbot-tickets` | GitHub's remote MCP server, with a sync built in WorkBot | A fine-grained token on that repository alone: Issues read and write where the chat runs, read only on a deployment, which only syncs | Measured                                                                |
+| A CRM: contacts, deals and activities                              | Composio                                                 | A Composio account, and a CRM sandbox connected per user                                                                              | From documentation: no account was opened                               |
+| Ticketing synced from Linear or a Zendesk sandbox                  | Nango                                                    | A Nango account, the provider's OAuth app and a sync                                                                                  | From documentation: no account was opened                               |
+| A calendar, for appointment reminders                              | A calendar integration                                   | A calendar account                                                                                                                    | Out of scope: no account, so Day 18's reminders keep their own schedule |
 
 Of what a platform adds beyond auth, WorkBot needs one piece today, the sync,
 and builds it itself (`src/lib/tickets.ts`). GitHub's server takes a token, so
@@ -116,7 +116,8 @@ lines and 14 review rounds here, the part Nango's sync would replace.
 ## Reproduce the measured column
 
 1. Make a fine-grained token on GitHub with Issues: read and write, on one
-   repository alone.
+   repository alone, for the machine; a deployment, which only reads, takes
+   one with Issues: read only.
 2. Set `GITHUB_TOKEN` and `GITHUB_REPO` (owner/name) in `apps/web/.env.local`.
 3. Run `pnpm github:probe`: it connects, lists the tools, reads a page of
    100 issues and tries a bad token, each timed.

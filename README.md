@@ -41,16 +41,18 @@ WorkBot runs on 3 hosted services, each set up once:
   schema when it first connects, so a new database needs no step of its own.
 
 The customer's ticketing system is optional: GitHub issues in one repository,
-through GitHub's remote MCP server. Make a fine-grained token with Issues:
-read and write on that repository alone, and set it as `GITHUB_TOKEN` with
-`GITHUB_REPO` as owner/name in 2 places:
+through GitHub's remote MCP server. Make a fine-grained token on that
+repository alone, and set it as `GITHUB_TOKEN` with `GITHUB_REPO` as
+owner/name in 2 places:
 
-- **On Vercel,** for production and preview, the token marked Sensitive.
-  There the sync copies the issues every 15 minutes, and `/admin/tickets`
-  shows the copy, with Sync now.
-- **In `apps/web/.env.local`,** for the machine. The terminal chat gets the
-  ticket tools there, and `pnpm github:probe` checks these local settings,
-  not Vercel's.
+- **On Vercel,** for production and preview, a token with Issues: read only,
+  marked Sensitive: nothing deployed writes to GitHub. There the sync copies
+  the issues every 15 minutes, and `/admin/tickets` shows the copy, with
+  Sync now.
+- **In `apps/web/.env.local`,** for the machine, a token with Issues: read
+  and write. The terminal chat gets the ticket tools there, which file and
+  comment, and `pnpm github:probe` checks these local settings, not
+  Vercel's.
 
 Without both settings, nothing syncs and the chat has no ticket tools.
 `/admin/tickets` still shows the copy pulled before, as removing the settings
