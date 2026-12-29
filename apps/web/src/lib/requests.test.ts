@@ -4,6 +4,7 @@ import {
   countByStatus,
   filterRequests,
   requestFilters,
+  TEAMS,
   workRequest,
 } from "@/lib/request-model";
 import {
@@ -64,7 +65,7 @@ describe("createRequest", () => {
       { title: "Refund", details: "x".repeat(2001), team: "support" },
       "details",
     ],
-    ["an unknown team", { title: "Refund", team: "legal" }, "team"],
+    ["an unknown team", { title: "Refund", team: "no-such-team" }, "team"],
     [
       "an unknown priority",
       { title: "Refund", team: "support", priority: "asap" },
@@ -203,9 +204,9 @@ describe("requestFilters", () => {
   });
 
   test("ignores unknown values instead of failing", () => {
-    expect(requestFilters.parse({ team: "legal", status: "archived" })).toEqual(
-      { team: undefined, status: undefined },
-    );
+    expect(
+      requestFilters.parse({ team: "no-such-team", status: "archived" }),
+    ).toEqual({ team: undefined, status: undefined });
   });
 
   test("ignores a repeated value", () => {
@@ -255,11 +256,10 @@ describe("requestSummary", () => {
 
     expect(summary.total).toBe(3);
     expect(summary.byStatus).toEqual({ open: 2, in_progress: 0, done: 1 });
+    // Every configured team, at 0 when no request has it.
     expect(summary.byTeam).toEqual({
-      operations: 0,
+      ...Object.fromEntries(TEAMS.map((team) => [team, 0])),
       finance: 1,
-      support: 0,
-      people: 0,
       it: 2,
     });
     expect(summary.byPriority).toEqual({

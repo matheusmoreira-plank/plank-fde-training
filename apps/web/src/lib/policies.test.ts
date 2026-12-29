@@ -85,7 +85,7 @@ describe("parsePolicy", () => {
   });
 
   test.each([
-    ["an owner that isn't a team", valid.replace("people", "legal")],
+    ["an owner that isn't a team", valid.replace("people", "no-such-team")],
     ["an unquoted date", valid.replace('"2026-06-30"', "2026-06-30")],
     ["a date that doesn't exist", valid.replace("2026-06-30", "2026-02-30")],
     ["a missing summary", valid.replace(/\nsummary: .*/, "")],

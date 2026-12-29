@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import matter from "gray-matter";
 import { describe, expect, test, vi } from "vitest";
 import {
   type Customer,
@@ -8,6 +9,7 @@ import {
   teamLabel,
   teamList,
 } from "@/lib/customer";
+import { SECTIONS } from "@/lib/knowledge-model";
 
 // A customer that isn't the deployed one, so the checks hold whatever
 // content/customer.json says. Each test changes one thing in a copy.
@@ -84,6 +86,30 @@ describe("parseCustomer", () => {
       )
       .join("\n");
     for (const phrase of phrases) expect(corpus).toContain(phrase);
+  });
+
+  test("names only its own teams in the deployed knowledge base and triage cases", async () => {
+    const ids = (await deployed()).teams.map((team) => team.id);
+    const root = path.join(process.cwd(), "content", "knowledge");
+    const owners = SECTIONS.flatMap((section) =>
+      readdirSync(path.join(root, section))
+        .filter((name) => name.endsWith(".md"))
+        .map((name) => {
+          const { data } = matter(
+            readFileSync(path.join(root, section, name), "utf8"),
+          );
+          return { document: `${section}/${name}`, owner: String(data.owner) };
+        }),
+    );
+    expect(owners.filter(({ owner }) => !ids.includes(owner))).toEqual([]);
+
+    const cases: { id: string; team: string }[] = JSON.parse(
+      readFileSync(
+        path.join(process.cwd(), "content", "eval", "intake.json"),
+        "utf8",
+      ),
+    );
+    expect(cases.filter(({ team }) => !ids.includes(team))).toEqual([]);
   });
 
   test("refuses an example in a section customers can't read", () => {

@@ -59,7 +59,9 @@ describe("/api/requests", () => {
   });
 
   test("POST with invalid input answers 400 with the field errors", async () => {
-    const response = await post(JSON.stringify({ title: "", team: "legal" }));
+    const response = await post(
+      JSON.stringify({ title: "", team: "no-such-team" }),
+    );
 
     expect(response.status).toBe(400);
     const body = errorResponse.parse(await response.json());

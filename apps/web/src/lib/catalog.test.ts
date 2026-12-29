@@ -98,7 +98,7 @@ describe("catalog", () => {
       params.safeParse({
         title: "New laptop",
         details: null,
-        team: "marketing",
+        team: "no-such-team",
         priority: "high",
       }).success,
     ).toBe(false);

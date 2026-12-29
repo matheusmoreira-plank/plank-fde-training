@@ -12,12 +12,26 @@ process.cwd = () => APP_DIR;
 
 // The tests run on a fixed customer, the first one's configuration as it was
 // when the code began to read it (src/lib/fixtures/fieldstone-customer.json),
-// so a change to content/customer.json, such as a new team, breaks no test
-// that names a team or a document. customer.test.ts checks the deployed
-// file itself, through vi.importActual, and the live suite runs on it.
+// so a change to content/customer.json, such as a renamed assistant or a
+// filing rule, breaks no test that names a team or a document. The deployed
+// file's other teams are added after the fixture's, so its content, such as
+// a policy owned by a new team, still parses. customer.test.ts checks the
+// deployed file and its content itself, through vi.importActual, as
+// system-prompt.test.ts does its prompt, and the live suite runs on it.
 vi.mock("@/lib/customer", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/customer")>();
-  const { default: fixture } =
+  const { default: file } =
     await import("@/lib/fixtures/fieldstone-customer.json");
-  return { ...actual, customer: actual.parseCustomer(fixture) };
+  const fixture = actual.parseCustomer(file);
+  const known = new Set(fixture.teams.map((team) => team.id));
+  return {
+    ...actual,
+    customer: {
+      ...fixture,
+      teams: [
+        ...fixture.teams,
+        ...actual.customer.teams.filter((team) => !known.has(team.id)),
+      ],
+    },
+  };
 });
