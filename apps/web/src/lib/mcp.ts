@@ -57,30 +57,6 @@ type ContentPart = { type: string; text?: string };
 // The longest a close waits for the server to end its session.
 const SESSION_END_MS = 2_000;
 
-// Ends a connection. Over HTTP, a server that gave the connection a session
-// id keeps it until told, so the session is ended first. A server that
-// can't end one, is gone or doesn't answer within SESSION_END_MS doesn't
-// stop the close, which then aborts the request.
-async function closeClient(
-  client: Client,
-  transport: Transport,
-): Promise<void> {
-  if (
-    transport instanceof StreamableHTTPClientTransport &&
-    transport.sessionId
-  ) {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([
-      transport.terminateSession().catch(() => {}),
-      new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, SESSION_END_MS);
-      }),
-    ]);
-    clearTimeout(timer);
-  }
-  await client.close();
-}
-
 // The address and headers each remote transport was made with, so a
 // session can still be ended after the SDK has closed its transport, as it
 // does when a connection fails to start.
@@ -89,23 +65,54 @@ const remotes = new WeakMap<
   { url: URL; headers: Record<string, string> }
 >();
 
-// Ends a session with a request of its own, within SESSION_END_MS, with
-// the protocol version the start agreed, as the SDK's own request sends.
+// Waits for work, or SESSION_END_MS, whichever ends first.
+async function bounded(work: Promise<unknown>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    work.catch(() => {}),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, SESSION_END_MS);
+    }),
+  ]);
+  clearTimeout(timer);
+}
+
+// Ends the session an HTTP server gave the connection, which it keeps until
+// told. The SDK's own request comes first, and clears the session id when
+// it succeeds; when the SDK has closed its transport, as after a failed
+// start, its request can't go, and a remote transport's session is ended
+// with a request of its own, with the protocol version the start agreed. A
+// server that can't end a session, is gone or doesn't answer within
+// SESSION_END_MS doesn't stop what comes after.
 async function endSession(transport: Transport): Promise<void> {
-  const target = remotes.get(transport);
-  if (!target || !(transport instanceof StreamableHTTPClientTransport)) return;
+  if (!(transport instanceof StreamableHTTPClientTransport)) return;
+  if (!transport.sessionId) return;
+  await bounded(transport.terminateSession());
   const id = transport.sessionId;
-  if (!id) return;
+  const target = remotes.get(transport);
+  if (!id || !target) return;
   const version = transport.protocolVersion;
-  await fetch(target.url, {
-    method: "DELETE",
-    headers: {
-      ...target.headers,
-      "mcp-session-id": id,
-      ...(version ? { "mcp-protocol-version": version } : {}),
-    },
-    signal: AbortSignal.timeout(SESSION_END_MS),
-  }).catch(() => {});
+  await bounded(
+    fetch(target.url, {
+      method: "DELETE",
+      headers: {
+        ...target.headers,
+        "mcp-session-id": id,
+        ...(version ? { "mcp-protocol-version": version } : {}),
+      },
+      signal: AbortSignal.timeout(SESSION_END_MS),
+    }),
+  );
+}
+
+// Ends a connection: its session first, then the client, which aborts any
+// request still open.
+async function closeClient(
+  client: Client,
+  transport: Transport,
+): Promise<void> {
+  await endSession(transport);
+  await client.close();
 }
 
 // The most pages a tool list may take. The SDK's listTools keeps the

@@ -3,7 +3,10 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
-import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import {
+  StreamableHTTPClientTransport,
+  StreamableHTTPError,
+} from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -110,6 +113,13 @@ async function listening(
     { inputSchema: { text: z.string() } },
     ({ text }) => ({ content: [{ type: "text", text }] }),
   );
+  // A tool that never answers, and the calls whose request has ended.
+  const aborted: string[] = [];
+  server.registerTool(
+    "hang",
+    { inputSchema: {} },
+    () => new Promise<never>(() => {}),
+  );
   await server.connect(transport);
   const http = createServer(async (request, response) => {
     tokens.push(request.headers.authorization);
@@ -143,6 +153,9 @@ async function listening(
       if (options.stallStart) return;
     }
     if (options.stallList && method === "tools/list") return;
+    if (method === "tools/call") {
+      response.on("close", () => aborted.push("tools/call"));
+    }
     void transport.handleRequest(request, response, body);
   });
   await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
@@ -151,6 +164,7 @@ async function listening(
     url: `http://127.0.0.1:${port}/mcp`,
     ended,
     tokens,
+    aborted,
     async stop() {
       http.closeAllConnections();
       await server.close();
@@ -213,6 +227,21 @@ describe("remote", () => {
       ).rejects.toThrow("didn't finish starting within 0.5 s");
 
       expect(Date.now() - started).toBeLessThan(5_000);
+      expect(served.ended).toHaveLength(1);
+    } finally {
+      await served.stop();
+    }
+  });
+
+  test("ends the session of a caller's own HTTP transport whose start fails", async () => {
+    const served = await listening({ stallList: true });
+    try {
+      await expect(
+        connectMcp(new StreamableHTTPClientTransport(new URL(served.url)), {
+          timeout: 500,
+        }),
+      ).rejects.toThrow("didn't finish starting");
+
       expect(served.ended).toHaveLength(1);
     } finally {
       await served.stop();
