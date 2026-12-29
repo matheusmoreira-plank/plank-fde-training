@@ -1513,9 +1513,10 @@ describe("reconcileTickets", () => {
       return github.original.list_issues(args);
     });
 
+    // #2 changed since the copy's version, so the copy missed it.
     expect(
       await reconcileTickets(github.connection, FAKE_REPOSITORY),
-    ).toMatchObject({ listed: 3, gone: 0, complete: true });
+    ).toMatchObject({ listed: 3, missed: 1, gone: 0, complete: true });
     expect(
       (await listTickets()).find((entry) => entry.key === "2"),
     ).toMatchObject({

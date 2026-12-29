@@ -849,7 +849,8 @@ async function reconcileHeld(
         source,
         lease,
         still.map((issue) => rowOf(fromIssue(repository, issue, issue.raw))),
-        false,
+        // Missed too, when the copy had it older: no listing showed it.
+        stored.filled,
       );
     }
     const done = !spent && keys.length <= MAX_CHECKS;
