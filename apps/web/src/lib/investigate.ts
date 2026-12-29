@@ -9,6 +9,7 @@ import {
 } from "@/lib/agent";
 import { browseSite, type Launch } from "@/lib/browse-site";
 import { config } from "@/lib/config";
+import { customer, phrase, teamLabel } from "@/lib/customer";
 import type { Section } from "@/lib/knowledge";
 import { knowledgeTools } from "@/lib/knowledge-tools";
 import { costOf, type Usage } from "@/lib/providers";
@@ -28,7 +29,13 @@ import type { Fetch } from "@/lib/web";
 export const AGENTS = ["analyst", "knowledge", "web"] as const;
 export type Agent = (typeof AGENTS)[number];
 
-const ANALYST_PROMPT = `You are WorkBot's research analyst. You answer a question from a ticket for the company's operations and support teams, with a source for every fact. You don't search yourself: 2 specialists do, and you call each one as a tool, with a question of its own.
+// The teams the analyst answers for, from the customer's configuration
+// (content/customer.json), such as "Operations and Support".
+const ASKING = phrase(
+  customer.handles.research.map((id) => teamLabel(customer, id)),
+);
+
+const ANALYST_PROMPT = `You are ${customer.assistant}'s research analyst. You answer a question from a ticket for the company's ${ASKING} teams, with a source for every fact. You don't search yourself: 2 specialists do, and you call each one as a tool, with a question of its own.
 
 - ask_knowledge_base explores the company's knowledge base: its policies, manuals, IT guides, customer FAQs and people guides. Ask it first.
 - ask_web reads public web pages. Ask it only for what the knowledge base doesn't cover, such as a carrier's or a supplier's current prices, or when the question names a site. Give it the site's address when you have one.

@@ -1,5 +1,6 @@
 import { generateText, Output, type LanguageModel } from "ai";
 import { z } from "zod";
+import { customer, teamLabel } from "@/lib/customer";
 import { query, type Row } from "@/lib/db";
 import {
   MAX_MEMORY_LENGTH,
@@ -98,16 +99,20 @@ export function memoryNote(memories: readonly Memory[]): string {
   ].join("\n");
 }
 
-const EXTRACT_INSTRUCTIONS = `You keep WorkBot's notes about the person it talks to. Read one exchange between the person and WorkBot, and return the lasting facts about the person that will help in later conversations, at most 3.
+// The assistant's name, from the customer's configuration
+// (content/customer.json).
+const ASSISTANT = customer.assistant;
+
+const EXTRACT_INSTRUCTIONS = `You keep ${ASSISTANT}'s notes about the person it talks to. Read one exchange between the person and ${ASSISTANT}, and return the lasting facts about the person that will help in later conversations, at most 3.
 
 Each fact has a kind:
 - preference: how the person wants answers, such as their length, format, tone or language.
 - entity: the person's team or role, and the people, systems and vendors they work with.
 - case: a request, incident or project the person is working on.
 
-Write each fact as one sentence about "the person", such as "The person works on the finance team." or "The person wants short answers."
+Write each fact as one sentence about "the person", such as "The person works on the ${teamLabel(customer, customer.examples.team)} team." or "The person wants short answers."
 
-Keep only what the person said about themselves and their work. Leave out what WorkBot said, one-off questions, small talk, and anything the known facts already say. Never keep a password, a key, a card number or another secret. When nothing is worth keeping, return an empty list.`;
+Keep only what the person said about themselves and their work. Leave out what ${ASSISTANT} said, one-off questions, small talk, and anything the known facts already say. Never keep a password, a key, a card number or another secret. When nothing is worth keeping, return an empty list.`;
 
 const extraction = z.object({
   memories: z.array(
@@ -136,7 +141,7 @@ export async function extractMemories(
         ? `Known facts:\n${known.map((text) => `- ${text}`).join("\n")}`
         : "Known facts: none yet.",
     ].join("\n\n"),
-    prompt: `The person: ${exchange.user}\n\nWorkBot: ${exchange.assistant}`,
+    prompt: `The person: ${exchange.user}\n\n${ASSISTANT}: ${exchange.assistant}`,
     output: Output.object({ schema: extraction }),
     maxOutputTokens: 1_000,
     // Nothing is stored at OpenAI, as with the chat itself.

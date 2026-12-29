@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
+import { customer, phrase, teamLabel } from "@/lib/customer";
 import { costOf } from "@/lib/providers";
 import type { Finding } from "@/lib/frameworks/tools";
 
@@ -19,7 +20,13 @@ export const RESEARCH_MODEL = "claude-haiku-5-5";
 // The most model calls a run may make, whatever the framework spends them on.
 export const MAX_STEPS = 20;
 
-export const RESEARCH_INSTRUCTIONS = `You research a question for the company's operations and support teams, and write one report that answers it.
+// The teams the research answers for, from the customer's configuration
+// (content/customer.json), such as "Operations and Support".
+const ASKING = phrase(
+  customer.handles.research.map((id) => teamLabel(customer, id)),
+);
+
+export const RESEARCH_INSTRUCTIONS = `You research a question for the company's ${ASKING} teams, and write one report that answers it.
 
 1. Search for each part of the question with web_search, and read the results that look right with read_url. A search result is only a preview, so read a document before you rely on it.
 2. Save each fact that helps answer the question with save_finding, as soon as you have read it: one fact per call, in your own words, with its figures, limits and deadlines exactly as the source gives them, and the source's title.

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { customer } from "@/lib/customer";
 import { type Embedder, voyageEmbedder } from "@/lib/embeddings";
 import {
   chunksOf,
@@ -20,8 +21,9 @@ import { tool, type Tool } from "@/lib/tool";
 // A path outside them is "not found", like a wrong one, so the tools don't
 // reveal what exists.
 
-// What a customer may read: the public web chat gets tools over these only.
-export const customerSections: readonly Section[] = ["faq", "policies"];
+// What a customer may read, from the customer's configuration
+// (content/customer.json): the public web chat gets tools over these only.
+export const customerSections: readonly Section[] = customer.customerSections;
 
 const MAX_SECTION_TEXT = 6_000;
 

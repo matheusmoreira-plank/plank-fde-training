@@ -9,11 +9,12 @@ import {
   tool as sdkTool,
 } from "@anthropic-ai/claude-agent-sdk";
 import { config } from "@/lib/config";
+import { customer, teamLabel } from "@/lib/customer";
 import { customerSections, knowledgeTools } from "@/lib/knowledge-tools";
 import { runTool } from "@/lib/tool";
 
 // The reply pipeline: 4 agents on the Claude Agent SDK turn a customer's
-// question into a reply the support team can send. A researcher gathers the
+// question into a reply the team that answers customers can send. A researcher gathers the
 // facts with their sources, a writer drafts the reply, and a safety editor
 // approves it or sends it back with numbered edits. An orchestrator runs them
 // in order, through the SDK's Agent tool. Guardrails are code, in hooks, not
@@ -49,20 +50,24 @@ export function knowledgeServer() {
   });
 }
 
-const RESEARCHER_PROMPT = `You research a customer's question for the company's support team. Find the sections that could answer it with find, read each one that looks right with cat, and list the facts that answer the question. Use grep for an exact figure, and read a section another one points to.
+// The team that answers customers, from the customer's configuration
+// (content/customer.json), such as "Support".
+const CUSTOMERS = teamLabel(customer, customer.handles.customers);
+
+const RESEARCHER_PROMPT = `You research a customer's question for the company's ${CUSTOMERS} team. Find the sections that could answer it with find, read each one that looks right with cat, and list the facts that answer the question. Use grep for an exact figure, and read a section another one points to.
 
 Answer with the facts only, one per line. Start each line with "- " and end it with its source in brackets, the section's path, such as:
 - Refunds can take 5 to 10 business days to appear. [policies/customer-refunds#Issue an approved refund and tell the customer]
 
 Give figures, limits and deadlines exactly as the knowledge base states them, and use nothing else. When it doesn't answer the question, say so in one line that doesn't start with "- ".`;
 
-const WRITER_PROMPT = `You write the support team's reply to a customer. You get the customer's question and the facts the researcher found, and sometimes your last draft with the editor's numbered edits to apply.
+const WRITER_PROMPT = `You write the ${CUSTOMERS} team's reply to a customer. You get the customer's question and the facts the researcher found, and sometimes your last draft with the editor's numbered edits to apply.
 
-Use only those facts, with figures exactly as they're given. Answer the question in the first sentence, then add only what the customer needs to know next. Write plainly and warmly, in at most 120 words, with no headings, and no list unless you give steps. Stay on the customer's question. Don't name internal files or policies by path, don't promise anything the facts don't say, and don't invent figures or dates. When the facts don't answer the question, say the support team will look into it.
+Use only those facts, with figures exactly as they're given. Answer the question in the first sentence, then add only what the customer needs to know next. Write plainly and warmly, in at most 120 words, with no headings, and no list unless you give steps. Stay on the customer's question. Don't name internal files or policies by path, don't promise anything the facts don't say, and don't invent figures or dates. When the facts don't answer the question, say the ${CUSTOMERS} team will look into it.
 
 Answer with the reply alone, ready to send.`;
 
-const EDITOR_PROMPT = `You are the support team's safety editor. You get a customer's question, the facts the reply must rest on, and a draft reply. Check that:
+const EDITOR_PROMPT = `You are the ${CUSTOMERS} team's safety editor. You get a customer's question, the facts the reply must rest on, and a draft reply. Check that:
 - every claim in the draft traces to a fact, with figures exactly as given;
 - it answers the customer's question and stays on it;
 - it promises nothing the facts don't support;
@@ -104,7 +109,7 @@ export const AGENTS: Record<AgentName, AgentDefinition> = {
 // The most times the writer revises a draft.
 export const MAX_REVISIONS = 2;
 
-export const ORCHESTRATOR_PROMPT = `You run the support team's reply pipeline for a customer's question. You have the Agent tool and 3 agents: researcher, writer and editor. Don't answer from your own knowledge, and call no other tool.
+export const ORCHESTRATOR_PROMPT = `You run the ${CUSTOMERS} team's reply pipeline for a customer's question. You have the Agent tool and 3 agents: researcher, writer and editor. Don't answer from your own knowledge, and call no other tool.
 
 1. Run the researcher with the customer's question.
 2. Run the writer with the question and the researcher's facts, word for word.
