@@ -1291,17 +1291,22 @@ knowledge:index` rebuilds it.
 
 - `content/customer.json` holds what varies by customer: the company and
   what it is, the assistant's name, the teams with what each owns, where each
-  kind of document is filed, and the knowledge base's sections with the ones
-  customers may read. `src/lib/customer.ts` parses it with Zod when it loads:
-  team ids of lowercase letters, unique, and a team for every filing rule.
+  kind of document is filed, and the knowledge base's sections customers may
+  read. `src/lib/customer.ts` parses it with Zod when it loads: team ids of
+  lowercase letters, unique, and a team for every filing rule.
 - The prompts, the triage schema, the request model, the filing rules, the
   voice line, the reply pipeline, the analyst, the framework researcher, the
   customer sections and the case generator read it, and the system prompt
   for this customer is the same text, byte for byte.
+- A new statement at the end of `src/lib/schema.ts` drops the database's
+  check on the first customer's 5 teams, so a request takes any team the
+  configuration has; the shipped statement that names them stays, as the
+  schema only grows.
 - A test rejects a filing rule that names no team and a team named twice,
   and builds the system prompt for another customer. No file outside
-  `content/customer.json`, tests and fixtures names the company or its teams,
-  and the smoke subset scores within the noise of its last recorded run.
+  `content/customer.json`, tests, fixtures and that shipped statement names
+  the company or its teams, and the smoke subset scores within the noise of
+  its last recorded run.
 
 ### WB-107 One agent against several, measured
 
