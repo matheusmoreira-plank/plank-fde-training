@@ -32,13 +32,16 @@ export function githubEnabled(): boolean {
 }
 
 // A connection to GitHub's server with the issues toolset, read-only when
-// asked.
+// asked. Without a token and a repository it refuses, as githubEnabled says,
+// so no caller opens a connection to an integration that is off.
 export function githubConnect(
   options: { readOnly?: boolean } = {},
 ): Promise<McpConnection> {
-  if (!config.githubToken) {
+  if (!config.githubToken || !githubRepository()) {
     return Promise.reject(
-      new Error("No ticketing system: set GITHUB_TOKEN and GITHUB_REPO."),
+      new Error(
+        "No ticketing system: set GITHUB_TOKEN, and GITHUB_REPO as owner/name.",
+      ),
     );
   }
   return connectMcp(

@@ -2,7 +2,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { describe, expect, test, vi } from "vitest";
 import { z } from "zod";
-import { githubEnabled, githubRepository } from "@/lib/github";
+import { githubConnect, githubEnabled, githubRepository } from "@/lib/github";
 import { connectMcp, McpToolError, withMcp } from "@/lib/mcp";
 
 // A server of 2 tools, on the SDK's in-memory transport: one that echoes in
@@ -110,7 +110,18 @@ describe("the ticketing system's configuration", () => {
     }
   });
 
-  test("is off without a token and a repository, as in the tests", () => {
+  test("is off without a token and a repository, as in the tests", async () => {
     expect(githubEnabled()).toBe(false);
+    await expect(githubConnect()).rejects.toThrow("No ticketing system");
+  });
+
+  test("refuses to connect with a token but no repository", async () => {
+    vi.stubEnv("GITHUB_TOKEN", "github_pat_test");
+    vi.stubEnv("GITHUB_REPO", "workbot-tickets");
+    vi.resetModules();
+    const github = await import("@/lib/github");
+    expect(github.githubEnabled()).toBe(false);
+    await expect(github.githubConnect()).rejects.toThrow("No ticketing system");
+    vi.unstubAllEnvs();
   });
 });
