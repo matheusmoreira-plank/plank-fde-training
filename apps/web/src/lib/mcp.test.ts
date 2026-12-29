@@ -278,7 +278,8 @@ describe("remote", () => {
       const started = Date.now();
       await mcp.close();
 
-      expect(Date.now() - started).toBeLessThan(5_000);
+      // One 2-second bound for the whole close, with time for the close.
+      expect(Date.now() - started).toBeLessThan(2_800);
       expect(served.ended).toEqual([]);
     } finally {
       await served.stop();

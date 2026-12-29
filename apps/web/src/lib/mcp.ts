@@ -66,34 +66,43 @@ const remotes = new WeakMap<
   { url: URL; headers: Record<string, string> }
 >();
 
-// Waits for work, or SESSION_END_MS, whichever ends first.
-async function bounded(work: Promise<unknown>): Promise<void> {
+// Waits for work until the deadline, and says whether it ended in time.
+async function until(work: Promise<unknown>, deadline: number) {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  await Promise.race([
-    work.catch(() => {}),
-    new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, SESSION_END_MS);
+  const ended = await Promise.race([
+    work.then(
+      () => true,
+      () => true,
+    ),
+    new Promise<false>((resolve) => {
+      timer = setTimeout(
+        () => resolve(false),
+        Math.max(0, deadline - Date.now()),
+      );
     }),
   ]);
   clearTimeout(timer);
+  return ended;
 }
 
 // Ends the session an HTTP server gave the connection, which it keeps until
-// told. The SDK's own request comes first, and clears the session id when
-// it succeeds; when the SDK has closed its transport, as after a failed
-// start, its request can't go, and a remote transport's session is ended
-// with a request of its own, with the protocol version the start agreed. A
-// server that can't end a session, is gone or doesn't answer within
-// SESSION_END_MS doesn't stop what comes after.
+// told, within SESSION_END_MS in all. The SDK's own request comes first,
+// and clears the session id when it succeeds. When the SDK has closed its
+// transport, as after a failed start, its request fails at once, and a
+// remote transport's session is ended with a request of its own, with the
+// protocol version the start agreed. A server that stalls on the SDK's
+// request gets no second one, and a server that can't end a session or is
+// gone doesn't stop what comes after.
 async function endSession(transport: Transport): Promise<void> {
   if (!(transport instanceof StreamableHTTPClientTransport)) return;
   if (!transport.sessionId) return;
-  await bounded(transport.terminateSession());
+  const deadline = Date.now() + SESSION_END_MS;
+  if (!(await until(transport.terminateSession(), deadline))) return;
   const id = transport.sessionId;
   const target = remotes.get(transport);
   if (!id || !target) return;
   const version = transport.protocolVersion;
-  await bounded(
+  await until(
     fetch(target.url, {
       method: "DELETE",
       headers: {
@@ -101,8 +110,9 @@ async function endSession(transport: Transport): Promise<void> {
         "mcp-session-id": id,
         ...(version ? { "mcp-protocol-version": version } : {}),
       },
-      signal: AbortSignal.timeout(SESSION_END_MS),
+      signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
     }),
+    deadline,
   );
 }
 
