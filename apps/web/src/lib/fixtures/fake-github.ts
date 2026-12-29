@@ -1,0 +1,159 @@
+import type { McpConnection } from "@/lib/mcp";
+
+// A GitHub MCP server in memory, for the tests: the issues toolset's tools
+// that WorkBot calls, answering in the shapes GitHub's server does. Each
+// change moves a clock by a second, so updated_at orders the changes, and a
+// page holds at most pageSize issues, so the cursor loop runs.
+
+export type FakeIssue = {
+  number: number;
+  title: string;
+  body: string;
+  state: "OPEN" | "CLOSED";
+  labels: string[];
+  assignees: string[];
+  updated_at: string;
+  comments: { id: number; body: string; html_url: string }[];
+};
+
+export const FAKE_REPOSITORY = { owner: "fieldstone", repo: "tickets" };
+
+const ISSUES = `https://github.com/${FAKE_REPOSITORY.owner}/${FAKE_REPOSITORY.repo}/issues`;
+
+function cursorOf(offset: number): string {
+  return Buffer.from(`offset:${offset}`).toString("base64");
+}
+
+function offsetOf(cursor: unknown): number {
+  if (typeof cursor !== "string") return 0;
+  return Number(Buffer.from(cursor, "base64").toString().split(":")[1]);
+}
+
+export function fakeGithub(options: { pageSize?: number } = {}) {
+  const pageSize = options.pageSize ?? 2;
+  const issues: FakeIssue[] = [];
+  const calls: { name: string; args: Record<string, unknown> }[] = [];
+  let clock = Date.parse("2026-12-29T10:00:00Z");
+  let commentId = 1000;
+  const tick = () =>
+    new Date((clock += 1000)).toISOString().replace(".000Z", "Z");
+  const find = (number: unknown) => {
+    const issue = issues.find((entry) => entry.number === number);
+    if (!issue) throw new Error(`Issue ${String(number)} not found`);
+    return issue;
+  };
+
+  const add = (fields: Partial<FakeIssue> & { title: string }): FakeIssue => {
+    const issue: FakeIssue = {
+      number: issues.length + 1,
+      body: "",
+      state: "OPEN",
+      labels: [],
+      assignees: [],
+      comments: [],
+      ...fields,
+      updated_at: tick(),
+    };
+    issues.push(issue);
+    return issue;
+  };
+
+  const tools: Record<
+    string,
+    (args: Record<string, unknown>) => unknown | Promise<unknown>
+  > = {
+    list_issues(args) {
+      const since = typeof args.since === "string" ? Date.parse(args.since) : 0;
+      const changed = issues
+        .filter((issue) => Date.parse(issue.updated_at) >= since)
+        .sort(
+          (a, b) =>
+            a.updated_at.localeCompare(b.updated_at) || a.number - b.number,
+        );
+      const perPage = Math.min(Number(args.perPage ?? 30), pageSize);
+      const start = offsetOf(args.after);
+      const page = changed.slice(start, start + perPage);
+      return {
+        issues: page.map(({ comments, labels, ...issue }) => ({
+          ...issue,
+          // GitHub's server leaves labels out when there are none.
+          ...(labels.length > 0 ? { labels } : {}),
+          created_at: issue.updated_at,
+          user: { login: "fieldstone-bot" },
+          comments: comments.length,
+        })),
+        pageInfo: {
+          endCursor: page.length > 0 ? cursorOf(start + page.length) : null,
+          hasNextPage: start + page.length < changed.length,
+        },
+        totalCount: changed.length,
+      };
+    },
+    issue_write(args) {
+      if (args.method === "create") {
+        const issue = add({
+          title: String(args.title),
+          body: String(args.body ?? ""),
+        });
+        return { id: `I_${issue.number}`, url: `${ISSUES}/${issue.number}` };
+      }
+      const issue = find(args.issue_number);
+      if (args.state === "closed") issue.state = "CLOSED";
+      if (args.state === "open") issue.state = "OPEN";
+      if (typeof args.title === "string") issue.title = args.title;
+      issue.updated_at = tick();
+      return { id: `I_${issue.number}`, url: `${ISSUES}/${issue.number}` };
+    },
+    add_issue_comment(args) {
+      const issue = find(args.issue_number);
+      const id = (commentId += 1);
+      const html_url = `${ISSUES}/${issue.number}#issuecomment-${id}`;
+      issue.comments.push({ id, body: String(args.body), html_url });
+      issue.updated_at = tick();
+      return { id: String(id), url: html_url };
+    },
+    issue_read(args) {
+      const issue = find(args.issue_number);
+      if (args.method !== "get_comments") return issue;
+      const perPage = Number(args.perPage ?? 30);
+      const page = Number(args.page ?? 1);
+      return {
+        comments: issue.comments.slice((page - 1) * perPage, page * perPage),
+        method: "get_comments",
+      };
+    },
+  };
+
+  const connection: McpConnection = {
+    tools: Object.keys(tools).map((name) => ({
+      name,
+      description: "",
+      inputSchema: {},
+    })),
+    async call(name, args) {
+      calls.push({ name, args });
+      const run = tools[name];
+      if (!run) throw new Error(`Unknown tool ${name}`);
+      return JSON.stringify(await run(args));
+    },
+    close: async () => {},
+  };
+
+  return {
+    connection,
+    issues,
+    calls,
+    add,
+    // Closes an issue in GitHub, as a person would.
+    close(number: number) {
+      const issue = find(number);
+      issue.state = "CLOSED";
+      issue.updated_at = tick();
+    },
+    // Replaces a tool, such as one that fails after it writes.
+    replace(name: string, run: (args: Record<string, unknown>) => unknown) {
+      tools[name] = run;
+    },
+    original: tools,
+  };
+}

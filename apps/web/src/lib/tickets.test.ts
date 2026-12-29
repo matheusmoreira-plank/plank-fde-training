@@ -1,0 +1,135 @@
+import { beforeEach, describe, expect, test } from "vitest";
+import { query } from "@/lib/db";
+import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
+import {
+  findTickets,
+  lastSync,
+  linkOf,
+  listTickets,
+  pullTickets,
+  sourceOf,
+} from "@/lib/tickets";
+
+const SOURCE = sourceOf(FAKE_REPOSITORY);
+
+beforeEach(async () => {
+  await query("delete from tickets");
+  await query("delete from syncs");
+});
+
+// The fake pages by 2, so 3 issues take 2 pages.
+function seeded() {
+  const github = fakeGithub({ pageSize: 2 });
+  github.add({
+    title: "Label printer in the Porto warehouse jams",
+    body: "Every shipping label jams at station 2.",
+    labels: ["facilities"],
+    assignees: ["rita"],
+  });
+  github.add({ title: "Lights flicker in the Tejo room" });
+  github.add({ title: "VPN drops for the support team" });
+  return github;
+}
+
+const listCalls = (github: ReturnType<typeof fakeGithub>) =>
+  github.calls.filter((call) => call.name === "list_issues");
+
+describe("pullTickets", () => {
+  test("backfills every issue over the pages, with no since", async () => {
+    const github = seeded();
+
+    const pull = await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(pull).toEqual({ source: SOURCE, since: null, pulled: 3 });
+    const calls = listCalls(github);
+    expect(calls).toHaveLength(2);
+    expect(calls[0].args).not.toHaveProperty("since");
+    expect(calls[0].args).not.toHaveProperty("after");
+    expect(calls[1].args).toHaveProperty("after");
+    expect(calls[0].args).toMatchObject({
+      owner: "fieldstone",
+      repo: "tickets",
+      orderBy: "UPDATED_AT",
+      direction: "ASC",
+    });
+
+    const tickets = await listTickets();
+    expect(tickets.map((entry) => entry.number)).toEqual([3, 2, 1]);
+    expect(tickets.at(-1)).toEqual({
+      id: "fieldstone/tickets#1",
+      source: SOURCE,
+      number: 1,
+      title: "Label printer in the Porto warehouse jams",
+      body: "Every shipping label jams at station 2.",
+      state: "open",
+      assignee: "rita",
+      labels: ["facilities"],
+      link: linkOf(FAKE_REPOSITORY, 1),
+      updatedAt: github.issues[0].updated_at.replace("Z", ".000Z"),
+    });
+    expect(tickets[0]).toMatchObject({ assignee: null, labels: [] });
+  });
+
+  test("pulls what changed since the latest stored, a closure included", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    const newest = github.issues[2].updated_at;
+    github.calls.length = 0;
+    github.close(2);
+
+    const pull = await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    // since is the latest stored change, and GitHub counts it inclusively:
+    // the newest row of the last pull comes again, with the closed one.
+    expect(Date.parse(pull.since ?? "")).toBe(Date.parse(newest));
+    expect(listCalls(github)[0].args.since).toBe(pull.since);
+    expect(pull.pulled).toBe(2);
+    const tickets = await listTickets();
+    expect(tickets).toHaveLength(3);
+    expect(tickets.find((entry) => entry.number === 2)?.state).toBe("closed");
+    expect(tickets[0].number).toBe(2);
+  });
+
+  test("records a pull's time, even with nothing to pull", async () => {
+    const github = fakeGithub();
+
+    const pull = await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(pull.pulled).toBe(0);
+    const sync = await lastSync(SOURCE);
+    expect(sync).toMatchObject({ source: SOURCE, pulled: 0 });
+    expect(Date.now() - Date.parse(sync?.pulledAt ?? "")).toBeLessThan(60_000);
+  });
+
+  test("refuses to pull without a repository", async () => {
+    await expect(
+      pullTickets(fakeGithub().connection, undefined),
+    ).rejects.toThrow("No ticketing system");
+  });
+});
+
+describe("findTickets", () => {
+  test("finds the tickets whose title or body holds every word", async () => {
+    await pullTickets(seeded().connection, FAKE_REPOSITORY);
+
+    expect(
+      (await findTickets("printer jams")).map((entry) => entry.number),
+    ).toEqual([1]);
+    expect(
+      (await findTickets("station label")).map((entry) => entry.number),
+    ).toEqual([1]);
+    expect(await findTickets("printer tejo")).toEqual([]);
+    expect(await findTickets("   ")).toEqual([]);
+  });
+
+  test("matches % and _ as written, not as wildcards", async () => {
+    const github = fakeGithub();
+    github.add({ title: "Refund 100% of order_42" });
+    github.add({ title: "Refund 1000 of order 42" });
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(
+      (await findTickets("100% order_42")).map((entry) => entry.number),
+    ).toEqual([1]);
+  });
+});
