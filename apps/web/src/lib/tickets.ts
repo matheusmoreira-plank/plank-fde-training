@@ -592,7 +592,10 @@ export type FilingKind = "ticket" | "comment";
 // the key, so anyone can find the write in the ticketing system by its key,
 // and once can find a write whose result it never recorded.
 export function signature(kind: FilingKind, key: string): string {
-  return `${kind === "ticket" ? "Filed" : "Posted"} by ${customer.assistant} (${key}).`;
+  // On one line, whatever the configured name holds, as the look reads a
+  // line at a time.
+  const name = customer.assistant.replace(/\s+/g, " ").trim();
+  return `${kind === "ticket" ? "Filed" : "Posted"} by ${name} (${key}).`;
 }
 
 // Whether a text holds a signature line of that kind and key, whatever name

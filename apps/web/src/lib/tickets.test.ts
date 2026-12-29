@@ -1,5 +1,6 @@
 import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { customer } from "@/lib/customer";
 import { query } from "@/lib/db";
 import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
 import { McpToolError } from "@/lib/mcp";
@@ -11,6 +12,8 @@ import {
   PullRunning,
   pullTickets,
   searchCopy,
+  signature,
+  signedWith,
   sourceOf,
   ticketsView,
 } from "@/lib/tickets";
@@ -607,6 +610,21 @@ describe("searchCopy", () => {
       tickets: [],
       sync: undefined,
     });
+  });
+});
+
+describe("signature", () => {
+  test("keeps the line whole, and found, whatever the assistant's name holds", () => {
+    const name = customer.assistant;
+    customer.assistant = "Work\nBot  Desk";
+    try {
+      const line = signature("ticket", "REQ-88");
+
+      expect(line).toBe("Filed by Work Bot Desk (REQ-88).");
+      expect(signedWith(`A body.\n\n${line}`, "ticket", "REQ-88")).toBe(true);
+    } finally {
+      customer.assistant = name;
+    }
   });
 });
 
