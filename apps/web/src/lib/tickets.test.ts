@@ -10,6 +10,7 @@ import {
   listTickets,
   PullRunning,
   pullTickets,
+  searchCopy,
   sourceOf,
   ticketsView,
 } from "@/lib/tickets";
@@ -586,6 +587,26 @@ describe("ticketsView", () => {
 
   test("reads an empty copy", async () => {
     expect(await ticketsView()).toEqual({ tickets: [], total: 0, syncs: [] });
+  });
+});
+
+describe("searchCopy", () => {
+  test("reads a source's matches and its last pull together", async () => {
+    await pullTickets(seeded().connection, FAKE_REPOSITORY);
+
+    const { tickets, sync } = await searchCopy("printer porto", {
+      source: SOURCE,
+    });
+
+    expect(tickets.map((entry) => entry.number)).toEqual([1]);
+    expect(sync).toMatchObject({ source: SOURCE, pulled: 3, complete: true });
+  });
+
+  test("says no pull before the first, and matches nothing without words", async () => {
+    expect(await searchCopy("  ", { source: SOURCE })).toEqual({
+      tickets: [],
+      sync: undefined,
+    });
   });
 });
 

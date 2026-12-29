@@ -453,6 +453,33 @@ export async function listTickets(
 // The most words a search takes.
 const MAX_TERMS = 12;
 
+// A search's words as patterns, each a parameter with its % and _
+// escaped, so it matches as written, and the condition, on $1 to $n, that
+// a ticket's title or body holds them all. Every word must match, so a
+// search past MAX_TERMS is refused rather than searched for its first
+// words only.
+function wordsOf(words: string): { patterns: string[]; holdsAll: string } {
+  const terms = words
+    .split(/\s+/)
+    .map((word) => word.trim())
+    .filter(Boolean);
+  if (terms.length > MAX_TERMS) {
+    throw new Error(
+      `Search with at most ${MAX_TERMS} words; this has ${terms.length}.`,
+    );
+  }
+  const patterns = terms.map(
+    (term) => `%${term.replace(/[\\%_]/g, (mark) => `\\${mark}`)}%`,
+  );
+  const holdsAll =
+    patterns
+      .map(
+        (_, index) => `(title ilike $${index + 1} or body ilike $${index + 1})`,
+      )
+      .join(" and ") || "false";
+  return { patterns, holdsAll };
+}
+
 // The tickets whose title or body holds every word, the latest change
 // first: an exact search of the copy, with no call to the vendor, of one
 // source's tickets, or every source's given none.
@@ -460,36 +487,44 @@ export async function findTickets(
   words: string,
   options: { source?: string; limit?: number } = {},
 ): Promise<Ticket[]> {
-  const terms = words
-    .split(/\s+/)
-    .map((word) => word.trim())
-    .filter(Boolean);
-  if (terms.length === 0) return [];
-  // Every word must match, so a query past the limit is refused rather than
-  // searched for its first words only.
-  if (terms.length > MAX_TERMS) {
-    throw new Error(
-      `Search with at most ${MAX_TERMS} words; this has ${terms.length}.`,
-    );
-  }
-  // Each word is a parameter, its % and _ escaped, so it matches as written.
-  const patterns = terms.map(
-    (term) => `%${term.replace(/[\\%_]/g, (mark) => `\\${mark}`)}%`,
-  );
+  const { patterns, holdsAll } = wordsOf(words);
+  if (patterns.length === 0) return [];
   const source = patterns.length + 1;
   const rows = await query(
     `select ${COLUMNS} from tickets
-     where ($${source}::text is null or source = $${source})
-       and ${patterns
-         .map(
-           (_, index) =>
-             `(title ilike $${index + 1} or body ilike $${index + 1})`,
-         )
-         .join(" and ")}
+     where ($${source}::text is null or source = $${source}) and ${holdsAll}
      order by updated_at desc, id limit $${source + 1}`,
     [...patterns, options.source ?? null, options.limit ?? 10],
   );
   return rows.map(parseTicket);
+}
+
+// A source's tickets that hold every word, as findTickets finds them, and
+// its last pull, in one statement, so the copy's age said beside the
+// tickets is that of the copy they came from, though a pull commits while
+// the search reads.
+export async function searchCopy(
+  words: string,
+  options: { source: string; limit?: number },
+): Promise<{ tickets: Ticket[]; sync?: TicketSync }> {
+  const { patterns, holdsAll } = wordsOf(words);
+  const source = patterns.length + 1;
+  const [row] = await query(
+    `select
+       (select coalesce(jsonb_agg(t order by t.place), '[]'::jsonb)
+        from (select ${COLUMNS},
+                row_number() over (order by updated_at desc, id) as place
+              from tickets where source = $${source} and ${holdsAll}
+              order by updated_at desc, id limit $${source + 1}) t) as tickets,
+       (select to_jsonb(s)
+        from (select ${SYNC_COLUMNS} from syncs
+              where source = $${source} and pulled_at is not null) s) as sync`,
+    [...patterns, options.source, options.limit ?? 10],
+  );
+  const { tickets, sync } = z
+    .object({ tickets: z.array(ticket), sync: ticketSync.nullable() })
+    .parse(row);
+  return { tickets, sync: sync ?? undefined };
 }
 
 const SYNC_COLUMNS = `source, pulled, to_char(pulled_at at time zone 'UTC',

@@ -5,13 +5,12 @@ import { tool, type Tool } from "@/lib/tool";
 import {
   type Filing,
   type FilingKind,
-  findTickets,
   issuePages,
-  lastSync,
   linkOf,
   NothingWritten,
   once,
   type OnceResult,
+  searchCopy,
   signature,
   signedWith,
   sourceOf,
@@ -219,10 +218,7 @@ export function ticketTools(
           .describe("The words to find, such as printer Porto"),
       }),
       async run({ words }) {
-        const [tickets, sync] = await Promise.all([
-          findTickets(words, { source }),
-          lastSync(source),
-        ]);
+        const { tickets, sync } = await searchCopy(words, { source });
         // A pull stopped at a limit leaves the copy short, and says so.
         const age = !sync
           ? "The copy hasn't been pulled yet."
