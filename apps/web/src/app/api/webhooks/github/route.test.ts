@@ -134,6 +134,20 @@ describe("POST /api/webhooks/github", () => {
     expect(await query(`select id from ticket_log`)).toHaveLength(1);
   });
 
+  test("leaves a delivery of the row's own second to the pull", async () => {
+    const at = "2026-12-29T11:00:00Z";
+    await delivery(event("edited", { title: "B", updated_at: at }));
+
+    // An edit of the same second, delivered after, though it may be older.
+    const same = await delivery(
+      event("edited", { title: "A", updated_at: at }),
+    );
+
+    expect(await same.json()).toEqual({ ticket: "#164", changed: false });
+    expect((await listTickets())[0]?.title).toBe("B");
+    expect(await query(`select id from ticket_log`)).toHaveLength(1);
+  });
+
   test("drops a deleted issue's row", async () => {
     await delivery(event("opened"));
 

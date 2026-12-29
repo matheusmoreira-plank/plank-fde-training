@@ -628,7 +628,9 @@ its 4 questions are answered with a count or a name.
   checks `X-Hub-Signature-256` on the raw bytes with
   `GITHUB_WEBHOOK_SECRET` in constant time, takes only issues events for
   `GITHUB_REPO`, drops a deleted or transferred issue's row and replaces
-  any other through the pull's mapping and version check; and the nightly
+  any other through the pull's mapping and version check, but one of the
+  row's own second, which the next pull settles, as deliveries of one
+  second come in any order; and the nightly
   reconciliation (`reconcileTickets`, `src/inngest/reconcile-tickets.ts`,
   at 04:00 UTC, and Reconcile now), which reads every issue, the open and
   the closed by name, under the pull's lease, in runs that each stop at

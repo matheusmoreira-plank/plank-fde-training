@@ -303,6 +303,16 @@ const NEWER = `tickets.updated_at < excluded.updated_at
   or (tickets.updated_at = excluded.updated_at
     and ${CHANGED_AT_SAME_TIME})`;
 
+// When a delivered version replaces the stored row: only when it is
+// newer, or at the same time when the row has no record yet. Deliveries of
+// one second can arrive in any order, so 2 of them say nothing of which
+// came last; the next pull, which reads GitHub's current issue, settles
+// it.
+const DELIVERED_NEWER = `tickets.updated_at < excluded.updated_at
+  or (tickets.updated_at = excluded.updated_at
+    and tickets.raw in ('{}'::jsonb, '{"unlisted": true}'::jsonb)
+    and excluded.raw <> tickets.raw)`;
+
 // An incoming row of an issue that was dropped as deleted or moved, which
 // no write brings back (ticket_tombstones).
 const NOT_DROPPED = `not exists (select 1 from ticket_tombstones
@@ -350,7 +360,8 @@ export async function upsertTickets(
        select ${INSERTED_FROM("incoming")} from incoming
        where ${NOT_DROPPED}
        on conflict (id) do update set ${OVERWRITTEN}
-       where ${NEWER}
+       where case when $2::text = 'webhook' then (${DELIVERED_NEWER})
+         else (${NEWER}) end
        returning source, key, updated_at
      ),
      logged as (
