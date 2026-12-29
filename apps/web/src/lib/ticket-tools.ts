@@ -178,14 +178,9 @@ async function findFiled(
       );
     }
   }
-  if (earliest) {
-    return {
-      number: earliest.number,
-      link: linkOf(repository, earliest.number),
-    };
-  }
-  // GitHub lists none, but the copy may hold one it no longer does, as one
-  // transferred away: then only a person can say where the write went.
+  // The copy may hold one GitHub no longer lists, as one transferred away,
+  // which was the first: then only a person can say where the write went,
+  // whatever the server lists now, as a later issue may paste its text.
   const copied = await signedInCopy(sourceOf(repository), key, {
     since: new Date(from),
     except: listed,
@@ -195,7 +190,12 @@ async function findFiled(
       `the copy holds #${copied}, signed with ${key}, which GitHub no longer lists here`,
     );
   }
-  return undefined;
+  return (
+    earliest && {
+      number: earliest.number,
+      link: linkOf(repository, earliest.number),
+    }
+  );
 }
 
 // The comment posted on an issue under a key since a time, found by its

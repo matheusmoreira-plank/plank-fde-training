@@ -498,6 +498,27 @@ describe("file_ticket", () => {
     expect(writes()).toEqual([]);
   });
 
+  test("leaves a lost filing for a person when the copy and GitHub disagree", async () => {
+    const { github, run, writes } = setUp();
+    await query(
+      `insert into filings (source, kind, key, created_at, claimed_at)
+       values ('github:fieldstone/tickets', 'ticket', 'REQ-88',
+         now() - interval '10 minutes', now() - interval '10 minutes')`,
+    );
+    const signed = `${filing.body}\n\n${signature("ticket", "REQ-88")}`;
+    // The filing reached GitHub and the copy, then moved away, and a later
+    // issue pastes its text.
+    github.add({ title: filing.title, body: signed });
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.issues.length = 0;
+    github.add({ number: 2, title: "Same as before", body: signed });
+
+    expect(await run("file_ticket", filing)).toMatch(
+      /the copy holds #1, signed with REQ-88/,
+    );
+    expect(writes()).toEqual([]);
+  });
+
   test("finds a signed ticket in the copy past many that mention its key", async () => {
     const { github, run, writes } = setUp();
     await query(
