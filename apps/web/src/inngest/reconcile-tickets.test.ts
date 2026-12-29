@@ -71,6 +71,7 @@ describe("reconcile", () => {
       missed: 0,
       gone: 1,
       complete: true,
+      backfill: false,
     });
     expect(githubConnect).toHaveBeenCalledWith({ readOnly: true });
     expect((await listTickets()).map((ticket) => ticket.key)).toEqual(["1"]);
@@ -87,6 +88,7 @@ describe("reconcile", () => {
       missed: 0,
       gone: 0,
       complete: false,
+      backfill: false,
     };
     vi.mocked(reconcileTickets)
       .mockResolvedValueOnce(stopped)

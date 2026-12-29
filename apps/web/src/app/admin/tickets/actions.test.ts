@@ -208,6 +208,16 @@ describe("reconcileNow", () => {
     );
   });
 
+  test("says a run on a copy no pull filled is no match", async () => {
+    const github = fakeGithub();
+    github.add({ title: "Label printer jams" });
+    vi.mocked(githubConnect).mockResolvedValue(github.connection);
+
+    expect((await reconcileNow()).done).toBe(
+      "Read 1 issue into the copy, which no pull had filled yet, so none counts as missed.",
+    );
+  });
+
   test("says when no ticketing system is configured", async () => {
     vi.mocked(githubEnabled).mockReturnValue(false);
 

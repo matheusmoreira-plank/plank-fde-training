@@ -112,6 +112,11 @@ export async function reconcileNow(): Promise<ActionButtonState> {
     ? ""
     : " The chain isn't done: the next run reads on from where this one stopped.";
   const read = `Read ${found.listed} ${found.listed === 1 ? "issue" : "issues"}`;
+  if (found.backfill) {
+    return {
+      done: `${read} into the copy, which no pull had filled yet, so none counts as missed.${rest}`,
+    };
+  }
   return {
     done:
       found.missed + found.gone === 0

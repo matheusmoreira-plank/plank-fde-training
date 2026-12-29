@@ -1463,6 +1463,7 @@ describe("reconcileTickets", () => {
       missed: 1,
       gone: 1,
       complete: true,
+      backfill: false,
     });
     // Open and closed each asked for by name, then the repository read
     // before and after the rows not listed are checked.

@@ -676,6 +676,9 @@ export type Reconciliation = {
   missed: number;
   gone: number;
   complete: boolean;
+  // Whether it filled a copy no chain of pulls had, which counts nothing
+  // missed, as its every row would be.
+  backfill: boolean;
 };
 
 // The states a reconciliation lists, each by name rather than trusting the
@@ -909,9 +912,21 @@ async function reconcileHeld(
       );
     }
     const done = !spent && keys.length <= MAX_CHECKS;
-    return finish(source, lease, { began, chain }, gone, done);
+    return finish(
+      source,
+      lease,
+      { began, chain, backfill: !stored.filled },
+      gone,
+      done,
+    );
   }
-  return finish(source, lease, { began, chain }, [], false);
+  return finish(
+    source,
+    lease,
+    { began, chain, backfill: !stored.filled },
+    [],
+    false,
+  );
 }
 
 // Writes the issues a listing gave, through the version check, logs each
@@ -994,7 +1009,11 @@ async function writeListed(
 async function finish(
   source: string,
   lease: string,
-  { began, chain }: { began: string; chain: string },
+  {
+    began,
+    chain,
+    backfill,
+  }: { began: string; chain: string; backfill: boolean },
   gone: readonly string[],
   done: boolean,
 ): Promise<Reconciliation> {
@@ -1058,6 +1077,7 @@ async function finish(
     missed: counts.missed,
     gone: counts.gone,
     complete: done,
+    backfill,
   };
 }
 
