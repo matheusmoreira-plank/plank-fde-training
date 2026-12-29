@@ -25,6 +25,7 @@ beforeEach(async () => {
   await query("delete from tickets");
   await query("delete from ticket_tombstones");
   await query("delete from ticket_log");
+  await query("delete from ticket_tombstones");
 });
 
 // An issue as a webhook delivers it: labels and assignees as objects, a
@@ -155,6 +156,23 @@ describe("POST /api/webhooks/github", () => {
 
     expect(await response.json()).toEqual({ ticket: "#164", deleted: true });
     expect(await listTickets()).toEqual([]);
+  });
+
+  test("keeps a transfer's body when it arrives before the issue does", async () => {
+    const response = await delivery(
+      event("transferred", { body: "Filed by WorkBot (REQ-88)." }),
+    );
+
+    expect(await response.json()).toEqual({ ticket: "#164", deleted: false });
+    expect(
+      await query(`select source, key, body from ticket_tombstones`),
+    ).toEqual([
+      {
+        source: sourceOf(FAKE_REPOSITORY),
+        key: "164",
+        body: "Filed by WorkBot (REQ-88).",
+      },
+    ]);
   });
 
   test("refuses a delivery whose signature doesn't match, or has none", async () => {

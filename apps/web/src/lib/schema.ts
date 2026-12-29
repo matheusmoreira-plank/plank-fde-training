@@ -571,10 +571,13 @@ export const schema: readonly string[] = [
   // longer has it: under the ticket's lock, it keeps its tombstone, even
   // with no row in the copy yet, deletes the row and logs it gone. A row
   // written since the given time, as one delivered while GitHub was
-  // asked, is kept, with no tombstone.
+  // asked, is kept, with no tombstone. With no row, the tombstone keeps
+  // the body and version given, a delivery's, so a filing's signature
+  // outlives a move that arrives before the issue does.
   plpgsqlFunction(
     "drop_ticket",
-    `(target text, by_path text, by_chain text, written_before timestamptz)
+    `(target text, by_path text, by_chain text, written_before timestamptz,
+      given_body text, given_at timestamptz)
       returns table (dropped_source text, dropped_key text)`,
     `
   declare
@@ -593,6 +596,12 @@ export const schema: readonly string[] = [
       returning tickets.source, tickets.key, tickets.body, tickets.updated_at
       into dropped_source, dropped_key, dropped_body, dropped_at;
     held := found;
+    if not held and given_body is not null then
+      dropped_source := split_part(target, '#', 1);
+      dropped_key := split_part(target, '#', 2);
+      dropped_body := given_body;
+      dropped_at := given_at;
+    end if;
     insert into ticket_tombstones (id, source, key, body, updated_at)
       values (target, dropped_source, dropped_key, dropped_body, dropped_at)
       on conflict (id) do update set

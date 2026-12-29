@@ -1029,7 +1029,7 @@ async function finish(
        from leased
        cross join jsonb_array_elements_text($4::text::jsonb) as gone(key)
        cross join lateral drop_ticket($1 || '#' || gone.key, 'reconcile', $6,
-         $3::text::timestamptz) as dropped
+         $3::text::timestamptz, null, null) as dropped
      ),
      counts as (
        select
@@ -1087,10 +1087,18 @@ async function finish(
 export async function dropTicket(
   source: string,
   key: string,
+  // The delivered issue's body and version, which the tombstone keeps when
+  // the copy has no row.
+  delivered?: { body: string; updatedAt: string },
 ): Promise<boolean> {
   const rows = await query(
-    `select dropped_key from drop_ticket($1, 'webhook', null, null)`,
-    [idOf({ source, key })],
+    `select dropped_key
+     from drop_ticket($1, 'webhook', null, null, $2, $3::text::timestamptz)`,
+    [
+      idOf({ source, key }),
+      delivered?.body ?? null,
+      delivered?.updatedAt ?? null,
+    ],
   );
   return rows.length > 0;
 }

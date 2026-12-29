@@ -579,6 +579,26 @@ describe("file_ticket", () => {
     expect(writes()).toEqual([]);
   });
 
+  test("still finds a lost filing moved away before the copy had it", async () => {
+    const { run, writes } = setUp();
+    await query(
+      `insert into filings (source, kind, key, created_at, claimed_at)
+       values ('github:fieldstone/tickets', 'ticket', 'REQ-88',
+         now() - interval '10 minutes', now() - interval '10 minutes')`,
+    );
+    // The filing reached GitHub, and its transfer was delivered before any
+    // pull copied it.
+    await dropTicket(sourceOf(FAKE_REPOSITORY), "1", {
+      body: `${filing.body}\n\n${signature("ticket", "REQ-88")}`,
+      updatedAt: new Date().toISOString(),
+    });
+
+    expect(await run("file_ticket", filing)).toMatch(
+      /the copy holds #1, signed with REQ-88/,
+    );
+    expect(writes()).toEqual([]);
+  });
+
   test("leaves a lost filing for a person when the copy and GitHub disagree", async () => {
     const { github, run, writes } = setUp();
     await query(

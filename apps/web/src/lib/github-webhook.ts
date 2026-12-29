@@ -144,6 +144,7 @@ export async function receiveDelivery(
     const deleted = await dropTicket(
       sourceOf(repository),
       String(issue.data.number),
+      { body: issue.data.body, updatedAt: issue.data.updated_at },
     );
     return { status: 200, body: { ticket, deleted } };
   }
