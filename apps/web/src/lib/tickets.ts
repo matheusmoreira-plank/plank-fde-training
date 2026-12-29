@@ -397,16 +397,28 @@ export async function findTickets(
   return rows.map(parseTicket);
 }
 
+const SYNC_COLUMNS = `source, pulled, to_char(pulled_at at time zone 'UTC',
+  'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "pulledAt",
+  resume_after is null as complete`;
+
 // A source's last pull, or undefined before its first.
 export async function lastSync(
   source: string,
 ): Promise<TicketSync | undefined> {
   const [row] = await query(
-    `select source, pulled, to_char(pulled_at at time zone 'UTC',
-       'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "pulledAt",
-       resume_after is null as complete
-     from syncs where source = $1 and pulled_at is not null`,
+    `select ${SYNC_COLUMNS} from syncs
+     where source = $1 and pulled_at is not null`,
     [source],
   );
   return row && ticketSync.parse(row);
+}
+
+// Every source's last pull, by source, as when no system is configured and
+// the page shows the tickets of each.
+export async function lastSyncs(): Promise<TicketSync[]> {
+  const rows = await query(
+    `select ${SYNC_COLUMNS} from syncs
+     where pulled_at is not null order by source`,
+  );
+  return rows.map((row) => ticketSync.parse(row));
 }

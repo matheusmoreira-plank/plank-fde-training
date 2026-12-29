@@ -6,6 +6,7 @@ import { McpToolError } from "@/lib/mcp";
 import {
   findTickets,
   lastSync,
+  lastSyncs,
   linkOf,
   listTickets,
   PullRunning,
@@ -322,6 +323,24 @@ describe("pullTickets", () => {
     await expect(
       pullTickets(fakeGithub().connection, undefined),
     ).rejects.toThrow("No ticketing system");
+  });
+});
+
+describe("lastSyncs", () => {
+  test("lists each pulled source's last pull, by source", async () => {
+    await pullTickets(seeded().connection, FAKE_REPOSITORY);
+    const other = { owner: "fieldstone", repo: "archive" };
+    await pullTickets(fakeGithub().connection, other);
+    // A source whose first pull is running has no last pull yet.
+    await query(
+      `insert into syncs (source, lease, lease_until)
+       values ('github:fieldstone/new', 'running', now() + interval '1 minute')`,
+    );
+
+    expect(await lastSyncs()).toEqual([
+      expect.objectContaining({ source: sourceOf(other), pulled: 0 }),
+      expect.objectContaining({ source: SOURCE, pulled: 3, complete: true }),
+    ]);
   });
 });
 

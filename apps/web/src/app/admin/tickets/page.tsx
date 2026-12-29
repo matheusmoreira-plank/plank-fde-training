@@ -5,7 +5,7 @@ import { FiledAt } from "@/components/molecules/filed-at";
 import { TicketsTable } from "@/components/organisms/tickets-table";
 import { syncNow } from "@/app/admin/tickets/actions";
 import { githubEnabled, githubRepository } from "@/lib/github";
-import { lastSync, listTickets, sourceOf } from "@/lib/tickets";
+import { lastSync, lastSyncs, listTickets, sourceOf } from "@/lib/tickets";
 
 export const metadata: Metadata = { title: "Tickets" };
 
@@ -35,9 +35,11 @@ async function Tickets() {
   const repository = githubRepository();
   // The configured system's tickets, or, with none, every source's.
   const source = repository ? sourceOf(repository) : undefined;
-  const [tickets, sync] = await Promise.all([
+  const [tickets, syncs] = await Promise.all([
     listTickets({ source }),
-    source ? lastSync(source) : undefined,
+    source
+      ? lastSync(source).then((sync) => (sync ? [sync] : []))
+      : lastSyncs(),
   ]);
   return (
     <>
@@ -52,19 +54,20 @@ async function Tickets() {
               : "No ticketing system"}
           </h2>
           {/* The last pull shows whatever the configuration, so a copy that
-              can't be refreshed still says how old it is. */}
-          <p className="text-sm text-muted-foreground">
-            {sync ? (
-              <>
-                Last pulled <FiledAt createdAt={sync.pulledAt} /> UTC, with{" "}
-                {sync.pulled} {sync.pulled === 1 ? "change" : "changes"}.
-                {!sync.complete &&
-                  " The copy is still filling: the pull stopped at its page limit, and the next reads on."}
-              </>
-            ) : (
-              "Not pulled yet."
-            )}
-          </p>
+              can't be refreshed still says how old it is: with no system
+              configured, each source's, as the table lists them all. */}
+          {syncs.length === 0 && (
+            <p className="text-sm text-muted-foreground">Not pulled yet.</p>
+          )}
+          {syncs.map((sync) => (
+            <p key={sync.source} className="text-sm text-muted-foreground">
+              {!repository && `${sync.source}: `}
+              Last pulled <FiledAt createdAt={sync.pulledAt} /> UTC, with{" "}
+              {sync.pulled} {sync.pulled === 1 ? "change" : "changes"}.
+              {!sync.complete &&
+                " The copy is still filling: the pull stopped at its page limit, and the next reads on."}
+            </p>
+          ))}
           {!githubEnabled() && (
             <p className="text-sm text-muted-foreground">
               Set GITHUB_TOKEN and GITHUB_REPO to connect one; the copy below is
