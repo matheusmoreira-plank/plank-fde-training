@@ -5,8 +5,8 @@ import { wordsOf } from "@/lib/tickets";
 import {
   fromDocument,
   fromLogin,
-  githubIssue,
   idOf,
+  peopleOf,
   type UnifiedContact,
 } from "@/lib/unified";
 
@@ -116,12 +116,9 @@ export async function mapContacts(): Promise<number> {
     const { source, raw } = z
       .object({ source: z.string(), raw: z.unknown() })
       .parse(row);
-    const issue = githubIssue.safeParse(raw);
-    if (!issue.success) return [];
-    const logins = [issue.data.user, ...issue.data.assignees].filter(
-      (login): login is string => typeof login === "string" && login !== "",
+    return peopleOf(raw).map((person) =>
+      fromLogin(source, person.login, person.raw),
     );
-    return logins.map((login) => fromLogin(source, login));
   });
   return upsertContacts([...senders, ...people]);
 }

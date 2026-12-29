@@ -106,6 +106,11 @@ describe("mapContacts", () => {
       "fieldstone-bot",
       "rita",
     ]);
+    // Each keeps the person's record as the source sent it.
+    const [author] = await query(
+      `select raw from contacts where key = 'fieldstone-bot'`,
+    );
+    expect(author?.raw).toEqual({ login: "fieldstone-bot" });
   });
 });
 

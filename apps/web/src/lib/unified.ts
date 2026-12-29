@@ -150,7 +150,11 @@ export function fromRequest(
 // A person on an issue, its author or an assignee, as a contact: GitHub
 // reads a login in any case, so the key is lower-cased, and the name keeps
 // it as written.
-export function fromLogin(source: string, person: string): UnifiedContact {
+export function fromLogin(
+  source: string,
+  person: string,
+  raw: unknown = { login: person },
+): UnifiedContact {
   return {
     source,
     key: person.toLowerCase(),
@@ -158,8 +162,29 @@ export function fromLogin(source: string, person: string): UnifiedContact {
     email: null,
     phone: null,
     company: null,
-    raw: { login: person },
+    raw,
   };
+}
+
+// The people on an issue, its author and its assignees, each with its login
+// and its record as the source sent it: a login alone when listed, a user
+// object, with its id and profile, when delivered.
+export function peopleOf(raw: unknown): { login: string; raw: unknown }[] {
+  const issue = z
+    .looseObject({
+      user: z.unknown().optional(),
+      assignees: z.array(z.unknown()).nullish(),
+    })
+    .safeParse(raw);
+  if (!issue.success) return [];
+  return [issue.data.user, ...(issue.data.assignees ?? [])].flatMap(
+    (person) => {
+      const read = login.safeParse(person);
+      return read.success && read.data !== ""
+        ? [{ login: read.data, raw: person }]
+        : [];
+    },
+  );
 }
 
 // The address in "Ana Costa <ana@example.com>", or a bare one, lower-cased.

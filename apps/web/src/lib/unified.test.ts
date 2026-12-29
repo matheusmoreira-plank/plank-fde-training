@@ -7,6 +7,7 @@ import {
   fromRequest,
   githubIssue,
   idOf,
+  peopleOf,
   WORKBOT,
 } from "@/lib/unified";
 
@@ -124,6 +125,20 @@ describe("fromLogin", () => {
       company: null,
       raw: { login: "Ana" },
     });
+  });
+});
+
+describe("peopleOf", () => {
+  test("gives each person on an issue with the record the source sent", () => {
+    expect(peopleOf(delivered)).toEqual([
+      { login: "Ana", raw: { login: "Ana", id: 3 } },
+      { login: "rita", raw: { login: "rita", id: 7 } },
+    ]);
+    expect(peopleOf(listed)).toEqual([
+      { login: "Ana", raw: { login: "Ana" } },
+      { login: "rita", raw: "rita" },
+    ]);
+    expect(peopleOf({})).toEqual([]);
   });
 });
 
