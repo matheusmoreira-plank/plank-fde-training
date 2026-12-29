@@ -190,8 +190,12 @@ export function peopleOf(raw: unknown): { login: string; raw: unknown }[] {
 // The address in "Ana Costa <ana@example.com>", "(ana@example.com)" or
 // bare: the match takes the marks around it, so the name before it is read
 // without them, and the address leaves them out, so a sender is one key
-// however a document wrote the address.
-const ADDRESS = /[<([]?([\w.%+-]+(?:'[\w.%+-]+)*@[\w-]+(?:\.[\w-]+)+)[>)\]]?/;
+// however a document wrote the address. Its part before the @ takes every
+// character an address may hold unquoted, and starts after none of them,
+// so sales&support@ is never read as support@; a dot or an apostrophe
+// only within it, so a quote around it stays out.
+const ADDRESS =
+  /[<([]?(?<![\w.!#$%&*+/=?^`{|}~-])([\w!#$%&*+/=?^`{|}~-](?:[\w.'!#$%&*+/=?^`{|}~-]*[\w!#$%&*+/=?^`{|}~-])?@[\w-]+(?:\.[\w-]+)+)[>)\]]?/;
 
 // An address longer than 254 characters, the most one can have, isn't one:
 // read from a document's free text, it would fail a contact's key.

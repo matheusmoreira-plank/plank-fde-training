@@ -258,6 +258,15 @@ describe("idOf and emailIn", () => {
       expect(emailIn(text)).toBe("ana@x.example");
     }
     expect(emailIn("o'brien@x.example")).toBe("o'brien@x.example");
+    expect(emailIn("'ana@x.example'")).toBe("ana@x.example");
+    // An address whole, never the end of one, so 2 senders stay 2.
+    for (const address of [
+      "sales&support@x.example",
+      "a.b+c@x.example",
+      "first/last@x.example",
+    ]) {
+      expect(emailIn(`Desk <${address}>`)).toBe(address);
+    }
     expect(emailIn(`${"a".repeat(250)}@x.example`)).toBeNull();
   });
 });

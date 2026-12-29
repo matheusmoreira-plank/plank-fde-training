@@ -95,6 +95,17 @@ describe("mapContacts", () => {
     ]);
   });
 
+  test("keeps 2 senders apart when one's address ends as the other's", async () => {
+    await filed("email", { from: "Desk <sales&support@acme.example>" });
+    await filed("email", { from: "Support <support@acme.example>" });
+
+    expect(await mapContacts()).toBe(2);
+    expect((await listContacts()).map((contact) => contact.key)).toEqual([
+      "sales&support@acme.example",
+      "support@acme.example",
+    ]);
+  });
+
   test("keys a sender by its document when its address is too long to be one", async () => {
     const document = await filed("email", {
       from: `Spam <${"a".repeat(400)}@x.example>`,
