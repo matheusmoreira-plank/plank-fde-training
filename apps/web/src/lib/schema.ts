@@ -294,23 +294,33 @@ export const schema: readonly string[] = [
   // production's database, writes rows with a number and no key: this
   // trigger gives such a row the key and id its number makes, before the
   // insert's conflict check, so its upsert of an issue lands on the issue's
-  // re-keyed row. A later statement drops it with the number.
+  // re-keyed row. That pull writes no record of the source, so a row it
+  // inserts keeps the empty default, and one it changes, whose fields move
+  // with its record unchanged, is given an empty one: the next pull reads
+  // every issue again. A later statement drops it with the number.
   `create or replace function tickets_keyed() returns trigger
     language plpgsql as $$
   begin
-    if new.key is null and new.number is not null then
+    if tg_op = 'INSERT' and new.key is null and new.number is not null then
       new.key := new.number::text;
       new.id := new.source || '#' || new.number;
     end if;
+    if tg_op = 'UPDATE' and new.raw = old.raw
+       and (new.title, new.body, new.state, new.assignee, new.labels,
+            new.updated_at)
+       is distinct from (old.title, old.body, old.state, old.assignee,
+            old.labels, old.updated_at) then
+      new.raw := '{}'::jsonb;
+    end if;
     return new;
   end $$`,
-  `create or replace trigger tickets_keyed before insert on tickets
-    for each row execute function tickets_keyed()`,
+  `create or replace trigger tickets_keyed before insert or update
+    on tickets for each row execute function tickets_keyed()`,
   `alter table tickets alter column key set not null`,
-  // Whether a source's copy was read in full since Day 28, so its rows
-  // stored before, with no record, were given one where GitHub still lists
-  // them (src/lib/tickets.ts).
-  `alter table syncs add column if not exists filled boolean not null
+  // Whether a source's chain of pulls, stopped at a limit, reads every
+  // issue, as one that gives each row its source's record does
+  // (src/lib/tickets.ts).
+  `alter table syncs add column if not exists chain_full boolean not null
     default false`,
   // The people and companies WorkBot can reach, in one shape: a document's
   // sender, keyed by its email when it has one, so one seen twice is one

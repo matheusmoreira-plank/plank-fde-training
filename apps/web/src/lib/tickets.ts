@@ -162,7 +162,7 @@ const CLOCK_MARGIN_SECONDS = 5 * 60;
 // chain that ended began, less the clocks' margin, from which the next
 // chain reads.
 async function startOf(source: string): Promise<{
-  resume?: { after: string; since?: string; began?: string };
+  resume?: { after: string; since?: string; began?: string; full: boolean };
   readFrom?: string;
 }> {
   const [row] = await query(
@@ -172,30 +172,34 @@ async function startOf(source: string): Promise<{
        'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as began,
        to_char(read_from at time zone 'UTC',
        'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "readFrom",
-       not filled and exists (select 1 from tickets
+       chain_full as full,
+       exists (select 1 from tickets
                where tickets.source = $1 and raw = '{}'::jsonb) as unfilled
      from syncs where source = $1`,
     [source],
   );
   if (!row) return {};
-  const { after, since, began, readFrom, unfilled } = z
+  const { after, since, began, readFrom, full, unfilled } = z
     .object({
       after: z.string().nullable(),
       since: z.string().nullable(),
       began: z.string().nullable(),
       readFrom: z.string().nullable(),
+      full: z.boolean(),
       unfilled: z.boolean(),
     })
     .parse(row);
+  // A row with no record of its source, one stored before Day 28 or one
+  // Day 27's pull wrote since (the trigger tickets_keyed empties it), needs
+  // an issue that may not change again read again, so the next chain reads
+  // every issue: a stored cursor is read on only if it is a full chain's,
+  // as one Day 27 left would end its chain without the pages before it.
+  const resume =
+    after && (!unfilled || full)
+      ? { after, since: since ?? undefined, began: began ?? undefined, full }
+      : undefined;
   return {
-    resume: after
-      ? { after, since: since ?? undefined, began: began ?? undefined }
-      : undefined,
-    // Rows stored before Day 28 have no record of their source, and an
-    // issue that hasn't changed since wouldn't come again, so a chain
-    // starts from the beginning, once: one that read every issue fills the
-    // source when it ends, as a row of an issue GitHub no longer lists keeps
-    // its empty record.
+    resume,
     readFrom: unfilled ? undefined : (readFrom ?? undefined),
   };
 }
@@ -433,10 +437,14 @@ async function pullHeld(
   // When the chain this pull belongs to began, less the margin: its own
   // start, unless it reads on from a cursor.
   let chainBegan = began;
+  // Whether the chain reads every issue, with no lower bound: one that ends
+  // so has given every listed issue its record.
+  let chainFull = start.readFrom === undefined;
   if (start.resume) {
     try {
       pulledPages = await read(start.resume);
       chainBegan = start.resume.began ?? began;
+      chainFull = start.resume.full;
     } catch (error) {
       // A stored cursor the server no longer takes would stall every pull,
       // so a pull whose first page refuses it starts the chain again, from
@@ -446,6 +454,7 @@ async function pullHeld(
       // waits for the next.
       if (!refusedCursor(error) || pages > 0) throw error;
       pulledPages = await read({ since: start.resume.since });
+      chainFull = start.resume.since === undefined;
     }
   } else {
     pulledPages = await read({ since: start.readFrom });
@@ -485,10 +494,20 @@ async function pullHeld(
            else read_from end,
          chain_began = case when $3::text is null then null
            else $6::timestamptz end,
-         filled = filled or ($3::text is null and $7::text is null),
+         chain_full = $3::text is not null and $7::boolean,
          lease = null, lease_until = null
        where source = $1 and lease = $5
        returning pulled
+     ),
+     -- A full chain that ends has read every issue GitHub lists, so a row
+     -- still with no record is of one it no longer lists, as one deleted:
+     -- it is marked so, and starts no full chain again.
+     unlisted as (
+       update tickets set raw = '{"unlisted": true}'::jsonb
+       where source = $1 and raw = '{}'::jsonb
+         and $3::text is null and $7::boolean
+         and id not in (select id from incoming)
+         and exists (select 1 from held)
      ),
      changed as (
        insert into tickets (${INSERTED})
@@ -507,9 +526,7 @@ async function pullHeld(
       next ? (since ?? null) : null,
       lease,
       chainBegan,
-      // The chain's lower bound: none for one that read every issue, which
-      // fills the source once it ends.
-      since ?? null,
+      chainFull,
     ],
   );
   const { pulled } = z

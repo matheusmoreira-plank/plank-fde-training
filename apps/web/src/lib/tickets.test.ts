@@ -555,7 +555,6 @@ describe("pullTickets", () => {
     // A row stored before Day 28, with no record, in a source not yet read
     // in full since.
     await query(`update tickets set raw = '{}'::jsonb where key = '1'`);
-    await query(`update syncs set filled = false`);
     github.calls.length = 0;
 
     await pullTickets(github.connection, FAKE_REPOSITORY);
@@ -582,7 +581,6 @@ describe("pullTickets", () => {
          'https://github.com/fieldstone/tickets/issues/99', now())`,
       [`${SOURCE}#99`, SOURCE],
     );
-    await query(`update syncs set filled = false`);
     github.calls.length = 0;
 
     await pullTickets(github.connection, FAKE_REPOSITORY);
@@ -591,6 +589,52 @@ describe("pullTickets", () => {
     github.calls.length = 0;
     await pullTickets(github.connection, FAKE_REPOSITORY);
     expect(listCalls(github)[0]?.args).toHaveProperty("since");
+    // The gone issue's row is marked as unlisted.
+    const [gone] = await query(`select raw from tickets where key = '99'`);
+    expect(gone?.raw).toEqual({ unlisted: true });
+  });
+
+  test("sets aside a cursor Day 27 left, for a chain that reads every issue", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // Day 27 stopped a backfill at its limit: its cursor, past #1 and #2,
+    // whose rows have no record.
+    await query(`update tickets set raw = '{}'::jsonb where key in ('1', '2')`);
+    await query(
+      `update syncs set resume_after = 'a-cursor-past-2', chain_full = false`,
+    );
+    github.calls.length = 0;
+
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(listCalls(github)[0]?.args).not.toHaveProperty("after");
+    expect(listCalls(github)[0]?.args).not.toHaveProperty("since");
+    const empty = await query(
+      `select count(*)::int as count from tickets where raw = '{}'::jsonb`,
+    );
+    expect(empty[0]?.count).toBe(0);
+  });
+
+  test("empties a record Day 27's pull leaves behind, and reads it again", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // Day 27's pull changes #1, with no record of the issue.
+    await query(
+      `insert into tickets (id, source, number, title, state, link, labels,
+         updated_at)
+       values ('fieldstone/tickets#1', $1, 1, 'Label printer fixed',
+         'closed', $2, '[]', now() + interval '1 day')
+       on conflict (id) do update set title = excluded.title,
+         state = excluded.state, updated_at = excluded.updated_at`,
+      [SOURCE, linkOf(FAKE_REPOSITORY, 1)],
+    );
+    const [row] = await query(`select raw from tickets where key = '1'`);
+    expect(row?.raw).toEqual({});
+    github.calls.length = 0;
+
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(listCalls(github)[0]?.args).not.toHaveProperty("since");
   });
 
   test("re-keys Day 27's rows by their source and key, once", async () => {
