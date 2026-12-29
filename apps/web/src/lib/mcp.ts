@@ -105,10 +105,42 @@ async function endSession(transport: Transport): Promise<void> {
   }).catch(() => {});
 }
 
-export async function connectMcp(transport: Transport): Promise<McpConnection> {
+// Starts a connection within the limit. The SDK bounds the initialize
+// request but not the notice that follows it, so a server that stalls there
+// would hold the start for as long as it stalls.
+async function start(
+  client: Client,
+  transport: Transport,
+  timeout: number,
+): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      client.connect(transport),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () =>
+            reject(
+              new Error(
+                `The MCP server didn't finish starting within ${timeout / 1000} s.`,
+              ),
+            ),
+          timeout,
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function connectMcp(
+  transport: Transport,
+  options: { timeout?: number } = {},
+): Promise<McpConnection> {
   const client = new Client({ name: "workbot", version: "1.0.0" });
   try {
-    await client.connect(transport);
+    await start(client, transport, options.timeout ?? CALL_TIMEOUT_MS);
   } catch (error) {
     // A server can give the connection a session and still fail its start.
     await endSession(transport);

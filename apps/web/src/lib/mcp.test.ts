@@ -185,6 +185,21 @@ describe("remote", () => {
     }
   });
 
+  test("gives up on a server that stalls on the start, and ends its session", async () => {
+    const served = await listening({ stallStart: true });
+    try {
+      const started = Date.now();
+      await expect(
+        connectMcp(remote(served.url, "token-1"), { timeout: 500 }),
+      ).rejects.toThrow("didn't finish starting within 0.5 s");
+
+      expect(Date.now() - started).toBeLessThan(5_000);
+      expect(served.ended).toHaveLength(1);
+    } finally {
+      await served.stop();
+    }
+  });
+
   test("closes within its bound when the server never ends the session", async () => {
     const served = await listening({ stalled: true });
     try {
