@@ -322,10 +322,13 @@ function nameBefore(text: string): string {
   const rest = address
     ? text.slice(0, address.start) + text.slice(address.end)
     : text;
-  return rest
+  const name = rest
     .trim()
     .replace(/^["']+|["']+$/g, "")
     .trim();
+  // What holds no letter nor digit, as the comma after "ana@example.com",
+  // names no one either.
+  return /[\p{L}\p{N}]/u.test(name) ? name : "";
 }
 
 // The labels a form gives the writer's own email and phone, whole.
