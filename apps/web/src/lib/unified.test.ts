@@ -219,6 +219,22 @@ describe("fromDocument", () => {
     });
   });
 
+  test("reads a letter's writer by the name before an address", () => {
+    const data = { from: "Ana Costa (ana@x.example)", fields: [] };
+
+    expect(fromDocument({ id, type: "letter", data })).toMatchObject({
+      key: "ana@x.example",
+      name: "Ana Costa",
+    });
+    expect(
+      fromDocument({
+        id,
+        type: "letter",
+        data: { from: "Seán O'Brien, Cascadia Millwork", fields: [] },
+      })?.name,
+    ).toBe("Seán O'Brien, Cascadia Millwork");
+  });
+
   test("maps a job posting to nothing", () => {
     expect(
       fromDocument({ id, type: "job", data: { title: "Driver" } }),
@@ -233,6 +249,15 @@ describe("idOf and emailIn", () => {
     );
     expect(emailIn("Ana <Ana@X.Example>")).toBe("ana@x.example");
     expect(emailIn("no address here")).toBeNull();
+    // Without the marks a document wrote around it.
+    for (const text of [
+      "Ana Costa (ana@x.example)",
+      '"ana@x.example",',
+      "[ana@x.example].",
+    ]) {
+      expect(emailIn(text)).toBe("ana@x.example");
+    }
+    expect(emailIn("o'brien@x.example")).toBe("o'brien@x.example");
     expect(emailIn(`${"a".repeat(250)}@x.example`)).toBeNull();
   });
 });

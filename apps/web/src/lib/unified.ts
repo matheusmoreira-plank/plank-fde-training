@@ -187,8 +187,11 @@ export function peopleOf(raw: unknown): { login: string; raw: unknown }[] {
   );
 }
 
-// The address in "Ana Costa <ana@example.com>", or a bare one, lower-cased.
-const ADDRESS = /<?([^\s<>@]+@[^\s<>@]+\.[^\s<>@]+)>?/;
+// The address in "Ana Costa <ana@example.com>", "(ana@example.com)" or
+// bare: the match takes the marks around it, so the name before it is read
+// without them, and the address leaves them out, so a sender is one key
+// however a document wrote the address.
+const ADDRESS = /[<([]?([\w.%+-]+(?:'[\w.%+-]+)*@[\w-]+(?:\.[\w-]+)+)[>)\]]?/;
 
 // An address longer than 254 characters, the most one can have, isn't one:
 // read from a document's free text, it would fail a contact's key.
@@ -198,9 +201,14 @@ export function emailIn(text: string): string | null {
 }
 
 // The name before an address, as in "Ana Costa <ana@example.com>", or the
-// text itself when it has none.
+// text itself when it has none: the quotes around a name go, and one
+// within it, as in O'Brien, stays.
 function nameBefore(text: string): string {
-  const before = text.replace(ADDRESS, "").replace(/["']/g, "").trim();
+  const before = text
+    .replace(ADDRESS, "")
+    .trim()
+    .replace(/^["']+|["']+$/g, "")
+    .trim();
   return before || text.trim();
 }
 
@@ -277,7 +285,7 @@ export function fromDocument(
       // someone else's, or no phone at all.
       const email = emailIn(from) ?? emailIn(fieldOf(fields, EMAIL) ?? "");
       return contact({
-        name: from,
+        name: nameBefore(from),
         email,
         phone: fieldOf(fields, PHONE),
         company: null,

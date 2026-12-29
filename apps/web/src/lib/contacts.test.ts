@@ -77,6 +77,24 @@ describe("mapContacts", () => {
     expect(await mapContacts()).toBe(0);
   });
 
+  test("maps one sender for an address written 2 ways in 2 documents", async () => {
+    await filed("email", { from: "Ana Costa <ana@brightline-retail.example>" });
+    await filed("letter", {
+      from: "Ana Costa (ana@brightline-retail.example)",
+      fields: [{ name: "Phone", value: "+351 912 345 678" }],
+    });
+
+    await mapContacts();
+
+    expect(await listContacts()).toEqual([
+      expect.objectContaining({
+        key: "ana@brightline-retail.example",
+        name: "Ana Costa",
+        phone: "+351 912 345 678",
+      }),
+    ]);
+  });
+
   test("keys a sender by its document when its address is too long to be one", async () => {
     const document = await filed("email", {
       from: `Spam <${"a".repeat(400)}@x.example>`,
