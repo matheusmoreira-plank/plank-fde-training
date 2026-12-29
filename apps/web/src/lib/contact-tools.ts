@@ -19,7 +19,9 @@ export const findContact = tool({
       .string()
       .trim()
       .min(1)
-      .max(200)
+      // As long as a contact's key may be, so any address WorkBot keeps,
+      // up to 254 characters, can be searched whole.
+      .max(300)
       .describe("The words to find, such as a name, an email or a phone"),
   }),
   async run({ words }) {

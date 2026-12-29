@@ -333,6 +333,13 @@ describe("find_contact", () => {
     );
   });
 
+  test("takes the longest address a contact can have as its words", () => {
+    const address = `${"a".repeat(64)}@${"b".repeat(181)}.example`;
+    expect(address).toHaveLength(254);
+
+    expect(findContact.input.safeParse({ words: address }).success).toBe(true);
+  });
+
   test("shows a contact with no name by its email", async () => {
     await upsertContacts([
       {
