@@ -78,9 +78,39 @@ async function release(client: Client, transport: Transport): Promise<void> {
   await client.close();
 }
 
+// The address and headers each remote transport was made with, so a
+// session can still be ended after the SDK has closed its transport, as it
+// does when a connection fails to start.
+const remotes = new WeakMap<
+  Transport,
+  { url: URL; headers: Record<string, string> }
+>();
+
+// Ends a session with a request of its own, within SESSION_END_MS.
+async function endSession(transport: Transport): Promise<void> {
+  const target = remotes.get(transport);
+  const id =
+    transport instanceof StreamableHTTPClientTransport
+      ? transport.sessionId
+      : undefined;
+  if (!target || !id) return;
+  await fetch(target.url, {
+    method: "DELETE",
+    headers: { ...target.headers, "mcp-session-id": id },
+    signal: AbortSignal.timeout(SESSION_END_MS),
+  }).catch(() => {});
+}
+
 export async function connectMcp(transport: Transport): Promise<McpConnection> {
   const client = new Client({ name: "workbot", version: "1.0.0" });
-  await client.connect(transport);
+  try {
+    await client.connect(transport);
+  } catch (error) {
+    // A server can give the connection a session and still fail its start.
+    await endSession(transport);
+    await client.close().catch(() => {});
+    throw error;
+  }
   try {
     // The list can come in pages.
     const tools: McpTool[] = [];
@@ -131,11 +161,13 @@ export function remote(
   token: string,
   headers: Record<string, string> = {},
 ): Transport {
-  return new StreamableHTTPClientTransport(new URL(url), {
-    requestInit: {
-      headers: { Authorization: `Bearer ${token}`, ...headers },
-    },
+  const target = new URL(url);
+  const all = { Authorization: `Bearer ${token}`, ...headers };
+  const transport = new StreamableHTTPClientTransport(target, {
+    requestInit: { headers: all },
   });
+  remotes.set(transport, { url: target, headers: all });
+  return transport;
 }
 
 // Opens a connection, runs fn on it, and closes it, even when fn throws.

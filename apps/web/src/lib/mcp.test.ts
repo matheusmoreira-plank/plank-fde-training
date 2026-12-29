@@ -85,7 +85,9 @@ describe("connectMcp", () => {
 // session, as a remote server may, and notes the tokens it gets and the
 // sessions that end. A stalled one never answers the request that ends a
 // session.
-async function listening(options: { stalled?: boolean } = {}) {
+async function listening(
+  options: { stalled?: boolean; failStart?: boolean } = {},
+) {
   const ended: string[] = [];
   const tokens: (string | undefined)[] = [];
   const transport = new StreamableHTTPServerTransport({
@@ -101,10 +103,26 @@ async function listening(options: { stalled?: boolean } = {}) {
     ({ text }) => ({ content: [{ type: "text", text }] }),
   );
   await server.connect(transport);
-  const http = createServer((request, response) => {
+  const http = createServer(async (request, response) => {
     tokens.push(request.headers.authorization);
     if (options.stalled && request.method === "DELETE") return;
-    void transport.handleRequest(request, response);
+    if (request.method !== "POST") {
+      return void transport.handleRequest(request, response);
+    }
+    // A failed start: the session is made, then the client's notice that it
+    // is ready gets a server error.
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(chunk as Buffer);
+    const body: unknown = JSON.parse(Buffer.concat(chunks).toString());
+    const method =
+      body && typeof body === "object" && "method" in body
+        ? body.method
+        : undefined;
+    if (options.failStart && method === "notifications/initialized") {
+      response.writeHead(500).end("Internal error");
+      return;
+    }
+    void transport.handleRequest(request, response, body);
   });
   await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
   const { port } = http.address() as AddressInfo;
@@ -133,6 +151,17 @@ describe("remote", () => {
       expect(served.tokens.every((token) => token === "Bearer token-1")).toBe(
         true,
       );
+      expect(served.ended).toHaveLength(1);
+    } finally {
+      await served.stop();
+    }
+  });
+
+  test("ends the session of a connection that failed to start", async () => {
+    const served = await listening({ failStart: true });
+    try {
+      await expect(connectMcp(remote(served.url, "token-1"))).rejects.toThrow();
+
       expect(served.ended).toHaveLength(1);
     } finally {
       await served.stop();
