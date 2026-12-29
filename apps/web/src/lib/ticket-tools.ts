@@ -73,7 +73,7 @@ async function findFiled(
   line: string,
   since: Date,
 ): Promise<Filing | undefined> {
-  for await (const issues of issuePages(mcp, repository, {
+  for await (const { issues } of issuePages(mcp, repository, {
     since: new Date(since.getTime() - SKEW_MS).toISOString(),
   })) {
     const issue = issues.find((entry) => signedWith(entry.body, line));
@@ -182,13 +182,17 @@ export function ticketTools(
           .describe("The words to find, such as printer Porto"),
       }),
       async run({ words }) {
+        const source = sourceOf(repository);
         const [tickets, sync] = await Promise.all([
-          findTickets(words),
-          lastSync(sourceOf(repository)),
+          findTickets(words, { source }),
+          lastSync(source),
         ]);
-        const age = sync
-          ? `The copy was pulled at ${sync.pulledAt}.`
-          : "The copy hasn't been pulled yet.";
+        // A pull stopped at a limit leaves the copy short, and says so.
+        const age = !sync
+          ? "The copy hasn't been pulled yet."
+          : sync.complete
+            ? `The copy was pulled at ${sync.pulledAt}.`
+            : `The copy was pulled at ${sync.pulledAt}, and is still filling, so an older ticket may be missing.`;
         if (tickets.length === 0) {
           return `No ticket in the copy holds every word of "${words}". ${age}`;
         }

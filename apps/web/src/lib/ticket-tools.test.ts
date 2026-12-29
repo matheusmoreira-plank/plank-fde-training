@@ -52,6 +52,35 @@ describe("find_ticket", () => {
     expect(found).toMatch(/The copy was pulled at \d{4}-\d\d-\d\dT/);
   });
 
+  test("reads only the configured repository's tickets", async () => {
+    const { github, run } = setUp();
+    github.add({ title: "Label printer in the Porto warehouse jams" });
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    const archive = fakeGithub();
+    archive.add({ title: "Label printer in the old archive" });
+    await pullTickets(archive.connection, {
+      owner: "fieldstone",
+      repo: "archive",
+    });
+
+    const found = await run("find_ticket", { words: "label printer" });
+
+    expect(found).toContain("Porto warehouse");
+    expect(found).not.toContain("old archive");
+  });
+
+  test("says when the copy is still filling", async () => {
+    const { github, run } = setUp();
+    for (let index = 1; index <= 3; index += 1) {
+      github.add({ title: `Printer ticket ${index}` });
+    }
+    await pullTickets(github.connection, FAKE_REPOSITORY, { maxPages: 1 });
+
+    expect(await run("find_ticket", { words: "printer" })).toContain(
+      "is still filling, so an older ticket may be missing.",
+    );
+  });
+
   test("says when no ticket holds the words", async () => {
     const { run } = setUp();
 
