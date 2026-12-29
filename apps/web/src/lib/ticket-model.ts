@@ -30,7 +30,7 @@ export const ticket = z.object({
 export type Ticket = z.infer<typeof ticket>;
 
 // A source's last pull: when, how many tickets it added or changed, and
-// whether it read every change, or stopped at its page limit for the next
+// whether it read every change, or stopped at its page or time limit for the next
 // pull to read on.
 export const ticketSync = z.object({
   source: z.string().min(1),

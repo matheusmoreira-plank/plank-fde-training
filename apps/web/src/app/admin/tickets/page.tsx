@@ -72,7 +72,7 @@ async function Tickets() {
               Last pulled <FiledAt createdAt={sync.pulledAt} /> UTC, with{" "}
               {sync.pulled} {sync.pulled === 1 ? "change" : "changes"}.
               {!sync.complete &&
-                " The copy is still filling: the pull stopped at its page limit, and the next reads on."}
+                " The copy is still filling: the pull stopped at its page or time limit, and the next reads on."}
             </p>
           ))}
           {!githubEnabled() && (

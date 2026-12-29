@@ -265,7 +265,20 @@ describe("pullTickets", () => {
     expect(await listTickets()).toHaveLength(5);
   });
 
-  // The cursor a pull that stopped at its page limit left.
+  test("stops at its time budget, and the next pull reads on", async () => {
+    const github = seeded();
+
+    expect(
+      await pullTickets(github.connection, FAKE_REPOSITORY, { budgetMs: 0 }),
+    ).toMatchObject({ pulled: 2, complete: false });
+    expect(listCalls(github)).toHaveLength(1);
+    expect(await pullTickets(github.connection, FAKE_REPOSITORY)).toMatchObject(
+      { pulled: 1, complete: true },
+    );
+    expect(await listTickets()).toHaveLength(3);
+  });
+
+  // The cursor a pull that stopped at its limit left.
   async function storedCursor() {
     const [row] = await query(
       `select resume_after from syncs where source = $1`,

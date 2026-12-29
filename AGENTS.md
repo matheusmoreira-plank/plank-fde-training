@@ -583,6 +583,7 @@ its 4 questions are answered with a count or a name.
   it holds it, and a pull that finds it taken throws `PullRunning`, which
   Sync now reports and the scheduled run skips; a crashed pull's lease
   lapses 5 minutes after its last page. A pull reads at most 100 pages, and
+  for at most 2 minutes, as a function on Vercel stops at 300 seconds, and
   one stopped there records its cursor, for the next to read on from. A
   pull deletes nothing, so a ticket deleted in the system
   stays in the copy, and a token that stays refused leaves the copy as it

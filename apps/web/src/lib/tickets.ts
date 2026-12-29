@@ -49,6 +49,13 @@ export type Issue = z.infer<typeof issuePage>["issues"][number];
 export const PAGE_SIZE = 100;
 const MAX_PAGES = 100;
 
+// How long a pull reads before it stops at the page it is on, as at its
+// page limit: a function on Vercel is stopped at 300 seconds by default,
+// and a pull stopped there would save nothing, so the next would read the
+// same pages again. A call in flight at the budget's end may take another
+// minute, and the write a moment.
+const PULL_BUDGET_MS = 120_000;
+
 export function sourceOf({ owner, repo }: Repository): string {
   return `github:${owner}/${repo}`;
 }
@@ -153,7 +160,7 @@ async function renew(source: string, lease: string): Promise<void> {
 const CLOCK_MARGIN_SECONDS = 5 * 60;
 
 // Where the next pull reads from, as the source's record says: the cursor
-// a pull that stopped at its page limit left, with the time it read from;
+// a pull that stopped at its page or time limit left, with the time it read from;
 // and the time a pull that starts afresh reads from.
 async function startOf(source: string): Promise<{
   resume?: { after: string; since?: string };
@@ -182,7 +189,7 @@ async function startOf(source: string): Promise<{
 }
 
 // pulled counts the tickets the pull added or changed; complete is false
-// when it stopped at its page limit, for the next pull to read on.
+// when it stopped at its page or time limit, for the next pull to read on.
 export type Pull = {
   source: string;
   since: string | null;
@@ -195,7 +202,7 @@ export type Pull = {
 export async function pullTickets(
   mcp: McpConnection,
   repository: Repository | undefined = githubRepository(),
-  options: { perPage?: number; maxPages?: number } = {},
+  options: { perPage?: number; maxPages?: number; budgetMs?: number } = {},
 ): Promise<Pull> {
   if (!repository) {
     throw new Error("No ticketing system: set GITHUB_REPO as owner/name.");
@@ -236,16 +243,18 @@ async function pullHeld(
   mcp: McpConnection,
   repository: Repository,
   { source, lease, began }: { source: string; lease: string; began: string },
-  options: { perPage?: number; maxPages?: number },
+  options: { perPage?: number; maxPages?: number; budgetMs?: number },
 ): Promise<Pull> {
   const start = await startOf(source);
   const maxPages = options.maxPages ?? MAX_PAGES;
+  const deadline = Date.now() + (options.budgetMs ?? PULL_BUDGET_MS);
   // Every page first, then one statement, so a pull refused partway, as by
   // a token that expired between pages, leaves the copy and its record as
   // they were.
   // An issue changed while the pull reads can come again on a later page:
   // its newest version is kept, as one statement can't write a row twice.
-  // The pages count across a restart, so a pull reads at most maxPages.
+  // The pages and the time count across a restart, so a pull reads at most
+  // maxPages, and for at most its budget.
   let pages = 0;
   const read = async (from: { since?: string; after?: string }) => {
     const newest = new Map<number, Issue>();
@@ -266,7 +275,7 @@ async function pullHeld(
       next = page.next;
       pages += 1;
       await renew(source, lease);
-      if (pages >= maxPages) break;
+      if (pages >= maxPages || Date.now() >= deadline) break;
     }
     return { newest, next, since: from.since };
   };

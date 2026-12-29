@@ -225,7 +225,7 @@ export const schema: readonly string[] = [
     on tickets (source, updated_at desc)`,
   // Each source's pulls: when the last one ended, null before the first,
   // how many tickets it added or changed, and, for one that stopped at its
-  // page limit, the cursor and the time it read from, for the next pull to
+  // page or time limit, the cursor and the time it read from, for the next pull to
   // read on. read_from is when the next pull that starts afresh reads from.
   // lease is the running pull's id, so one pull runs at a time, and
   // lease_until when its claim lapses.

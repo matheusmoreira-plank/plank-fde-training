@@ -38,7 +38,7 @@ export async function syncNow(): Promise<ActionButtonState> {
   }
   refresh();
   const { pulled, complete } = pull;
-  // A pull stops at its page limit, and the next reads on.
+  // A pull stops at its page or time limit, and the next reads on.
   const rest = complete
     ? ""
     : " More remain, and the next pull reads on from where this one stopped.";
