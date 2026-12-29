@@ -328,10 +328,11 @@ and shown on the request's page and in the list, touches 9 files:
 `src/lib/requests.ts` (its columns and insert), `src/lib/intake.ts` (the
 triage field), `src/app/requests/actions.ts` (the form's values), the form,
 the detail and the table (`request-form.tsx`, `request-detail.tsx`,
-`requests-table.tsx`) and a test. A required field touches 14, as every path
+`requests-table.tsx`) and a test. A required field touches 16, as every path
 that files a request has to give it: add `documents.ts`, `inbox.ts`,
-`document-store.ts`, and the generated pages' `catalog.ts` and
-`file-request.ts`. No field was added, so these counts stand in for the time
+`document-store.ts`, and for the generated pages' form, `catalog.ts`,
+`file-request.ts`, `generated-ui.tsx`, whose `submit_request` copies the 4
+fields, and `generate.ts`, whose instructions name them. No field was added, so these counts stand in for the time
 to add one.
 
 **The public site** is 111 lines of page in 3 files (`page.tsx`,
@@ -341,7 +342,7 @@ to add one.
 
 **The 4 questions:**
 
-1. **How many places does adding a field touch?** 9 files, or 14 for a
+1. **How many places does adding a field touch?** 9 files, or 16 for a
    required field.
 2. **What happens when a provider is down?** A call that fails for a passing
    reason goes to the other size, then to OpenAI's model, which has no key.
