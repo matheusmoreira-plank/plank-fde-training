@@ -282,6 +282,11 @@ describe("mapContacts", () => {
       `select raw from contacts where key = 'fieldstone-bot'`,
     );
     expect(author?.raw).toEqual({ login: "fieldstone-bot" });
+    // A listed assignee is a bare login, kept as listed.
+    const [assignee] = await query(
+      `select raw from contacts where key = 'rita'`,
+    );
+    expect(assignee?.raw).toBe("Rita");
   });
 });
 

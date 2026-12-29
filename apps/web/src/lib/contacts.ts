@@ -166,8 +166,8 @@ export async function mapSenders(
 // without the rest of the issue, mapped whole on each run, a batch at a
 // time, after a pull. The row's assignee is read too, for a row Day 27
 // stored with no record, which an issue GitHub no longer lists keeps; on
-// a row with its record, it is the record's first assignee again, and
-// merges with it. Gives the count it wrote.
+// a row with its record, it is the record's first assignee again, which
+// the record gives already. Gives the count it wrote.
 export async function mapPeople(
   options: { batch?: number } = {},
 ): Promise<number> {
@@ -192,11 +192,15 @@ export async function mapPeople(
         })
         .parse(row);
       after = id;
+      const people = peopleOf({ user, assignees });
+      // The column's assignee only when the record doesn't hold them, so
+      // the record GitHub sent stays theirs.
+      const held = people.some(
+        (person) => person.login.toLowerCase() === assignee?.toLowerCase(),
+      );
       return [
-        ...peopleOf({ user, assignees }).map((person) =>
-          fromLogin(source, person.login, person.raw),
-        ),
-        ...(assignee ? [fromLogin(source, assignee)] : []),
+        ...people.map((person) => fromLogin(source, person.login, person.raw)),
+        ...(assignee && !held ? [fromLogin(source, assignee)] : []),
       ];
     });
     written += await upsertContacts(people);
