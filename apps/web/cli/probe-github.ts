@@ -43,7 +43,17 @@ async function main(): Promise<void> {
   const token = config.githubToken;
   const client = await timed("Connect", () => connect(token));
   try {
-    const { tools } = await timed("List the tools", () => client.listTools());
+    // Every page of the list, which a server may split.
+    const tools = await timed("List the tools", async () => {
+      const all: { name: string }[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await client.listTools(cursor ? { cursor } : undefined);
+        all.push(...page.tools);
+        cursor = page.nextCursor;
+      } while (cursor);
+      return all;
+    });
     console.log(
       `${tools.length} tools: ${tools.map((tool) => tool.name).join(", ")}`,
     );
