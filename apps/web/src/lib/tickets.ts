@@ -546,6 +546,25 @@ export async function lastSync(
   return row && ticketSync.parse(row);
 }
 
+// A ticket in a source's copy signed as a filing under a key, by its
+// number, if one is: the copy keeps a ticket GitHub no longer lists, as
+// one transferred away, so a filing whose answer was lost can show here
+// when the server no longer has it.
+export async function signedInCopy(
+  source: string,
+  key: string,
+): Promise<number | undefined> {
+  const rows = await query(
+    `select number, body from tickets
+     where source = $1 and body like $2
+     order by number limit 20`,
+    [source, `%(${key.replace(/[\\%_]/g, (mark) => `\\${mark}`)}).%`],
+  );
+  return rows
+    .map((row) => z.object({ number: z.number(), body: z.string() }).parse(row))
+    .find((row) => signedWith(row.body, "ticket", key))?.number;
+}
+
 // What /admin/tickets shows, in one statement, so the pulls it reports are
 // those of the tickets it lists, though a pull commits while it reads: the
 // newest tickets of one source, or of every source given none, without

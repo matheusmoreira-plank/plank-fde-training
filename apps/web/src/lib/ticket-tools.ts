@@ -14,6 +14,7 @@ import {
   type OnceResult,
   searchCopy,
   signature,
+  signedInCopy,
   signedWith,
   sourceOf,
 } from "@/lib/tickets";
@@ -174,12 +175,21 @@ async function findFiled(
       );
     }
   }
-  return (
-    earliest && {
+  if (earliest) {
+    return {
       number: earliest.number,
       link: linkOf(repository, earliest.number),
-    }
-  );
+    };
+  }
+  // GitHub lists none, but the copy may hold one it no longer does, as one
+  // transferred away: then only a person can say where the write went.
+  const copied = await signedInCopy(sourceOf(repository), key);
+  if (copied !== undefined) {
+    throw new LookExhausted(
+      `the copy holds #${copied}, signed with ${key}, which GitHub no longer lists here`,
+    );
+  }
+  return undefined;
 }
 
 // The comment posted on an issue under a key since a time, found by its

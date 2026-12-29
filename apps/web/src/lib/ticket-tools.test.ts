@@ -457,6 +457,28 @@ describe("file_ticket", () => {
     expect(writes()).toEqual([]);
   });
 
+  test("leaves a lost filing for a person when only the copy still holds it", async () => {
+    const { github, run, writes } = setUp();
+    await query(
+      `insert into filings (source, kind, key, created_at, claimed_at)
+       values ('github:fieldstone/tickets', 'ticket', 'REQ-88',
+         now() - interval '10 minutes', now() - interval '10 minutes')`,
+    );
+    // The filing reached GitHub and the copy, then moved to another
+    // repository, so GitHub no longer lists it here.
+    github.add({
+      title: filing.title,
+      body: `${filing.body}\n\n${signature("ticket", "REQ-88")}`,
+    });
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.issues.length = 0;
+
+    expect(await run("file_ticket", filing)).toMatch(
+      /^WorkBot can't tell whether the write under REQ-88 went through \(the copy holds #1, signed with REQ-88/,
+    );
+    expect(writes()).toEqual([]);
+  });
+
   test("finds a filing whose answer was lost, and makes no second", async () => {
     const { github, run } = setUp();
     github.replace("issue_write", async (args) => {
