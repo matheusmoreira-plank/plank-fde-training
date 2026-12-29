@@ -1,8 +1,9 @@
 import { z } from "zod";
 
-// A ticket from the customer's ticketing system, in one shape whatever the
-// system, so a second one is a second pull into the same table under its own
-// source. This module holds no database code, so components may import it.
+// A ticket in one shape whatever its source, a GitHub issue or a request
+// WorkBot filed (src/lib/unified.ts), so a second system is a second pull
+// into the same table under its own source. This module holds no database
+// code, so components may import it.
 
 export const TICKET_STATES = ["open", "closed"] as const;
 export type TicketState = (typeof TICKET_STATES)[number];
@@ -12,20 +13,35 @@ export const TICKET_STATE_LABELS: Record<TicketState, string> = {
   closed: "Closed",
 };
 
+// A change a rule made to a record, kept with the record as its audit: the
+// rule's id, the field, and its value before and after.
+export const ruleChange = z.object({
+  rule: z.string().min(1),
+  field: z.string().min(1),
+  from: z.unknown(),
+  to: z.unknown(),
+});
+export type RuleChange = z.infer<typeof ruleChange>;
+
 export const ticket = z.object({
-  // The ticket's place in its system, such as owner/repo#12.
+  // Its source and key, such as github:owner/repo#12 or workbot#<uuid>.
   id: z.string().min(1),
-  // The system it came from, such as github:owner/repo.
+  // Where it came from, such as github:owner/repo or workbot.
   source: z.string().min(1),
-  number: z.number().int().positive(),
+  // Its name there: an issue's number, a request's id.
+  key: z.string().min(1),
   title: z.string(),
   body: z.string(),
   state: z.enum(TICKET_STATES),
   assignee: z.string().nullable(),
   labels: z.array(z.string()),
-  link: z.url(),
-  // When the system last changed it, as an ISO 8601 string in UTC.
+  // The team that owns it, or null when none was given or routed.
+  team: z.string().nullable(),
+  // An issue's page, or a request's path in WorkBot.
+  link: z.string().min(1),
+  // When its source last changed it, as an ISO 8601 string in UTC.
   updatedAt: z.iso.datetime(),
+  applied: z.array(ruleChange),
 });
 export type Ticket = z.infer<typeof ticket>;
 

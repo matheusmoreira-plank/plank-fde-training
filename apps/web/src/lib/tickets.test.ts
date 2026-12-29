@@ -2,6 +2,7 @@ import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamable
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { customer } from "@/lib/customer";
 import { query } from "@/lib/db";
+import { schema } from "@/lib/schema";
 import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
 import { McpToolError } from "@/lib/mcp";
 import {
@@ -81,18 +82,20 @@ describe("pullTickets", () => {
     });
 
     const tickets = await listTickets();
-    expect(tickets.map((entry) => entry.number)).toEqual([3, 2, 1]);
+    expect(tickets.map((entry) => entry.key)).toEqual(["3", "2", "1"]);
     expect(tickets.at(-1)).toEqual({
-      id: "fieldstone/tickets#1",
+      id: `${SOURCE}#1`,
       source: SOURCE,
-      number: 1,
+      key: "1",
       title: "Label printer in the Porto warehouse jams",
       body: "Every shipping label jams at station 2.",
       state: "open",
       assignee: "rita",
       labels: ["facilities"],
+      team: null,
       link: linkOf(FAKE_REPOSITORY, 1),
       updatedAt: github.issues[0].updated_at.replace("Z", ".000Z"),
+      applied: [],
     });
     expect(tickets[0]).toMatchObject({ assignee: null, labels: [] });
   });
@@ -116,8 +119,8 @@ describe("pullTickets", () => {
     expect(pull.pulled).toBe(1);
     const tickets = await listTickets();
     expect(tickets).toHaveLength(3);
-    expect(tickets.find((entry) => entry.number === 2)?.state).toBe("closed");
-    expect(tickets[0].number).toBe(2);
+    expect(tickets.find((entry) => entry.key === "2")?.state).toBe("closed");
+    expect(tickets[0].key).toBe("2");
   });
 
   test("skips a pull while another of the source runs, and the next takes its changes", async () => {
@@ -141,7 +144,7 @@ describe("pullTickets", () => {
     // The slow pull wrote #3 open; the next pull reads the closure.
     await pullTickets(github.connection, FAKE_REPOSITORY);
     const tickets = await listTickets();
-    expect(tickets.find((entry) => entry.number === 3)?.state).toBe("closed");
+    expect(tickets.find((entry) => entry.key === "3")?.state).toBe("closed");
   });
 
   test("writes nothing once another pull took its lapsed lease", async () => {
@@ -212,7 +215,7 @@ describe("pullTickets", () => {
 
     expect(pull.pulled).toBe(1);
     const tickets = await listTickets();
-    expect(tickets.find((entry) => entry.number === 1)?.state).toBe("closed");
+    expect(tickets.find((entry) => entry.key === "1")?.state).toBe("closed");
   });
 
   test("keeps an issue's newest version when it comes on 2 pages", async () => {
@@ -231,7 +234,7 @@ describe("pullTickets", () => {
     expect(pages).toBe(2);
     const tickets = await listTickets();
     expect(tickets).toHaveLength(3);
-    expect(tickets.find((entry) => entry.number === 1)?.state).toBe("closed");
+    expect(tickets.find((entry) => entry.key === "1")?.state).toBe("closed");
   });
 
   test("takes a change made in the same second as the stored version", async () => {
@@ -244,7 +247,7 @@ describe("pullTickets", () => {
 
     expect(pull.pulled).toBe(1);
     const tickets = await listTickets();
-    expect(tickets.find((entry) => entry.number === 3)?.state).toBe("closed");
+    expect(tickets.find((entry) => entry.key === "3")?.state).toBe("closed");
   });
 
   test("reads on from where a pull stopped, though every issue shares one second", async () => {
@@ -532,10 +535,37 @@ describe("pullTickets", () => {
     expect(new Set(tickets.map((entry) => entry.source))).toEqual(
       new Set([SOURCE]),
     );
-    expect(tickets.find((entry) => entry.number === 2)).toMatchObject({
-      id: "fieldstone/tickets#2",
+    expect(tickets.find((entry) => entry.key === "2")).toMatchObject({
+      id: `${SOURCE}#2`,
       state: "closed",
     });
+  });
+
+  test("re-keys Day 27's rows by their source and key, once", async () => {
+    // A row as Day 27 stored it, keyed by its number under the repository.
+    await query(`alter table tickets add column number integer`);
+    await query(
+      `insert into tickets (id, source, number, key, title, state, link,
+         updated_at)
+       values ('fieldstone/tickets#7', $1, 7, '', 'Lights flicker', 'open',
+         'https://github.com/fieldstone/tickets/issues/7', now())`,
+      [SOURCE],
+    );
+    const rekey = schema.find((statement) => statement.startsWith("do $$"));
+    if (!rekey) throw new Error("No re-keying block in the schema");
+
+    await query(rekey);
+    // A second run finds no number, and changes nothing.
+    await query(rekey);
+
+    expect(await listTickets()).toEqual([
+      expect.objectContaining({ id: `${SOURCE}#7`, key: "7" }),
+    ]);
+    const [column] = await query(
+      `select count(*)::int as count from information_schema.columns
+       where table_name = 'tickets' and column_name = 'number'`,
+    );
+    expect(column?.count).toBe(0);
   });
 
   test("refuses to pull without a repository", async () => {
@@ -553,9 +583,9 @@ describe("ticketsView", () => {
     archive.add({ title: "Old archive ticket" });
     await pullTickets(archive.connection, other);
 
-    const view = await ticketsView({ source: SOURCE, limit: 2 });
+    const view = await ticketsView({ sources: [SOURCE], limit: 2 });
 
-    expect(view.tickets.map((entry) => entry.number)).toEqual([3, 2]);
+    expect(view.tickets.map((entry) => entry.key)).toEqual(["3", "2"]);
     expect(view.tickets[0]).toMatchObject({ source: SOURCE, labels: [] });
     expect(view.tickets[0]).not.toHaveProperty("body");
     expect(view.total).toBe(3);
@@ -578,7 +608,7 @@ describe("ticketsView", () => {
 
     expect(view.total).toBe(3);
     expect(view.tickets.at(-1)).toMatchObject({
-      number: 1,
+      key: "1",
       labels: ["facilities"],
       assignee: "rita",
     });
@@ -597,18 +627,20 @@ describe("searchCopy", () => {
   test("reads a source's matches and its last pull together", async () => {
     await pullTickets(seeded().connection, FAKE_REPOSITORY);
 
-    const { tickets, sync } = await searchCopy("printer porto", {
-      source: SOURCE,
+    const { tickets, syncs } = await searchCopy("printer porto", {
+      sources: [SOURCE],
     });
 
-    expect(tickets.map((entry) => entry.number)).toEqual([1]);
-    expect(sync).toMatchObject({ source: SOURCE, pulled: 3, complete: true });
+    expect(tickets.map((entry) => entry.key)).toEqual(["1"]);
+    expect(syncs).toEqual([
+      expect.objectContaining({ source: SOURCE, pulled: 3, complete: true }),
+    ]);
   });
 
   test("says no pull before the first, and matches nothing without words", async () => {
-    expect(await searchCopy("  ", { source: SOURCE })).toEqual({
+    expect(await searchCopy("  ", { sources: [SOURCE] })).toEqual({
       tickets: [],
-      sync: undefined,
+      syncs: [],
     });
   });
 });
@@ -633,11 +665,11 @@ describe("findTickets", () => {
     await pullTickets(seeded().connection, FAKE_REPOSITORY);
 
     expect(
-      (await findTickets("printer jams")).map((entry) => entry.number),
-    ).toEqual([1]);
+      (await findTickets("printer jams")).map((entry) => entry.key),
+    ).toEqual(["1"]);
     expect(
-      (await findTickets("station label")).map((entry) => entry.number),
-    ).toEqual([1]);
+      (await findTickets("station label")).map((entry) => entry.key),
+    ).toEqual(["1"]);
     expect(await findTickets("printer tejo")).toEqual([]);
     expect(await findTickets("   ")).toEqual([]);
   });
@@ -650,12 +682,12 @@ describe("findTickets", () => {
     await pullTickets(old.connection, other);
 
     expect(
-      (await findTickets("printer", { source: SOURCE })).map(
+      (await findTickets("printer", { sources: [SOURCE] })).map(
         (entry) => entry.id,
       ),
-    ).toEqual(["fieldstone/tickets#1"]);
+    ).toEqual([`${SOURCE}#1`]);
     expect(await findTickets("printer")).toHaveLength(2);
-    expect(await listTickets({ source: sourceOf(other) })).toHaveLength(1);
+    expect(await listTickets({ sources: [sourceOf(other)] })).toHaveLength(1);
     expect(await listTickets()).toHaveLength(4);
   });
 
@@ -664,9 +696,7 @@ describe("findTickets", () => {
     // The first 8 words are all in #1; the 9th, tejo, isn't.
     const words = "label printer porto warehouse jams every shipping station";
 
-    expect((await findTickets(words)).map((entry) => entry.number)).toEqual([
-      1,
-    ]);
+    expect((await findTickets(words)).map((entry) => entry.key)).toEqual(["1"]);
     expect(await findTickets(`${words} tejo`)).toEqual([]);
     await expect(findTickets("a b c d e f g h i j k l m")).rejects.toThrow(
       "at most 12 words; this has 13",
@@ -680,7 +710,7 @@ describe("findTickets", () => {
     await pullTickets(github.connection, FAKE_REPOSITORY);
 
     expect(
-      (await findTickets("100% order_42")).map((entry) => entry.number),
-    ).toEqual([1]);
+      (await findTickets("100% order_42")).map((entry) => entry.key),
+    ).toEqual(["1"]);
   });
 });

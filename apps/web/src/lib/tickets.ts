@@ -12,6 +12,16 @@ import {
   type TicketSync,
   ticketSync,
 } from "@/lib/ticket-model";
+import {
+  fromIssue,
+  type GithubIssue,
+  githubIssue,
+  idOf,
+  sourceOf,
+  type UnifiedTicket,
+} from "@/lib/unified";
+
+export { linkOf, sourceOf } from "@/lib/unified";
 
 // The copy of the customer's tickets: a sync pulls what changed in the
 // ticketing system since the latest change already stored, a page at a
@@ -21,32 +31,17 @@ import {
 // backfill. A closure is a change, so a closed ticket comes through the same
 // pull and overwrites its row; a ticket deleted in the system stays.
 
-// GitHub's list_issues page, as its MCP server returns it: no link, labels
-// and assignees as names, labels left out when there are none.
+// GitHub's list_issues page, as its MCP server returns it. Each issue is
+// read as an issue is read wherever it comes from (githubIssue), and keeps
+// the record as the server sent it, for the ticket's raw.
 const issuePage = z.object({
-  issues: z.array(
-    z.object({
-      number: z.number().int().positive(),
-      title: z.string(),
-      body: z
-        .string()
-        .nullish()
-        .transform((body) => body ?? ""),
-      state: z.enum(["OPEN", "CLOSED"]),
-      assignees: z.array(z.string()).default([]),
-      labels: z.array(z.string()).default([]),
-      // Read by a look for a lost filing only, so a page without it still
-      // syncs; GitHub's server sends it (checked on 29 Dec).
-      created_at: z.iso.datetime().optional(),
-      updated_at: z.iso.datetime(),
-    }),
-  ),
+  issues: z.array(z.unknown()),
   pageInfo: z.object({
     endCursor: z.string().nullish(),
     hasNextPage: z.boolean(),
   }),
 });
-export type Issue = z.infer<typeof issuePage>["issues"][number];
+export type Issue = GithubIssue & { raw: unknown };
 
 // The most a page holds, and the most pages one pull reads: a pull past
 // 10,000 changes stops there, and records the cursor it stopped at, so the
@@ -68,22 +63,6 @@ const PULL_BUDGET_MS = 120_000;
 // stops at the page that passes it, as at its page limit.
 const MAX_BATCH_BYTES = 16_000_000;
 
-// A repository's name as WorkBot keeps it: GitHub reads owner and name in
-// any case, so one repository configured as Fieldstone/Tickets and then as
-// fieldstone/tickets keeps one copy, under one source and one lease.
-function nameOf({ owner, repo }: Repository): string {
-  return `${owner}/${repo}`.toLowerCase();
-}
-
-export function sourceOf(repository: Repository): string {
-  return `github:${nameOf(repository)}`;
-}
-
-// The issues carry no link, so it is built from the repository and number.
-export function linkOf({ owner, repo }: Repository, number: number): string {
-  return `https://github.com/${owner}/${repo}/issues/${number}`;
-}
-
 // Each page of the repository's issues, oldest change first, changed since
 // the given time, which GitHub counts inclusively, from a cursor when given,
 // each with the cursor of the page after it, if there is one.
@@ -103,7 +82,8 @@ export async function* issuePages(
       ...(options.since ? { since: options.since } : {}),
       ...(after ? { after } : {}),
     });
-    const { issues, pageInfo } = issuePage.parse(JSON.parse(text));
+    const { issues: listed, pageInfo } = issuePage.parse(JSON.parse(text));
+    const issues = listed.map((raw) => ({ ...githubIssue.parse(raw), raw }));
     // A page that says more come, with no cursor to reach them or the same
     // one again, would end the pull short and record it as complete.
     if (
@@ -208,6 +188,52 @@ async function startOf(source: string): Promise<{
     readFrom: readFrom ?? undefined,
   };
 }
+
+// A ticket as a row to write, read back in SQL by jsonb_to_recordset with
+// ROW_FIELDS. The upserts write every field but the id from it.
+function rowOf(ticket: UnifiedTicket) {
+  return {
+    id: idOf(ticket),
+    source: ticket.source,
+    key: ticket.key,
+    title: ticket.title,
+    body: ticket.body,
+    state: ticket.state,
+    assignee: ticket.assignee,
+    labels: ticket.labels,
+    team: ticket.team,
+    link: ticket.link,
+    raw: ticket.raw,
+    applied: [],
+    updated_at: ticket.updatedAt,
+  };
+}
+
+const ROW_FIELDS = `id text, source text, key text, title text, body text,
+  state text, assignee text, labels jsonb, team text, link text, raw jsonb,
+  applied jsonb, updated_at timestamptz`;
+
+const INSERTED = `id, source, key, title, body, state, assignee, labels, team,
+  link, raw, applied, updated_at, synced_at`;
+
+const INSERTED_FROM = (from: string) =>
+  `${from}.id, ${from}.source, ${from}.key, ${from}.title, ${from}.body,
+   ${from}.state, ${from}.assignee, ${from}.labels, ${from}.team,
+   ${from}.link, ${from}.raw, ${from}.applied, ${from}.updated_at, now()`;
+
+const OVERWRITTEN = `source = excluded.source, key = excluded.key,
+  title = excluded.title, body = excluded.body, state = excluded.state,
+  assignee = excluded.assignee, labels = excluded.labels,
+  team = excluded.team, link = excluded.link, raw = excluded.raw,
+  applied = excluded.applied, updated_at = excluded.updated_at,
+  synced_at = excluded.synced_at`;
+
+// A version at the stored one's time that still changes the ticket, as
+// GitHub's times are to the second, read on tickets and incoming.
+const CHANGED_AT_SAME_TIME = `(tickets.title, tickets.body, tickets.state,
+    tickets.assignee, tickets.labels, tickets.team)
+  is distinct from (incoming.title, incoming.body, incoming.state,
+    incoming.assignee, incoming.labels, incoming.team)`;
 
 // pulled counts the tickets the pull added or changed; complete is false
 // when it stopped at its page or time limit, for the next pull to read on.
@@ -343,17 +369,9 @@ async function pullHeld(
     pulledPages = await read({ since: start.readFrom });
   }
   const { newest, next, since } = pulledPages;
-  const rows = [...newest.values()].map((issue) => ({
-    id: `${nameOf(repository)}#${issue.number}`,
-    number: issue.number,
-    title: issue.title,
-    body: issue.body,
-    state: issue.state === "OPEN" ? "open" : "closed",
-    assignee: issue.assignees[0] ?? null,
-    labels: issue.labels,
-    link: linkOf(repository, issue.number),
-    updated_at: issue.updated_at,
-  }));
+  const rows = [...newest.values()].map((issue) =>
+    rowOf(fromIssue(repository, issue, issue.raw)),
+  );
   // One statement writes the copy and the pull's record, with the lease
   // given back, so neither lands without the other. held updates the
   // source's row only while the pull holds its lease, rechecked as
@@ -367,9 +385,7 @@ async function pullHeld(
   // and records its own chain's start beside its cursor.
   const [written] = await query(
     `with incoming as (
-       select * from jsonb_to_recordset($2::text::jsonb) as t(id text,
-         number int, title text, body text, state text, assignee text,
-         labels jsonb, link text, updated_at timestamptz)
+       select * from jsonb_to_recordset($2::text::jsonb) as t(${ROW_FIELDS})
      ),
      fresh as (
        select incoming.* from incoming
@@ -377,10 +393,7 @@ async function pullHeld(
        where tickets.id is null
          or tickets.updated_at < incoming.updated_at
          or (tickets.updated_at = incoming.updated_at
-           and (tickets.title, tickets.body, tickets.state, tickets.assignee,
-             tickets.labels)
-           is distinct from (incoming.title, incoming.body, incoming.state,
-             incoming.assignee, incoming.labels))
+           and ${CHANGED_AT_SAME_TIME})
      ),
      held as (
        update syncs set pulled_at = now(),
@@ -395,19 +408,11 @@ async function pullHeld(
        returning pulled
      ),
      changed as (
-       insert into tickets (id, source, number, title, body, state, assignee,
-         labels, link, updated_at, synced_at)
-       select fresh.id, $1, fresh.number, fresh.title, fresh.body,
-         fresh.state, fresh.assignee, fresh.labels, fresh.link,
-         fresh.updated_at, now()
+       insert into tickets (${INSERTED})
+       select ${INSERTED_FROM("fresh")}
        from fresh
        where exists (select 1 from held)
-       on conflict (id) do update set source = excluded.source,
-         number = excluded.number, title = excluded.title,
-         body = excluded.body, state = excluded.state,
-         assignee = excluded.assignee, labels = excluded.labels,
-         link = excluded.link, updated_at = excluded.updated_at,
-         synced_at = excluded.synced_at
+       on conflict (id) do update set ${OVERWRITTEN}
        returning id
      )
      select (select pulled from held) as pulled,
@@ -429,8 +434,8 @@ async function pullHeld(
 }
 
 // A ticket's columns but its body, which a list leaves out.
-const SUMMARY_COLUMNS = `id, source, number, title, state, assignee, labels,
-  link, to_char(updated_at at time zone 'UTC',
+const SUMMARY_COLUMNS = `id, source, key, title, state, assignee, labels,
+  team, link, applied, to_char(updated_at at time zone 'UTC',
     'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "updatedAt"`;
 const COLUMNS = `body, ${SUMMARY_COLUMNS}`;
 
@@ -438,17 +443,25 @@ function parseTicket(row: Row): Ticket {
   return ticket.parse(row);
 }
 
-// The copy, the latest change first: one source's tickets, as the
-// configured system's, or, given none, every source's, as when no system is
-// configured and the page shows what was pulled before.
+// Sources as a parameter: a list as JSON text, or null for every source.
+const IN_SOURCES = (n: number) =>
+  `($${n}::text is null
+    or source in (select jsonb_array_elements_text($${n}::text::jsonb)))`;
+
+const sourcesParam = (sources?: readonly string[]) =>
+  sources ? JSON.stringify(sources) : null;
+
+// The copy, the latest change first: the given sources' tickets, such as
+// the configured repository's and WorkBot's own requests, or, given none,
+// every source's, as when no system is configured and the page shows what
+// was pulled before.
 export async function listTickets(
-  options: { source?: string; limit?: number } = {},
+  options: { sources?: readonly string[]; limit?: number } = {},
 ): Promise<Ticket[]> {
   const rows = await query(
-    `select ${COLUMNS} from tickets
-     where $1::text is null or source = $1
+    `select ${COLUMNS} from tickets where ${IN_SOURCES(1)}
      order by updated_at desc, id limit $2`,
-    [options.source ?? null, options.limit ?? 200],
+    [sourcesParam(options.sources), options.limit ?? 200],
   );
   return rows.map(parseTicket);
 }
@@ -484,50 +497,49 @@ function wordsOf(words: string): { patterns: string[]; holdsAll: string } {
 }
 
 // The tickets whose title or body holds every word, the latest change
-// first: an exact search of the copy, with no call to the vendor, of one
-// source's tickets, or every source's given none.
+// first: an exact search of the copy, with no call to the vendor, of the
+// given sources' tickets, or every source's given none.
 export async function findTickets(
   words: string,
-  options: { source?: string; limit?: number } = {},
+  options: { sources?: readonly string[]; limit?: number } = {},
 ): Promise<Ticket[]> {
   const { patterns, holdsAll } = wordsOf(words);
   if (patterns.length === 0) return [];
-  const source = patterns.length + 1;
+  const n = patterns.length + 1;
   const rows = await query(
     `select ${COLUMNS} from tickets
-     where ($${source}::text is null or source = $${source}) and ${holdsAll}
-     order by updated_at desc, id limit $${source + 1}`,
-    [...patterns, options.source ?? null, options.limit ?? 10],
+     where ${IN_SOURCES(n)} and ${holdsAll}
+     order by updated_at desc, id limit $${n + 1}`,
+    [...patterns, sourcesParam(options.sources), options.limit ?? 10],
   );
   return rows.map(parseTicket);
 }
 
-// A source's tickets that hold every word, as findTickets finds them, and
-// its last pull, in one statement, so the copy's age said beside the
-// tickets is that of the copy they came from, though a pull commits while
-// the search reads.
+// The given sources' tickets that hold every word, as findTickets finds
+// them, and those sources' last pulls, in one statement, so the copy's age
+// said beside the tickets is that of the copy they came from, though a pull
+// commits while the search reads.
 export async function searchCopy(
   words: string,
-  options: { source: string; limit?: number },
-): Promise<{ tickets: Ticket[]; sync?: TicketSync }> {
+  options: { sources: readonly string[]; limit?: number },
+): Promise<{ tickets: Ticket[]; syncs: TicketSync[] }> {
   const { patterns, holdsAll } = wordsOf(words);
-  const source = patterns.length + 1;
+  const n = patterns.length + 1;
   const [row] = await query(
     `select
        (select coalesce(jsonb_agg(t order by t.place), '[]'::jsonb)
         from (select ${COLUMNS},
                 row_number() over (order by updated_at desc, id) as place
-              from tickets where source = $${source} and ${holdsAll}
-              order by updated_at desc, id limit $${source + 1}) t) as tickets,
-       (select to_jsonb(s)
+              from tickets where ${IN_SOURCES(n)} and ${holdsAll}
+              order by updated_at desc, id limit $${n + 1}) t) as tickets,
+       (select coalesce(jsonb_agg(s order by s.source), '[]'::jsonb)
         from (select ${SYNC_COLUMNS} from syncs
-              where source = $${source} and pulled_at is not null) s) as sync`,
-    [...patterns, options.source, options.limit ?? 10],
+              where ${IN_SOURCES(n)} and pulled_at is not null) s) as syncs`,
+    [...patterns, sourcesParam(options.sources), options.limit ?? 10],
   );
-  const { tickets, sync } = z
-    .object({ tickets: z.array(ticket), sync: ticketSync.nullable() })
+  return z
+    .object({ tickets: z.array(ticket), syncs: z.array(ticketSync) })
     .parse(row);
-  return { tickets, sync: sync ?? undefined };
 }
 
 const SYNC_COLUMNS = `source, pulled, to_char(pulled_at at time zone 'UTC',
@@ -546,7 +558,7 @@ export async function lastSync(
   return row && ticketSync.parse(row);
 }
 
-// A ticket in a source's copy signed as a filing under a key, by its
+// An issue in a source's copy signed as a filing under a key, by its
 // number, if one is: the copy keeps a ticket GitHub no longer lists, as
 // one transferred away, so a filing whose answer was lost can show here
 // when the server no longer has it. Only a ticket changed since the given
@@ -560,30 +572,31 @@ export async function signedInCopy(
   options: { since: Date; except: readonly number[] },
 ): Promise<number | undefined> {
   const rows = await query(
-    `select number, body from tickets
+    `select key, body from tickets
      where source = $1 and body like $2 and updated_at >= $3::text::timestamptz
-       and number not in (
-         select value::int from jsonb_array_elements_text($4::text::jsonb))
-     order by number`,
+       and key not in (
+         select value from jsonb_array_elements_text($4::text::jsonb))
+     order by length(key), key`,
     [
       source,
       `%(${key.replace(/[\\%_]/g, (mark) => `\\${mark}`)}).%`,
       options.since.toISOString(),
-      JSON.stringify(options.except),
+      JSON.stringify(options.except.map(String)),
     ],
   );
-  return rows
-    .map((row) => z.object({ number: z.number(), body: z.string() }).parse(row))
-    .find((row) => signedWith(row.body, "ticket", key))?.number;
+  const found = rows
+    .map((row) => z.object({ key: z.string(), body: z.string() }).parse(row))
+    .find((row) => signedWith(row.body, "ticket", key));
+  return found && Number(found.key);
 }
 
 // What /admin/tickets shows, in one statement, so the pulls it reports are
 // those of the tickets it lists, though a pull commits while it reads: the
-// newest tickets of one source, or of every source given none, without
-// their bodies, how many the copy holds of them, and the last pull of each
-// source it reads.
+// newest tickets of the given sources, or of every source given none,
+// without their bodies, how many the copy holds of them, and the last pull
+// of each source it reads.
 export async function ticketsView(
-  options: { source?: string; limit?: number } = {},
+  options: { sources?: readonly string[]; limit?: number } = {},
 ): Promise<{
   tickets: TicketSummary[];
   total: number;
@@ -594,15 +607,13 @@ export async function ticketsView(
        (select coalesce(jsonb_agg(t order by t.place), '[]'::jsonb)
         from (select ${SUMMARY_COLUMNS},
                 row_number() over (order by updated_at desc, id) as place
-              from tickets where $1::text is null or source = $1
+              from tickets where ${IN_SOURCES(1)}
               order by updated_at desc, id limit $2) t) as tickets,
-       (select count(*)::int from tickets
-        where $1::text is null or source = $1) as total,
+       (select count(*)::int from tickets where ${IN_SOURCES(1)}) as total,
        (select coalesce(jsonb_agg(s order by s.source), '[]'::jsonb)
         from (select ${SYNC_COLUMNS} from syncs
-              where pulled_at is not null
-                and ($1::text is null or source = $1)) s) as syncs`,
-    [options.source ?? null, options.limit ?? 200],
+              where pulled_at is not null and ${IN_SOURCES(1)}) s) as syncs`,
+    [sourcesParam(options.sources), options.limit ?? 200],
   );
   return z
     .object({

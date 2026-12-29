@@ -8,12 +8,29 @@ import {
   TableRow,
 } from "@/components/atoms/table";
 import { FiledAt } from "@/components/molecules/filed-at";
+import { TeamBadge } from "@/components/molecules/team-badge";
+import { TEAM_LABELS, type Team } from "@/lib/request-model";
 import { type TicketSummary, TICKET_STATE_LABELS } from "@/lib/ticket-model";
+import { WORKBOT } from "@/lib/unified";
+
+// A ticket as its source names it: an issue by its number, a request
+// WorkBot filed by the start of its id.
+function nameOf(ticket: TicketSummary): string {
+  return ticket.source === WORKBOT
+    ? `Request ${ticket.key.slice(0, 8)}`
+    : `#${ticket.key}`;
+}
+
+// A team the configuration has, which its badge can name.
+function isTeam(team: string): team is Team {
+  return Object.hasOwn(TEAM_LABELS, team);
+}
 
 // The copy of the customer's tickets, the latest change first: each with its
-// number, which opens it in the ticketing system, its title and labels, its
-// state, who it is assigned to and when the system last changed it. total is
-// how many the copy holds, so a table of its newest says it shows a part.
+// name in its source, which opens it there, its title and labels, its state,
+// the team that owns it, who it is assigned to and when its source last
+// changed it. total is how many the copy holds, so a table of its newest
+// says it shows a part.
 export function TicketsTable({
   tickets,
   total = tickets.length,
@@ -46,6 +63,7 @@ export function TicketsTable({
             <TableHead>Ticket</TableHead>
             <TableHead>Title</TableHead>
             <TableHead>State</TableHead>
+            <TableHead>Team</TableHead>
             <TableHead>Assignee</TableHead>
             <TableHead>Changed (UTC)</TableHead>
           </TableRow>
@@ -60,7 +78,7 @@ export function TicketsTable({
                   target="_blank"
                   rel="noreferrer"
                 >
-                  #{ticket.number}
+                  {nameOf(ticket)}
                 </a>
               </TableCell>
               <TableCell className="whitespace-normal">
@@ -81,6 +99,15 @@ export function TicketsTable({
                 >
                   {TICKET_STATE_LABELS[ticket.state]}
                 </Badge>
+              </TableCell>
+              <TableCell>
+                {ticket.team && isTeam(ticket.team) ? (
+                  <TeamBadge team={ticket.team} />
+                ) : (
+                  <span className="text-sm text-muted-foreground">
+                    {ticket.team ?? "Unrouted"}
+                  </span>
+                )}
               </TableCell>
               <TableCell className="text-sm text-muted-foreground">
                 {ticket.assignee ?? "No one"}

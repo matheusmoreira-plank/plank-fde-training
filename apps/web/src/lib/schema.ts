@@ -266,4 +266,26 @@ export const schema: readonly string[] = [
   `alter table filings drop constraint if exists filings_pkey`,
   `create unique index if not exists filings_source_kind_key
     on filings (source, kind, key)`,
+  // Day 28: a ticket in one shape whatever its source (src/lib/unified.ts).
+  // key names it in its source, an issue's number or a request's id; team
+  // is who owns it; raw is the source's record as it came; and applied is
+  // each change a rule made to it.
+  `alter table tickets add column if not exists key text`,
+  `alter table tickets add column if not exists team text`,
+  `alter table tickets add column if not exists raw jsonb not null
+    default '{}'::jsonb`,
+  `alter table tickets add column if not exists applied jsonb not null
+    default '[]'::jsonb`,
+  // Day 27's rows, keyed by an issue's number under the repository's name,
+  // are keyed by their source and key, once: the number goes, as a key
+  // isn't a number in every source.
+  `do $$ begin
+    if exists (select 1 from information_schema.columns
+               where table_schema = current_schema()
+                 and table_name = 'tickets' and column_name = 'number') then
+      update tickets set key = number::text, id = source || '#' || number;
+      alter table tickets drop column number;
+    end if;
+  end $$`,
+  `alter table tickets alter column key set not null`,
 ];

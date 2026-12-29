@@ -4,16 +4,18 @@ import { TicketsTable } from "@/components/organisms/tickets-table";
 import type { Ticket } from "@/lib/ticket-model";
 
 const printer: Ticket = {
-  id: "fieldstone/tickets#1",
+  id: "github:fieldstone/tickets#1",
   source: "github:fieldstone/tickets",
-  number: 1,
+  key: "1",
   title: "Label printer in the Porto warehouse jams",
   body: "Every label jams.",
   state: "open",
   assignee: "rita",
   labels: ["facilities", "bug"],
+  team: "operations",
   link: "https://github.com/fieldstone/tickets/issues/1",
   updatedAt: "2026-12-29T14:26:47.000Z",
+  applied: [],
 };
 
 test("shows each ticket with its link, labels, state and assignee", () => {
@@ -23,8 +25,8 @@ test("shows each ticket with its link, labels, state and assignee", () => {
         printer,
         {
           ...printer,
-          id: "fieldstone/tickets#5",
-          number: 5,
+          id: "github:fieldstone/tickets#5",
+          key: "5",
           title: "Badge reader rejects every card",
           state: "closed",
           assignee: null,

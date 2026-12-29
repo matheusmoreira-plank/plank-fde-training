@@ -34,8 +34,8 @@ export default function TicketsPage() {
 async function Tickets() {
   const repository = githubRepository();
   // The configured system's tickets, or, with none, every source's.
-  const source = repository ? sourceOf(repository) : undefined;
-  const { tickets, total, syncs } = await ticketsView({ source });
+  const sources = repository ? [sourceOf(repository)] : undefined;
+  const { tickets, total, syncs } = await ticketsView({ sources });
   return (
     <>
       <section

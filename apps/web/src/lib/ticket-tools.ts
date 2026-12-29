@@ -409,7 +409,10 @@ export function ticketTools(
           ),
       }),
       async run({ words }) {
-        const { tickets, sync } = await searchCopy(words, { source });
+        const { tickets, syncs } = await searchCopy(words, {
+          sources: [source],
+        });
+        const sync = syncs.find((entry) => entry.source === source);
         // A pull stopped at a limit leaves the copy short, and says so.
         const age = !sync
           ? "The copy hasn't been pulled yet."
@@ -422,7 +425,7 @@ export function ticketTools(
         return [
           ...tickets.map(
             (ticket) =>
-              `#${ticket.number} [${ticket.state}] ${ticket.title}: ${ticket.link}`,
+              `#${ticket.key} [${ticket.state}] ${ticket.title}: ${ticket.link}`,
           ),
           age,
         ].join("\n");
