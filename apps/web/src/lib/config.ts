@@ -28,6 +28,9 @@ export const config = {
     (process.env.VERCEL_PROJECT_PRODUCTION_URL
       ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
       : `http://localhost:${process.env.PORT || 3000}`),
+  // The secret GitHub signs each webhook delivery with
+  // (src/lib/github-webhook.ts); without it, the webhook takes none.
+  githubWebhookSecret: process.env.GITHUB_WEBHOOK_SECRET || undefined,
   posthog: {
     key: process.env.POSTHOG_KEY || undefined,
     host: process.env.POSTHOG_HOST || "https://us.i.posthog.com",
