@@ -425,6 +425,38 @@ describe("connectMcp's tool list", () => {
     );
   });
 
+  test("refuses a list whose last page ends past the start's limit", async () => {
+    // The clock jumps 10 s while the last page is read, as a slow
+    // validation would take it, before the start's 5 s timer can fire.
+    let skew = 0;
+    const real = Date.now.bind(Date);
+    const now = vi.spyOn(Date, "now").mockImplementation(() => real() + skew);
+    const server = new Server(
+      { name: "slow", version: "1.0.0" },
+      { capabilities: { tools: {} } },
+    );
+    let page = 0;
+    server.setRequestHandler(ListToolsRequestSchema, () => {
+      page += 1;
+      if (page === 2) skew = 10_000;
+      return {
+        tools: [
+          { name: `tool-${page}`, inputSchema: { type: "object" as const } },
+        ],
+        ...(page < 2 ? { nextCursor: "page-1" } : {}),
+      };
+    });
+    const [client, served] = InMemoryTransport.createLinkedPair();
+    await server.connect(served);
+    try {
+      await expect(connectMcp(client, { timeout: 5_000 })).rejects.toThrow(
+        "ran past the start's limit",
+      );
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   test("takes a list of 50 pages, and refuses one of 51", async () => {
     const pages = (count: number) => {
       let page = 0;

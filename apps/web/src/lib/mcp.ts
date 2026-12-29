@@ -187,6 +187,10 @@ async function open(
     );
     cursor = page.nextCursor;
   } while (cursor);
+  // The last page's validation can take the start past its limit too.
+  if (Date.now() >= deadline) {
+    throw new Error("The MCP server's tool list ran past the start's limit.");
+  }
   return tools;
 }
 
