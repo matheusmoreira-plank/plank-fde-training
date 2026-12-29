@@ -94,19 +94,21 @@ describe("pullTickets", () => {
     expect(tickets[0]).toMatchObject({ assignee: null, labels: [] });
   });
 
-  test("pulls what changed since the latest stored, a closure included", async () => {
+  test("pulls what changed since the last pull began, a closure included", async () => {
     const github = seeded();
+    const before = Date.now();
     await pullTickets(github.connection, FAKE_REPOSITORY);
-    const newest = github.issues[2].updated_at;
     github.calls.length = 0;
     github.close(2);
 
     const pull = await pullTickets(github.connection, FAKE_REPOSITORY);
 
-    // since is the latest stored change, and GitHub counts it inclusively:
-    // the newest row of the last pull comes again, unchanged, with the
-    // closed one, and only the closure counts.
-    expect(Date.parse(pull.since ?? "")).toBe(Date.parse(newest));
+    // since is when the last pull began, less 5 minutes for the clocks'
+    // difference: the rows the last pull stored come again, unchanged, with
+    // the closed one, and only the closure counts.
+    const since = Date.parse(pull.since ?? "");
+    expect(before - since).toBeGreaterThanOrEqual(5 * 60_000 - 1000);
+    expect(before - since).toBeLessThan(5 * 60_000 + 60_000);
     expect(listCalls(github)[0].args.since).toBe(pull.since);
     expect(pull.pulled).toBe(1);
     const tickets = await listTickets();
@@ -187,6 +189,27 @@ describe("pullTickets", () => {
     expect(
       await pullTickets(healthy.connection, FAKE_REPOSITORY),
     ).toMatchObject({ pulled: 3 });
+  });
+
+  test("takes a same-second change made behind the cursor while a pull read", async () => {
+    const github = seeded();
+    // While the first page is read, #1, on it, closes within its second,
+    // behind the cursor, and the second page brings a newer change.
+    let pages = 0;
+    github.replace("list_issues", (args) => {
+      pages += 1;
+      const page = github.original.list_issues(args);
+      if (pages === 1) github.issues[0].state = "CLOSED";
+      return page;
+    });
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.replace("list_issues", github.original.list_issues);
+
+    const pull = await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(pull.pulled).toBe(1);
+    const tickets = await listTickets();
+    expect(tickets.find((entry) => entry.number === 1)?.state).toBe("closed");
   });
 
   test("keeps an issue's newest version when it comes on 2 pages", async () => {

@@ -43,9 +43,11 @@ export function fakeGithub(options: { pageSize?: number } = {}) {
   const pageSize = options.pageSize ?? 2;
   const issues: FakeIssue[] = [];
   const calls: { name: string; args: Record<string, unknown> }[] = [];
-  // Shortly before now, as a write's claim is timed by the database's
-  // clock, and a look for it reaches back an hour from there.
-  let clock = Math.floor(Date.now() / 1000) * 1000 - 10 * 60_000;
+  // A minute before now, as GitHub's clock keeps the real time: within the
+  // margin a pull reads back from the last one's start by, and the hour a
+  // look for a write reaches back from its claim, both timed by the
+  // database's clock.
+  let clock = Math.floor(Date.now() / 1000) * 1000 - 60_000;
   let commentId = 1000;
   const tick = () =>
     new Date((clock += 1000)).toISOString().replace(".000Z", "Z");

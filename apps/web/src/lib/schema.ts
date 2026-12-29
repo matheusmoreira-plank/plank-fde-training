@@ -226,7 +226,8 @@ export const schema: readonly string[] = [
   // Each source's pulls: when the last one ended, null before the first,
   // how many tickets it added or changed, and, for one that stopped at its
   // page limit, the cursor and the time it read from, for the next pull to
-  // read on. lease is the running pull's id, so one pull runs at a time, and
+  // read on. read_from is when the next pull that starts afresh reads from.
+  // lease is the running pull's id, so one pull runs at a time, and
   // lease_until when its claim lapses.
   `create table if not exists syncs (
     source text primary key check (length(source) between 1 and 300),
@@ -234,6 +235,7 @@ export const schema: readonly string[] = [
     pulled integer not null default 0 check (pulled >= 0),
     resume_after text,
     resume_since timestamptz,
+    read_from timestamptz,
     lease text,
     lease_until timestamptz
   )`,
