@@ -601,16 +601,19 @@ its 4 questions are answered with a count or a name.
   terminal; with no one to ask nothing is written), and ends with a line that names
   the assistant and the key, such as "Filed by WorkBot (REQ-88).", so the
   write can be found in the ticketing system by its key. `once` in
-  `src/lib/tickets.ts` asks the person, then claims the key in `filings`
-  before the write, so no claim waits on a person, and records the result
-  after it, so the same key returns the first write or says it is in
-  flight. A claim with no result after 5 minutes, and a write that threw,
-  first look in the ticketing system for that line since the first claim,
-  less an hour, on the ticket the first comment went to, kept with its
-  claim, and write only when nothing is there, or fail when the look can't
-  finish; a write
-  that never started (`NothingWritten`) gives its key back, and one that
-  timed out keeps it, as it may still land. No tool closes, reassigns or
+  `src/lib/tickets.ts` asks the person, then claims the key in `filings`,
+  per repository, before the write, so no claim waits on a person, and
+  records the result after it, so the same key returns the first write or
+  says it is in flight, and the model calls again later. A claim with no
+  result after 5 minutes first looks in the ticketing system for a line of
+  that kind and key, whatever name it gives the assistant, since the first
+  claim, less an hour, on the ticket the first comment went to, kept with
+  its claim, and writes only when nothing is there, or fails when the look
+  can't finish; a takeover names the claim it looked at, so 2 calls never
+  take one over on the same look. A write that threw looks at once. Only a
+  write that never started (`NothingWritten`) gives its key back, and only
+  its own claim; any other failure keeps it, as the write may still land.
+  No tool closes, reassigns or
   deletes a ticket. A known limit: a server that doesn't list a write yet,
   seconds after making it, could let a stale claim's look miss it.
 - **Generated pages from one catalog.** A page the model builds
