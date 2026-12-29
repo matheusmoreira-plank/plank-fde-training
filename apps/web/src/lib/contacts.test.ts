@@ -177,6 +177,28 @@ describe("mapContacts", () => {
     }
   });
 
+  test("fills a company an invoice with a blank vendor left out", async () => {
+    await filed("invoice", {
+      vendor: "  ",
+      vendorEmail: "billing@acme.example",
+      vendorPhone: null,
+    });
+    await filed("invoice", {
+      vendor: "Acme Supplies Co.",
+      vendorEmail: "billing@acme.example",
+      vendorPhone: null,
+    });
+
+    await mapContacts({ batch: 1 });
+
+    expect(await listContacts()).toEqual([
+      expect.objectContaining({
+        name: "Acme Supplies Co.",
+        company: "Acme Supplies Co.",
+      }),
+    ]);
+  });
+
   test("keeps the first filed sighting's name for a sender", async () => {
     await filed("invoice", {
       vendor: "Acme Supplies Co.",

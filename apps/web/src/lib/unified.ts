@@ -285,11 +285,13 @@ export function fromDocument(
   switch (document.type) {
     case "invoice": {
       const data = documentData.invoice.parse(document.data);
+      // A blank vendor names no company, for a later invoice to fill.
+      const vendor = data.vendor.trim();
       return contact({
-        name: data.vendor,
+        name: vendor,
         email: data.vendorEmail ? emailIn(data.vendorEmail) : null,
         phone: data.vendorPhone?.trim() || null,
-        company: data.vendor,
+        company: vendor || null,
       });
     }
     case "email": {
