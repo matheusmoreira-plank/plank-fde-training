@@ -545,6 +545,26 @@ describe("pullTickets", () => {
     });
   });
 
+  test("reads every issue again while a row has no record of its source", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // A row stored before Day 28, with no record.
+    await query(`update tickets set raw = '{}'::jsonb where key = '1'`);
+    github.calls.length = 0;
+
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(listCalls(github)[0]?.args).not.toHaveProperty("since");
+    const [row] = await query(
+      `select raw->>'title' as title from tickets where key = '1'`,
+    );
+    expect(row?.title).toBe("Label printer in the Porto warehouse jams");
+    // Filled, the next pull reads from the last one's start again.
+    github.calls.length = 0;
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    expect(listCalls(github)[0]?.args).toHaveProperty("since");
+  });
+
   test("re-keys Day 27's rows by their source and key, once", async () => {
     // A row as Day 27 stored it, keyed by its number under the repository,
     // with no key.

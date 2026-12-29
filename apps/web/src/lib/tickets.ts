@@ -170,24 +170,30 @@ async function startOf(source: string): Promise<{
        to_char(chain_began at time zone 'UTC',
        'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as began,
        to_char(read_from at time zone 'UTC',
-       'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "readFrom"
+       'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "readFrom",
+       exists (select 1 from tickets
+               where tickets.source = $1 and raw = '{}'::jsonb) as unfilled
      from syncs where source = $1`,
     [source],
   );
   if (!row) return {};
-  const { after, since, began, readFrom } = z
+  const { after, since, began, readFrom, unfilled } = z
     .object({
       after: z.string().nullable(),
       since: z.string().nullable(),
       began: z.string().nullable(),
       readFrom: z.string().nullable(),
+      unfilled: z.boolean(),
     })
     .parse(row);
   return {
     resume: after
       ? { after, since: since ?? undefined, began: began ?? undefined }
       : undefined,
-    readFrom: readFrom ?? undefined,
+    // Rows stored before Day 28 have no record of their source, and an
+    // issue that hasn't changed since wouldn't come again, so a chain
+    // starts from the beginning until every row has one.
+    readFrom: unfilled ? undefined : (readFrom ?? undefined),
   };
 }
 
