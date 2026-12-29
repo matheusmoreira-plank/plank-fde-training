@@ -207,11 +207,13 @@ const BOUNDED = `[${ATOM}.']+@${DOMAIN}`;
 // starts at the text's start, after a space or after a mark that opens
 // one, so neither sales&support@, joséana@ nor 📦sales@ is read as the
 // end of itself, and has a dot only within it, and an apostrophe
-// anywhere, as in sales'@example.com.
+// anywhere, as in sales'@example.com. It ends where a domain can't go on,
+// so ana@x.example_extra is no address, and a sentence's full stop is no
+// part of one.
 const ANGLED = new RegExp(`<\\s*(?<angled>${BOUNDED})\\s*>`, "u");
 const ADDRESS = new RegExp(
   `(?<quote>["'])(?<quoted>${BOUNDED})\\k<quote>` +
-    `|[<([]?(?<=^|[\\s<(\\[{,;:"])(?<bare>[${ATOM}'](?:[${ATOM}.']*[${ATOM}'])?@${DOMAIN})[>)\\]]?`,
+    `|[<([]?(?<=^|[\\s<(\\[{,;:"])(?<bare>[${ATOM}'](?:[${ATOM}.']*[${ATOM}'])?@${DOMAIN})(?![\\p{L}\\p{M}\\p{N}_\\-@]|\\.[\\p{L}\\p{M}\\p{N}_\\-])[>)\\]]?`,
   "u",
 );
 // A mailbox in angle brackets, whether or not it reads as an address.
