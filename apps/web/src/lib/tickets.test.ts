@@ -1516,6 +1516,51 @@ describe("reconcileTickets", () => {
     expect(chains[0]).toEqual(expect.any(String));
   });
 
+  test("takes a second assignee added within the second the copy has", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // #1 gets a second assignee in the second of its stored version.
+    const issue = github.issues.find((entry) => entry.number === 1);
+    if (!issue) throw new Error("No #1");
+    issue.assignees = ["rita", "Ana"];
+
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    const [row] = await query(
+      `select assignees, raw -> 'assignees' as listed from tickets
+       where key = '1'`,
+    );
+    expect(row).toEqual({
+      assignees: ["ana", "rita"],
+      listed: ["rita", "Ana"],
+    });
+  });
+
+  test("gives the rows stored before it their assignees from their record", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    await query(`alter table tickets drop column assignees`);
+    const added = schema.find(
+      (statement) =>
+        statement.startsWith("do $$") && statement.includes("assignees"),
+    );
+    if (!added) throw new Error("No block adds the assignees");
+
+    await query(added);
+
+    expect(
+      await query(`select key, assignees from tickets order by key`),
+    ).toEqual([
+      { key: "1", assignees: ["rita"] },
+      { key: "2", assignees: [] },
+      { key: "3", assignees: [] },
+    ]);
+    // Listed again, the rows change nothing.
+    expect((await pullTickets(github.connection, FAKE_REPOSITORY)).pulled).toBe(
+      0,
+    );
+  });
+
   test("finds nothing on a copy that matches", async () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);

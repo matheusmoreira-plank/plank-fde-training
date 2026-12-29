@@ -504,6 +504,28 @@ export const schema: readonly string[] = [
     id text primary key,
     dropped_at timestamptz not null default now()
   )`,
+  // The logins of a ticket's assignees, lower-cased and sorted, for the
+  // copy's version check, which the shape's first assignee alone can't do
+  // (assigneesIn in src/lib/unified.ts): added once, with each row's taken
+  // from its record, in the order the code sorts them, so the first check
+  // after it finds no change where none was made.
+  `do $$ begin
+    if not exists (select 1 from information_schema.columns
+                   where table_schema = current_schema()
+                     and table_name = 'tickets'
+                     and column_name = 'assignees') then
+      alter table tickets add column assignees jsonb not null
+        default '[]'::jsonb;
+      update tickets set assignees = coalesce((
+        select jsonb_agg(person order by person collate "C")
+        from (
+          select lower(coalesce(entry ->> 'login', entry #>> '{}')) as person
+          from jsonb_array_elements(case jsonb_typeof(raw -> 'assignees')
+            when 'array' then raw -> 'assignees' else '[]'::jsonb end) entry
+          where jsonb_typeof(entry) = 'string' or entry ? 'login'
+        ) people), '[]'::jsonb);
+    end if;
+  end $$`,
   // A drop and an insert of one ticket take turns on a lock of the
   // ticket's own, each reading only after it holds it: a statement's check
   // reads the moment the statement began, so a drop committed while an

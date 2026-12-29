@@ -451,6 +451,7 @@ test("the tables resource lists each table with its columns", async () => {
         "raw jsonb",
         "applied jsonb",
         "seen_by text",
+        "assignees jsonb",
       ],
     },
     {

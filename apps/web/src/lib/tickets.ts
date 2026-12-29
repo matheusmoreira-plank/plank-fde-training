@@ -21,6 +21,7 @@ import {
   fromRequest,
   type GithubIssue,
   githubIssue,
+  assigneesIn,
   idOf,
   issueOf,
   linkOf,
@@ -245,6 +246,7 @@ function rowOf(ticket: UnifiedTicket, legacyNumber?: number) {
     body: ticket.body,
     state: ticket.state,
     assignee: ticket.assignee,
+    assignees: assigneesIn(ticket.raw),
     labels: ticket.labels,
     team: ticket.team,
     link: ticket.link,
@@ -255,38 +257,43 @@ function rowOf(ticket: UnifiedTicket, legacyNumber?: number) {
 }
 
 const ROW_FIELDS = `id text, number int, source text, key text, title text,
-  body text, state text, assignee text, labels jsonb, team text, link text, raw jsonb,
-  applied jsonb, updated_at timestamptz`;
+  body text, state text, assignee text, assignees jsonb, labels jsonb,
+  team text, link text, raw jsonb, applied jsonb, updated_at timestamptz`;
 
 const INSERTED = `id, number, source, key, title, body, state, assignee,
-  labels, team, link, raw, applied, updated_at, synced_at`;
+  assignees, labels, team, link, raw, applied, updated_at, synced_at`;
 
 const INSERTED_FROM = (from: string) =>
   `${from}.id, ${from}.number, ${from}.source, ${from}.key, ${from}.title,
    ${from}.body,
-   ${from}.state, ${from}.assignee, ${from}.labels, ${from}.team,
+   ${from}.state, ${from}.assignee, ${from}.assignees, ${from}.labels,
+   ${from}.team,
    ${from}.link, ${from}.raw, ${from}.applied, ${from}.updated_at, now()`;
 
 const OVERWRITTEN = `number = excluded.number, source = excluded.source,
   key = excluded.key,
   title = excluded.title, body = excluded.body, state = excluded.state,
-  assignee = excluded.assignee, labels = excluded.labels,
+  assignee = excluded.assignee, assignees = excluded.assignees,
+  labels = excluded.labels,
   team = excluded.team, link = excluded.link, raw = excluded.raw,
   applied = excluded.applied, updated_at = excluded.updated_at,
   synced_at = excluded.synced_at`;
 
 // A version at the stored one's time that still changes the ticket, as
 // GitHub's times are to the second, read on tickets and the incoming row:
-// its shape and its link, as a request's link under a new address; or a
+// its shape, every assignee too, and its link, as a request's link under
+// a new address; or a
 // row with no record of its source yet, which takes the incoming one. A
 // record alone doesn't count, as a delivery and a listing of one version
 // write it in 2 forms, which would write and log the version twice; so a
 // change seen only in a record within the second, such as a second
 // assignee, waits for the issue's next change.
 const CHANGED_AT_SAME_TIME = `((tickets.title, tickets.body, tickets.state,
-    tickets.assignee, tickets.labels, tickets.team, tickets.link)
+    tickets.assignee, tickets.assignees, tickets.labels, tickets.team,
+    tickets.link)
   is distinct from (excluded.title, excluded.body, excluded.state,
-    excluded.assignee, excluded.labels, excluded.team, excluded.link)
+    excluded.assignee, excluded.assignees, excluded.labels, excluded.team,
+    excluded.link)
   or (tickets.raw in ('{}'::jsonb, '{"unlisted": true}'::jsonb)
     and excluded.raw <> tickets.raw))`;
 
@@ -934,10 +941,10 @@ async function writeListed(
          and (tickets.id is null
            or tickets.updated_at < incoming.updated_at
            or (tickets.title, tickets.body, tickets.state, tickets.assignee,
-               tickets.labels, tickets.team, tickets.link)
+               tickets.assignees, tickets.labels, tickets.team, tickets.link)
              is distinct from (incoming.title, incoming.body, incoming.state,
-               incoming.assignee, incoming.labels, incoming.team,
-               incoming.link))
+               incoming.assignee, incoming.assignees, incoming.labels,
+               incoming.team, incoming.link))
      ),
      logged as (
        insert into ticket_log (source, key, path, kind, lag_seconds, chain)

@@ -175,6 +175,23 @@ export function fromLogin(
   };
 }
 
+// The logins of an issue's assignees, lower-cased and sorted, whichever
+// form its record gives them in, for the copy's version check, which
+// compares them as the shape keeps only the first; none for a record
+// without them, as a request's.
+export function assigneesIn(raw: unknown): string[] {
+  const issue = z
+    .looseObject({ assignees: z.array(z.unknown()).nullish() })
+    .safeParse(raw);
+  if (!issue.success) return [];
+  return (issue.data.assignees ?? [])
+    .flatMap((person) => {
+      const read = login.safeParse(person);
+      return read.success ? [read.data.toLowerCase()] : [];
+    })
+    .sort();
+}
+
 // The people on an issue, its author and its assignees, each with its login
 // and its record as the source sent it: a login alone when listed, a user
 // object, with its id and profile, when delivered.
