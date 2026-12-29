@@ -202,6 +202,23 @@ describe("fromDocument", () => {
     });
   });
 
+  test("takes no one else's field for a letter's writer", () => {
+    const data = {
+      from: "Rui Lopes <rui@fieldstone.example>",
+      fields: [
+        { name: "Manager email", value: "boss@fieldstone.example" },
+        { name: "Hotel name", value: "Hotel Lisboa" },
+        { name: "Mobile number", value: "+351 913 000 111" },
+      ],
+    };
+
+    expect(fromDocument({ id, type: "letter", data })).toMatchObject({
+      key: "rui@fieldstone.example",
+      email: "rui@fieldstone.example",
+      phone: "+351 913 000 111",
+    });
+  });
+
   test("maps a job posting to nothing", () => {
     expect(
       fromDocument({ id, type: "job", data: { title: "Driver" } }),

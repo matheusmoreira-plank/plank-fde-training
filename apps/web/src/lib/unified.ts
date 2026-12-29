@@ -204,12 +204,19 @@ function nameBefore(text: string): string {
   return before || text.trim();
 }
 
+// The labels a form gives the writer's own email and phone, whole.
+const EMAIL = /^(your |contact )?e-?mail( address)?:?$/i;
+const PHONE =
+  /^(your |contact )?(phone|telephone|tel\.?|mobile|cell)( number| no\.?)?:?$/i;
+
 // A field of a form or letter by its label, such as Email or Phone.
 function fieldOf(
   fields: readonly { name: string; value: string }[],
   label: RegExp,
 ): string | null {
-  return fields.find((field) => label.test(field.name))?.value.trim() || null;
+  return (
+    fields.find((field) => label.test(field.name.trim()))?.value.trim() || null
+  );
 }
 
 const documentData = {
@@ -265,11 +272,14 @@ export function fromDocument(
     }
     case "letter": {
       const { from, fields } = documentData.letter.parse(document.data);
-      const email = fieldOf(fields, /e-?mail/i);
+      // The writer's own address first, then a field labeled as the
+      // writer's, matched whole: a form's Manager email or Hotel name is
+      // someone else's, or no phone at all.
+      const email = emailIn(from) ?? emailIn(fieldOf(fields, EMAIL) ?? "");
       return contact({
         name: from,
-        email: email ? emailIn(email) : emailIn(from),
-        phone: fieldOf(fields, /phone|tel/i),
+        email,
+        phone: fieldOf(fields, PHONE),
         company: null,
       });
     }
