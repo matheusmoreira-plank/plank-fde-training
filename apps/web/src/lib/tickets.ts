@@ -609,6 +609,27 @@ async function giveBack(kind: FilingKind, key: string) {
   );
 }
 
+// The record of a key's write, if it was claimed: the write's result once
+// recorded, and whether a claim with none has gone stale.
+async function claimOf(kind: FilingKind, key: string) {
+  const [row] = await query(
+    `select ${FILING_COLUMNS}, claimed_at < now() - make_interval(secs => $3)
+       as stale
+     from filings where kind = $1 and key = $2`,
+    [kind, key, STALE_CLAIM_MS / 1000],
+  );
+  return row && { ...filingRow.parse(row), stale: row.stale === true };
+}
+
+// What a call hears when another took the key between its look and its
+// claim: the other's result, or that it is in flight.
+async function settled(kind: FilingKind, key: string): Promise<OnceResult> {
+  const claim = await claimOf(kind, key);
+  return claim?.number && claim.link
+    ? { status: "repeated", filing: { number: claim.number, link: claim.link } }
+    : { status: "in-flight" };
+}
+
 // Makes a write once per kind and key, as both the model and the workflow
 // engine repeat calls. The key is claimed with an insert before the write,
 // so of 2 calls at once only one writes, and the result is recorded after
@@ -618,44 +639,41 @@ async function giveBack(kind: FilingKind, key: string) {
 // the first claim: a claim with no result after STALE_CLAIM_MS, a write
 // that crashed, and a write that threw, which may have reached the system
 // before it failed. Only when find comes back empty does it write.
+//
+// ask, the person's agreement, comes before the claim, so no claim waits
+// on a person and goes stale while they read: a claim that went stale then
+// could be taken over and written by another call, and written again after
+// their yes.
 export async function once(
   kind: FilingKind,
   key: string,
-  write: () => Promise<Filing>,
-  find: (since: Date) => Promise<Filing | undefined>,
+  steps: {
+    write: () => Promise<Filing>;
+    find: (since: Date) => Promise<Filing | undefined>;
+    ask?: () => Promise<void>;
+  },
 ): Promise<OnceResult> {
-  const [claimed] = await query(
-    `insert into filings (kind, key) values ($1, $2)
-     on conflict do nothing
-     returning ${FILING_COLUMNS}`,
-    [kind, key],
-  );
-  let since: Date;
-  if (claimed) {
-    since = new Date(filingRow.parse(claimed).createdAt);
-  } else {
-    const [row] = await query(
-      `select ${FILING_COLUMNS}, claimed_at < now() - make_interval(secs => $3)
-         as stale
-       from filings where kind = $1 and key = $2`,
-      [kind, key, STALE_CLAIM_MS / 1000],
-    );
-    // The claim was given back between the insert and this read.
-    if (!row) return once(kind, key, write, find);
-    const existing = filingRow.parse(row);
-    if (existing.number && existing.link) {
-      return {
-        status: "repeated",
-        filing: { number: existing.number, link: existing.link },
-      };
-    }
-    if (row.stale !== true) return { status: "in-flight" };
-    since = new Date(existing.createdAt);
-    const made = await find(since);
+  const { write, find } = steps;
+  const existing = await claimOf(kind, key);
+  if (existing?.number && existing.link) {
+    return {
+      status: "repeated",
+      filing: { number: existing.number, link: existing.link },
+    };
+  }
+  if (existing && !existing.stale) return { status: "in-flight" };
+  if (existing) {
+    const made = await find(new Date(existing.createdAt));
     if (made) {
       await record(kind, key, made);
       return { status: "found", filing: made };
     }
+  }
+  // A person who declines throws NothingWritten, with nothing claimed.
+  await steps.ask?.();
+
+  let since: Date;
+  if (existing) {
     // Takes the stale claim over, unless another call took it first.
     const [taken] = await query(
       `update filings set claimed_at = now()
@@ -664,7 +682,17 @@ export async function once(
        returning key`,
       [kind, key, STALE_CLAIM_MS / 1000],
     );
-    if (!taken) return { status: "in-flight" };
+    if (!taken) return settled(kind, key);
+    since = new Date(existing.createdAt);
+  } else {
+    const [claimed] = await query(
+      `insert into filings (kind, key) values ($1, $2)
+       on conflict do nothing
+       returning ${FILING_COLUMNS}`,
+      [kind, key],
+    );
+    if (!claimed) return settled(kind, key);
+    since = new Date(filingRow.parse(claimed).createdAt);
   }
 
   let filing: Filing;

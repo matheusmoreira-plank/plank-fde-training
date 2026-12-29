@@ -163,6 +163,34 @@ describe("file_ticket", () => {
     expect(count).toBe(0);
   });
 
+  test("claims the key only after the person agrees, so no claim waits on them", async () => {
+    let claimsWhileAsking = -1;
+    let agree = (_: boolean) => {};
+    const confirm = vi.fn<Confirm>(async () => {
+      const [{ count }] = await query(
+        "select count(*)::int as count from filings",
+      );
+      claimsWhileAsking = Number(count);
+      return new Promise<boolean>((resolve) => {
+        agree = resolve;
+      });
+    });
+    const slow = setUp({ confirm });
+    const asking = slow.run("file_ticket", filing);
+    await vi.waitFor(() => expect(claimsWhileAsking).toBe(0));
+
+    // Meanwhile another call files under the key; then the person agrees.
+    const quick = ticketTools(async () => slow.github.connection, {
+      repository: FAKE_REPOSITORY,
+      confirm: async () => true,
+    }).find((entry) => entry.name === "file_ticket");
+    expect(await quick?.run(filing)).toMatch(/^Filed #1/);
+    agree(true);
+
+    expect(await asking).toMatch(/^Already done under REQ-88: #1/);
+    expect(slow.writes()).toHaveLength(1);
+  });
+
   test("says a claim is in flight, and takes it over once stale", async () => {
     const { github, run } = setUp();
     await query(`insert into filings (kind, key) values ('ticket', 'REQ-88')`);

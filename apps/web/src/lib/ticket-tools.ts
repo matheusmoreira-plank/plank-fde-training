@@ -174,11 +174,10 @@ export function ticketTools(
   const run = async (
     kind: FilingKind,
     key: string,
-    write: () => Promise<Filing>,
-    find: (since: Date) => Promise<Filing | undefined>,
+    steps: Parameters<typeof once>[2],
   ) => {
     try {
-      return told(kind, key, await once(kind, key, write, find));
+      return told(kind, key, await once(kind, key, steps));
     } catch (error) {
       if (error instanceof NothingWritten) return error.message;
       throw error;
@@ -236,16 +235,15 @@ export function ticketTools(
         if (dry_run) {
           return `Dry run: this would file "${title}" in ${place}, with this body:\n${text}\nNothing was filed.`;
         }
-        return run(
-          "ticket",
-          key,
-          async () => {
-            // The question holds what would be published, as the model
-            // wrote it, so the person approves the text, not a summary.
-            await agreed(
+        return run("ticket", key, {
+          // The question holds what would be published, as the model wrote
+          // it, so the person approves the text, not a summary.
+          ask: () =>
+            agreed(
               `File this ticket in ${place} under ${key}?\n\n${title}\n\n${text}\n`,
-            );
-            return opened(async (mcp) => {
+            ),
+          write: () =>
+            opened(async (mcp) => {
               const { url } = written.parse(
                 JSON.parse(
                   await mcp.call("issue_write", {
@@ -258,11 +256,10 @@ export function ticketTools(
                 ),
               );
               return { number: numberOf(url), link: url };
-            });
-          },
-          (since) =>
+            }),
+          find: (since) =>
             withMcp(connect, (mcp) => findFiled(mcp, repository, line, since)),
-        );
+        });
       },
     }),
     tool({
@@ -280,14 +277,13 @@ export function ticketTools(
         if (dry_run) {
           return `Dry run: this would comment on #${number} in ${place}:\n${body}\nNothing was posted.`;
         }
-        return run(
-          "comment",
-          key,
-          async () => {
-            await agreed(
+        return run("comment", key, {
+          ask: () =>
+            agreed(
               `Post this comment on #${number} in ${place} under ${key}?\n\n${body}\n`,
-            );
-            return opened(async (mcp) => {
+            ),
+          write: () =>
+            opened(async (mcp) => {
               const { url } = written.parse(
                 JSON.parse(
                   await mcp.call("add_issue_comment", {
@@ -299,13 +295,12 @@ export function ticketTools(
                 ),
               );
               return { number, link: url };
-            });
-          },
-          () =>
+            }),
+          find: () =>
             withMcp(connect, (mcp) =>
               findPosted(mcp, repository, number, line),
             ),
-        );
+        });
       },
     }),
   ];
