@@ -70,7 +70,13 @@ function numberOf(link: string): number {
 
 // The pages of an issue's comments, as GitHub's server returns them.
 const commentPage = z.object({
-  comments: z.array(z.object({ body: z.string(), html_url: z.url() })),
+  comments: z.array(
+    z.object({
+      body: z.string(),
+      html_url: z.url(),
+      created_at: z.iso.datetime(),
+    }),
+  ),
 });
 const COMMENTS_PER_PAGE = 100;
 const MAX_COMMENT_PAGES = 50;
@@ -96,14 +102,17 @@ async function findFiled(
   return undefined;
 }
 
-// The comment posted on an issue under a key, found by its signature line,
-// page by page.
+// The comment posted on an issue under a key since a time, found by its
+// signature line, page by page: one from before the first claim, less the
+// hour of skew, is an older write under the key, not this one.
 async function findPosted(
   mcp: McpConnection,
   repository: Repository,
   number: number,
   key: string,
+  since: Date,
 ): Promise<Filing | undefined> {
+  const from = since.getTime() - SKEW_MS;
   for (let page = 1; page <= MAX_COMMENT_PAGES; page += 1) {
     const { comments } = commentPage.parse(
       JSON.parse(
@@ -117,8 +126,10 @@ async function findPosted(
         }),
       ),
     );
-    const comment = comments.find((entry) =>
-      signedWith(entry.body, "comment", key),
+    const comment = comments.find(
+      (entry) =>
+        Date.parse(entry.created_at) >= from &&
+        signedWith(entry.body, "comment", key),
     );
     if (comment) return { number, link: comment.html_url };
     if (comments.length < COMMENTS_PER_PAGE) return undefined;
@@ -311,9 +322,9 @@ export function ticketTools(
             }),
           // Where the first write under the key went, which a later call
           // may name differently.
-          find: (_, target) =>
+          find: (since, target) =>
             withMcp(connect, (mcp) =>
-              findPosted(mcp, repository, target ?? number, key),
+              findPosted(mcp, repository, target ?? number, key, since),
             ),
         });
       },

@@ -13,7 +13,12 @@ export type FakeIssue = {
   labels: string[];
   assignees: string[];
   updated_at: string;
-  comments: { id: number; body: string; html_url: string }[];
+  comments: {
+    id: number;
+    body: string;
+    html_url: string;
+    created_at: string;
+  }[];
 };
 
 export const FAKE_REPOSITORY = { owner: "fieldstone", repo: "tickets" };
@@ -122,8 +127,13 @@ export function fakeGithub(options: { pageSize?: number } = {}) {
       const issue = find(args.issue_number);
       const id = (commentId += 1);
       const html_url = `${ISSUES}/${issue.number}#issuecomment-${id}`;
-      issue.comments.push({ id, body: String(args.body), html_url });
       issue.updated_at = tick();
+      issue.comments.push({
+        id,
+        body: String(args.body),
+        html_url,
+        created_at: issue.updated_at,
+      });
       return { id: String(id), url: html_url };
     },
     issue_read(args) {

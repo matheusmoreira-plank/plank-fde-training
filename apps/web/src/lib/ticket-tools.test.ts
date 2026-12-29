@@ -490,6 +490,7 @@ describe("comment_on_ticket", () => {
       id: 7,
       body: `An electrician comes Friday.\n\n${signature("comment", "REQ-93")}`,
       html_url: `${LINK}/1#issuecomment-7`,
+      created_at: new Date(Date.now() - 50 * 60_000).toISOString(),
     });
 
     // A retry under the key names #2.
@@ -503,6 +504,32 @@ describe("comment_on_ticket", () => {
       `Commented on #1 under REQ-93, found in the ticketing system after a write whose answer was lost: ${LINK}/1#issuecomment-7. Nothing new was written.`,
     );
     expect(writes()).toEqual([]);
+  });
+
+  test("takes no comment from before the claim for its lost one", async () => {
+    const { github, run, writes } = setUp();
+    github.add({ title: "Lights flicker" });
+    await query(
+      `insert into filings (source, kind, key, target, created_at, claimed_at)
+       values ('github:fieldstone/tickets', 'comment', 'REQ-95', 1,
+         now() - interval '10 minutes', now() - interval '10 minutes')`,
+    );
+    // A comment under the key from days before, as a rebuilt database's.
+    github.issues[0].comments.push({
+      id: 8,
+      body: `An old note.\n\n${signature("comment", "REQ-95")}`,
+      html_url: `${LINK}/1#issuecomment-8`,
+      created_at: new Date(Date.now() - 3 * 24 * 60 * 60_000).toISOString(),
+    });
+
+    expect(
+      await run("comment_on_ticket", {
+        number: 1,
+        text: "An electrician comes Friday.",
+        key: "REQ-95",
+      }),
+    ).toMatch(new RegExp(`^Commented on #1: ${LINK}/1#issuecomment-\\d+$`));
+    expect(writes()).toHaveLength(1);
   });
 
   test("posts nothing when it can't finish looking for a lost comment", async () => {
@@ -519,6 +546,7 @@ describe("comment_on_ticket", () => {
         id: index,
         body: "Someone else's comment.",
         html_url: `${LINK}/1#issuecomment-${index}`,
+        created_at: new Date().toISOString(),
       })),
     }));
 
