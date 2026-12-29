@@ -10,6 +10,13 @@
 // fail on the catalog's row. It ends with the statement's transaction.
 const CATALOG_LOCK = `perform pg_advisory_xact_lock(hashtext('workbot schema'))`;
 
+// The lock a ticket's drop and insert take turns on: one of 256 buckets
+// of its id, so a statement that writes 10,000 issues holds 256 locks at
+// most. Many ids share a bucket, which serializes them for a moment; only
+// a pull and a reconciliation hold many, and their lease keeps them apart,
+// so no 2 statements wait on each other's buckets.
+const TICKET_LOCK = (id: string) => `2028, abs(hashtext(${id})) % 256`;
+
 // A PL/pgSQL function, given its arguments and result and its body,
 // installed under the lock, and replaced only when the body changed, so a
 // start writes nothing.
@@ -534,16 +541,22 @@ export const schema: readonly string[] = [
     end if;
   end $$`,
   // A drop and an insert of one ticket take turns on a lock of the
-  // ticket's own, each reading only after it holds it: a statement's check
+  // ticket's, each reading only after it holds it: a statement's check
   // reads the moment the statement began, so a drop committed while an
   // insert ran would go unseen, and leave a row beside its tombstone. The
   // trigger runs on every insert, Day 27's too, after tickets_keyed gives
-  // the row its id, and skips a row whose issue was dropped.
+  // the row its id, and skips a row whose issue was dropped. The lock is
+  // one of 256 the ids share (TICKET_LOCK), so a pull of 10,000 issues
+  // holds 256 at most, within any lock table.
   triggerFunction(
     "tickets_tombstoned",
     `
   begin
-    perform pg_advisory_xact_lock(hashtext('workbot ticket ' || new.id));
+    -- Only an issue is ever dropped, so a request takes no lock.
+    if new.source not like 'github:%' then
+      return new;
+    end if;
+    perform pg_advisory_xact_lock(${TICKET_LOCK("new.id")});
     if exists (select 1 from ticket_tombstones where id = new.id) then
       return null;
     end if;
@@ -566,7 +579,7 @@ export const schema: readonly string[] = [
     dropped_at timestamptz;
     held boolean;
   begin
-    perform pg_advisory_xact_lock(hashtext('workbot ticket ' || target));
+    perform pg_advisory_xact_lock(${TICKET_LOCK("target")});
     if written_before is not null and exists (
       select 1 from tickets
       where tickets.id = target and tickets.synced_at > written_before

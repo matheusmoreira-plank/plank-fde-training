@@ -1392,6 +1392,19 @@ describe("the lag log", () => {
     expect(await listTickets()).toEqual([]);
   });
 
+  test("writes 20,000 issues in one statement within the lock table", async () => {
+    await query(
+      `insert into tickets (id, source, key, number, title, state, link,
+         updated_at)
+       select $1 || '#' || n, $1, n::text, n, 'An issue', 'open', 'l', now()
+       from generate_series(1, 20000) n`,
+      [SOURCE],
+    );
+
+    const [row] = await query(`select count(*)::int as count from tickets`);
+    expect(row?.count).toBe(20_000);
+  });
+
   test("keeps a delivered deletion though the copy has no row yet", async () => {
     expect(await dropTicket(SOURCE, "5")).toBe(false);
 
