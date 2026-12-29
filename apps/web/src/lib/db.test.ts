@@ -72,6 +72,38 @@ describe("schema", () => {
     expect(row?.backfilled).toBe(true);
   });
 
+  test("a start replaces a trigger's function only when its body changed, and no trigger", async () => {
+    // A catalog row's xmin moves with each write to it.
+    const versions = () =>
+      query(
+        `select proname as name, xmin::text as version from pg_proc
+         where proname in ('tickets_keyed', 'requests_versioned')
+         union all
+         select tgname, xmin::text from pg_trigger
+         where tgname in ('tickets_keyed', 'requests_versioned')
+         order by 1, 2`,
+      );
+    const before = await versions();
+    expect(before).toHaveLength(4);
+
+    for (const statement of schema) await query(statement);
+
+    expect(await versions()).toEqual(before);
+
+    // A function whose body changed, as an earlier version's, is replaced.
+    const body = async () =>
+      (
+        await query(
+          `select prosrc from pg_proc where proname = 'requests_versioned'`,
+        )
+      )[0]?.prosrc;
+    const current = await body();
+    await query(`create or replace function requests_versioned()
+      returns trigger language plpgsql as $$ begin return new; end $$`);
+    for (const statement of schema) await query(statement);
+    expect(await body()).toBe(current);
+  });
+
   test("indexes the requests and documents by the order they were filed", async () => {
     expect(
       await query(

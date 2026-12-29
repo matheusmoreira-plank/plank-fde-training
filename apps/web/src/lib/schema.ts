@@ -5,6 +5,39 @@
 // Never edit a statement once it has shipped: a database that already ran it
 // would not see the edit. Add each change as a new statement at the end.
 
+// The lock a start takes to change a function or a trigger: every
+// instance runs the schema when it starts, and 2 that replace one at once
+// fail on the catalog's row. It ends with the statement's transaction.
+const CATALOG_LOCK = `perform pg_advisory_xact_lock(hashtext('workbot schema'))`;
+
+// A trigger's function, given its body, installed under the lock, and
+// replaced only when the body changed, so a start writes nothing.
+function triggerFunction(name: string, body: string): string {
+  return `do $install$ begin
+    ${CATALOG_LOCK};
+    if not exists (select 1 from pg_proc
+                   where proname = '${name}'
+                     and pronamespace = current_schema()::regnamespace
+                     and prosrc = $body$${body}$body$) then
+      execute $create$create or replace function ${name}() returns trigger
+        language plpgsql as $fn$${body}$fn$$create$;
+    end if;
+  end $install$`;
+}
+
+// A row trigger that runs its own function, created under the lock once.
+function rowTrigger(name: string, table: string, when: string): string {
+  return `do $install$ begin
+    ${CATALOG_LOCK};
+    if not exists (select 1 from pg_trigger
+                   where tgname = '${name}'
+                     and tgrelid = '${table}'::regclass) then
+      create trigger ${name} ${when} on ${table}
+        for each row execute function ${name}();
+    end if;
+  end $install$`;
+}
+
 export const schema: readonly string[] = [
   // seq records the order requests were filed in. Several requests can share
   // a created_at, because the embedded database's clock counts milliseconds.
@@ -289,8 +322,9 @@ export const schema: readonly string[] = [
   // which this code never writes, is skipped. A request's row is WorkBot's
   // own, which that pull never writes, so it keeps its record. A later
   // statement drops it with the number.
-  `create or replace function tickets_keyed() returns trigger
-    language plpgsql as $$
+  triggerFunction(
+    "tickets_keyed",
+    `
   begin
     if tg_op = 'INSERT' and new.key is null and new.number is not null then
       new.key := new.number::text;
@@ -309,7 +343,8 @@ export const schema: readonly string[] = [
       new.raw := '{}'::jsonb;
     end if;
     return new;
-  end $$`,
+  end`,
+  ),
   // Day 27's rows, keyed by an issue's number under the repository's name,
   // are keyed by their source and key, once: a row with no key yet takes
   // its number. The trigger goes on in the same statement, under a lock
@@ -370,8 +405,9 @@ export const schema: readonly string[] = [
   // status, deployed on the database previews share, makes, gets a version
   // later than the last, as updateRequestStatus gives one: else 2 reads on
   // either side of it would share a version.
-  `create or replace function requests_versioned() returns trigger
-    language plpgsql as $$
+  triggerFunction(
+    "requests_versioned",
+    `
   begin
     if new.updated_at = old.updated_at
        and (new.title, new.details, new.team, new.priority, new.status)
@@ -380,9 +416,9 @@ export const schema: readonly string[] = [
       new.updated_at := greatest(now(), old.updated_at + interval '1 microsecond');
     end if;
     return new;
-  end $$`,
-  `create or replace trigger requests_versioned before update on requests
-    for each row execute function requests_versioned()`,
+  end`,
+  ),
+  rowTrigger("requests_versioned", "requests", "before update"),
   // The mappings into the one shape read the requests and the documents a
   // batch at a time, in the order they were filed (src/lib/tickets.ts and
   // src/lib/contacts.ts), so each batch starts at its place in an index.
