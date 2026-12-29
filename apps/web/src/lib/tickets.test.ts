@@ -1,12 +1,16 @@
 import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { config } from "@/lib/config";
 import { customer } from "@/lib/customer";
 import { query } from "@/lib/db";
+import { createRequest, updateRequestStatus } from "@/lib/requests";
+import { schema } from "@/lib/schema";
 import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
 import { McpToolError } from "@/lib/mcp";
 import {
   findTickets,
   lastSync,
+  mapRequests,
   linkOf,
   listTickets,
   PullRunning,
@@ -16,7 +20,10 @@ import {
   signedWith,
   sourceOf,
   ticketsView,
+  upsertTickets,
 } from "@/lib/tickets";
+import { fromRequest, WORKBOT } from "@/lib/unified";
+import { z } from "zod";
 
 const SOURCE = sourceOf(FAKE_REPOSITORY);
 
@@ -81,18 +88,23 @@ describe("pullTickets", () => {
     });
 
     const tickets = await listTickets();
-    expect(tickets.map((entry) => entry.number)).toEqual([3, 2, 1]);
+    expect(tickets.map((entry) => entry.key)).toEqual(["3", "2", "1"]);
+    // The issue's number for Day 27's reader too.
+    const [legacy] = await query(`select number from tickets where key = '1'`);
+    expect(legacy?.number).toBe(1);
     expect(tickets.at(-1)).toEqual({
-      id: "fieldstone/tickets#1",
+      id: `${SOURCE}#1`,
       source: SOURCE,
-      number: 1,
+      key: "1",
       title: "Label printer in the Porto warehouse jams",
       body: "Every shipping label jams at station 2.",
       state: "open",
       assignee: "rita",
       labels: ["facilities"],
+      team: null,
       link: linkOf(FAKE_REPOSITORY, 1),
       updatedAt: github.issues[0].updated_at.replace("Z", ".000Z"),
+      applied: [],
     });
     expect(tickets[0]).toMatchObject({ assignee: null, labels: [] });
   });
@@ -116,8 +128,8 @@ describe("pullTickets", () => {
     expect(pull.pulled).toBe(1);
     const tickets = await listTickets();
     expect(tickets).toHaveLength(3);
-    expect(tickets.find((entry) => entry.number === 2)?.state).toBe("closed");
-    expect(tickets[0].number).toBe(2);
+    expect(tickets.find((entry) => entry.key === "2")?.state).toBe("closed");
+    expect(tickets[0].key).toBe("2");
   });
 
   test("skips a pull while another of the source runs, and the next takes its changes", async () => {
@@ -141,7 +153,7 @@ describe("pullTickets", () => {
     // The slow pull wrote #3 open; the next pull reads the closure.
     await pullTickets(github.connection, FAKE_REPOSITORY);
     const tickets = await listTickets();
-    expect(tickets.find((entry) => entry.number === 3)?.state).toBe("closed");
+    expect(tickets.find((entry) => entry.key === "3")?.state).toBe("closed");
   });
 
   test("writes nothing once another pull took its lapsed lease", async () => {
@@ -212,7 +224,7 @@ describe("pullTickets", () => {
 
     expect(pull.pulled).toBe(1);
     const tickets = await listTickets();
-    expect(tickets.find((entry) => entry.number === 1)?.state).toBe("closed");
+    expect(tickets.find((entry) => entry.key === "1")?.state).toBe("closed");
   });
 
   test("keeps an issue's newest version when it comes on 2 pages", async () => {
@@ -231,7 +243,7 @@ describe("pullTickets", () => {
     expect(pages).toBe(2);
     const tickets = await listTickets();
     expect(tickets).toHaveLength(3);
-    expect(tickets.find((entry) => entry.number === 1)?.state).toBe("closed");
+    expect(tickets.find((entry) => entry.key === "1")?.state).toBe("closed");
   });
 
   test("takes a change made in the same second as the stored version", async () => {
@@ -244,7 +256,7 @@ describe("pullTickets", () => {
 
     expect(pull.pulled).toBe(1);
     const tickets = await listTickets();
-    expect(tickets.find((entry) => entry.number === 3)?.state).toBe("closed");
+    expect(tickets.find((entry) => entry.key === "3")?.state).toBe("closed");
   });
 
   test("reads on from where a pull stopped, though every issue shares one second", async () => {
@@ -532,16 +544,558 @@ describe("pullTickets", () => {
     expect(new Set(tickets.map((entry) => entry.source))).toEqual(
       new Set([SOURCE]),
     );
-    expect(tickets.find((entry) => entry.number === 2)).toMatchObject({
-      id: "fieldstone/tickets#2",
+    expect(tickets.find((entry) => entry.key === "2")).toMatchObject({
+      id: `${SOURCE}#2`,
       state: "closed",
     });
+  });
+
+  test("reads every issue again while a row has no record of its source", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // A row stored before Day 28, with no record, in a source not yet read
+    // in full since.
+    await query(`update tickets set raw = '{}'::jsonb where key = '1'`);
+    github.calls.length = 0;
+
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(listCalls(github)[0]?.args).not.toHaveProperty("since");
+    const [row] = await query(
+      `select raw->>'title' as title from tickets where key = '1'`,
+    );
+    expect(row?.title).toBe("Label printer in the Porto warehouse jams");
+    // Filled, the next pull reads from the last one's start again.
+    github.calls.length = 0;
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    expect(listCalls(github)[0]?.args).toHaveProperty("since");
+  });
+
+  test("reads in full once, though a row of an issue gone keeps no record", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // A row stored before Day 28 of an issue GitHub no longer lists.
+    await query(
+      `insert into tickets (id, source, key, number, title, state, link,
+         updated_at)
+       values ($1, $2, '99', 99, 'Gone', 'open',
+         'https://github.com/fieldstone/tickets/issues/99', now())`,
+      [`${SOURCE}#99`, SOURCE],
+    );
+    github.calls.length = 0;
+
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    expect(listCalls(github)[0]?.args).not.toHaveProperty("since");
+
+    github.calls.length = 0;
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    expect(listCalls(github)[0]?.args).toHaveProperty("since");
+    // The gone issue's row is marked as unlisted.
+    const [gone] = await query(`select raw from tickets where key = '99'`);
+    expect(gone?.raw).toEqual({ unlisted: true });
+  });
+
+  test("sets aside a cursor Day 27 left, for a chain that reads every issue", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // Day 27 stopped a backfill at its limit: its cursor, past #1 and #2,
+    // whose rows have no record.
+    await query(`update tickets set raw = '{}'::jsonb where key in ('1', '2')`);
+    await query(
+      `update syncs set resume_after = 'a-cursor-past-2', full_after = null`,
+    );
+    github.calls.length = 0;
+
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(listCalls(github)[0]?.args).not.toHaveProperty("after");
+    expect(listCalls(github)[0]?.args).not.toHaveProperty("since");
+    const empty = await query(
+      `select count(*)::int as count from tickets where raw = '{}'::jsonb`,
+    );
+    expect(empty[0]?.count).toBe(0);
+  });
+
+  test("reads on from its own checkpoint while Day 27's pull moves the cursor", async () => {
+    const github = fakeGithub({ pageSize: 1 });
+    const issues = [
+      "Label printer jams",
+      "Lights flicker",
+      "VPN drops",
+      "Badge reader",
+    ].map((title) => github.add({ title }));
+    // Day 27's pull reads on from the cursor, a page further: it writes
+    // the issue with no record, and moves the cursor past it.
+    const day27 = async (issue: (typeof issues)[number]) => {
+      await query(
+        `insert into tickets (id, source, number, title, state, link, labels,
+           updated_at)
+         values ($1, $2, $3, $4, 'open', $5, '[]', $6)`,
+        [
+          `fieldstone/tickets#${issue.number}`,
+          SOURCE,
+          issue.number,
+          issue.title,
+          linkOf(FAKE_REPOSITORY, issue.number),
+          issue.updated_at,
+        ],
+      );
+      await query(`update syncs set resume_after = $1`, [
+        Buffer.from(`${issue.updated_at}|${issue.number}`).toString("base64"),
+      ]);
+    };
+
+    // The 2 pulls take turns, a page each, as on the database previews
+    // share.
+    let complete = false;
+    for (let turn = 0; turn < issues.length && !complete; turn += 1) {
+      ({ complete } = await pullTickets(github.connection, FAKE_REPOSITORY, {
+        maxPages: 1,
+      }));
+      const next = issues[turn + 1];
+      if (!complete && next) await day27(next);
+    }
+
+    // The chain ended, a pull per issue, and every row has its record.
+    expect(complete).toBe(true);
+    expect(
+      await query(
+        `select key from tickets
+         where raw = '{}'::jsonb or raw = '{"unlisted": true}'::jsonb`,
+      ),
+    ).toEqual([]);
+  });
+
+  test("ends a chain read on from its checkpoint with the chain's own start", async () => {
+    const github = fakeGithub({ pageSize: 1 });
+    github.add({ title: "Label printer jams" });
+    github.add({ title: "Lights flicker" });
+    await pullTickets(github.connection, FAKE_REPOSITORY, { maxPages: 1 });
+    // The chain began long before the pull that ends it.
+    await query(`update syncs set full_began = '2026-12-01T00:00:00Z'`);
+
+    const { complete } = await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(complete).toBe(true);
+    const [record] = await query(
+      `select read_from = '2026-12-01T00:00:00Z' as "fromStart", full_after,
+         full_began from syncs`,
+    );
+    expect(record).toEqual({
+      fromStart: true,
+      full_after: null,
+      full_began: null,
+    });
+  });
+
+  test("empties a record Day 27's pull leaves behind, and reads it again", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // Day 27's pull changes #1, with no record of the issue.
+    await query(
+      `insert into tickets (id, source, number, title, state, link, labels,
+         updated_at)
+       values ('fieldstone/tickets#1', $1, 1, 'Label printer fixed',
+         'closed', $2, '[]', now() + interval '1 day')
+       on conflict (id) do update set title = excluded.title,
+         state = excluded.state, updated_at = excluded.updated_at`,
+      [SOURCE, linkOf(FAKE_REPOSITORY, 1)],
+    );
+    const [row] = await query(`select raw from tickets where key = '1'`);
+    expect(row?.raw).toEqual({});
+    github.calls.length = 0;
+
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(listCalls(github)[0]?.args).not.toHaveProperty("since");
+  });
+
+  test("re-keys Day 27's rows by their source and key, once, and keys its next ones", async () => {
+    // The database as Day 27 left it, before the trigger that keys a row on
+    // insert, with a row as Day 27 stored it: keyed by its number under the
+    // repository, with no key.
+    await query(`alter table tickets alter column key drop not null`);
+    await query(`drop trigger tickets_keyed on tickets`);
+    const day27 = (number: number) =>
+      query(
+        `insert into tickets (id, source, number, title, state, link,
+           updated_at)
+         values ($1, $2, $3, 'Lights flicker', 'open', $4, now())`,
+        [
+          `fieldstone/tickets#${number}`,
+          SOURCE,
+          number,
+          linkOf(FAKE_REPOSITORY, number),
+        ],
+      );
+    await day27(7);
+    const rekey = schema.find((statement) => statement.startsWith("do $$"));
+    if (!rekey) throw new Error("No re-keying block in the schema");
+
+    await query(rekey);
+    // A second run finds every row keyed, and changes nothing.
+    await query(rekey);
+    // Day 27's pull writes on after the block, and its row is keyed too.
+    await day27(8);
+    await query(`alter table tickets alter column key set not null`);
+
+    expect((await listTickets()).map(({ id, key }) => ({ id, key }))).toEqual(
+      expect.arrayContaining([
+        { id: `${SOURCE}#7`, key: "7" },
+        { id: `${SOURCE}#8`, key: "8" },
+      ]),
+    );
+    expect(await listTickets()).toHaveLength(2);
+  });
+
+  test("skips the re-key, and its lock, once the key is required", async () => {
+    const rekey = schema.find((statement) => statement.startsWith("do $$"));
+    if (!rekey) throw new Error("No re-keying block in the schema");
+    const installed = async () =>
+      (
+        await query(
+          `select count(*)::int as count from pg_trigger
+           where tgname = 'tickets_keyed'`,
+        )
+      )[0]?.count;
+    await query(`drop trigger tickets_keyed on tickets`);
+
+    // The migration is done, so the block finds nothing to do.
+    await query(rekey);
+    expect(await installed()).toBe(0);
+
+    // Before the key was required, it puts the trigger back.
+    await query(`alter table tickets alter column key drop not null`);
+    await query(rekey);
+    await query(`alter table tickets alter column key set not null`);
+    expect(await installed()).toBe(1);
+  });
+
+  test("skips Day 27's write of an issue's older version over its row", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // Day 27's pull upserts #1 at a version older than the copy's, as its
+    // check of versions, on its own ids, finds no row to compare with.
+    await query(
+      `insert into tickets (id, source, number, title, body, state,
+         assignee, labels, link, updated_at, synced_at)
+       values ('fieldstone/tickets#1', $1, 1, 'An old title', '', 'closed',
+         null, '[]', $2, now() - interval '1 day', now())
+       on conflict (id) do update set number = excluded.number,
+         title = excluded.title, state = excluded.state,
+         updated_at = excluded.updated_at`,
+      [SOURCE, linkOf(FAKE_REPOSITORY, 1)],
+    );
+
+    expect(
+      (await listTickets()).find((entry) => entry.key === "1"),
+    ).toMatchObject({
+      title: "Label printer in the Porto warehouse jams",
+      state: "open",
+    });
+    const [row] = await query(`select raw from tickets where key = '1'`);
+    expect(row?.raw).toMatchObject({ number: 1 });
+  });
+
+  test("keys a row Day 27's pull writes, and lands its upsert on the issue's row", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // Day 27's pull upserts issue #1 and a new #9 as it did: numbered, keyed
+    // by the repository's name, with no key.
+    const day27 = (number: number, title: string) =>
+      query(
+        `insert into tickets (id, source, number, title, body, state,
+           assignee, labels, link, updated_at, synced_at)
+         values ($1, $2, $3, $4, '', 'closed', null, '[]', $5,
+           now() + interval '1 day', now())
+         on conflict (id) do update set number = excluded.number,
+           title = excluded.title, state = excluded.state,
+           updated_at = excluded.updated_at`,
+        [
+          `fieldstone/tickets#${number}`,
+          SOURCE,
+          number,
+          title,
+          linkOf(FAKE_REPOSITORY, number),
+        ],
+      );
+
+    await day27(1, "Label printer fixed");
+    await day27(9, "Badge reader rejects cards");
+
+    const tickets = await listTickets();
+    expect(tickets).toHaveLength(4);
+    expect(tickets.find((entry) => entry.key === "1")).toMatchObject({
+      id: `${SOURCE}#1`,
+      title: "Label printer fixed",
+      state: "closed",
+    });
+    expect(tickets.find((entry) => entry.key === "9")?.id).toBe(`${SOURCE}#9`);
+  });
+
+  test("keeps a newer version another writer stored, and counts only what changed", async () => {
+    const github = fakeGithub();
+    github.add({ title: "Label printer jams" });
+    github.add({ title: "Lights flicker" });
+    // Issue #1, delivered as changed after the version the pull reads.
+    await upsertTickets([
+      {
+        source: SOURCE,
+        key: "1",
+        title: "Label printer fixed",
+        body: "",
+        state: "closed",
+        assignee: null,
+        labels: [],
+        team: null,
+        link: linkOf(FAKE_REPOSITORY, 1),
+        updatedAt: "2099-01-01T00:00:00.000Z",
+        raw: { number: 1 },
+      },
+    ]);
+
+    const pull = await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(pull.pulled).toBe(1);
+    const [record] = await query(`select pulled from syncs`);
+    expect(record?.pulled).toBe(1);
+    expect(
+      (await listTickets()).find((ticket) => ticket.key === "1")?.title,
+    ).toBe("Label printer fixed");
   });
 
   test("refuses to pull without a repository", async () => {
     await expect(
       pullTickets(fakeGithub().connection, undefined),
     ).rejects.toThrow("No ticketing system");
+  });
+});
+
+describe("mapRequests and upsertTickets", () => {
+  test("maps every request as a ticket with its team, and its status change", async () => {
+    await query("delete from requests");
+    const filed = await createRequest({
+      title: "Replace the badge reader at the Lisbon dock",
+      details: "It rejects every card.",
+      team: "operations",
+      priority: "high",
+    });
+    if (!filed.ok) throw new Error("No request");
+
+    expect(await mapRequests()).toBe(1);
+    expect(await listTickets({ sources: [WORKBOT] })).toEqual([
+      expect.objectContaining({
+        id: `${WORKBOT}#${filed.request.id}`,
+        key: filed.request.id,
+        team: "operations",
+        state: "open",
+        link: `${config.appUrl}/requests/${filed.request.id}`,
+      }),
+    ]);
+    // A number for Day 27's reader, from the request's sequence.
+    const [legacy] = await query(`select number from tickets`);
+    expect(legacy?.number).toBeGreaterThan(0);
+    // The same requests again write nothing.
+    expect(await mapRequests()).toBe(0);
+
+    // In progress is open in the shape, and its record still changes.
+    await updateRequestStatus(filed.request.id, "in_progress");
+    expect(await mapRequests()).toBe(1);
+    expect(
+      (await query(`select raw->>'status' as status from tickets`))[0]?.status,
+    ).toBe("in_progress");
+
+    await updateRequestStatus(filed.request.id, "done");
+    expect(await mapRequests()).toBe(1);
+    expect((await listTickets({ sources: [WORKBOT] }))[0]?.state).toBe(
+      "closed",
+    );
+  });
+
+  test("keeps a request's version for its own status, and its record for a newer one", async () => {
+    await query("delete from requests");
+    const filed = await createRequest({
+      title: "Badge reader",
+      details: "",
+      team: "it",
+      priority: "low",
+    });
+    if (!filed.ok) throw new Error("No request");
+    await mapRequests();
+
+    // The status it has is no change, and keeps its version.
+    await updateRequestStatus(filed.request.id, "open");
+    expect(await mapRequests()).toBe(0);
+    // A newer version with the same record, as a writer may make.
+    await query(
+      `update requests set updated_at = updated_at + interval '1 second'`,
+    );
+    expect(await mapRequests()).toBe(1);
+
+    const [row] = await query(`select raw->>'id' as id from tickets`);
+    expect(row?.id).toBe(filed.request.id);
+  });
+
+  test("versions a status change that doesn't move updated_at itself", async () => {
+    await query("delete from requests");
+    const filed = await createRequest({
+      title: "Badge reader",
+      details: "",
+      team: "it",
+      priority: "low",
+    });
+    if (!filed.ok) throw new Error("No request");
+    await mapRequests();
+    const stale = fromRequest(
+      filed.request,
+      config.appUrl,
+      z.string().parse(
+        (
+          await query(
+            `select to_char(updated_at at time zone 'UTC',
+                 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as version from requests`,
+          )
+        )[0]?.version,
+      ),
+    );
+
+    // As Day 27's code changes a status.
+    await query(`update requests set status = 'done' where id = $1`, [
+      filed.request.id,
+    ]);
+    expect(await mapRequests()).toBe(1);
+
+    expect(await upsertTickets([stale])).toBe(0);
+    expect((await listTickets({ sources: [WORKBOT] }))[0]?.state).toBe(
+      "closed",
+    );
+  });
+
+  test("keeps a request's newer status from a sync that read it before", async () => {
+    await query("delete from requests");
+    const filed = await createRequest({
+      title: "Badge reader",
+      details: "",
+      team: "it",
+      priority: "low",
+    });
+    if (!filed.ok) throw new Error("No request");
+    // An overlapping sync's snapshot, read before the status changed.
+    const [read] = await query(
+      `select to_char(updated_at at time zone 'UTC',
+         'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as version from requests`,
+    );
+    const stale = fromRequest(
+      filed.request,
+      config.appUrl,
+      z.string().parse(read?.version),
+    );
+
+    await updateRequestStatus(filed.request.id, "done");
+    expect(await mapRequests()).toBe(1);
+
+    expect(await upsertTickets([stale])).toBe(0);
+    expect((await listTickets({ sources: [WORKBOT] }))[0]?.state).toBe(
+      "closed",
+    );
+  });
+
+  test("writes a request's link under a new address at the same version", async () => {
+    const ticket = {
+      source: WORKBOT,
+      key: "8",
+      title: "Badge reader",
+      body: "",
+      state: "open" as const,
+      assignee: null,
+      labels: [],
+      team: "it",
+      link: "http://localhost:3000/requests/8",
+      updatedAt: "2026-12-29T10:00:00.000Z",
+      raw: {},
+    };
+    await upsertTickets([ticket]);
+
+    expect(
+      await upsertTickets([
+        { ...ticket, link: "https://workbot.example/requests/8" },
+      ]),
+    ).toBe(1);
+  });
+
+  test("maps the requests in batches", async () => {
+    await query("delete from requests");
+    for (const title of ["Badge reader", "Printer", "VPN"]) {
+      await createRequest({ title, details: "", team: "it", priority: "low" });
+    }
+
+    expect(await mapRequests({ batch: 2 })).toBe(3);
+    expect(await listTickets({ sources: [WORKBOT] })).toHaveLength(3);
+  });
+
+  test("writes a ticket that comes twice in a batch at its newest version", async () => {
+    const ticket = {
+      source: WORKBOT,
+      key: "9",
+      title: "Badge reader",
+      body: "",
+      state: "open" as const,
+      assignee: null,
+      labels: [],
+      team: "it",
+      link: "/requests/9",
+      updatedAt: "2026-12-29T10:00:00.000Z",
+      raw: {},
+    };
+    const newer = {
+      ...ticket,
+      state: "closed" as const,
+      updatedAt: "2026-12-29T11:00:00.000Z",
+    };
+
+    // In either order.
+    expect(await upsertTickets([ticket, newer])).toBe(1);
+    await query("delete from tickets");
+    expect(await upsertTickets([newer, ticket])).toBe(1);
+    expect((await listTickets())[0]?.state).toBe("closed");
+
+    // And a microsecond apart, as a request's versions can be.
+    await query("delete from tickets");
+    await upsertTickets([
+      { ...newer, updatedAt: "2026-12-29T11:00:00.123456Z" },
+      { ...ticket, updatedAt: "2026-12-29T11:00:00.123455Z" },
+    ]);
+    expect((await listTickets())[0]?.state).toBe("closed");
+  });
+
+  test("drops a version older than the row's", async () => {
+    const ticket = {
+      source: WORKBOT,
+      key: "7",
+      title: "Newer title",
+      body: "",
+      state: "open" as const,
+      assignee: null,
+      labels: [],
+      team: "it",
+      link: "/requests/7",
+      updatedAt: "2026-12-29T10:00:00.000Z",
+      raw: {},
+    };
+    expect(await upsertTickets([ticket])).toBe(1);
+
+    expect(
+      await upsertTickets([
+        {
+          ...ticket,
+          title: "Older title",
+          updatedAt: "2026-12-29T09:00:00.000Z",
+        },
+      ]),
+    ).toBe(0);
+    expect((await listTickets({ sources: [WORKBOT] }))[0]?.title).toBe(
+      "Newer title",
+    );
   });
 });
 
@@ -553,9 +1107,9 @@ describe("ticketsView", () => {
     archive.add({ title: "Old archive ticket" });
     await pullTickets(archive.connection, other);
 
-    const view = await ticketsView({ source: SOURCE, limit: 2 });
+    const view = await ticketsView({ sources: [SOURCE], limit: 2 });
 
-    expect(view.tickets.map((entry) => entry.number)).toEqual([3, 2]);
+    expect(view.tickets.map((entry) => entry.key)).toEqual(["3", "2"]);
     expect(view.tickets[0]).toMatchObject({ source: SOURCE, labels: [] });
     expect(view.tickets[0]).not.toHaveProperty("body");
     expect(view.total).toBe(3);
@@ -578,7 +1132,7 @@ describe("ticketsView", () => {
 
     expect(view.total).toBe(3);
     expect(view.tickets.at(-1)).toMatchObject({
-      number: 1,
+      key: "1",
       labels: ["facilities"],
       assignee: "rita",
     });
@@ -597,18 +1151,20 @@ describe("searchCopy", () => {
   test("reads a source's matches and its last pull together", async () => {
     await pullTickets(seeded().connection, FAKE_REPOSITORY);
 
-    const { tickets, sync } = await searchCopy("printer porto", {
-      source: SOURCE,
+    const { tickets, syncs } = await searchCopy("printer porto", {
+      sources: [SOURCE],
     });
 
-    expect(tickets.map((entry) => entry.number)).toEqual([1]);
-    expect(sync).toMatchObject({ source: SOURCE, pulled: 3, complete: true });
+    expect(tickets.map((entry) => entry.key)).toEqual(["1"]);
+    expect(syncs).toEqual([
+      expect.objectContaining({ source: SOURCE, pulled: 3, complete: true }),
+    ]);
   });
 
   test("says no pull before the first, and matches nothing without words", async () => {
-    expect(await searchCopy("  ", { source: SOURCE })).toEqual({
+    expect(await searchCopy("  ", { sources: [SOURCE] })).toEqual({
       tickets: [],
-      sync: undefined,
+      syncs: [],
     });
   });
 });
@@ -633,11 +1189,11 @@ describe("findTickets", () => {
     await pullTickets(seeded().connection, FAKE_REPOSITORY);
 
     expect(
-      (await findTickets("printer jams")).map((entry) => entry.number),
-    ).toEqual([1]);
+      (await findTickets("printer jams")).map((entry) => entry.key),
+    ).toEqual(["1"]);
     expect(
-      (await findTickets("station label")).map((entry) => entry.number),
-    ).toEqual([1]);
+      (await findTickets("station label")).map((entry) => entry.key),
+    ).toEqual(["1"]);
     expect(await findTickets("printer tejo")).toEqual([]);
     expect(await findTickets("   ")).toEqual([]);
   });
@@ -650,12 +1206,12 @@ describe("findTickets", () => {
     await pullTickets(old.connection, other);
 
     expect(
-      (await findTickets("printer", { source: SOURCE })).map(
+      (await findTickets("printer", { sources: [SOURCE] })).map(
         (entry) => entry.id,
       ),
-    ).toEqual(["fieldstone/tickets#1"]);
+    ).toEqual([`${SOURCE}#1`]);
     expect(await findTickets("printer")).toHaveLength(2);
-    expect(await listTickets({ source: sourceOf(other) })).toHaveLength(1);
+    expect(await listTickets({ sources: [sourceOf(other)] })).toHaveLength(1);
     expect(await listTickets()).toHaveLength(4);
   });
 
@@ -664,9 +1220,7 @@ describe("findTickets", () => {
     // The first 8 words are all in #1; the 9th, tejo, isn't.
     const words = "label printer porto warehouse jams every shipping station";
 
-    expect((await findTickets(words)).map((entry) => entry.number)).toEqual([
-      1,
-    ]);
+    expect((await findTickets(words)).map((entry) => entry.key)).toEqual(["1"]);
     expect(await findTickets(`${words} tejo`)).toEqual([]);
     await expect(findTickets("a b c d e f g h i j k l m")).rejects.toThrow(
       "at most 12 words; this has 13",
@@ -680,7 +1234,7 @@ describe("findTickets", () => {
     await pullTickets(github.connection, FAKE_REPOSITORY);
 
     expect(
-      (await findTickets("100% order_42")).map((entry) => entry.number),
-    ).toEqual([1]);
+      (await findTickets("100% order_42")).map((entry) => entry.key),
+    ).toEqual(["1"]);
   });
 });

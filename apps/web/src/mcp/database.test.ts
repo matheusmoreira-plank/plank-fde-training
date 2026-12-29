@@ -114,6 +114,7 @@ test("schema returns the columns and constraints of each table", async () => {
 
   expect(tables.map((table: { name: string }) => table.name)).toEqual([
     "chunks",
+    "contacts",
     "documents",
     "filings",
     "inbox",
@@ -128,7 +129,7 @@ test("schema returns the columns and constraints of each table", async () => {
     "tickets",
     "traces",
   ]);
-  const requests = tables[10];
+  const requests = tables[11];
   expect(requests.columns[0]).toMatchObject({
     name: "id",
     type: "uuid",
@@ -153,7 +154,7 @@ test("schema returns the columns and constraints of each table", async () => {
     ),
   ).toHaveLength(2);
   // A report's foreign key shows how it relates to its request.
-  expect(tables[9].constraints).toContainEqual({
+  expect(tables[10].constraints).toContainEqual({
     name: "reports_request_id_fkey",
     type: "foreign key",
     definition:
@@ -181,6 +182,7 @@ describe("describe-table", () => {
       "priority",
       "status",
       "created_at",
+      "updated_at",
     ]);
     expect(result.rowCount).toBe(7);
     expect(result.sampleRows).toHaveLength(5);
@@ -194,7 +196,7 @@ describe("describe-table", () => {
 
     expect(result.isError).toBe(true);
     expect(result.text).toContain(
-      "Tables: chunks, documents, filings, inbox, memories, notes, notifications, prompts, recordings, reports, requests, syncs, tickets, traces.",
+      "Tables: chunks, contacts, documents, filings, inbox, memories, notes, notifications, prompts, recordings, reports, requests, syncs, tickets, traces.",
     );
     expect(await query("select count(*)::int as count from requests")).toEqual([
       { count: 3 },
@@ -225,6 +227,21 @@ test("the tables resource lists each table with its columns", async () => {
         "search tsvector",
         "embedding USER-DEFINED",
         "model text",
+      ],
+    },
+    {
+      name: "contacts",
+      columns: [
+        "id text",
+        "source text",
+        "key text",
+        "name text",
+        "email text",
+        "phone text",
+        "company text",
+        "raw jsonb",
+        "applied jsonb",
+        "updated_at timestamp with time zone",
       ],
     },
     {
@@ -360,6 +377,7 @@ test("the tables resource lists each table with its columns", async () => {
         "priority text",
         "status text",
         "created_at timestamp with time zone",
+        "updated_at timestamp with time zone",
       ],
     },
     {
@@ -374,6 +392,8 @@ test("the tables resource lists each table with its columns", async () => {
         "chain_began timestamp with time zone",
         "lease text",
         "lease_until timestamp with time zone",
+        "full_after text",
+        "full_began timestamp with time zone",
       ],
     },
     {
@@ -390,6 +410,10 @@ test("the tables resource lists each table with its columns", async () => {
         "link text",
         "updated_at timestamp with time zone",
         "synced_at timestamp with time zone",
+        "key text",
+        "team text",
+        "raw jsonb",
+        "applied jsonb",
       ],
     },
     {

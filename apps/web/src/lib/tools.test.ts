@@ -25,6 +25,7 @@ describe("employeeTools and customerTools", () => {
       "calculator",
       "read_url",
       "save_note",
+      "find_contact",
     ]);
     expect(employeeTools("brave-key").map((tool) => tool.name)).toEqual([
       "find",
@@ -34,6 +35,7 @@ describe("employeeTools and customerTools", () => {
       "calculator",
       "read_url",
       "save_note",
+      "find_contact",
       "web_search",
     ]);
   });

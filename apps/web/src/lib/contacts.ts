@@ -1,0 +1,254 @@
+import { z } from "zod";
+import { contact, type Contact } from "@/lib/contact-model";
+import { query } from "@/lib/db";
+import { IN_SOURCES, sourcesParam, wordsOf } from "@/lib/tickets";
+import {
+  fromDocument,
+  fromLogin,
+  idOf,
+  peopleOf,
+  type UnifiedContact,
+} from "@/lib/unified";
+
+// The people and companies WorkBot can reach, in one shape: the senders of
+// the documents filed as requests, and the people on the issues in the copy
+// (src/lib/unified.ts).
+
+// How many fields a source's record holds: a bare login none.
+function fieldsIn(raw: unknown): number {
+  return raw && typeof raw === "object" && !Array.isArray(raw)
+    ? Object.keys(raw).length
+    : 0;
+}
+
+// A GitHub person's record from the sighting that holds more of it, as a
+// delivered user object, with its id and profile, over a listed login; a
+// document's sender keeps its first document's record.
+function richer(kept: UnifiedContact, sighting: UnifiedContact): unknown {
+  return kept.source.startsWith("github:") &&
+    fieldsIn(sighting.raw) > fieldsIn(kept.raw)
+    ? sighting.raw
+    : kept.raw;
+}
+
+// Contacts under one id merged, the first sighting first, each later one
+// filling only what the first lacks, a blank name too, and a richer
+// record, as the upsert does with a stored row.
+function merged(contacts: readonly UnifiedContact[]): UnifiedContact[] {
+  const byId = new Map<string, UnifiedContact>();
+  for (const sighting of contacts) {
+    const id = idOf(sighting);
+    const kept = byId.get(id);
+    byId.set(
+      id,
+      kept
+        ? {
+            ...kept,
+            name: kept.name.trim() ? kept.name : sighting.name,
+            email: kept.email ?? sighting.email,
+            phone: kept.phone ?? sighting.phone,
+            company: kept.company ?? sighting.company,
+            raw: richer(kept, sighting),
+          }
+        : sighting,
+    );
+  }
+  return [...byId.values()];
+}
+
+// The fields a record holds, in SQL, a bare login none, and whether the
+// incoming GitHub person's record holds more than the stored one, as
+// richer() reads it.
+const FIELDS = (raw: string) =>
+  `case when jsonb_typeof(${raw}) = 'object'
+     then (select count(*) from jsonb_object_keys(${raw})) else 0 end`;
+const RICHER = `(contacts.source like 'github:%'
+  and ${FIELDS("excluded.raw")} > ${FIELDS("contacts.raw")})`;
+
+// Writes contacts, a new one whole, and a sighting of a stored one only to
+// fill the fields its row lacks, a blank name among them, as a letter
+// with no writer but an email field gives, keeping the rest. Gives the
+// count it wrote.
+export async function upsertContacts(
+  contacts: readonly UnifiedContact[],
+): Promise<number> {
+  if (contacts.length === 0) return 0;
+  const rows = merged(contacts).map((entry) => ({
+    id: idOf(entry),
+    source: entry.source,
+    key: entry.key,
+    name: entry.name,
+    email: entry.email,
+    phone: entry.phone,
+    company: entry.company,
+    raw: entry.raw,
+    applied: [],
+  }));
+  const [row] = await query(
+    `with incoming as (
+       select * from jsonb_to_recordset($1::text::jsonb) as t(id text,
+         source text, key text, name text, email text, phone text,
+         company text, raw jsonb, applied jsonb)
+     ),
+     changed as (
+       insert into contacts (id, source, key, name, email, phone, company,
+         raw, applied, updated_at)
+       select id, source, key, name, email, phone, company, raw, applied,
+         now()
+       from incoming
+       on conflict (id) do update set
+         name = case when btrim(contacts.name) = '' then excluded.name
+           else contacts.name end,
+         email = coalesce(contacts.email, excluded.email),
+         phone = coalesce(contacts.phone, excluded.phone),
+         company = coalesce(contacts.company, excluded.company),
+         raw = case when ${RICHER} then excluded.raw else contacts.raw end,
+         updated_at = now()
+       where (btrim(contacts.name) = '' and btrim(excluded.name) <> '')
+         or (contacts.email is null and excluded.email is not null)
+         or (contacts.phone is null and excluded.phone is not null)
+         or (contacts.company is null and excluded.company is not null)
+         or ${RICHER}
+       returning id
+     )
+     select count(*)::int as changed from changed`,
+    [JSON.stringify(rows)],
+  );
+  return z.object({ changed: z.number().int() }).parse(row).changed;
+}
+
+// How many rows a batch of the mapping reads, so the mapping holds a
+// batch at a time, however many documents and issues there are.
+const BATCH = 500;
+
+const documentRow = z.object({
+  id: z.string(),
+  seq: z.coerce.number().int(),
+  type: z.enum(["invoice", "email", "letter", "job"]),
+  data: z.record(z.string(), z.unknown()),
+});
+
+// Each filed document's sender, mapped whole on each run, a batch at a
+// time. These are WorkBot's own rows, so they map whatever the ticketing
+// system does. A document whose record doesn't parse names no one, and is
+// passed over. Gives the count it wrote.
+export async function mapSenders(
+  options: { batch?: number } = {},
+): Promise<number> {
+  const batch = options.batch ?? BATCH;
+  let written = 0;
+  // Oldest first, as the first sighting of a sender keeps its name and
+  // fields, and a later one only fills what it lacks.
+  for (let after = 0; ;) {
+    const rows = await query(
+      `select id, seq, type, data from documents where seq > $1
+       order by seq limit $2`,
+      [after, batch],
+    );
+    // The cursor moves past every row, and a row whose record doesn't
+    // parse, its kind or its data, as a string stored as jsonb, is passed
+    // over, so one such row never stops the mapping.
+    const senders = rows.flatMap((row) => {
+      after = z.object({ seq: z.coerce.number().int() }).parse(row).seq;
+      try {
+        const sender = fromDocument(documentRow.parse(row));
+        return sender ? [sender] : [];
+      } catch {
+        return [];
+      }
+    });
+    written += await upsertContacts(senders);
+    if (rows.length < batch) return written;
+  }
+}
+
+// Each person on an issue in the copy, its author and its assignees, read
+// without the rest of the issue, mapped whole on each run, a batch at a
+// time, after a pull. The row's assignee is read too, for a row Day 27
+// stored with no record, which an issue GitHub no longer lists keeps; on
+// a row with its record, it is the record's first assignee again, which
+// the record gives already. Gives the count it wrote.
+export async function mapPeople(
+  options: { batch?: number } = {},
+): Promise<number> {
+  const batch = options.batch ?? BATCH;
+  let written = 0;
+  for (let after = ""; ;) {
+    const rows = await query(
+      `select id, source, raw->'user' as "user", raw->'assignees' as assignees,
+         assignee
+       from tickets where source like 'github:%' and id > $1
+       order by id limit $2`,
+      [after, batch],
+    );
+    const people = rows.flatMap((row) => {
+      const { id, source, user, assignees, assignee } = z
+        .object({
+          id: z.string(),
+          source: z.string(),
+          user: z.unknown(),
+          assignees: z.unknown(),
+          assignee: z.string().nullable(),
+        })
+        .parse(row);
+      after = id;
+      const people = peopleOf({ user, assignees });
+      // The column's assignee only when the record doesn't hold them, so
+      // the record GitHub sent stays theirs.
+      const held = people.some(
+        (person) => person.login.toLowerCase() === assignee?.toLowerCase(),
+      );
+      return [
+        ...people.map((person) => fromLogin(source, person.login, person.raw)),
+        ...(assignee && !held ? [fromLogin(source, assignee)] : []),
+      ];
+    });
+    written += await upsertContacts(people);
+    if (rows.length < batch) return written;
+  }
+}
+
+// Every contact WorkBot can find: the senders, then the people.
+export async function mapContacts(
+  options: { batch?: number } = {},
+): Promise<number> {
+  return (await mapSenders(options)) + (await mapPeople(options));
+}
+
+const COLUMNS = `id, source, key, name, email, phone, company, applied,
+  to_char(updated_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+    as "updatedAt"`;
+
+// The contacts whose name, email, phone or company holds every word, by
+// name: an exact search, as find_ticket's is, of the given sources, or of
+// every source given none.
+export async function findContacts(
+  words: string,
+  options: { sources?: readonly string[]; limit?: number } = {},
+): Promise<Contact[]> {
+  const { patterns, holdsAll } = wordsOf(words, [
+    "name",
+    "coalesce(email, '')",
+    "coalesce(phone, '')",
+    "coalesce(company, '')",
+  ]);
+  if (patterns.length === 0) return [];
+  const rows = await query(
+    `select ${COLUMNS} from contacts
+     where ${holdsAll} and ${IN_SOURCES(patterns.length + 1)}
+     order by lower(name), id limit $${patterns.length + 2}`,
+    [...patterns, sourcesParam(options.sources), options.limit ?? 10],
+  );
+  return rows.map((row) => contact.parse(row));
+}
+
+// Every contact, by name.
+export async function listContacts(
+  options: { limit?: number } = {},
+): Promise<Contact[]> {
+  const rows = await query(
+    `select ${COLUMNS} from contacts order by lower(name), id limit $1`,
+    [options.limit ?? 200],
+  );
+  return rows.map((row) => contact.parse(row));
+}

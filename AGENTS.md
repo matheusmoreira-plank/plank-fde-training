@@ -601,7 +601,26 @@ its 4 questions are answered with a count or a name.
   was: `/admin/tickets` shows the copy, when it was last pulled, whether
   more remain, and Sync
   now. The tests run on a fake GitHub (`src/lib/fixtures/fake-github.ts`)
-  that answers in the server's shapes. The model sees 3 tools for the
+  that answers in the server's shapes, as WorkBot's connection gets them.
+  From Day 28 the copy is one shape whatever its source
+  (`src/lib/unified.ts`): a ticket from a GitHub issue, as listed or as a
+  webhook delivers it, or a request WorkBot filed, under the `workbot`
+  source with its team; a contact from a filed document's sender, keyed by
+  its email when it has one, or a person on an issue, keyed by login. The
+  address is read in the forms documents write a sender in, not all of
+  RFC 5322: a quoted local part, an encoded word, a group or an IP-literal
+  domain reads as none, so its sender is keyed by its document, a known
+  limit. A
+  record's id is `source#key`, and `raw` keeps the source's record whole, so
+  a field only one source has stays there until a second needs it.
+  `upsertTickets` keeps a version only when it isn't older than the row's,
+  `upsertContacts` fills a contact's missing fields from a new sighting,
+  and each sync maps every request (`mapRequests`) and document sender
+  (`mapSenders`) first, so a ticketing system that fails leaves them
+  mapped, then pulls, then maps the people on the issues (`mapPeople`). A
+  request's version is its `updated_at`, which each change of status moves
+  later; `find_ticket` reads the issues and the
+  requests, and `find_contact` the contacts. The model sees 3 tools for the
   ticketing system, not the server's 10 (`src/lib/ticket-tools.ts`, in
   `employeeTools` when one is configured): `find_ticket` reads the copy, and
   `file_ticket` and `comment_on_ticket` write through the server. Each write

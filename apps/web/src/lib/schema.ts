@@ -5,6 +5,39 @@
 // Never edit a statement once it has shipped: a database that already ran it
 // would not see the edit. Add each change as a new statement at the end.
 
+// The lock a start takes to change a function or a trigger: every
+// instance runs the schema when it starts, and 2 that replace one at once
+// fail on the catalog's row. It ends with the statement's transaction.
+const CATALOG_LOCK = `perform pg_advisory_xact_lock(hashtext('workbot schema'))`;
+
+// A trigger's function, given its body, installed under the lock, and
+// replaced only when the body changed, so a start writes nothing.
+function triggerFunction(name: string, body: string): string {
+  return `do $install$ begin
+    ${CATALOG_LOCK};
+    if not exists (select 1 from pg_proc
+                   where proname = '${name}'
+                     and pronamespace = current_schema()::regnamespace
+                     and prosrc = $body$${body}$body$) then
+      execute $create$create or replace function ${name}() returns trigger
+        language plpgsql as $fn$${body}$fn$$create$;
+    end if;
+  end $install$`;
+}
+
+// A row trigger that runs its own function, created under the lock once.
+function rowTrigger(name: string, table: string, when: string): string {
+  return `do $install$ begin
+    ${CATALOG_LOCK};
+    if not exists (select 1 from pg_trigger
+                   where tgname = '${name}'
+                     and tgrelid = '${table}'::regclass) then
+      create trigger ${name} ${when} on ${table}
+        for each row execute function ${name}();
+    end if;
+  end $install$`;
+}
+
 export const schema: readonly string[] = [
   // seq records the order requests were filed in. Several requests can share
   // a created_at, because the embedded database's clock counts milliseconds.
@@ -266,4 +299,149 @@ export const schema: readonly string[] = [
   `alter table filings drop constraint if exists filings_pkey`,
   `create unique index if not exists filings_source_kind_key
     on filings (source, kind, key)`,
+  // Day 28: a ticket in one shape whatever its source (src/lib/unified.ts).
+  // key names it in its source, an issue's number or a request's id; team
+  // is who owns it; raw is the source's record as it came; and applied is
+  // each change a rule made to it.
+  `alter table tickets add column if not exists key text`,
+  `alter table tickets add column if not exists team text`,
+  `alter table tickets add column if not exists raw jsonb not null
+    default '{}'::jsonb`,
+  `alter table tickets add column if not exists applied jsonb not null
+    default '[]'::jsonb`,
+  // Day 27's pull, deployed while this is reviewed on a preview that shares
+  // production's database, writes rows with a number and no key: this
+  // trigger gives such a row the key and id its number makes, before the
+  // insert's conflict check, so its upsert of an issue lands on the issue's
+  // re-keyed row. That pull writes no record of the source, so a row it
+  // inserts keeps the empty default, and one it changes, an issue whose
+  // fields move with its record unchanged, is given an empty one: the next
+  // pull reads every issue again. That pull checks an issue's version on
+  // its own id, which no row has since the re-key, so it takes every issue
+  // as newer: an update of an issue to an older version than its row's,
+  // which this code never writes, is skipped. A request's row is WorkBot's
+  // own, which that pull never writes, so it keeps its record. A later
+  // statement drops it with the number.
+  triggerFunction(
+    "tickets_keyed",
+    `
+  begin
+    if tg_op = 'INSERT' and new.key is null and new.number is not null then
+      new.key := new.number::text;
+      new.id := new.source || '#' || new.number;
+    end if;
+    if tg_op = 'UPDATE' and new.source like 'github:%'
+       and new.updated_at < old.updated_at then
+      return null;
+    end if;
+    if tg_op = 'UPDATE' and new.source like 'github:%'
+       and new.raw = old.raw
+       and (new.title, new.body, new.state, new.assignee, new.labels,
+            new.updated_at)
+       is distinct from (old.title, old.body, old.state, old.assignee,
+            old.labels, old.updated_at) then
+      new.raw := '{}'::jsonb;
+    end if;
+    return new;
+  end`,
+  ),
+  // Day 27's rows, keyed by an issue's number under the repository's name,
+  // are keyed by their source and key, once: a row with no key yet takes
+  // its number. The trigger goes on in the same statement, under a lock
+  // that holds off every other writer, so no row Day 27's pull writes
+  // between the two goes unkeyed. It runs until the key is required, as
+  // the next statement makes it, so a start after that takes no lock. The
+  // number column stays, nullable and unread, as previews share
+  // production's database, whose deployed code still reads it until this
+  // merges; a later statement drops it.
+  `do $$ begin
+    if exists (select 1 from information_schema.columns
+               where table_schema = current_schema()
+                 and table_name = 'tickets' and column_name = 'number')
+       and exists (select 1 from information_schema.columns
+               where table_schema = current_schema()
+                 and table_name = 'tickets' and column_name = 'key'
+                 and is_nullable = 'YES') then
+      lock table tickets in access exclusive mode;
+      create or replace trigger tickets_keyed before insert or update
+        on tickets for each row execute function tickets_keyed();
+      update tickets set key = number::text, id = source || '#' || number
+        where key is null;
+      alter table tickets alter column number drop not null;
+    end if;
+  end $$`,
+  `alter table tickets alter column key set not null`,
+  // Where a source's chain of pulls that reads every issue, as one that
+  // gives each row its source's record does, stopped at a limit, and when
+  // that chain began (src/lib/tickets.ts): its own checkpoint, apart from
+  // the cursor, which Day 27's pull, deployed on the database previews
+  // share, reads on from and moves without writing records, so such a
+  // chain reads on from its own place, and reads again what that pull
+  // wrote.
+  `alter table syncs add column if not exists full_after text`,
+  `alter table syncs add column if not exists full_began timestamptz`,
+  // The people and companies WorkBot can reach, in one shape: a document's
+  // sender, keyed by its email when it has one, so one seen twice is one
+  // row, and a person on an issue, keyed by their login.
+  `create table if not exists contacts (
+    id text primary key check (length(id) between 1 and 500),
+    source text not null check (length(source) between 1 and 300),
+    key text not null check (length(key) between 1 and 300),
+    name text not null,
+    email text,
+    phone text,
+    company text,
+    raw jsonb not null default '{}'::jsonb,
+    applied jsonb not null default '[]'::jsonb,
+    updated_at timestamptz not null default now()
+  )`,
+  // When a request last changed, set by a change of its status, so its
+  // ticket has a version: a sync that read it before the change can't
+  // write its older status over the newer one. A request filed before the
+  // column takes its filing time, not the migration's; the default comes
+  // first, so one Day 27 files meanwhile gets a time too.
+  `alter table requests add column if not exists updated_at timestamptz`,
+  `alter table requests alter column updated_at set default now()`,
+  // Once, while the column may be null, so a start after it scans nothing,
+  // and under a lock taken first, so 2 starts at once, or a start and Day
+  // 27's change of a status, never each hold the table while the other
+  // waits to alter it.
+  `do $$ begin
+    if exists (select 1 from information_schema.columns
+               where table_schema = current_schema()
+                 and table_name = 'requests' and column_name = 'updated_at'
+                 and is_nullable = 'YES') then
+      lock table requests in access exclusive mode;
+      update requests set updated_at = created_at where updated_at is null;
+      alter table requests alter column updated_at set not null;
+    end if;
+  end $$`,
+  // A change that doesn't move updated_at itself, as Day 27's change of
+  // status, deployed on the database previews share, makes, gets a version
+  // later than the last, as updateRequestStatus gives one: else 2 reads on
+  // either side of it would share a version.
+  triggerFunction(
+    "requests_versioned",
+    `
+  begin
+    if new.updated_at = old.updated_at
+       and (new.title, new.details, new.team, new.priority, new.status)
+       is distinct from (old.title, old.details, old.team, old.priority,
+            old.status) then
+      new.updated_at := greatest(now(), old.updated_at + interval '1 microsecond');
+    end if;
+    return new;
+  end`,
+  ),
+  rowTrigger("requests_versioned", "requests", "before update"),
+  // The mappings into the one shape read the requests and the documents a
+  // batch at a time, in the order they were filed (src/lib/tickets.ts and
+  // src/lib/contacts.ts), so each batch starts at its place in an index.
+  `create index if not exists requests_seq on requests (seq)`,
+  `create index if not exists documents_seq on documents (seq)`,
+  // A pull asks whether a source has a row still without its record, so
+  // the rows that have none are indexed by source, and the answer reads
+  // no record once every row has its own.
+  `create index if not exists tickets_unfilled on tickets (source)
+    where raw = '{}'::jsonb`,
 ];

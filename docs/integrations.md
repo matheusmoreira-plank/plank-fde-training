@@ -63,11 +63,11 @@ The model sees 3 tools in place of the server's 11 issue tools
 (`src/lib/ticket-tools.ts`, in `employeeTools`, so the terminal chat gets
 them when a repository is configured):
 
-| Tool                | Reads or writes                         | Input                              | What it does                                                                                                                                           |
-| ------------------- | --------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `find_ticket`       | Reads the copy, no call to GitHub       | `words`                            | The configured repository's tickets whose title or body holds every word, up to 10, with how old the copy is, and whether it is still filling          |
-| `file_ticket`       | Writes through the server, once per key | `title`, `body`, `key`, `dry_run`  | Files an issue whose body ends with "Filed by WorkBot (KEY).", after the person sees the text and says yes                                             |
-| `comment_on_ticket` | Writes through the server, once per key | `number`, `text`, `key`, `dry_run` | Comments on an issue, refusing a pull request's number or a moved issue, with the comment ending "Posted by WorkBot (KEY).", after the person says yes |
+| Tool                | Reads or writes                         | Input                              | What it does                                                                                                                                                                        |
+| ------------------- | --------------------------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `find_ticket`       | Reads the copy, no call to GitHub       | `words`                            | The configured repository's issues and WorkBot's requests whose title or body holds every word, up to 10, with when the issues were last pulled, and whether they are still filling |
+| `file_ticket`       | Writes through the server, once per key | `title`, `body`, `key`, `dry_run`  | Files an issue whose body ends with "Filed by WorkBot (KEY).", after the person sees the text and says yes                                                                          |
+| `comment_on_ticket` | Writes through the server, once per key | `number`, `text`, `key`, `dry_run` | Comments on an issue, refusing a pull request's number or a moved issue, with the comment ending "Posted by WorkBot (KEY).", after the person says yes                              |
 
 No tool closes, reassigns or deletes a ticket. A dry run describes the write
 and makes none.

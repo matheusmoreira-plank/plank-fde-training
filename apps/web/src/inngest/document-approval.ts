@@ -9,6 +9,7 @@ import {
   type DocumentRecord,
   fieldLabel,
   schemas,
+  withAddedFields,
 } from "@/lib/document-model";
 import { classify, documentRequest } from "@/lib/documents";
 import { extract, type Source } from "@/lib/extract";
@@ -81,7 +82,10 @@ function corrected(
   const fields = Object.fromEntries(
     Object.entries(corrections).filter(([field]) => field in schema.shape),
   );
-  const parsed = schema.safeParse({ ...record, ...fields });
+  const parsed = schema.safeParse({
+    ...withAddedFields(type, record),
+    ...fields,
+  });
   if (!parsed.success) {
     throw new NonRetriableError(
       `The corrections don't fit the ${DOCUMENT_KIND_LABELS[type].toLowerCase()} schema: ${z.prettifyError(parsed.error)}`,

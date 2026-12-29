@@ -4,17 +4,33 @@ import { refresh } from "next/cache";
 import type { ActionButtonState } from "@/components/molecules/action-button";
 import { githubConnect, githubEnabled } from "@/lib/github";
 import { unauthorized, withMcp } from "@/lib/mcp";
-import { type Pull, PullRunning, pullTickets } from "@/lib/tickets";
+import { mapPeople, mapSenders } from "@/lib/contacts";
+import {
+  mapRequests,
+  type Pull,
+  PullRunning,
+  pullTickets,
+} from "@/lib/tickets";
 
-// Pulls the ticketing system's changes into the copy now, on a read-only
-// connection, as the sync does every 15 minutes, then refreshes the page.
-// A refused token is said as such, since its fix is a new token, not a
-// retry.
+// Syncs the copy now, as the sync does every 15 minutes: it maps the
+// requests and the documents' senders, pulls the ticketing system's
+// changes on a read-only connection, and maps the people on the issues,
+// then refreshes the page. A refused
+// token is said as such, since its fix is a new token, not a retry.
 export async function syncNow(): Promise<ActionButtonState> {
   if (!githubEnabled()) {
     return {
       error:
         "No ticketing system is configured: set GITHUB_TOKEN, and GITHUB_REPO as owner/name.",
+    };
+  }
+  // WorkBot's own rows first, so a pull that fails leaves them mapped.
+  try {
+    await mapRequests();
+    await mapSenders();
+  } catch (cause) {
+    return {
+      error: `WorkBot couldn't map its requests and documents: ${cause instanceof Error ? cause.message : String(cause)}`,
     };
   }
   let pull: Pull;
@@ -24,16 +40,27 @@ export async function syncNow(): Promise<ActionButtonState> {
       (mcp) => pullTickets(mcp),
     );
   } catch (cause) {
+    // The requests were mapped, so the page shows them, the pull failed or
+    // not, and the message tells the 2 apart.
+    refresh();
     if (cause instanceof PullRunning) {
       return {
         error:
-          "A pull is already running, by the schedule or another person: reload the page in a minute to see its changes.",
+          "A pull is already running, by the schedule or another person: the requests are up to date, and reloading the page in a minute shows the issues' changes.",
       };
     }
     return {
       error: unauthorized(cause)
-        ? "GitHub refused the token, which may have expired: the copy stays as it was until GITHUB_TOKEN is replaced."
-        : `WorkBot couldn't pull the tickets: ${cause instanceof Error ? cause.message : String(cause)}`,
+        ? "GitHub refused the token, which may have expired: the issues stay as they were until GITHUB_TOKEN is replaced, and the requests are up to date."
+        : `The requests are up to date, but WorkBot couldn't pull the issues: ${cause instanceof Error ? cause.message : String(cause)}`,
+    };
+  }
+  try {
+    await mapPeople();
+  } catch (cause) {
+    refresh();
+    return {
+      error: `The tickets were pulled, but WorkBot couldn't map the people on them: ${cause instanceof Error ? cause.message : String(cause)}`,
     };
   }
   refresh();

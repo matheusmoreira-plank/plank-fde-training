@@ -38,6 +38,8 @@ function described(node: JsonSchema): boolean {
 const samples: Record<DocumentKind, unknown> = {
   invoice: {
     vendor: "Acme Supplies Co.",
+    vendorEmail: "billing@acme.example",
+    vendorPhone: null,
     number: "INV-4471",
     issued: "2026-11-02",
     due: "2026-12-02",

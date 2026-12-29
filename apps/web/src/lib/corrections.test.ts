@@ -8,6 +8,8 @@ import type { Invoice } from "@/lib/document-model";
 
 const invoice: Invoice = {
   vendor: "Acme Supplies Co.",
+  vendorEmail: null,
+  vendorPhone: null,
   number: "INV-4471",
   issued: "2026-12-01",
   due: null,
@@ -137,6 +139,21 @@ describe("readCorrections", () => {
       ok: true,
       corrections: { total: 1009.5, due: "2026-12-31", paid: true },
     });
+  });
+
+  test("approves an invoice stored before the vendor's email and phone", () => {
+    const { vendorEmail: _email, vendorPhone: _phone, ...stored } = invoice;
+    void _email;
+    void _phone;
+
+    expect(
+      readCorrections(
+        "invoice",
+        stored,
+        ["total"],
+        form({ total: "1,009.50" }),
+      ),
+    ).toEqual({ ok: true, corrections: { total: 1009.5 } });
   });
 
   test("leaves a field out when its input is missing or unchanged", () => {

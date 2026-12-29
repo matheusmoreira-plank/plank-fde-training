@@ -44,8 +44,90 @@ describe("schema", () => {
         "priority",
         "status",
         "created_at",
+        "updated_at",
       ].map((column_name) => ({ column_name })),
     );
+  });
+
+  test("a request filed before updated_at takes its filing time as its version", async () => {
+    await query(`alter table requests drop column updated_at`);
+    const [filed] = await query(
+      `insert into requests (title, team, priority, created_at)
+       values ('Badge reader', 'it', 'low', now() - interval '2 days')
+       returning id`,
+    );
+
+    for (const statement of schema.filter((text) =>
+      /^(alter table requests\b|do \$\$[\s\S]*'requests')[\s\S]*updated_at/.test(
+        text,
+      ),
+    )) {
+      await query(statement);
+    }
+
+    const [row] = await query(
+      `select updated_at = created_at as backfilled from requests
+       where id = $1`,
+      [filed?.id],
+    );
+    await query(`delete from requests where id = $1`, [filed?.id]);
+    expect(row?.backfilled).toBe(true);
+  });
+
+  test("a start replaces a trigger's function only when its body changed, and no trigger", async () => {
+    // A catalog row's xmin moves with each write to it.
+    const versions = () =>
+      query(
+        `select proname as name, xmin::text as version from pg_proc
+         where proname in ('tickets_keyed', 'requests_versioned')
+         union all
+         select tgname, xmin::text from pg_trigger
+         where tgname in ('tickets_keyed', 'requests_versioned')
+         order by 1, 2`,
+      );
+    const before = await versions();
+    expect(before).toHaveLength(4);
+
+    for (const statement of schema) await query(statement);
+
+    expect(await versions()).toEqual(before);
+
+    // A function whose body changed, as an earlier version's, is replaced.
+    const body = async () =>
+      (
+        await query(
+          `select prosrc from pg_proc where proname = 'requests_versioned'`,
+        )
+      )[0]?.prosrc;
+    const current = await body();
+    await query(`create or replace function requests_versioned()
+      returns trigger language plpgsql as $$ begin return new; end $$`);
+    for (const statement of schema) await query(statement);
+    expect(await body()).toBe(current);
+  });
+
+  test("indexes the requests and documents by the order they were filed", async () => {
+    expect(
+      await query(
+        `select tablename from pg_indexes
+         where tablename in ('requests', 'documents')
+           and indexdef like '%(seq)'
+         order by tablename`,
+      ),
+    ).toEqual([{ tablename: "documents" }, { tablename: "requests" }]);
+  });
+
+  test("indexes the tickets still without their record by source", async () => {
+    expect(
+      await query(
+        `select indexdef from pg_indexes
+         where tablename = 'tickets' and indexdef like '%WHERE (raw =%'`,
+      ),
+    ).toEqual([
+      {
+        indexdef: expect.stringContaining("(source) WHERE (raw = '{}'::jsonb)"),
+      },
+    ]);
   });
 
   test("the database leaves a request's team to the configuration", async () => {

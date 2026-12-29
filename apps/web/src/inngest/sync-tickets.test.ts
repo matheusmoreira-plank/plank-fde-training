@@ -5,7 +5,11 @@ import { syncTickets } from "@/inngest/sync-tickets";
 import { query } from "@/lib/db";
 import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
 import { githubConnect, githubEnabled } from "@/lib/github";
+import { listContacts } from "@/lib/contacts";
+import { saveDocument } from "@/lib/document-store";
+import { createRequest } from "@/lib/requests";
 import { listTickets, sourceOf } from "@/lib/tickets";
+import { WORKBOT } from "@/lib/unified";
 
 // The sync on @inngest/test's engine, against the fake GitHub: the tests have
 // no ticketing system configured, so each one says whether it has one.
@@ -19,6 +23,9 @@ vi.mock("@/lib/github", async (importOriginal) => ({
 beforeEach(async () => {
   await query("delete from tickets");
   await query("delete from syncs");
+  await query("delete from contacts");
+  await query("delete from documents");
+  await query("delete from requests");
   vi.mocked(githubEnabled).mockReturnValue(false);
   vi.mocked(githubConnect).mockReset();
 });
@@ -35,12 +42,27 @@ async function held() {
 }
 
 describe("syncTickets", () => {
-  test("does nothing without a ticketing system", async () => {
+  test("maps the requests and contacts, and pulls nothing, without a ticketing system", async () => {
+    await query("delete from requests");
+    await createRequest({
+      title: "Replace the badge reader",
+      details: "",
+      team: "operations",
+      priority: "high",
+    });
+
     const { result } = await run();
 
-    expect(result).toEqual({ skipped: "No ticketing system is configured." });
+    expect(result).toEqual({
+      requests: 1,
+      senders: 0,
+      pull: { skipped: "No ticketing system is configured." },
+      people: 0,
+    });
     expect(githubConnect).not.toHaveBeenCalled();
-    expect(await listTickets()).toEqual([]);
+    expect(await listTickets()).toEqual([
+      expect.objectContaining({ source: WORKBOT, team: "operations" }),
+    ]);
   });
 
   test("pulls the issues into the copy on a read-only connection", async () => {
@@ -53,7 +75,11 @@ describe("syncTickets", () => {
 
     const { result } = await run();
 
-    expect(result).toMatchObject({ pulled: 3, since: null });
+    expect(result).toMatchObject({
+      pull: { pulled: 3, since: null },
+      // The fake's author of the 3 issues.
+      people: 1,
+    });
     expect(githubConnect).toHaveBeenCalledWith({ readOnly: true });
     expect((await listTickets()).map((ticket) => ticket.title)).toEqual([
       "VPN drops",
@@ -71,13 +97,30 @@ describe("syncTickets", () => {
 
     const { result } = await run();
 
-    expect(result).toEqual({
-      skipped: `Another pull of ${sourceOf(FAKE_REPOSITORY)} is running.`,
+    expect(result).toMatchObject({
+      pull: {
+        skipped: `Another pull of ${sourceOf(FAKE_REPOSITORY)} is running.`,
+      },
     });
     expect(await listTickets()).toEqual([]);
   });
 
-  test("fails without retrying when GitHub refuses the token", async () => {
+  test("fails without retrying when GitHub refuses the token, with WorkBot's own rows mapped", async () => {
+    const filed = await createRequest({
+      title: "Replace the badge reader",
+      details: "",
+      team: "operations",
+      priority: "high",
+    });
+    if (!filed.ok) throw new Error("No request");
+    await saveDocument({
+      requestId: filed.request.id,
+      type: "email",
+      name: "email.eml",
+      data: { from: "Ana Costa <ana@brightline-retail.example>" },
+      confidence: {},
+      review: [],
+    });
     vi.mocked(githubEnabled).mockReturnValue(true);
     vi.mocked(githubConnect).mockRejectedValue(
       new StreamableHTTPError(401, "Bad credentials"),
@@ -88,6 +131,10 @@ describe("syncTickets", () => {
     // The engine gives the error back serialized, so by its name.
     expect(error).toMatchObject({ name: "NonRetriableError" });
     expect((error as Error).message).toContain("replace GITHUB_TOKEN");
+    expect(await listTickets()).toHaveLength(1);
+    expect((await listContacts()).map((contact) => contact.name)).toEqual([
+      "Ana Costa",
+    ]);
   });
 
   test("leaves another failure to the engine's retries", async () => {

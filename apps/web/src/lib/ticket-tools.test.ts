@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { config } from "@/lib/config";
 import { query } from "@/lib/db";
 import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
 import { McpTimeoutError, McpToolError } from "@/lib/mcp";
@@ -8,7 +9,8 @@ import {
   ticketTools,
   visible,
 } from "@/lib/ticket-tools";
-import { pullTickets, signature } from "@/lib/tickets";
+import { createRequest } from "@/lib/requests";
+import { mapRequests, pullTickets, signature } from "@/lib/tickets";
 
 // The 3 tools on the fake GitHub, through their real copy, claims and
 // finds. Each call opens a connection, as the tools do against GitHub.
@@ -73,7 +75,7 @@ describe("find_ticket", () => {
       `#1 [open] Label printer in the Porto warehouse jams: ${LINK}/1`,
     );
     expect(found).not.toContain("Tejo");
-    expect(found).toMatch(/The copy was pulled at \d{4}-\d\d-\d\dT/);
+    expect(found).toMatch(/The issues were pulled at \d{4}-\d\d-\d\dT/);
   });
 
   test("reads only the configured repository's tickets", async () => {
@@ -93,6 +95,52 @@ describe("find_ticket", () => {
     expect(found).not.toContain("old archive");
   });
 
+  test("finds a request WorkBot filed, with its team, and the issues' age apart", async () => {
+    const { run } = setUp();
+    await query("delete from requests");
+    const filed = await createRequest({
+      title: "Label printer in the Porto warehouse jams",
+      details: "Every label jams.",
+      team: "operations",
+      priority: "normal",
+    });
+    if (!filed.ok) throw new Error("No request");
+    await mapRequests();
+
+    // The request is copied though the issues never were.
+    expect(await run("find_ticket", { words: "printer porto" })).toBe(
+      [
+        `Request ${filed.request.id} [open, operations] Label printer in the Porto warehouse jams: ${config.appUrl}/requests/${filed.request.id}`,
+        "The issues haven't been pulled yet.",
+      ].join("\n"),
+    );
+  });
+
+  test("finds an issue that newer requests with its words would crowd out", async () => {
+    const { github, run } = setUp();
+    github.add({ title: "Label printer jams" });
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    await query("delete from requests");
+    for (let index = 1; index <= 11; index += 1) {
+      await createRequest({
+        title: `Label printer ${index}`,
+        details: "",
+        team: "operations",
+        priority: "normal",
+      });
+    }
+    await mapRequests();
+
+    const found = (await run("find_ticket", { words: "label printer" })).split(
+      "\n",
+    );
+
+    expect(found).toContain(`#1 [open] Label printer jams: ${LINK}/1`);
+    expect(found.filter((line) => line.startsWith("Request "))).toHaveLength(
+      10,
+    );
+  });
+
   test("says when the copy is still filling", async () => {
     const { github, run } = setUp();
     for (let index = 1; index <= 3; index += 1) {
@@ -101,7 +149,7 @@ describe("find_ticket", () => {
     await pullTickets(github.connection, FAKE_REPOSITORY, { maxPages: 1 });
 
     expect(await run("find_ticket", { words: "printer" })).toContain(
-      "is still filling: the pull reads the oldest changes first, so the newest tickets and changes may be missing.",
+      "are still filling: the pull reads the oldest changes first, so the newest issues and changes may be missing.",
     );
   });
 
@@ -109,7 +157,7 @@ describe("find_ticket", () => {
     const { run } = setUp();
 
     expect(await run("find_ticket", { words: "badge reader" })).toBe(
-      `No ticket in the copy holds every word of "badge reader". The copy hasn't been pulled yet.`,
+      `No ticket in the copy holds every word of "badge reader". The issues haven't been pulled yet.`,
     );
   });
 });
