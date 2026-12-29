@@ -247,17 +247,22 @@ New decisions go at the end with the next number.
   8 tasks its routes, a provider and a size each, chained so a call that
   fails for a passing reason goes to the next. The first routes follow
   `pnpm routes`: the chat, extraction, triage, summaries and reading start on
-  the small model, pages and research on the large, and the judge on the
-  large, so it doesn't grade the chat's answers. The table, the measurements
-  and each row's reason are in [`docs/routing.md`](../../docs/routing.md).
+  the small model, pages on the large, and the judge on the large, so it
+  doesn't grade the chat's answers. Research started on the large until Day
+  26, when `pnpm compare:agents` measured the research analyst as one agent
+  on each model, on the golden set's answer cases: both scored 1.00, the
+  small at a thirtieth of the price, so it starts on the small model too.
+  The table, the measurements and each row's reason are in
+  [`docs/routing.md`](../../docs/routing.md).
 - **Why:** on the golden set, the small model and the large scored the same
   under 2 judges, within the noise, as they did on the 18 documents; the
   small one costs a thirtieth as much per case, with a lower p95. A route in
   one table also makes the fallback possible: a model that is down or rate
   limited hands its call on before the reply begins.
 - **Costs:** the 12 golden cases sit near the ceiling, so they can't show a
-  gap the chat might have on harder questions. Pages, research, summaries
-  and reading have no eval, and follow the nearest task. Without an OpenAI
+  gap the chat might have on harder questions, nor can research's 18 answer
+  cases. Pages, summaries and reading have no eval, and follow the nearest
+  task. Without an OpenAI
   key, a provider-wide outage still leaves no model, and the fallback is per
   call, so a turn of 3 steps tries a failed model 3 times.
 - **To reverse:** set `ROUTES=chat=anthropic/large` for one deployment, or

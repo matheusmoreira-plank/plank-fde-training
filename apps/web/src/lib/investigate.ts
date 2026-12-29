@@ -16,8 +16,8 @@ import type { Fetch } from "@/lib/web";
 // src/lib/agent.ts, with the knowledge base's tools, read_url, web_search
 // with a Brave key, browse_site, save_finding and write_report. Until Day 26
 // it handed its reading to 2 specialists, each an agent of its own; measured
-// on the golden set's answer cases, one agent did as well for less
-// (docs/architecture.md, the audit; D18 in brain/architecture/decisions.md).
+// on the golden set's answer cases, one agent did as well for less (the
+// audit in docs/architecture.md).
 
 // A section of the customer's own knowledge base, for the prompt's examples
 // (content/customer.json).
