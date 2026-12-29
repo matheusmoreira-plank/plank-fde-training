@@ -1420,7 +1420,8 @@ knowledge:index` rebuilds it.
   version only when it isn't older than the row's, and fill a contact's
   missing fields from a new sighting.
 - The invoice schema gains the vendor's email and phone, nullable.
-  `find_ticket` and a new `find_contact` read the one shape.
+  `find_ticket` and a new `find_contact` read the one shape, and the sync
+  maps every request and every contact into it on each run.
 - Tests map the 2 issue shapes equal, a request with its team, a document
   of each kind or none, a contact seen twice as one row, and drop a version
   older than the row's.
@@ -1436,7 +1437,7 @@ knowledge:index` rebuilds it.
   signature, another event or repository, and a body that isn't an issue.
 - The reconciliation reads every issue, logs each row the copy had older
   (missed) and each it holds that GitHub no longer lists (gone), and fixes
-  them. The sync also maps every request and every contact into the shape.
+  them.
 - `/admin/tickets` shows the copy's size, the median lag by webhook and by
   pull, what the reconciliation found in the last day, with Reconcile now.
 - Tests cover each webhook answer, labels as names and as objects, and a
