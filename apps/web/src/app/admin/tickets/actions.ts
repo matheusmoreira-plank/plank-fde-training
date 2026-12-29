@@ -97,10 +97,14 @@ export async function reconcileNow(): Promise<ActionButtonState> {
           "A pull is running, by the schedule or another person: reconcile again in a minute.",
       };
     }
+    // A run keeps each page as it reads it, so one that failed past its
+    // first may have fixed rows already: the page shows them, and the
+    // next run reads on.
+    refresh();
     return {
       error: unauthorized(cause)
-        ? "GitHub refused the token, which may have expired: the copy stays as it was until GITHUB_TOKEN is replaced."
-        : `WorkBot couldn't reconcile the tickets: ${messageOf(cause)}`,
+        ? "GitHub refused the token, which may have expired: the reconciliation keeps what it fixed before, and reads on once GITHUB_TOKEN is replaced."
+        : `WorkBot couldn't finish reconciling the tickets: ${messageOf(cause)}. What it fixed before stays, and the next run reads on.`,
     };
   }
   refresh();

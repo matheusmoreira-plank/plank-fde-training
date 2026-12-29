@@ -227,8 +227,28 @@ describe("reconcileNow", () => {
     );
     await query("delete from syncs");
     expect((await reconcileNow()).error).toBe(
-      "GitHub refused the token, which may have expired: the copy stays as it was until GITHUB_TOKEN is replaced.",
+      "GitHub refused the token, which may have expired: the reconciliation keeps what it fixed before, and reads on once GITHUB_TOKEN is replaced.",
     );
-    expect(refresh).not.toHaveBeenCalled();
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  test("keeps the pages a run fixed before a later one failed, and says so", async () => {
+    const github = fakeGithub({ pageSize: 1 });
+    github.add({ title: "Label printer jams" });
+    github.add({ title: "Lights flicker" });
+    vi.mocked(githubConnect).mockResolvedValue(github.connection);
+    await syncNow();
+    vi.mocked(refresh).mockReset();
+    github.edit(1, { title: "Label printer fixed" });
+    // The open issues' second page fails.
+    github.replace("list_issues", (args) => {
+      if (args.after) throw new Error("fetch failed");
+      return github.original.list_issues(args);
+    });
+
+    expect((await reconcileNow()).error).toBe(
+      "WorkBot couldn't finish reconciling the tickets: fetch failed. What it fixed before stays, and the next run reads on.",
+    );
+    expect(refresh).toHaveBeenCalledOnce();
   });
 });
