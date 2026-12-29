@@ -1377,6 +1377,21 @@ describe("the lag log", () => {
     expect((await listTickets()).map((entry) => entry.key)).not.toContain("2");
   });
 
+  test("skips any insert of a dropped issue, Day 27's too", async () => {
+    await dropTicket(SOURCE, "7");
+
+    // As Day 27's pull inserts, keyed by the number under the repository.
+    await query(
+      `insert into tickets (id, source, number, title, state, link, labels,
+         updated_at)
+       values ('fieldstone/tickets#7', $1, 7, 'Lights flicker', 'open', $2,
+         '[]', now())`,
+      [SOURCE, linkOf(FAKE_REPOSITORY, 7)],
+    );
+
+    expect(await listTickets()).toEqual([]);
+  });
+
   test("keeps a delivered deletion though the copy has no row yet", async () => {
     expect(await dropTicket(SOURCE, "5")).toBe(false);
 

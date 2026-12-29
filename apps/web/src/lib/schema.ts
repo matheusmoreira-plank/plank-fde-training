@@ -10,19 +10,25 @@
 // fail on the catalog's row. It ends with the statement's transaction.
 const CATALOG_LOCK = `perform pg_advisory_xact_lock(hashtext('workbot schema'))`;
 
-// A trigger's function, given its body, installed under the lock, and
-// replaced only when the body changed, so a start writes nothing.
-function triggerFunction(name: string, body: string): string {
+// A PL/pgSQL function, given its arguments and result and its body,
+// installed under the lock, and replaced only when the body changed, so a
+// start writes nothing.
+function plpgsqlFunction(name: string, signature: string, body: string) {
   return `do $install$ begin
     ${CATALOG_LOCK};
     if not exists (select 1 from pg_proc
                    where proname = '${name}'
                      and pronamespace = current_schema()::regnamespace
                      and prosrc = $body$${body}$body$) then
-      execute $create$create or replace function ${name}() returns trigger
+      execute $create$create or replace function ${name}${signature}
         language plpgsql as $fn$${body}$fn$$create$;
     end if;
   end $install$`;
+}
+
+// A trigger's function, given its body.
+function triggerFunction(name: string, body: string): string {
+  return plpgsqlFunction(name, "() returns trigger", body);
 }
 
 // A row trigger that runs its own function, created under the lock once.
@@ -498,4 +504,51 @@ export const schema: readonly string[] = [
     id text primary key,
     dropped_at timestamptz not null default now()
   )`,
+  // A drop and an insert of one ticket take turns on a lock of the
+  // ticket's own, each reading only after it holds it: a statement's check
+  // reads the moment the statement began, so a drop committed while an
+  // insert ran would go unseen, and leave a row beside its tombstone. The
+  // trigger runs on every insert, Day 27's too, after tickets_keyed gives
+  // the row its id, and skips a row whose issue was dropped.
+  triggerFunction(
+    "tickets_tombstoned",
+    `
+  begin
+    perform pg_advisory_xact_lock(hashtext('workbot ticket ' || new.id));
+    if exists (select 1 from ticket_tombstones where id = new.id) then
+      return null;
+    end if;
+    return new;
+  end`,
+  ),
+  rowTrigger("tickets_tombstoned", "tickets", "before insert"),
+  // Drops a ticket, as a delivery or a reconciliation says GitHub no
+  // longer has it: under the ticket's lock, it keeps its tombstone, even
+  // with no row in the copy yet, deletes the row and logs it gone. A row
+  // written since the given time, as one delivered while GitHub was
+  // asked, is kept, with no tombstone.
+  plpgsqlFunction(
+    "drop_ticket",
+    `(target text, by_path text, by_chain text, written_before timestamptz)
+      returns table (dropped_source text, dropped_key text)`,
+    `
+  begin
+    perform pg_advisory_xact_lock(hashtext('workbot ticket ' || target));
+    if written_before is not null and exists (
+      select 1 from tickets
+      where tickets.id = target and tickets.synced_at > written_before
+    ) then
+      return;
+    end if;
+    insert into ticket_tombstones (id) values (target)
+      on conflict (id) do nothing;
+    delete from tickets where tickets.id = target
+      returning tickets.source, tickets.key into dropped_source, dropped_key;
+    if found then
+      insert into ticket_log (source, key, path, kind, chain)
+        values (dropped_source, dropped_key, by_path, 'gone', by_chain);
+      return next;
+    end if;
+  end`,
+  ),
 ];

@@ -313,11 +313,6 @@ const DELIVERED_NEWER = `tickets.updated_at < excluded.updated_at
     and tickets.raw in ('{}'::jsonb, '{"unlisted": true}'::jsonb)
     and excluded.raw <> tickets.raw)`;
 
-// An incoming row of an issue that was dropped as deleted or moved, which
-// no write brings back (ticket_tombstones).
-const NOT_DROPPED = `not exists (select 1 from ticket_tombstones
-  where ticket_tombstones.id = incoming.id)`;
-
 // A version's time to the microsecond, as Postgres keeps it and a
 // request's version gives it: Date.parse reads to the millisecond, and the
 // digits past it are added.
@@ -358,7 +353,6 @@ export async function upsertTickets(
      changed as (
        insert into tickets (${INSERTED})
        select ${INSERTED_FROM("incoming")} from incoming
-       where ${NOT_DROPPED}
        on conflict (id) do update set ${OVERWRITTEN}
        where case when $2::text = 'webhook' then (${DELIVERED_NEWER})
          else (${NEWER}) end
@@ -607,7 +601,7 @@ async function pullHeld(
        insert into tickets (${INSERTED})
        select ${INSERTED_FROM("incoming")}
        from incoming
-       where exists (select 1 from leased) and ${NOT_DROPPED}
+       where exists (select 1 from leased)
        on conflict (id) do update set ${OVERWRITTEN}
        where ${NEWER}
        returning id, key, updated_at
@@ -922,7 +916,7 @@ async function writeListed(
      changed as (
        insert into tickets (${INSERTED})
        select ${INSERTED_FROM("incoming")} from incoming
-       where exists (select 1 from leased) and ${NOT_DROPPED}
+       where exists (select 1 from leased)
        on conflict (id) do update set ${OVERWRITTEN}
        where ${NEWER}
        returning id
@@ -978,24 +972,15 @@ async function finish(
     `with leased as (
        select source from syncs where source = $1 and lease = $2 for update
      ),
+     -- Each under its ticket's lock (drop_ticket), which logs it and
+     -- keeps its tombstone, and keeps a row written since the chain began,
+     -- as one delivered while GitHub was asked.
      dropped as (
-       delete from tickets
-       where source = $1
-         and key in (select jsonb_array_elements_text($4::text::jsonb))
-         -- Checked again here, as a delivery may write one while GitHub
-         -- is asked.
-         and synced_at <= $3::text::timestamptz
-         and exists (select 1 from leased)
-       returning key
-     ),
-     logged as (
-       insert into ticket_log (source, key, path, kind, chain)
-       select $1, key, 'reconcile', 'gone', $6 from dropped
-     ),
-     buried as (
-       insert into ticket_tombstones (id)
-       select $1 || '#' || key from dropped
-       on conflict (id) do nothing
+       select dropped.dropped_key as key
+       from leased
+       cross join jsonb_array_elements_text($4::text::jsonb) as gone(key)
+       cross join lateral drop_ticket($1 || '#' || gone.key, 'reconcile', $6,
+         $3::text::timestamptz) as dropped
      ),
      counts as (
        select
@@ -1053,24 +1038,11 @@ export async function dropTicket(
   source: string,
   key: string,
 ): Promise<boolean> {
-  const [row] = await query(
-    `with gone as (
-       delete from tickets where id = $1 returning source, key
-     ),
-     logged as (
-       insert into ticket_log (source, key, path, kind)
-       select source, key, 'webhook', 'gone' from gone
-     ),
-     -- Kept even when the copy has no row yet, as a pull reading the issue
-     -- may write it after.
-     buried as (
-       insert into ticket_tombstones (id) values ($1)
-       on conflict (id) do nothing
-     )
-     select count(*)::int as dropped from gone`,
+  const rows = await query(
+    `select dropped_key from drop_ticket($1, 'webhook', null, null)`,
     [idOf({ source, key })],
   );
-  return z.object({ dropped: z.number().int() }).parse(row).dropped > 0;
+  return rows.length > 0;
 }
 
 // How fresh the copy of a source is, for /admin/tickets: its size, beside
