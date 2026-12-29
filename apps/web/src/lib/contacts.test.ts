@@ -12,7 +12,7 @@ import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
 import { githubEnabled, githubRepository } from "@/lib/github";
 import { createRequest } from "@/lib/requests";
 import { pullTickets } from "@/lib/tickets";
-import { sourceOf, WORKBOT } from "@/lib/unified";
+import { fromLogin, sourceOf, WORKBOT } from "@/lib/unified";
 
 // The configured repository, which find_contact reads the people of.
 vi.mock("@/lib/github", async (importOriginal) => ({
@@ -276,6 +276,27 @@ describe("upsertContacts", () => {
         company: "X",
       }),
     ]);
+  });
+});
+
+describe("a GitHub person's record", () => {
+  test("is the richer sighting's, in one batch and across 2", async () => {
+    const source = sourceOf(FAKE_REPOSITORY);
+    const listed = fromLogin(source, "rita", "rita");
+    const delivered = fromLogin(source, "rita", { login: "rita", id: 7 });
+    const raw = async () =>
+      (await query(`select raw from contacts where key = 'rita'`))[0]?.raw;
+
+    await upsertContacts([listed, delivered]);
+    expect(await raw()).toEqual({ login: "rita", id: 7 });
+
+    await query("delete from contacts");
+    await upsertContacts([listed]);
+    expect(await upsertContacts([delivered])).toBe(1);
+    expect(await raw()).toEqual({ login: "rita", id: 7 });
+    // A poorer one after it changes nothing.
+    expect(await upsertContacts([listed])).toBe(0);
+    expect(await raw()).toEqual({ login: "rita", id: 7 });
   });
 });
 

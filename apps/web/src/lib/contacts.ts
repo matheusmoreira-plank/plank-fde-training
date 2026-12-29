@@ -14,9 +14,26 @@ import {
 // the documents filed as requests, and the people on the issues in the copy
 // (src/lib/unified.ts).
 
+// How many fields a source's record holds: a bare login none.
+function fieldsIn(raw: unknown): number {
+  return raw && typeof raw === "object" && !Array.isArray(raw)
+    ? Object.keys(raw).length
+    : 0;
+}
+
+// A GitHub person's record from the sighting that holds more of it, as a
+// delivered user object, with its id and profile, over a listed login; a
+// document's sender keeps its first document's record.
+function richer(kept: UnifiedContact, sighting: UnifiedContact): unknown {
+  return kept.source.startsWith("github:") &&
+    fieldsIn(sighting.raw) > fieldsIn(kept.raw)
+    ? sighting.raw
+    : kept.raw;
+}
+
 // Contacts under one id merged, the first sighting first, each later one
-// filling only what the first lacks, a blank name too, as the upsert does
-// with a stored row.
+// filling only what the first lacks, a blank name too, and a richer
+// record, as the upsert does with a stored row.
 function merged(contacts: readonly UnifiedContact[]): UnifiedContact[] {
   const byId = new Map<string, UnifiedContact>();
   for (const sighting of contacts) {
@@ -31,12 +48,22 @@ function merged(contacts: readonly UnifiedContact[]): UnifiedContact[] {
             email: kept.email ?? sighting.email,
             phone: kept.phone ?? sighting.phone,
             company: kept.company ?? sighting.company,
+            raw: richer(kept, sighting),
           }
         : sighting,
     );
   }
   return [...byId.values()];
 }
+
+// The fields a record holds, in SQL, a bare login none, and whether the
+// incoming GitHub person's record holds more than the stored one, as
+// richer() reads it.
+const FIELDS = (raw: string) =>
+  `case when jsonb_typeof(${raw}) = 'object'
+     then (select count(*) from jsonb_object_keys(${raw})) else 0 end`;
+const RICHER = `(contacts.source like 'github:%'
+  and ${FIELDS("excluded.raw")} > ${FIELDS("contacts.raw")})`;
 
 // Writes contacts, a new one whole, and a sighting of a stored one only to
 // fill the fields its row lacks, a blank name among them, as a letter
@@ -75,11 +102,13 @@ export async function upsertContacts(
          email = coalesce(contacts.email, excluded.email),
          phone = coalesce(contacts.phone, excluded.phone),
          company = coalesce(contacts.company, excluded.company),
+         raw = case when ${RICHER} then excluded.raw else contacts.raw end,
          updated_at = now()
        where (btrim(contacts.name) = '' and btrim(excluded.name) <> '')
          or (contacts.email is null and excluded.email is not null)
          or (contacts.phone is null and excluded.phone is not null)
          or (contacts.company is null and excluded.company is not null)
+         or ${RICHER}
        returning id
      )
      select count(*)::int as changed from changed`,
