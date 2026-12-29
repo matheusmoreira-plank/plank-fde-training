@@ -233,7 +233,7 @@ describe("file_ticket", () => {
     );
 
     expect(await run("file_ticket", filing)).toBe(
-      "A write under REQ-88 is still running. Check with find_ticket in a few minutes rather than writing again.",
+      "A write under REQ-88 is still running, or stopped before its answer came. Call file_ticket again with the same key in a few minutes: it returns the write once it is recorded, or looks for it and writes only if it's missing.",
     );
     expect(github.issues).toEqual([]);
 
@@ -491,6 +491,23 @@ describe("comment_on_ticket", () => {
       `select count(*)::int as count from filings where key = 'REQ-92'`,
     );
     expect(count).toBe(1);
+  });
+
+  test("tells the model to post again under the key while a comment is in flight", async () => {
+    const { github, run } = setUp();
+    github.add({ title: "Lights flicker" });
+    await query(
+      `insert into filings (source, kind, key, target)
+       values ('github:fieldstone/tickets', 'comment', 'REQ-94', 1)`,
+    );
+
+    expect(
+      await run("comment_on_ticket", {
+        number: 1,
+        text: "An electrician comes Friday.",
+        key: "REQ-94",
+      }),
+    ).toContain("Call comment_on_ticket again with the same key");
   });
 
   test("posts nothing on a dry run", async () => {

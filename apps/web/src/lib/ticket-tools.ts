@@ -140,8 +140,11 @@ function told(kind: FilingKind, key: string, result: OnceResult): string {
       return `${what} #${result.filing.number} under ${key}, found in the ticketing system after a write whose answer was lost: ${result.filing.link}. Nothing new was written.`;
     case "repeated":
       return `Already done under ${key}: #${result.filing.number}, ${result.filing.link}. Nothing new was written.`;
+    // The same call again is what settles it: it returns the write once
+    // recorded, and after 5 minutes looks for it, writing only if it's
+    // missing. find_ticket reads no comments, and a copy pulled since.
     case "in-flight":
-      return `A write under ${key} is still running. Check with find_ticket in a few minutes rather than writing again.`;
+      return `A write under ${key} is still running, or stopped before its answer came. Call ${kind === "ticket" ? "file_ticket" : "comment_on_ticket"} again with the same key in a few minutes: it returns the write once it is recorded, or looks for it and writes only if it's missing.`;
   }
 }
 
