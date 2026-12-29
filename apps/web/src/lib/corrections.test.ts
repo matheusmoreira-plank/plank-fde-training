@@ -141,6 +141,21 @@ describe("readCorrections", () => {
     });
   });
 
+  test("approves an invoice stored before the vendor's email and phone", () => {
+    const { vendorEmail: _email, vendorPhone: _phone, ...stored } = invoice;
+    void _email;
+    void _phone;
+
+    expect(
+      readCorrections(
+        "invoice",
+        stored,
+        ["total"],
+        form({ total: "1,009.50" }),
+      ),
+    ).toEqual({ ok: true, corrections: { total: 1009.5 } });
+  });
+
   test("leaves a field out when its input is missing or unchanged", () => {
     expect(
       readCorrections("invoice", invoice, ["total", "due"], form({})),

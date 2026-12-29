@@ -203,6 +203,21 @@ export const schemas = {
   job: JobPosting,
 } as const satisfies Record<DocumentKind, z.ZodObject>;
 
+// Fields a kind gained after records of it were stored, with the value such
+// a record reads as: an invoice read before Day 28 has no vendor's email or
+// phone. A stored record is checked against its schema through this, so
+// one still under review can be approved.
+const ADDED_FIELDS: Partial<Record<DocumentKind, Record<string, unknown>>> = {
+  invoice: { vendorEmail: null, vendorPhone: null },
+};
+
+export function withAddedFields(
+  type: DocumentKind,
+  data: Record<string, unknown>,
+): Record<string, unknown> {
+  return { ...ADDED_FIELDS[type], ...data };
+}
+
 // A document's record, with its kind, so each kind's code sees its own type.
 export type DocumentRecord =
   | { type: "invoice"; data: Invoice }

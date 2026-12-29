@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { type DocumentKind, fieldLabel, schemas } from "@/lib/document-model";
+import {
+  type DocumentKind,
+  fieldLabel,
+  schemas,
+  withAddedFields,
+} from "@/lib/document-model";
 
 // A reviewer's corrections to the fields WorkBot was unsure of. The inbox
 // shows each doubtful field as an input that fits its schema, and the
@@ -165,7 +170,10 @@ export function readCorrections(
     }
     corrections[field.field] = read.value;
   }
-  const parsed = schemas[type].safeParse({ ...data, ...corrections });
+  const parsed = schemas[type].safeParse({
+    ...withAddedFields(type, data),
+    ...corrections,
+  });
   if (!parsed.success) {
     const fields = [
       ...new Set(parsed.error.issues.map((issue) => String(issue.path[0]))),
