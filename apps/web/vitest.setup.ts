@@ -17,7 +17,8 @@ process.cwd = () => APP_DIR;
 // file's other teams are added after the fixture's, so its content, such as
 // a policy owned by a new team, still parses. customer.test.ts checks the
 // deployed file and its content itself, through vi.importActual, as
-// system-prompt.test.ts does its prompt, and the live suite runs on it.
+// system-prompt.test.ts does its prompt. The live suite runs on this setup
+// too (vitest.live.config.mts), and pnpm eval measures the deployed file.
 vi.mock("@/lib/customer", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/customer")>();
   const { default: file } =

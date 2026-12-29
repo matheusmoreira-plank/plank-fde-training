@@ -19,6 +19,11 @@ export default defineConfig({
   test: {
     alias: { "@/": new URL("./src/", import.meta.url).pathname },
     include: ["src/**/*.live.test.ts"],
+    // The live tests' examples are the first customer's, such as a printer
+    // in its Porto warehouse that triage files to operations, so they run on
+    // the same fixed customer as the rest (vitest.setup.ts). pnpm eval
+    // measures the deployed one.
+    setupFiles: ["./vitest.setup.ts"],
     // Every task runs on the small model here, whatever the file says,
     // and on an in-memory database, so the requests a live test files never
     // reach the local one.

@@ -376,8 +376,9 @@ assistant answers from.
   exist and that its documents' owners and triage cases name its teams, and
   `eval.test.ts` that the triage set has 5 cases for each of its teams, so a
   new team arrives with its cases;
-  `system-prompt.test.ts` checks the deployed prompt, and the live suite runs
-  on it.
+  `system-prompt.test.ts` checks the deployed prompt. The live suite runs on
+  the fixed customer too, as its examples are the first customer's, and
+  `pnpm eval` measures the deployed one.
 - **Atomic design.** Components are atoms, molecules, organisms or
   templates under `src/components/`; see File organization. Reuse an
   existing piece before writing a new one. Use `<Button asChild>` around
