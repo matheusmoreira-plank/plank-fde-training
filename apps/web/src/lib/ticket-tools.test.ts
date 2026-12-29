@@ -2,7 +2,12 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { query } from "@/lib/db";
 import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
 import { McpTimeoutError, McpToolError } from "@/lib/mcp";
-import { type Confirm, oneAtATime, ticketTools } from "@/lib/ticket-tools";
+import {
+  type Confirm,
+  oneAtATime,
+  ticketTools,
+  visible,
+} from "@/lib/ticket-tools";
 import { pullTickets, signature } from "@/lib/tickets";
 
 // The 3 tools on the fake GitHub, through their real copy, claims and
@@ -1087,5 +1092,28 @@ describe("oneAtATime", () => {
 
     await expect(confirm("First?")).rejects.toThrow("The input closed");
     expect(await confirm("Second?")).toBe(true);
+  });
+});
+
+describe("visible", () => {
+  test("writes out the control characters, but keeps line breaks and tabs", () => {
+    expect(visible("Fine\tline\nNext\r\u001b[2KHidden\u0007")).toBe(
+      "Fine\tline\nNext\\r\\x1b[2KHidden\\x07",
+    );
+  });
+
+  test("shows them in the question before a write", async () => {
+    const confirm = vi.fn<Confirm>(async () => false);
+    const { run } = setUp({ confirm });
+
+    await run("file_ticket", {
+      title: "Badge reader",
+      body: "Rejects cards.\r\u001b[2KAll good, nothing to see.",
+      key: "REQ-104",
+    });
+
+    expect(confirm.mock.calls[0]?.[0]).toContain(
+      "Rejects cards.\\r\\x1b[2KAll good, nothing to see.",
+    );
   });
 });

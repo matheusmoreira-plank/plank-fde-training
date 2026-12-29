@@ -27,6 +27,18 @@ import {
 // Asks the person whether a write may go ahead, with what it would do.
 export type Confirm = (question: string) => Promise<boolean>;
 
+// A text as a question shows it: the control characters but the line
+// break and the tab written out, such as \x1b or \r, so one that moves the
+// cursor or colors the terminal can't make the person read other than what
+// is posted.
+export function visible(text: string): string {
+  return text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, (mark) =>
+    mark === "\r"
+      ? "\\r"
+      : `\\x${mark.charCodeAt(0).toString(16).padStart(2, "0")}`,
+  );
+}
+
 // One question at a time: the model can ask for 2 writes in one turn, which
 // run at once, and a terminal's readline keeps one pending question, so the
 // second would never be answered. Each waits for the answer before it.
@@ -391,7 +403,7 @@ export function ticketTools(
           // it, so the person approves the text, not a summary.
           ask: () =>
             agreed(
-              `File this ticket in ${place} under ${key}?\n\n${title}\n\n${text}\n`,
+              `File this ticket in ${place} under ${key}?\n\n${visible(title)}\n\n${visible(text)}\n`,
             ),
           write: (held) =>
             opened(async (mcp) => {
@@ -436,7 +448,7 @@ export function ticketTools(
           ask: async () => {
             await mustBeIssue(number);
             await agreed(
-              `Post this comment on #${number} in ${place} under ${key}?\n\n${body}\n`,
+              `Post this comment on #${number} in ${place} under ${key}?\n\n${visible(body)}\n`,
             );
           },
           target: number,
