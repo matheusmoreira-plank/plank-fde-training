@@ -644,8 +644,10 @@ its 4 questions are answered with a count or a name.
   day, and the day's last reconciliation (`copyFreshness`). WorkBot has no
   public address for real deliveries: the receiver is tested with signed
   copies, a real issue's in the live suite. A dropped issue keeps a tombstone (`ticket_tombstones`),
-  which every write checks, so neither a pull that read it before the
-  deletion landed nor a late delivery of an edit writes it again. The model sees 3 tools for the
+  which a trigger checks on every insert, so neither a pull that read it
+  before the deletion landed nor a late delivery of an edit writes it
+  again; a drop (`drop_ticket`) and an insert of one ticket take turns on
+  a lock of its own, each reading after it holds it. The model sees 3 tools for the
   ticketing system, not the server's 10 (`src/lib/ticket-tools.ts`, in
   `employeeTools` when one is configured): `find_ticket` reads the copy, and
   `file_ticket` and `comment_on_ticket` write through the server. Each write
