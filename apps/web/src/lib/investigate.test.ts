@@ -1,8 +1,16 @@
 import { MockLanguageModelV4 } from "ai/test";
+import { fetch as undiciFetch } from "undici";
 import { describe, expect, test, vi } from "vitest";
 import type { Action, Browser } from "@/lib/browser-agent";
 import { type Entry, investigate } from "@/lib/investigate";
 import type { Fetch } from "@/lib/web";
+
+// read_url sends through undici's fetch (src/lib/web.ts), so a mock of it
+// shows a refused page never reached the network.
+vi.mock("undici", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("undici")>()),
+  fetch: vi.fn(),
+}));
 
 type GenerateResult = Awaited<ReturnType<MockLanguageModelV4["doGenerate"]>>;
 type Content = GenerateResult["content"][number];
@@ -237,7 +245,6 @@ describe("investigate, one agent with every tool", () => {
   });
 
   test("refuses a page on a private address, and goes on to its report", async () => {
-    const fetch = vi.fn<Fetch>();
     const model = scripted([
       step("", "read_url", { url: "http://127.0.0.1:3100/admin" }),
       step("", "write_report", {
@@ -247,7 +254,6 @@ describe("investigate, one agent with every tool", () => {
 
     const result = await investigate("What does the admin page say?", model, {
       braveKey: "",
-      fetch,
     });
 
     expect(result.log[0]).toMatchObject({
@@ -258,7 +264,7 @@ describe("investigate, one agent with every tool", () => {
     expect(result.log[0].kind === "tool" && result.log[0].result).toContain(
       "is on a private network, so it can't be read.",
     );
-    expect(fetch).not.toHaveBeenCalled();
+    expect(undiciFetch).not.toHaveBeenCalled();
     expect(result.stopped).toBe("answered");
   });
 
