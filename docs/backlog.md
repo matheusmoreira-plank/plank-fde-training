@@ -1380,7 +1380,7 @@ knowledge:index` rebuilds it.
   server, each write ending with a line that names WorkBot and the key. The
   terminal chat gets them when a repository is configured, and the eval
   workflow watches `src/lib/github.ts`.
-- `once(kind, key, { ask, write, find, target })` asks the person, claims
+- `once({ source, kind, key }, { ask, write, find, target })` asks the person, claims
   the key before the write and records its result after, so a repeated key
   returns the first result or says it is in flight; a stale claim or a
   write that threw first looks in the ticketing system for the signature
