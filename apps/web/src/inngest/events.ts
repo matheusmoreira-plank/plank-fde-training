@@ -32,3 +32,8 @@ export const remindersRequested = eventType("reminders/requested", {
 export const watchRequested = eventType("watch/requested", {
   schema: z.object({}),
 });
+
+// Someone asked for the tickets' sync now, rather than at the quarter hour.
+export const ticketsSyncRequested = eventType("tickets/sync.requested", {
+  schema: z.object({}),
+});
