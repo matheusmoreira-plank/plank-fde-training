@@ -1,9 +1,11 @@
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
+import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 import { githubConnect, githubEnabled, githubRepository } from "@/lib/github";
-import { connectMcp, McpToolError, withMcp } from "@/lib/mcp";
+import { connectMcp, McpToolError, unauthorized, withMcp } from "@/lib/mcp";
 
 // A server of 2 tools, on the SDK's in-memory transport: one that echoes in
 // 2 text parts, and one that fails with the server's own message.
@@ -66,6 +68,19 @@ describe("connectMcp", () => {
     await expect(failure).rejects.toBeInstanceOf(McpToolError);
     await expect(failure).rejects.toThrow("Resource not accessible by token");
     await mcp.close();
+  });
+});
+
+describe("unauthorized", () => {
+  test("is the server's refusal of the credentials, and nothing else", () => {
+    expect(unauthorized(new StreamableHTTPError(401, "Bad credentials"))).toBe(
+      true,
+    );
+    expect(unauthorized(new UnauthorizedError())).toBe(true);
+    expect(unauthorized(new StreamableHTTPError(503, "Unavailable"))).toBe(
+      false,
+    );
+    expect(unauthorized(new Error("fetch failed"))).toBe(false);
   });
 });
 

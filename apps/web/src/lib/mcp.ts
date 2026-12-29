@@ -1,5 +1,9 @@
+import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import {
+  StreamableHTTPClientTransport,
+  StreamableHTTPError,
+} from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 
 // A client for a vendor's own MCP server. Day 5 built WorkBot's servers, for
@@ -36,6 +40,16 @@ export class McpToolError extends Error {
     super(message);
     this.name = "McpToolError";
   }
+}
+
+// Whether a connection failed because the server refused its credentials,
+// such as an expired or wrong token: a 401, which the transport throws
+// before any tool runs, as opposed to an outage or a timeout.
+export function unauthorized(error: unknown): boolean {
+  return (
+    error instanceof UnauthorizedError ||
+    (error instanceof StreamableHTTPError && error.code === 401)
+  );
 }
 
 type ContentPart = { type: string; text?: string };

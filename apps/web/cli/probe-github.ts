@@ -2,6 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { config } from "../src/lib/config";
 import { GITHUB_MCP_URL, githubRepository } from "../src/lib/github";
+import { unauthorized } from "../src/lib/mcp";
 
 // `pnpm github:probe`: GitHub's MCP server as the SDK sees it, before any
 // product code. It connects with GITHUB_TOKEN, lists the issues toolset's
@@ -75,14 +76,23 @@ async function main(): Promise<void> {
     await client.close();
   }
 
+  // Only the server's refusal, a 401, is the answer this step expects: an
+  // outage or a timeout says nothing about the token, and a bad token that
+  // connects means the server never checked it.
+  let accepted: Client;
   try {
-    await timed("Connect with a bad token", () => connect("github_pat_bad"));
-    console.log("A bad token connected, which it shouldn't.");
+    accepted = await timed("Connect with a bad token", () =>
+      connect("github_pat_bad"),
+    );
   } catch (error) {
+    if (!unauthorized(error)) throw error;
     console.log(
       `A bad token: ${error instanceof Error ? error.message : String(error)}`,
     );
+    return;
   }
+  await accepted.close();
+  throw new Error("A bad token connected, so the server didn't check it.");
 }
 
 // tsx runs this file as CommonJS, which has no top-level await.
