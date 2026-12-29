@@ -1,3 +1,4 @@
+import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { query } from "@/lib/db";
 import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
@@ -116,6 +117,30 @@ describe("pullTickets", () => {
 
     const tickets = await listTickets();
     expect(tickets.find((entry) => entry.number === 3)?.state).toBe("closed");
+  });
+
+  test("leaves the copy as it was when a later page is refused", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    const before = await listTickets();
+    const synced = await lastSync(SOURCE);
+    github.close(3);
+    github.add({ title: "Printer out of toner" });
+    github.add({ title: "Wi-Fi drops in the Porto office" });
+    // The token expires after the first page of the next pull.
+    let pages = 0;
+    github.replace("list_issues", (args) => {
+      pages += 1;
+      if (pages === 2) throw new StreamableHTTPError(401, "Bad credentials");
+      return github.original.list_issues(args);
+    });
+
+    await expect(
+      pullTickets(github.connection, FAKE_REPOSITORY),
+    ).rejects.toThrow("Bad credentials");
+
+    expect(await listTickets()).toEqual(before);
+    expect(await lastSync(SOURCE)).toEqual(synced);
   });
 
   test("records a pull's time, even with nothing to pull", async () => {

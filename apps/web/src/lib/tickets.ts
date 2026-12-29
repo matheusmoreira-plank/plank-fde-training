@@ -110,29 +110,36 @@ export async function pullTickets(
   }
   const source = sourceOf(repository);
   const since = await latestChange(source);
-  let pulled = 0;
+  // Every page first, then one statement, so a pull refused partway, as by
+  // a token that expired between pages, leaves the copy and its record as
+  // they were.
+  const rows: Record<string, unknown>[] = [];
   for await (const issues of issuePages(mcp, repository, {
     since,
     perPage: options.perPage,
   })) {
-    if (issues.length === 0) continue;
-    const rows = issues.map((issue) => ({
-      id: `${repository.owner}/${repository.repo}#${issue.number}`,
-      number: issue.number,
-      title: issue.title,
-      body: issue.body,
-      state: issue.state === "OPEN" ? "open" : "closed",
-      assignee: issue.assignees[0] ?? null,
-      labels: issue.labels,
-      link: linkOf(repository, issue.number),
-      updated_at: issue.updated_at,
-    }));
-    // One statement a page: every field but the id is overwritten, as
-    // excluded names the incoming row, unless the row holds a change as new
-    // or newer, as when an overlapping pull, the cron's and Sync now's, read
-    // the issue before the other stored its closure.
-    await query(
-      `insert into tickets (id, source, number, title, body, state, assignee,
+    rows.push(
+      ...issues.map((issue) => ({
+        id: `${repository.owner}/${repository.repo}#${issue.number}`,
+        number: issue.number,
+        title: issue.title,
+        body: issue.body,
+        state: issue.state === "OPEN" ? "open" : "closed",
+        assignee: issue.assignees[0] ?? null,
+        labels: issue.labels,
+        link: linkOf(repository, issue.number),
+        updated_at: issue.updated_at,
+      })),
+    );
+  }
+  const pulled = rows.length;
+  // Every field but the id is overwritten, as excluded names the incoming
+  // row, unless the row holds a change as new or newer, as when an
+  // overlapping pull, the cron's and Sync now's, read the issue before the
+  // other stored its closure. The pull is recorded in the same statement.
+  await query(
+    `with changed as (
+       insert into tickets (id, source, number, title, body, state, assignee,
          labels, link, updated_at, synced_at)
        select t.id, $1, t.number, t.title, t.body, t.state, t.assignee,
          t.labels, t.link, t.updated_at, now()
@@ -145,16 +152,15 @@ export async function pullTickets(
          assignee = excluded.assignee, labels = excluded.labels,
          link = excluded.link, updated_at = excluded.updated_at,
          synced_at = excluded.synced_at
-       where tickets.updated_at < excluded.updated_at`,
-      [source, JSON.stringify(rows)],
-    );
-    pulled += issues.length;
-  }
-  await query(
-    `insert into syncs (source, pulled_at, pulled) values ($1, now(), $2)
+       where tickets.updated_at < excluded.updated_at
+       returning id
+     )
+     insert into syncs (source, pulled_at, pulled)
+     select $1, now(), $3::int
+     from (select count(*) from changed) as written
      on conflict (source) do update
        set pulled_at = excluded.pulled_at, pulled = excluded.pulled`,
-    [source, pulled],
+    [source, JSON.stringify(rows), pulled],
   );
   return { source, since: since ?? null, pulled };
 }
