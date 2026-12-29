@@ -1913,6 +1913,31 @@ describe("reconcileTickets", () => {
     }
   });
 
+  test("drops nothing for an answer that names no issue's page", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // #3 left the listings, and GitHub's answer for it is incomplete.
+    github.replace("list_issues", (args) => {
+      const page = github.original.list_issues(args) as {
+        issues: { number: number }[];
+      };
+      return {
+        ...page,
+        issues: page.issues.filter((issue) => issue.number !== 3),
+      };
+    });
+    github.replace("issue_read", (args) => ({
+      ...(github.original.issue_read(args) as object),
+      html_url: "",
+    }));
+
+    await expect(
+      reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).rejects.toThrow("names no issue's page");
+    expect(await listTickets()).toHaveLength(3);
+    expect(await query(`select id from ticket_tombstones`)).toEqual([]);
+  });
+
   test("drops nothing when GitHub fails as a row is checked", async () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);

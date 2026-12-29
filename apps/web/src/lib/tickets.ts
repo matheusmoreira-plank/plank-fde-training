@@ -758,16 +758,27 @@ async function issueNow(
     throw error;
   }
   const raw = issueOf(JSON.parse(text));
-  const place = z.looseObject({ html_url: z.string() }).safeParse(raw);
-  if (
-    place.success &&
-    place.data.html_url.toLowerCase() !==
-      linkOf(repository, number).toLowerCase()
-  ) {
-    return undefined;
+  // An answer that isn't an issue, or names no issue's page, fails the
+  // run rather than read as a move, which would drop the row for good.
+  const issue = githubIssue.parse(raw);
+  const place = z
+    .looseObject({ html_url: z.string().optional() })
+    .parse(raw).html_url;
+  if (place !== undefined) {
+    if (!ISSUE_PAGE.test(place)) {
+      throw new Error(
+        `GitHub's answer for #${number} names no issue's page: "${place}"`,
+      );
+    }
+    if (place.toLowerCase() !== linkOf(repository, number).toLowerCase()) {
+      return undefined;
+    }
   }
-  return { ...githubIssue.parse(raw), raw };
+  return { ...issue, raw };
 }
+
+// An issue's page on GitHub, as a moved issue's answer names its new one.
+const ISSUE_PAGE = /^https:\/\/github\.com\/[^/]+\/[^/]+\/issues\/\d+$/i;
 
 async function reconcileHeld(
   mcp: McpConnection,
