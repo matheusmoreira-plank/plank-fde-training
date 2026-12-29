@@ -276,15 +276,18 @@ const OVERWRITTEN = `number = excluded.number, source = excluded.source,
 
 // A version at the stored one's time that still changes the ticket, as
 // GitHub's times are to the second, read on tickets and the incoming row:
-// its link and its record too, as a change can show there alone, such as a
-// request's link under a new address, a request moving to in progress,
-// which is open in the shape, or a second assignee.
-const CHANGED_AT_SAME_TIME = `(tickets.title, tickets.body, tickets.state,
-    tickets.assignee, tickets.labels, tickets.team, tickets.link,
-    tickets.raw)
+// its shape and its link, as a request's link under a new address; or a
+// row with no record of its source yet, which takes the incoming one. A
+// record alone doesn't count, as a delivery and a listing of one version
+// write it in 2 forms, which would write and log the version twice; so a
+// change seen only in a record within the second, such as a second
+// assignee, waits for the issue's next change.
+const CHANGED_AT_SAME_TIME = `((tickets.title, tickets.body, tickets.state,
+    tickets.assignee, tickets.labels, tickets.team, tickets.link)
   is distinct from (excluded.title, excluded.body, excluded.state,
-    excluded.assignee, excluded.labels, excluded.team, excluded.link,
-    excluded.raw)`;
+    excluded.assignee, excluded.labels, excluded.team, excluded.link)
+  or (tickets.raw in ('{}'::jsonb, '{"unlisted": true}'::jsonb)
+    and excluded.raw <> tickets.raw))`;
 
 // How far behind the copy was when a change landed, in whole seconds: the
 // time since the issue changed, as GitHub's clock says, or none when the

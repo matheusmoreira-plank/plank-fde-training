@@ -25,7 +25,7 @@ import {
   ticketsView,
   upsertTickets,
 } from "@/lib/tickets";
-import { fromRequest, WORKBOT } from "@/lib/unified";
+import { fromIssue, fromRequest, githubIssue, WORKBOT } from "@/lib/unified";
 import { z } from "zod";
 
 const SOURCE = sourceOf(FAKE_REPOSITORY);
@@ -1305,6 +1305,39 @@ describe("the lag log", () => {
     // Written without a path, as the requests are mapped, nothing is.
     await upsertTickets([{ ...ticket, title: "Badge reader fixed" }]);
     expect(await logged()).toHaveLength(1);
+  });
+
+  test("counts a version once, delivered and then listed", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.close(2);
+    // The webhook delivers #2's new version, in a delivery's form.
+    const listed = github.issues.find((issue) => issue.number === 2);
+    if (!listed) throw new Error("No #2");
+    const delivered = {
+      ...listed,
+      state: "closed",
+      labels: [],
+      assignees: [],
+      user: { login: "fieldstone-bot", id: 1 },
+      html_url: linkOf(FAKE_REPOSITORY, 2),
+      comments: 0,
+    };
+    const deliver = () =>
+      upsertTickets(
+        [fromIssue(FAKE_REPOSITORY, githubIssue.parse(delivered), delivered)],
+        { path: "webhook" },
+      );
+    expect(await deliver()).toBe(1);
+
+    // The pull lists the same version in its own form: nothing to write.
+    expect((await pullTickets(github.connection, FAKE_REPOSITORY)).pulled).toBe(
+      0,
+    );
+    expect(await deliver()).toBe(0);
+    expect(await logged()).toEqual([
+      expect.objectContaining({ key: "2", path: "webhook", kind: "change" }),
+    ]);
   });
 
   test("drops a deleted issue's row and logs it gone", async () => {
