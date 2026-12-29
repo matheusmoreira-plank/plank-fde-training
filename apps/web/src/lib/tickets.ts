@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { customer } from "@/lib/customer";
 import { query, type Row } from "@/lib/db";
 import { githubRepository, type Repository } from "@/lib/github";
-import { type McpConnection, McpToolError } from "@/lib/mcp";
+import { type McpConnection, McpTimeoutError, McpToolError } from "@/lib/mcp";
 import {
   type Ticket,
   ticket,
@@ -541,4 +542,152 @@ export async function ticketsView(
       syncs: z.array(ticketSync),
     })
     .parse(row);
+}
+
+// A write WorkBot made in a ticketing system: the ticket's number, and the
+// link to what was written, the ticket or its comment.
+export type Filing = { number: number; link: string };
+
+export type FilingKind = "ticket" | "comment";
+
+// The line every write of WorkBot's ends with, which names the assistant and
+// the key, so anyone can find the write in the ticketing system by its key,
+// and once can find a write whose result it never recorded.
+export function signature(kind: FilingKind, key: string): string {
+  return `${kind === "ticket" ? "Filed" : "Posted"} by ${customer.assistant} (${key}).`;
+}
+
+// Whether a text ends with that line.
+export function signedWith(text: string, line: string): boolean {
+  return text.trimEnd().split("\n").at(-1)?.trim() === line;
+}
+
+// Thrown by a write that never reached the ticketing system, such as one
+// the person declined or whose connection failed, so once gives the key
+// back without looking for it there.
+export class NothingWritten extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "NothingWritten";
+  }
+}
+
+export type OnceResult =
+  // Written now, or found in the ticketing system after a write that crashed
+  // or lost its answer.
+  | { status: "made" | "found"; filing: Filing }
+  // Written before under the same key.
+  | { status: "repeated"; filing: Filing }
+  // Another write under the key is running.
+  | { status: "in-flight" };
+
+// A claim with no result after this long is a write that crashed: no write
+// runs this long, as a call is cut off after a minute (src/lib/mcp.ts).
+export const STALE_CLAIM_MS = 5 * 60_000;
+
+const FILING_COLUMNS = `number, link,
+  to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+    as "createdAt"`;
+
+const filingRow = z.object({
+  number: z.number().int().positive().nullable(),
+  link: z.string().nullable(),
+  createdAt: z.iso.datetime(),
+});
+
+async function record(kind: FilingKind, key: string, filing: Filing) {
+  await query(
+    `update filings set number = $3, link = $4 where kind = $1 and key = $2`,
+    [kind, key, filing.number, filing.link],
+  );
+}
+
+async function giveBack(kind: FilingKind, key: string) {
+  await query(
+    `delete from filings where kind = $1 and key = $2 and link is null`,
+    [kind, key],
+  );
+}
+
+// Makes a write once per kind and key, as both the model and the workflow
+// engine repeat calls. The key is claimed with an insert before the write,
+// so of 2 calls at once only one writes, and the result is recorded after
+// it; the same key again gets the recorded result, or hears that the write
+// is in flight. Twice once can't trust its own record, and looks in the
+// ticketing system first, with find, for what was made under the key since
+// the first claim: a claim with no result after STALE_CLAIM_MS, a write
+// that crashed, and a write that threw, which may have reached the system
+// before it failed. Only when find comes back empty does it write.
+export async function once(
+  kind: FilingKind,
+  key: string,
+  write: () => Promise<Filing>,
+  find: (since: Date) => Promise<Filing | undefined>,
+): Promise<OnceResult> {
+  const [claimed] = await query(
+    `insert into filings (kind, key) values ($1, $2)
+     on conflict do nothing
+     returning ${FILING_COLUMNS}`,
+    [kind, key],
+  );
+  let since: Date;
+  if (claimed) {
+    since = new Date(filingRow.parse(claimed).createdAt);
+  } else {
+    const [row] = await query(
+      `select ${FILING_COLUMNS}, claimed_at < now() - make_interval(secs => $3)
+         as stale
+       from filings where kind = $1 and key = $2`,
+      [kind, key, STALE_CLAIM_MS / 1000],
+    );
+    // The claim was given back between the insert and this read.
+    if (!row) return once(kind, key, write, find);
+    const existing = filingRow.parse(row);
+    if (existing.number && existing.link) {
+      return {
+        status: "repeated",
+        filing: { number: existing.number, link: existing.link },
+      };
+    }
+    if (row.stale !== true) return { status: "in-flight" };
+    since = new Date(existing.createdAt);
+    const made = await find(since);
+    if (made) {
+      await record(kind, key, made);
+      return { status: "found", filing: made };
+    }
+    // Takes the stale claim over, unless another call took it first.
+    const [taken] = await query(
+      `update filings set claimed_at = now()
+       where kind = $1 and key = $2 and link is null
+         and claimed_at < now() - make_interval(secs => $3)
+       returning key`,
+      [kind, key, STALE_CLAIM_MS / 1000],
+    );
+    if (!taken) return { status: "in-flight" };
+  }
+
+  let filing: Filing;
+  try {
+    filing = await write();
+  } catch (error) {
+    if (error instanceof NothingWritten) {
+      await giveBack(kind, key);
+      throw error;
+    }
+    // The write may have been made before it failed. When find can't say,
+    // or the write timed out and may still land after the look, the claim
+    // stays, and turns stale for a later call to look again.
+    const made = await find(since).catch(() => null);
+    if (made) {
+      await record(kind, key, made);
+      return { status: "found", filing: made };
+    }
+    if (made === undefined && !(error instanceof McpTimeoutError)) {
+      await giveBack(kind, key);
+    }
+    throw error;
+  }
+  await record(kind, key, filing);
+  return { status: "made", filing };
 }
