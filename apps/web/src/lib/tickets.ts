@@ -297,28 +297,40 @@ export async function upsertTickets(
   return z.object({ changed: z.number().int() }).parse(row).changed;
 }
 
+// How many requests a batch of their mapping reads and writes, so the
+// mapping holds a batch at a time, however many there are.
+const REQUEST_BATCH = 500;
+
 // Every request WorkBot filed, as a ticket under the workbot source, so a
 // search of tickets finds them beside the issues. They are WorkBot's own
-// rows, so each run maps them whole, and the upsert writes only those that
-// changed. Gives the count it wrote.
-export async function mapRequests(): Promise<number> {
-  const rows = await query(
-    `select id, seq, title, details, team, priority, status,
-       to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
-         as "createdAt"
-     from requests`,
-  );
-  const tickets = rows.map((row) =>
-    fromRequest(workRequest.parse(row), config.appUrl),
-  );
-  // Each request's sequence, as the number Day 27's reader wants.
-  const legacy = new Map(
-    rows.map((row, index) => [
-      idOf(tickets[index]),
-      z.coerce.number().int().positive().parse(row.seq),
-    ]),
-  );
-  return upsertTickets(tickets, legacy);
+// rows, so each run maps them whole, a batch at a time by their sequence,
+// and the upsert writes only those that changed. Gives the count it wrote.
+export async function mapRequests(
+  options: { batch?: number } = {},
+): Promise<number> {
+  const batch = options.batch ?? REQUEST_BATCH;
+  let written = 0;
+  for (let after = 0; ;) {
+    const rows = await query(
+      `select id, seq, title, details, team, priority, status,
+         to_char(created_at at time zone 'UTC',
+           'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "createdAt"
+       from requests where seq > $1 order by seq limit $2`,
+      [after, batch],
+    );
+    const tickets = rows.map((row) =>
+      fromRequest(workRequest.parse(row), config.appUrl),
+    );
+    // Each request's sequence, as the number Day 27's reader wants.
+    const legacy = new Map<string, number>();
+    rows.forEach((row, index) => {
+      const seq = z.coerce.number().int().positive().parse(row.seq);
+      legacy.set(idOf(tickets[index]), seq);
+      after = seq;
+    });
+    written += await upsertTickets(tickets, legacy);
+    if (rows.length < batch) return written;
+  }
 }
 
 // pulled counts the tickets the pull added or changed; complete is false

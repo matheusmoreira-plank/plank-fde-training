@@ -772,6 +772,16 @@ describe("mapRequests and upsertTickets", () => {
     ).toBe(1);
   });
 
+  test("maps the requests in batches", async () => {
+    await query("delete from requests");
+    for (const title of ["Badge reader", "Printer", "VPN"]) {
+      await createRequest({ title, details: "", team: "it", priority: "low" });
+    }
+
+    expect(await mapRequests({ batch: 2 })).toBe(3);
+    expect(await listTickets({ sources: [WORKBOT] })).toHaveLength(3);
+  });
+
   test("drops a version older than the row's", async () => {
     const ticket = {
       source: WORKBOT,
