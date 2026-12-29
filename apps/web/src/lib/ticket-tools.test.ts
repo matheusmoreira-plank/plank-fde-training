@@ -319,6 +319,25 @@ describe("file_ticket", () => {
     expect(writes()).toEqual([]);
   });
 
+  test("takes no older synced issue edited since for its lost filing", async () => {
+    const { github, run, writes } = setUp();
+    await query(
+      `insert into filings (source, kind, key, created_at, claimed_at)
+       values ('github:fieldstone/tickets', 'ticket', 'REQ-88',
+         now() - interval '10 minutes', now() - interval '10 minutes')`,
+    );
+    // An older issue under the key, edited just now, and in the copy too.
+    github.add({
+      title: filing.title,
+      body: `${filing.body}\n\n${signature("ticket", "REQ-88")}`,
+      created_at: new Date(Date.now() - 3 * 24 * 60 * 60_000).toISOString(),
+    });
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(await run("file_ticket", filing)).toBe(`Filed #2: ${LINK}/2`);
+    expect(writes()).toHaveLength(1);
+  });
+
   test("takes no older issue edited since for its lost filing", async () => {
     const { github, run, writes } = setUp();
     await query(

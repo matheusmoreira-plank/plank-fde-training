@@ -549,17 +549,28 @@ export async function lastSync(
 // A ticket in a source's copy signed as a filing under a key, by its
 // number, if one is: the copy keeps a ticket GitHub no longer lists, as
 // one transferred away, so a filing whose answer was lost can show here
-// when the server no longer has it. Every ticket that mentions the key is
-// read, as only its signature line counts, and prose may name the key too.
+// when the server no longer has it. Only a ticket changed since the given
+// time counts, as a write since then was, and none of the numbers the
+// server still listed, which the look ruled on itself. Every ticket that
+// mentions the key is read, as only its signature line counts, and prose
+// may name the key too.
 export async function signedInCopy(
   source: string,
   key: string,
+  options: { since: Date; except: readonly number[] },
 ): Promise<number | undefined> {
   const rows = await query(
     `select number, body from tickets
-     where source = $1 and body like $2
+     where source = $1 and body like $2 and updated_at >= $3::text::timestamptz
+       and number not in (
+         select value::int from jsonb_array_elements_text($4::text::jsonb))
      order by number`,
-    [source, `%(${key.replace(/[\\%_]/g, (mark) => `\\${mark}`)}).%`],
+    [
+      source,
+      `%(${key.replace(/[\\%_]/g, (mark) => `\\${mark}`)}).%`,
+      options.since.toISOString(),
+      JSON.stringify(options.except),
+    ],
   );
   return rows
     .map((row) => z.object({ number: z.number(), body: z.string() }).parse(row))

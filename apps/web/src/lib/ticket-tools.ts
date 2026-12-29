@@ -138,6 +138,8 @@ async function findFiled(
   // The earliest created of them, over every page: a ticket made since
   // that pastes another's body carries its signature too, and comes after.
   let earliest: { number: number; created: number } | undefined;
+  // Every signed issue the server listed, ruled on here whatever its age.
+  const listed: number[] = [];
   let pages = 0;
   for await (const { issues, next } of issuePages(mcp, repository, {
     since: new Date(from).toISOString(),
@@ -145,6 +147,7 @@ async function findFiled(
     const signed = issues.filter((entry) =>
       signedWith(entry.body, "ticket", key),
     );
+    listed.push(...signed.map((entry) => entry.number));
     // A signed issue with no creation time may be this write, so the look
     // can't say, and fails, which keeps the claim.
     const undated = signed.find((entry) => entry.created_at === undefined);
@@ -183,7 +186,10 @@ async function findFiled(
   }
   // GitHub lists none, but the copy may hold one it no longer does, as one
   // transferred away: then only a person can say where the write went.
-  const copied = await signedInCopy(sourceOf(repository), key);
+  const copied = await signedInCopy(sourceOf(repository), key, {
+    since: new Date(from),
+    except: listed,
+  });
   if (copied !== undefined) {
     throw new LookExhausted(
       `the copy holds #${copied}, signed with ${key}, which GitHub no longer lists here`,
