@@ -119,7 +119,7 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-108 | The decision record and the principles       | S    |        | 26  | Done   |
 | WB-109 | A route per system, and an MCP client        | S    |        | 27  | Done   |
 | WB-110 | Tickets synced into Postgres                 | M    |        | 27  | Done   |
-| WB-111 | Ticket tools, once per key                   | M    |        | 27  | Todo   |
+| WB-111 | Ticket tools, once per key                   | M    |        | 27  | Done   |
 | WB-112 | The 3 routes compared, and the decision      | S    |        | 27  | Todo   |
 
 ## Acceptance criteria
