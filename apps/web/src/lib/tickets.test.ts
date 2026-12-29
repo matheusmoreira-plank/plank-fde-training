@@ -600,6 +600,13 @@ describe("mapRequests and upsertTickets", () => {
     // The same requests again write nothing.
     expect(await mapRequests()).toBe(0);
 
+    // In progress is open in the shape, and its record still changes.
+    await updateRequestStatus(filed.request.id, "in_progress");
+    expect(await mapRequests()).toBe(1);
+    expect(
+      (await query(`select raw->>'status' as status from tickets`))[0]?.status,
+    ).toBe("in_progress");
+
     await updateRequestStatus(filed.request.id, "done");
     expect(await mapRequests()).toBe(1);
     expect((await listTickets({ sources: [WORKBOT] }))[0]?.state).toBe(
