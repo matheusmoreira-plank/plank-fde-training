@@ -53,3 +53,14 @@ test("says the copy is empty, and how it fills", () => {
   expect(html).toContain("No tickets in the copy yet");
   expect(html).toContain("every 15 minutes");
 });
+
+test("says it shows the newest part of a larger copy", () => {
+  const html = renderToStaticMarkup(
+    <TicketsTable tickets={[printer]} total={1234} />,
+  );
+
+  expect(html).toContain("The newest 1 of 1,234 tickets");
+  expect(
+    renderToStaticMarkup(<TicketsTable tickets={[printer]} />),
+  ).not.toContain("The newest");
+});

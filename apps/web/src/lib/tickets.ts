@@ -355,6 +355,19 @@ export async function listTickets(
   return rows.map(parseTicket);
 }
 
+// How many tickets the copy holds: one source's, or every source's given
+// none.
+export async function countTickets(
+  options: { source?: string } = {},
+): Promise<number> {
+  const [row] = await query(
+    `select count(*)::int as count from tickets
+     where $1::text is null or source = $1`,
+    [options.source ?? null],
+  );
+  return z.number().int().parse(row?.count);
+}
+
 // The most words a search takes.
 const MAX_TERMS = 12;
 

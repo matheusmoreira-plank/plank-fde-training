@@ -4,6 +4,7 @@ import { query } from "@/lib/db";
 import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
 import { McpToolError } from "@/lib/mcp";
 import {
+  countTickets,
   findTickets,
   lastSync,
   lastSyncs,
@@ -323,6 +324,21 @@ describe("pullTickets", () => {
     await expect(
       pullTickets(fakeGithub().connection, undefined),
     ).rejects.toThrow("No ticketing system");
+  });
+});
+
+describe("countTickets", () => {
+  test("counts one source's tickets, or every source's", async () => {
+    await pullTickets(seeded().connection, FAKE_REPOSITORY);
+    const other = fakeGithub();
+    other.add({ title: "Old archive ticket" });
+    await pullTickets(other.connection, {
+      owner: "fieldstone",
+      repo: "archive",
+    });
+
+    expect(await countTickets({ source: SOURCE })).toBe(3);
+    expect(await countTickets()).toBe(4);
   });
 });
 
