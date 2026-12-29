@@ -816,6 +816,35 @@ describe("comment_on_ticket", () => {
     expect(writes()).toEqual([]);
   });
 
+  test("leaves a lost comment for a person when its ticket moved", async () => {
+    const { github, run, writes } = setUp();
+    github.add({ title: "Lights flicker" });
+    await query(
+      `insert into filings (source, kind, key, target, created_at, claimed_at)
+       values ('github:fieldstone/tickets', 'comment', 'REQ-105', 1,
+         now() - interval '10 minutes', now() - interval '10 minutes')`,
+    );
+    github.replace("issue_read", (args) =>
+      args.method === "get"
+        ? {
+            number: 12,
+            html_url: "https://github.com/fieldstone/facilities/issues/12",
+          }
+        : [],
+    );
+
+    expect(
+      await run("comment_on_ticket", {
+        number: 1,
+        text: "An electrician comes Friday.",
+        key: "REQ-105",
+      }),
+    ).toMatch(
+      /^WorkBot can't tell whether the write under REQ-105 went through \(#1 has moved to https:\/\/github\.com\/fieldstone\/facilities\/issues\/12/,
+    );
+    expect(writes()).toEqual([]);
+  });
+
   test("stops at the last page when its comments all came before the claim", async () => {
     const { github, run, writes } = setUp();
     github.add({ title: "Lights flicker" });

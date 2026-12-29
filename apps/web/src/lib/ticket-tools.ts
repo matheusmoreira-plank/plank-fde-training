@@ -209,6 +209,15 @@ async function findPosted(
       }),
     ),
   );
+  // A transferred issue answers with its new place, whose comments aren't
+  // this ticket's to record: only a person can settle where the write went.
+  if (
+    issue.html_url.toLowerCase() !== linkOf(repository, number).toLowerCase()
+  ) {
+    throw new LookExhausted(
+      `#${number} has moved to ${issue.html_url} since the comment was claimed`,
+    );
+  }
   const last = Math.ceil(issue.comments / COMMENTS_PER_PAGE);
   let earliest: { created: number; id: number; link: string } | undefined;
   for (let page = last, read = 0; page >= 1; page -= 1, read += 1) {
