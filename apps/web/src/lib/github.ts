@@ -10,7 +10,7 @@ export const GITHUB_MCP_URL = "https://api.githubcopilot.com/mcp/";
 
 // The server's 46 tools narrowed to the 10 about issues, and, for a reader
 // such as the sync, a connection that can't write.
-const ISSUES_TOOLSET = { "X-MCP-Toolsets": "issues" };
+export const ISSUES_TOOLSET = { "X-MCP-Toolsets": "issues" };
 const READ_ONLY = { "X-MCP-Readonly": "true" };
 
 export type Repository = { owner: string; repo: string };

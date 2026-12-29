@@ -231,11 +231,11 @@ Run from the repo root (pnpm workspace, pnpm only):
   one write land; closing that gap would need a fencing token in the
   checkpointer's own SQL. A run started again on such a thread may need a new
   `--thread`
-- `pnpm github:probe`: GitHub's MCP server as the SDK sees it
-  (`apps/web/cli/probe-github.ts`), with `GITHUB_TOKEN` and `GITHUB_REPO` from
-  `apps/web/.env.local`: it connects, lists the issues toolset's tools, reads
-  a page of the repository's issues, then connects with a bad token and
-  prints the error, each step timed
+- `pnpm github:probe`: GitHub's MCP server as WorkBot's client sees it
+  (`apps/web/cli/probe-github.ts`, through `src/lib/mcp.ts`), with
+  `GITHUB_TOKEN` and `GITHUB_REPO` from `apps/web/.env.local`: it connects and
+  lists the issues toolset's tools, reads a page of the repository's issues,
+  then connects with a bad token and prints the error, each step timed
 - `pnpm lint`: ESLint, zero warnings; also enforces the atomic layers and
   the config module, then lints `scripts/`
 - `pnpm format`: format everything with Prettier

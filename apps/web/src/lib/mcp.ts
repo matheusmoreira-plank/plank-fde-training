@@ -61,7 +61,7 @@ const SESSION_END_MS = 2_000;
 // id keeps it until told, so the session is ended first. A server that
 // can't end one, is gone or doesn't answer within SESSION_END_MS doesn't
 // stop the close, which then aborts the request.
-export async function closeClient(
+async function closeClient(
   client: Client,
   transport: Transport,
 ): Promise<void> {
