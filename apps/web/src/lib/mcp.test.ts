@@ -4,8 +4,10 @@ import type { AddressInfo } from "node:net";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 import { githubConnect, githubEnabled, githubRepository } from "@/lib/github";
@@ -242,6 +244,37 @@ describe("unauthorized", () => {
       false,
     );
     expect(unauthorized(new Error("fetch failed"))).toBe(false);
+  });
+});
+
+// A server whose tool list never ends: each page sends a cursor, the same
+// one or a new one each time.
+async function endless(cursor: () => string) {
+  const server = new Server(
+    { name: "endless", version: "1.0.0" },
+    { capabilities: { tools: {} } },
+  );
+  server.setRequestHandler(ListToolsRequestSchema, () => ({
+    tools: [{ name: "echo", inputSchema: { type: "object" as const } }],
+    nextCursor: cursor(),
+  }));
+  const [client, served] = InMemoryTransport.createLinkedPair();
+  await server.connect(served);
+  return client;
+}
+
+describe("connectMcp's tool list", () => {
+  test("refuses a list that sends the same page again", async () => {
+    await expect(connectMcp(await endless(() => "same"))).rejects.toThrow(
+      "sent the same tool list page again",
+    );
+  });
+
+  test("gives up on a list that never ends, though each page answers at once", async () => {
+    let page = 0;
+    await expect(
+      connectMcp(await endless(() => `page-${(page += 1)}`)),
+    ).rejects.toThrow("ran past 50 pages");
   });
 });
 

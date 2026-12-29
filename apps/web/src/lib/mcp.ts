@@ -108,13 +108,37 @@ async function endSession(transport: Transport): Promise<void> {
   }).catch(() => {});
 }
 
+// The most pages a tool list may take.
+const MAX_TOOL_PAGES = 50;
+
 // Starts a connection and lists the server's tools, in pages, as the list
-// can come split.
-async function open(client: Client, transport: Transport): Promise<McpTool[]> {
+// can come split. A page that answers at once never lets the start's timer
+// fire, so the deadline is also checked between pages, and a cursor the
+// server already sent, or a list past MAX_TOOL_PAGES, ends the start.
+async function open(
+  client: Client,
+  transport: Transport,
+  deadline: number,
+): Promise<McpTool[]> {
   await client.connect(transport);
   const tools: McpTool[] = [];
+  const cursors = new Set<string>();
   let cursor: string | undefined;
   do {
+    if (Date.now() >= deadline) {
+      throw new Error("The MCP server's tool list ran past the start's limit.");
+    }
+    if (cursors.size >= MAX_TOOL_PAGES) {
+      throw new Error(
+        `The MCP server's tool list ran past ${MAX_TOOL_PAGES} pages.`,
+      );
+    }
+    if (cursor) {
+      if (cursors.has(cursor)) {
+        throw new Error("The MCP server sent the same tool list page again.");
+      }
+      cursors.add(cursor);
+    }
     const page = await client.listTools(cursor ? { cursor } : undefined);
     tools.push(
       ...page.tools.map((entry) => ({
@@ -139,7 +163,7 @@ export async function connectMcp(
 ): Promise<McpConnection> {
   const timeout = options.timeout ?? CALL_TIMEOUT_MS;
   const client = new Client({ name: "workbot", version: "1.0.0" });
-  const opening = open(client, transport);
+  const opening = open(client, transport, Date.now() + timeout);
   // Its failure after the limit has nothing left to tell.
   opening.catch(() => {});
   let timer: ReturnType<typeof setTimeout> | undefined;
