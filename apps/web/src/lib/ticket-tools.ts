@@ -18,6 +18,7 @@ import {
   signedWith,
   sourceOf,
 } from "@/lib/tickets";
+import { WORKBOT } from "@/lib/unified";
 
 // The 3 tools the model sees for the customer's ticketing system, in place
 // of the vendor server's 10: they say what WorkBot means, and the adapter
@@ -397,7 +398,7 @@ export function ticketTools(
   return [
     tool({
       name: "find_ticket",
-      description: `Searches WorkBot's copy of the company's ticketing system (GitHub issues in ${place}) for the tickets whose title or body holds every word given, and returns up to 10, each with its number, state, title and link, and how old the copy is. Call it before file_ticket, to see whether the issue is filed already, and to answer a question about tickets. The copy is pulled every 15 minutes, so a ticket filed in the last minutes may be missing.`,
+      description: `Searches WorkBot's copy of the company's ticketing system (GitHub issues in ${place}), and the requests filed in WorkBot, for the tickets whose title or body holds every word given, and returns up to 10, each with its number or request id, state, title and link, a request with its team, and how old the copy is. Call it before file_ticket, to see whether the issue is filed already, and to answer a question about tickets. The copy is pulled every 15 minutes, so a ticket filed in the last minutes may be missing.`,
       input: z.object({
         words: z
           .string()
@@ -409,8 +410,9 @@ export function ticketTools(
           ),
       }),
       async run({ words }) {
+        // The repository's issues, and the requests WorkBot filed.
         const { tickets, syncs } = await searchCopy(words, {
-          sources: [source],
+          sources: [source, WORKBOT],
         });
         const sync = syncs.find((entry) => entry.source === source);
         // A pull stopped at a limit leaves the copy short, and says so.
@@ -423,9 +425,10 @@ export function ticketTools(
           return `No ticket in the copy holds every word of "${words}". ${age}`;
         }
         return [
-          ...tickets.map(
-            (ticket) =>
-              `#${ticket.key} [${ticket.state}] ${ticket.title}: ${ticket.link}`,
+          ...tickets.map((ticket) =>
+            ticket.source === WORKBOT
+              ? `Request ${ticket.key} [${ticket.state}, ${ticket.team ?? "no team"}] ${ticket.title}: ${ticket.link}`
+              : `#${ticket.key} [${ticket.state}] ${ticket.title}: ${ticket.link}`,
           ),
           age,
         ].join("\n");

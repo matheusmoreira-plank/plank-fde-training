@@ -6,6 +6,7 @@ import { TicketsTable } from "@/components/organisms/tickets-table";
 import { syncNow } from "@/app/admin/tickets/actions";
 import { githubEnabled, githubRepository } from "@/lib/github";
 import { sourceOf, ticketsView } from "@/lib/tickets";
+import { WORKBOT } from "@/lib/unified";
 
 export const metadata: Metadata = { title: "Tickets" };
 
@@ -33,8 +34,9 @@ export default function TicketsPage() {
 
 async function Tickets() {
   const repository = githubRepository();
-  // The configured system's tickets, or, with none, every source's.
-  const sources = repository ? [sourceOf(repository)] : undefined;
+  // The configured system's tickets and WorkBot's requests, or, with no
+  // system, every source's.
+  const sources = repository ? [sourceOf(repository), WORKBOT] : undefined;
   const { tickets, total, syncs } = await ticketsView({ sources });
   return (
     <>

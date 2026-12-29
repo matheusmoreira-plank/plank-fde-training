@@ -2,12 +2,14 @@ import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamable
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { customer } from "@/lib/customer";
 import { query } from "@/lib/db";
+import { createRequest, updateRequestStatus } from "@/lib/requests";
 import { schema } from "@/lib/schema";
 import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
 import { McpToolError } from "@/lib/mcp";
 import {
   findTickets,
   lastSync,
+  mapRequests,
   linkOf,
   listTickets,
   PullRunning,
@@ -17,7 +19,9 @@ import {
   signedWith,
   sourceOf,
   ticketsView,
+  upsertTickets,
 } from "@/lib/tickets";
+import { WORKBOT } from "@/lib/unified";
 
 const SOURCE = sourceOf(FAKE_REPOSITORY);
 
@@ -572,6 +576,68 @@ describe("pullTickets", () => {
     await expect(
       pullTickets(fakeGithub().connection, undefined),
     ).rejects.toThrow("No ticketing system");
+  });
+});
+
+describe("mapRequests and upsertTickets", () => {
+  test("maps every request as a ticket with its team, and its status change", async () => {
+    await query("delete from requests");
+    const filed = await createRequest({
+      title: "Replace the badge reader at the Lisbon dock",
+      details: "It rejects every card.",
+      team: "operations",
+      priority: "high",
+    });
+    if (!filed.ok) throw new Error("No request");
+
+    expect(await mapRequests()).toBe(1);
+    expect(await listTickets({ sources: [WORKBOT] })).toEqual([
+      expect.objectContaining({
+        id: `${WORKBOT}#${filed.request.id}`,
+        key: filed.request.id,
+        team: "operations",
+        state: "open",
+        link: `/requests/${filed.request.id}`,
+      }),
+    ]);
+    // The same requests again write nothing.
+    expect(await mapRequests()).toBe(0);
+
+    await updateRequestStatus(filed.request.id, "done");
+    expect(await mapRequests()).toBe(1);
+    expect((await listTickets({ sources: [WORKBOT] }))[0]?.state).toBe(
+      "closed",
+    );
+  });
+
+  test("drops a version older than the row's", async () => {
+    const ticket = {
+      source: WORKBOT,
+      key: "7",
+      title: "Newer title",
+      body: "",
+      state: "open" as const,
+      assignee: null,
+      labels: [],
+      team: "it",
+      link: "/requests/7",
+      updatedAt: "2026-12-29T10:00:00.000Z",
+      raw: {},
+    };
+    expect(await upsertTickets([ticket])).toBe(1);
+
+    expect(
+      await upsertTickets([
+        {
+          ...ticket,
+          title: "Older title",
+          updatedAt: "2026-12-29T09:00:00.000Z",
+        },
+      ]),
+    ).toBe(0);
+    expect((await listTickets({ sources: [WORKBOT] }))[0]?.title).toBe(
+      "Newer title",
+    );
   });
 });
 

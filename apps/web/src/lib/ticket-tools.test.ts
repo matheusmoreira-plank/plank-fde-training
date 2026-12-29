@@ -8,7 +8,8 @@ import {
   ticketTools,
   visible,
 } from "@/lib/ticket-tools";
-import { pullTickets, signature } from "@/lib/tickets";
+import { createRequest } from "@/lib/requests";
+import { mapRequests, pullTickets, signature } from "@/lib/tickets";
 
 // The 3 tools on the fake GitHub, through their real copy, claims and
 // finds. Each call opens a connection, as the tools do against GitHub.
@@ -91,6 +92,23 @@ describe("find_ticket", () => {
 
     expect(found).toContain("Porto warehouse");
     expect(found).not.toContain("old archive");
+  });
+
+  test("finds a request WorkBot filed, with its team", async () => {
+    const { run } = setUp();
+    await query("delete from requests");
+    const filed = await createRequest({
+      title: "Label printer in the Porto warehouse jams",
+      details: "Every label jams.",
+      team: "operations",
+      priority: "normal",
+    });
+    if (!filed.ok) throw new Error("No request");
+    await mapRequests();
+
+    expect(await run("find_ticket", { words: "printer porto" })).toContain(
+      `Request ${filed.request.id} [open, operations] Label printer in the Porto warehouse jams: /requests/${filed.request.id}`,
+    );
   });
 
   test("says when the copy is still filling", async () => {

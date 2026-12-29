@@ -12,8 +12,10 @@ import {
   type TicketSync,
   ticketSync,
 } from "@/lib/ticket-model";
+import { workRequest } from "@/lib/request-model";
 import {
   fromIssue,
+  fromRequest,
   type GithubIssue,
   githubIssue,
   idOf,
@@ -229,11 +231,54 @@ const OVERWRITTEN = `source = excluded.source, key = excluded.key,
   synced_at = excluded.synced_at`;
 
 // A version at the stored one's time that still changes the ticket, as
-// GitHub's times are to the second, read on tickets and incoming.
-const CHANGED_AT_SAME_TIME = `(tickets.title, tickets.body, tickets.state,
-    tickets.assignee, tickets.labels, tickets.team)
-  is distinct from (incoming.title, incoming.body, incoming.state,
-    incoming.assignee, incoming.labels, incoming.team)`;
+// GitHub's times are to the second, read on tickets and the incoming row.
+const changedAtSameTime = (incoming: string) => `(tickets.title,
+    tickets.body, tickets.state, tickets.assignee, tickets.labels,
+    tickets.team)
+  is distinct from (${incoming}.title, ${incoming}.body, ${incoming}.state,
+    ${incoming}.assignee, ${incoming}.labels, ${incoming}.team)`;
+
+// Writes tickets of any source outside a pull, as the requests WorkBot
+// filed, each kept only when its version isn't older than the row's, and,
+// at the same time, only when it changes something; so the same version
+// twice writes nothing, and an older one loses to a newer one stored.
+// Gives the count it wrote.
+export async function upsertTickets(
+  tickets: readonly UnifiedTicket[],
+): Promise<number> {
+  if (tickets.length === 0) return 0;
+  const [row] = await query(
+    `with incoming as (
+       select * from jsonb_to_recordset($1::text::jsonb) as t(${ROW_FIELDS})
+     ),
+     changed as (
+       insert into tickets (${INSERTED})
+       select ${INSERTED_FROM("incoming")} from incoming
+       on conflict (id) do update set ${OVERWRITTEN}
+       where tickets.updated_at < excluded.updated_at
+         or (tickets.updated_at = excluded.updated_at
+           and ${changedAtSameTime("excluded")})
+       returning id
+     )
+     select count(*)::int as changed from changed`,
+    [JSON.stringify(tickets.map(rowOf))],
+  );
+  return z.object({ changed: z.number().int() }).parse(row).changed;
+}
+
+// Every request WorkBot filed, as a ticket under the workbot source, so a
+// search of tickets finds them beside the issues. They are WorkBot's own
+// rows, so each run maps them whole, and the upsert writes only those that
+// changed. Gives the count it wrote.
+export async function mapRequests(): Promise<number> {
+  const rows = await query(
+    `select id, title, details, team, priority, status,
+       to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+         as "createdAt"
+     from requests`,
+  );
+  return upsertTickets(rows.map((row) => fromRequest(workRequest.parse(row))));
+}
 
 // pulled counts the tickets the pull added or changed; complete is false
 // when it stopped at its page or time limit, for the next pull to read on.
@@ -393,7 +438,7 @@ async function pullHeld(
        where tickets.id is null
          or tickets.updated_at < incoming.updated_at
          or (tickets.updated_at = incoming.updated_at
-           and ${CHANGED_AT_SAME_TIME})
+           and ${changedAtSameTime("incoming")})
      ),
      held as (
        update syncs set pulled_at = now(),
