@@ -92,7 +92,10 @@ const session = new Session({
     maxTokens,
     effort: flags.effort,
     temperature,
-    tools: employeeTools(),
+    // The ticket tools' writes ask here first (confirmWrite, below).
+    tools: employeeTools(undefined, {
+      confirm: (question) => confirmWrite(question),
+    }),
   },
   // Each billed request lands in the traces under terminal, beside the web
   // chat's, and /admin/traces shows it.
@@ -106,6 +109,12 @@ const session = new Session({
 // The prompts are for a person at a terminal. Piped input gets the replies
 // and the command output only.
 const interactive = Boolean(process.stdin.isTTY);
+
+// Asks the person before a write outside WorkBot, such as a ticket, on the
+// chat's own input: readline hands the answer to the question rather than
+// to the chat, so a "y" is never read as a message. Until the chat starts,
+// nothing is written.
+let confirmWrite: (question: string) => Promise<boolean> = async () => false;
 
 function formatPrice(price: Price | undefined): string {
   if (!price) return "no published price";
@@ -388,6 +397,8 @@ async function chat(): Promise<void> {
     terminal: interactive,
   });
   lines.setPrompt("you › ");
+  confirmWrite = async (question) =>
+    /^y(es)?$/i.test((await lines.question(`\n${question} [y/N] `)).trim());
   const prompt = () => {
     if (!interactive) return;
     process.stdout.write("\n");

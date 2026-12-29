@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { calculate } from "@/lib/calculator";
 import { config } from "@/lib/config";
+import { githubConnect, githubEnabled } from "@/lib/github";
 import { customerSections, knowledgeTools } from "@/lib/knowledge-tools";
 import { saveNote } from "@/lib/notes";
+import { type Confirm, ticketTools } from "@/lib/ticket-tools";
 import { tool, type Tool } from "@/lib/tool";
 import { readPage, searchWeb } from "@/lib/web";
 
@@ -76,14 +78,22 @@ function webSearch(key: string): Tool {
 
 // The tools for the company's own people, in the terminal and the agents:
 // the knowledge base over every section, the calculator, page reading, notes,
-// and web search when a Brave Search key is configured.
-export function employeeTools(braveKey = config.braveSearchKey): Tool[] {
+// web search when a Brave Search key is configured, and the ticketing
+// system's 3 tools when one is configured (src/lib/ticket-tools.ts), whose
+// writes ask the person through confirm first, and make none without it.
+export function employeeTools(
+  braveKey = config.braveSearchKey,
+  options: { confirm?: Confirm } = {},
+): Tool[] {
   return [
     ...knowledgeTools(),
     calculator,
     readUrl,
     saveNoteTool,
     ...(braveKey ? [webSearch(braveKey)] : []),
+    ...(githubEnabled()
+      ? ticketTools(githubConnect, { confirm: options.confirm })
+      : []),
   ];
 }
 
