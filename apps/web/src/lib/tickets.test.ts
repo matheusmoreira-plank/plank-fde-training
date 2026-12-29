@@ -616,40 +616,76 @@ describe("pullTickets", () => {
     expect(empty[0]?.count).toBe(0);
   });
 
-  test("starts again when Day 27's pull reads on from a full chain's cursor", async () => {
+  test("reads on from its own checkpoint while Day 27's pull moves the cursor", async () => {
     const github = fakeGithub({ pageSize: 1 });
-    github.add({ title: "Label printer jams" });
-    const two = github.add({ title: "Lights flicker" });
-    github.add({ title: "VPN drops" });
-    // A chain that reads every issue, stopped at its limit after #1.
-    await pullTickets(github.connection, FAKE_REPOSITORY, { maxPages: 1 });
-    // Day 27's pull reads on from its cursor: it writes #2 with no record,
-    // and moves the cursor past it.
-    await query(
-      `insert into tickets (id, source, number, title, state, link, labels,
-         updated_at)
-       values ('fieldstone/tickets#2', $1, 2, 'Lights flicker', 'open', $2,
-         '[]', $3)`,
-      [SOURCE, linkOf(FAKE_REPOSITORY, 2), two.updated_at],
-    );
-    await query(`update syncs set resume_after = $1`, [
-      Buffer.from(`${two.updated_at}|2`).toString("base64"),
-    ]);
-    github.calls.length = 0;
-
-    for (let pull = 0; pull < 5; pull += 1) {
-      const { complete } = await pullTickets(
-        github.connection,
-        FAKE_REPOSITORY,
-        { maxPages: 1 },
+    const issues = [
+      "Label printer jams",
+      "Lights flicker",
+      "VPN drops",
+      "Badge reader",
+    ].map((title) => github.add({ title }));
+    // Day 27's pull reads on from the cursor, a page further: it writes
+    // the issue with no record, and moves the cursor past it.
+    const day27 = async (issue: (typeof issues)[number]) => {
+      await query(
+        `insert into tickets (id, source, number, title, state, link, labels,
+           updated_at)
+         values ($1, $2, $3, $4, 'open', $5, '[]', $6)`,
+        [
+          `fieldstone/tickets#${issue.number}`,
+          SOURCE,
+          issue.number,
+          issue.title,
+          linkOf(FAKE_REPOSITORY, issue.number),
+          issue.updated_at,
+        ],
       );
-      if (complete) break;
+      await query(`update syncs set resume_after = $1`, [
+        Buffer.from(`${issue.updated_at}|${issue.number}`).toString("base64"),
+      ]);
+    };
+
+    // The 2 pulls take turns, a page each, as on the database previews
+    // share.
+    let complete = false;
+    for (let turn = 0; turn < issues.length && !complete; turn += 1) {
+      ({ complete } = await pullTickets(github.connection, FAKE_REPOSITORY, {
+        maxPages: 1,
+      }));
+      const next = issues[turn + 1];
+      if (!complete && next) await day27(next);
     }
 
-    // The chain started over, so #2 has its record, not unlisted.
-    expect(listCalls(github)[0]?.args).not.toHaveProperty("after");
-    const [row] = await query(`select raw from tickets where key = '2'`);
-    expect(row?.raw).toMatchObject({ number: 2 });
+    // The chain ended, a pull per issue, and every row has its record.
+    expect(complete).toBe(true);
+    expect(
+      await query(
+        `select key from tickets
+         where raw = '{}'::jsonb or raw = '{"unlisted": true}'::jsonb`,
+      ),
+    ).toEqual([]);
+  });
+
+  test("ends a chain read on from its checkpoint with the chain's own start", async () => {
+    const github = fakeGithub({ pageSize: 1 });
+    github.add({ title: "Label printer jams" });
+    github.add({ title: "Lights flicker" });
+    await pullTickets(github.connection, FAKE_REPOSITORY, { maxPages: 1 });
+    // The chain began long before the pull that ends it.
+    await query(`update syncs set full_began = '2026-12-01T00:00:00Z'`);
+
+    const { complete } = await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(complete).toBe(true);
+    const [record] = await query(
+      `select read_from = '2026-12-01T00:00:00Z' as "fromStart", full_after,
+         full_began from syncs`,
+    );
+    expect(record).toEqual({
+      fromStart: true,
+      full_after: null,
+      full_began: null,
+    });
   });
 
   test("empties a record Day 27's pull leaves behind, and reads it again", async () => {

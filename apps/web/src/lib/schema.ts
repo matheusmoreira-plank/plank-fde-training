@@ -371,12 +371,15 @@ export const schema: readonly string[] = [
     end if;
   end $$`,
   `alter table tickets alter column key set not null`,
-  // The cursor where a source's chain of pulls that reads every issue, as
-  // one that gives each row its source's record does, stopped at a limit
-  // (src/lib/tickets.ts). A chain read on from another cursor, as Day 27's
-  // pull, deployed on the database previews share, leaves one, isn't such a
-  // chain, whatever it did before.
+  // Where a source's chain of pulls that reads every issue, as one that
+  // gives each row its source's record does, stopped at a limit, and when
+  // that chain began (src/lib/tickets.ts): its own checkpoint, apart from
+  // the cursor, which Day 27's pull, deployed on the database previews
+  // share, reads on from and moves without writing records, so such a
+  // chain reads on from its own place, and reads again what that pull
+  // wrote.
   `alter table syncs add column if not exists full_after text`,
+  `alter table syncs add column if not exists full_began timestamptz`,
   // The people and companies WorkBot can reach, in one shape: a document's
   // sender, keyed by its email when it has one, so one seen twice is one
   // row, and a person on an issue, keyed by their login.

@@ -393,6 +393,7 @@ test("the tables resource lists each table with its columns", async () => {
         "lease text",
         "lease_until timestamp with time zone",
         "full_after text",
+        "full_began timestamp with time zone",
       ],
     },
     {

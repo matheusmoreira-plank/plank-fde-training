@@ -172,32 +172,43 @@ async function startOf(source: string): Promise<{
        'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as began,
        to_char(read_from at time zone 'UTC',
        'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "readFrom",
-       coalesce(full_after = resume_after, false) as full,
+       full_after as "fullAfter", to_char(full_began at time zone 'UTC',
+       'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "fullBegan",
        exists (select 1 from tickets
                where tickets.source = $1 and raw = '{}'::jsonb) as unfilled
      from syncs where source = $1`,
     [source],
   );
   if (!row) return {};
-  const { after, since, began, readFrom, full, unfilled } = z
+  const { after, since, began, readFrom, fullAfter, fullBegan, unfilled } = z
     .object({
       after: z.string().nullable(),
       since: z.string().nullable(),
       began: z.string().nullable(),
       readFrom: z.string().nullable(),
-      full: z.boolean(),
+      fullAfter: z.string().nullable(),
+      fullBegan: z.string().nullable(),
       unfilled: z.boolean(),
     })
     .parse(row);
-  // A row with no record of its source, one stored before Day 28 or one
-  // Day 27's pull wrote since (the trigger tickets_keyed empties it), needs
-  // an issue that may not change again read again, so the next chain reads
-  // every issue: a stored cursor is read on only if it is the one a full
-  // chain left, as one Day 27 left, or moved on from a full chain's, would
-  // end its chain without the pages before it.
-  const resume =
-    after && (!unfilled || full)
-      ? { after, since: since ?? undefined, began: began ?? undefined, full }
+  // A chain that reads every issue, stopped at a limit, reads on from its
+  // own checkpoint, whatever Day 27's pull did to the cursor since, so it
+  // reads again what that pull wrote, and moves on each time. Else a row
+  // with no record of its source, one stored before Day 28 or one Day 27's
+  // pull wrote since (the trigger tickets_keyed empties it), needs an
+  // issue that may not change again read again, so the next chain reads
+  // every issue: a stored cursor is read on only when every row has its
+  // record, as one Day 27 left would end its chain without the pages
+  // before it.
+  const resume = fullAfter
+    ? { after: fullAfter, began: fullBegan ?? undefined, full: true }
+    : after && !unfilled
+      ? {
+          after,
+          since: since ?? undefined,
+          began: began ?? undefined,
+          full: false,
+        }
       : undefined;
   return {
     resume,
@@ -546,6 +557,8 @@ async function pullHeld(
          chain_began = case when $3::text is null then null
            else $6::timestamptz end,
          full_after = case when $7::boolean then $3::text end,
+         full_began = case when $7::boolean and $3::text is not null
+           then $6::timestamptz end,
          lease = null, lease_until = null
        where source = $1 and exists (select 1 from leased)
        returning pulled
