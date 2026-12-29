@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { githubConnect, githubEnabled, githubRepository } from "@/lib/github";
 import { receiveDelivery, signatureOf } from "@/lib/github-webhook";
-import { withMcp } from "@/lib/mcp";
+import { McpToolError, withMcp } from "@/lib/mcp";
 import {
   copyFreshness,
   issuePages,
@@ -73,6 +73,32 @@ describe.skipIf(!githubEnabled())("the copy's paths, live", () => {
         )
       ).status,
     ).toBe(401);
+  });
+
+  test("GitHub answers a number the repository doesn't hold as the check reads it", async () => {
+    const repository = githubRepository();
+    if (!repository) throw new Error("No repository");
+
+    const answer = await withMcp(
+      () => githubConnect({ readOnly: true }),
+      (mcp) =>
+        mcp
+          .call("issue_read", {
+            method: "get",
+            owner: repository.owner,
+            repo: repository.repo,
+            issue_number: 999_999,
+          })
+          .then(
+            () => "an issue",
+            (error: unknown) => error,
+          ),
+    );
+
+    console.log(answer);
+    // As issueNow in src/lib/tickets.ts reads a deleted issue.
+    expect(answer).toBeInstanceOf(McpToolError);
+    expect((answer as Error).message).toMatch(/\b404\b|not found/i);
   });
 
   test("the reconciliation reads the real repository", async () => {

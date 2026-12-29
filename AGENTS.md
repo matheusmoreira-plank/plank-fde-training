@@ -631,10 +631,13 @@ its 4 questions are answered with a count or a name.
   any other through the pull's mapping and version check; and the nightly
   reconciliation (`reconcileTickets`, `src/inngest/reconcile-tickets.ts`,
   at 04:00 UTC, and Reconcile now), which reads every issue, the open and
-  the closed by name, under the pull's lease, logs each row the copy had
-  older or lacked as missed and each GitHub no longer lists as gone, fixes
-  both, and records the run in `reconciliations`; it drops no row when it
-  stops at its time limit, nor one written since it began. `/admin/tickets`
+  the closed by name, under the pull's lease, in runs that each stop at
+  their time limit and read on at the next, logs each row the copy had
+  older or lacked as missed and fixes it, and records each run in
+  `reconciliations`. Once every issue is listed, it asks for each row it
+  didn't see alone, so an issue closed and reopened between the 2 listings
+  isn't lost, and drops as gone only one GitHub answers as missing or
+  moved, never one written since the chain began. `/admin/tickets`
   shows the copy's size, the median lag by webhook and by pull over the
   day, and the day's last reconciliation (`copyFreshness`). WorkBot has no
   public address for real deliveries: the receiver is tested with signed
