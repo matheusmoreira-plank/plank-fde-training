@@ -460,11 +460,15 @@ assistant answers from.
   behind the `Listener` and `Speaker` in `src/lib/speech.ts`. Agents run on the
   loop in `src/lib/agent.ts`, which declares the tools to the AI SDK without
   `execute` and runs each call through `runTool` itself, within limits. The
-  research analyst in `src/lib/investigate.ts` is 3 agents on that loop: the
-  analyst, on research, calls 2 specialists on read as tools,
-  and all 3 share one list of findings. The web specialist works a page with
-  `browse_site` (`src/lib/browse-site.ts`), the browser agent in a browser kept
-  to public addresses, which retries once and falls back to the page's text. The
+  research analyst in `src/lib/investigate.ts` is one agent on that loop, on
+  research, with the knowledge tools, `read_url`, `web_search` with a Brave
+  key, `save_finding` and `write_report`, and `browse_site`
+  (`src/lib/browse-site.ts`), the browser agent in a browser kept to public
+  addresses, which retries once and falls back to the page's text. Until Day
+  26 it handed its reading to 2 specialist agents: on the golden set's 18
+  answer cases, one agent on the small model scored the same at a thirteenth
+  of the cost, so the delegation went (the audit in `docs/architecture.md`).
+  The
   reply pipeline in `src/lib/explainer.ts` runs on the Claude Agent SDK instead,
   with its subagents, guardrails as hooks, and the knowledge tools served over
   an in-process MCP server. So does the research agent in
