@@ -15,7 +15,12 @@ tools in `apps/web/src/lib/tools.ts` and the prices in
 ```mermaid
 flowchart TB
   subgraph entry["Entry points"]
-    web["Browser: /chat, /voice, /dashboards,<br/>/requests, /policies, /admin"]
+    subgraph browser["Browser"]
+      direction TB
+      web["Pages: /chat, /voice, /dashboards,<br/>/requests, /policies, /admin"]
+      local[("localStorage:<br/>chat conversations")]
+      speech["Web Speech API: recognition<br/>and synthesis, for /voice"]
+    end
     api["API clients: /api/intake,<br/>/api/documents, /api/requests"]
     term["Terminal: pnpm chat, explain, eval,<br/>routes, scrape, browse, extract, video"]
   end
@@ -50,6 +55,8 @@ flowchart TB
   end
   ci["GitHub Actions:<br/>pnpm check, the eval gate"]
   web --> routes
+  web -- "keeps" --> local
+  web -- "listens and speaks" --> speech
   api --> routes
   term --> lib
   routes --> lib
