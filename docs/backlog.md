@@ -1,8 +1,8 @@
 # WorkBot backlog
 
 The copy of the Linear backlog that Claude Code reads by path. The team key is
-`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-108 are the
-features of Days 3 to 26. Sizes: **S** is under an hour, **M** is 2 to 4
+`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-112 are the
+features of Days 3 to 27. Sizes: **S** is under an hour, **M** is 2 to 4
 hours. "Screen" marks a ticket whose Figma frame belongs on the Linear issue.
 
 Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
@@ -117,6 +117,10 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-106 | The customer in configuration                | M    |        | 26  | Done   |
 | WB-107 | One agent against several, measured          | M    |        | 26  | Done   |
 | WB-108 | The decision record and the principles       | S    |        | 26  | Done   |
+| WB-109 | A route per system, and an MCP client        | S    |        | 27  | Done   |
+| WB-110 | Tickets synced into Postgres                 | M    |        | 27  | Todo   |
+| WB-111 | Ticket tools, once per key                   | M    |        | 27  | Todo   |
+| WB-112 | The 3 routes compared, and the decision      | S    |        | 27  | Todo   |
 
 ## Acceptance criteria
 
@@ -1334,3 +1338,62 @@ knowledge:index` rebuilds it.
   what was kept and at what cost, and what reversing it takes.
 - `brain/architecture/principles.md` holds the 7 principles, a test for
   each, and the 4 questions, for Weeks 7 and 8.
+
+### WB-109 A route per system, and an MCP client
+
+- `docs/integrations.md` lists each of the customer's systems with its route
+  (an integration platform with a catalog, one that also syncs, or the
+  vendor's MCP server), what the route needs, and whether its result is
+  measured or taken from documentation. The ticketing system is GitHub
+  issues in `matheusmoreira-plank/workbot-tickets`, through GitHub's remote
+  MCP server and a fine-grained token.
+- `src/lib/mcp.ts`: `connectMcp(transport)` gives the tool list, a call that
+  joins the text parts and throws the server's message on `isError`, and a
+  close; `remote(url, token, headers)` builds the Streamable HTTP transport;
+  `withMcp(connect, fn)` closes the connection even when `fn` throws.
+  `src/lib/github.ts` has the server's URL, `githubEnabled()` from
+  `GITHUB_TOKEN` and `GITHUB_REPO`, and `githubConnect()` with the issues
+  toolset.
+- A probe prints a page of real issues and a bad token's error, with its
+  times, and a test on the SDK's `InMemoryTransport` covers a tool that
+  answers and one that fails.
+
+### WB-110 Tickets synced into Postgres
+
+- `tickets`, `syncs` and `filings` tables; `src/lib/tickets.ts` pulls the
+  issues page by page since the latest stored `updated_at`, upserts them in
+  one shape (number, title, body, state, assignee, labels as JSONB, link,
+  `updated_at`) and records each pull; `findTickets(words)` searches the
+  copy.
+- `src/inngest/sync-tickets.ts` pulls every 15 minutes and on demand, and
+  does nothing without a configured system. `/admin/tickets` shows the copy,
+  when it was last pulled, and Sync now.
+- Tests on a fake GitHub that pages by 2: the backfill over 2 pages with no
+  `since`, then a pull after a closure that sends the stored time and
+  updates the closed issue; a pull with nothing new still records its time.
+
+### WB-111 Ticket tools, once per key
+
+- `find_ticket` reads the copy; `file_ticket` (title, body, key, dry run) and
+  `comment_on_ticket` (number, text, key, dry run) write through the
+  server, each write ending with a line that names WorkBot and the key. The
+  terminal chat gets them when a repository is configured, and the eval
+  workflow watches `src/lib/github.ts`.
+- `once(kind, key, write, find)` claims the key before the write and records
+  its result after, so a repeated key returns the first result or says it is
+  in flight; a stale claim or a write that threw first looks in the
+  ticketing system for the signature line before writing again.
+- Tests cover a dry run, a filing once per key, 2 filings at once under one
+  key, a failed write, a claim in flight and then stale, a crashed filing
+  found rather than made again, and a comment once per key. A live test
+  files, repeats, comments and closes its issue.
+
+### WB-112 The 3 routes compared, and the decision
+
+- `docs/integrations.md` compares Composio, Nango and GitHub's MCP server on
+  the time to a first working call, auth per user, schema control, what
+  breaks when a token expires, coverage and cost, each entry labeled
+  measured, from documentation, or unknown, and states the choice and what
+  is out of scope.
+- A decision record in `brain/architecture/decisions.md`, and the README,
+  the architecture document and AGENTS.md describe the integration.

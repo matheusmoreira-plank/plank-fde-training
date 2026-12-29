@@ -231,6 +231,11 @@ Run from the repo root (pnpm workspace, pnpm only):
   one write land; closing that gap would need a fencing token in the
   checkpointer's own SQL. A run started again on such a thread may need a new
   `--thread`
+- `pnpm github:probe`: GitHub's MCP server as WorkBot's client sees it
+  (`apps/web/cli/probe-github.ts`, through `src/lib/mcp.ts`), with
+  `GITHUB_TOKEN` and `GITHUB_REPO` from `apps/web/.env.local`: it connects and
+  lists the issues toolset's tools, reads a page of the repository's issues,
+  then connects with a bad token and prints the error, each step timed
 - `pnpm lint`: ESLint, zero warnings; also enforces the atomic layers and
   the config module, then lints `scripts/`
 - `pnpm format`: format everything with Prettier
@@ -546,6 +551,22 @@ its 4 questions are answered with a count or a name.
   to call it, since the model chooses from those words. Its implementation gets
   its own module and test. A tool that changes anything outside WorkBot needs a
   confirmation step before it runs.
+- **Other systems through their vendor's MCP server.** WorkBot reaches a
+  customer's system through the server its vendor keeps, where there is one
+  (`docs/integrations.md`). `src/lib/mcp.ts` is the client: `connectMcp`
+  gives the server's tools and a call that returns their text or throws the
+  server's message, `remote` the Streamable HTTP transport with a bearer
+  token, and `withMcp` a connection that closes whatever its work does. A
+  call, and a connection's start, is cut off after a minute, and a close
+  ends the server's session, if it gave one, within 2 seconds. A known
+  limit: the SDK's `listTools` keeps the metadata of the last page it read,
+  such as output-schema validators, so on a server whose tool list spans
+  pages, the earlier pages' tools skip those checks. GitHub's list is one
+  page, and WorkBot reads a tool's text, not its structured output; keeping
+  them all would mean the SDK's private cache. The ticketing system is GitHub issues in
+  `GITHUB_REPO`, through GitHub's server (`src/lib/github.ts`) with the issues
+  toolset, and read-only for a reader; without `GITHUB_TOKEN` and
+  `GITHUB_REPO`, it is off.
 - **Generated pages from one catalog.** A page the model builds
   (`/dashboards`) uses only the components in `src/lib/catalog.ts`, drawn by
   the registry in `src/components/organisms/generated-ui.tsx`. Add a component

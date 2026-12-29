@@ -16,6 +16,9 @@ export default defineConfig({
       OUTAGE: "",
       ANTHROPIC_API_KEY: "",
       OPENAI_API_KEY: "",
+      // No ticketing system either, so no test reaches GitHub.
+      GITHUB_TOKEN: "",
+      GITHUB_REPO: "",
     },
     // That database is PGlite, Postgres compiled to WebAssembly. Alone it
     // boots in under a second, but in a full run about 10 files boot one at
