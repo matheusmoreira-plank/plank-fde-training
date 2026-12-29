@@ -199,4 +199,8 @@ export const schema: readonly string[] = [
     created_at timestamptz not null default now(),
     unique (name, version)
   )`,
+  // A request's team comes from the customer's configuration
+  // (content/customer.json), which the request model checks on every write
+  // and read, so the database no longer names the first customer's 5 teams.
+  `alter table requests drop constraint if exists requests_team_check`,
 ];

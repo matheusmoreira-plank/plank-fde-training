@@ -142,11 +142,13 @@ test("schema returns the columns and constraints of each table", async () => {
     type: "primary key",
     definition: "PRIMARY KEY (id)",
   });
+  // The priority's and the status's: the team's comes from the customer's
+  // configuration, not the database.
   expect(
     requests.constraints.filter(
       (constraint: { type: string }) => constraint.type === "check",
     ),
-  ).toHaveLength(3);
+  ).toHaveLength(2);
   // A report's foreign key shows how it relates to its request.
   expect(tables[8].constraints).toContainEqual({
     name: "reports_request_id_fkey",
