@@ -342,7 +342,11 @@ export const schema: readonly string[] = [
   )`,
   // When a request last changed, set by a change of its status, so its
   // ticket has a version: a sync that read it before the change can't
-  // write its older status over the newer one.
-  `alter table requests add column if not exists updated_at timestamptz
-    not null default now()`,
+  // write its older status over the newer one. A request filed before the
+  // column takes its filing time, not the migration's; the default comes
+  // first, so one Day 27 files meanwhile gets a time too.
+  `alter table requests add column if not exists updated_at timestamptz`,
+  `alter table requests alter column updated_at set default now()`,
+  `update requests set updated_at = created_at where updated_at is null`,
+  `alter table requests alter column updated_at set not null`,
 ];

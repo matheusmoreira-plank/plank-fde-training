@@ -49,6 +49,29 @@ describe("schema", () => {
     );
   });
 
+  test("a request filed before updated_at takes its filing time as its version", async () => {
+    await query(`alter table requests drop column updated_at`);
+    const [filed] = await query(
+      `insert into requests (title, team, priority, created_at)
+       values ('Badge reader', 'it', 'low', now() - interval '2 days')
+       returning id`,
+    );
+
+    for (const statement of schema.filter((text) =>
+      /^(alter table|update) requests\b[\s\S]*updated_at/.test(text),
+    )) {
+      await query(statement);
+    }
+
+    const [row] = await query(
+      `select updated_at = created_at as backfilled from requests
+       where id = $1`,
+      [filed?.id],
+    );
+    await query(`delete from requests where id = $1`, [filed?.id]);
+    expect(row?.backfilled).toBe(true);
+  });
+
   test("the database leaves a request's team to the configuration", async () => {
     // A customer's teams come from content/customer.json, which the request
     // model checks, so the database takes a team the first customer didn't
