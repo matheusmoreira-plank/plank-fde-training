@@ -183,6 +183,30 @@ describe("reconcileNow", () => {
     ).toEqual(["Label printer fixed"]);
   });
 
+  test("says when the chain isn't done, as when more rows remain to check", async () => {
+    const github = fakeGithub();
+    github.add({ title: "Label printer jams" });
+    vi.mocked(githubConnect).mockResolvedValue(github.connection);
+    await syncNow();
+    // 101 rows of issues GitHub no longer has: a run checks 100.
+    await query(
+      `insert into tickets (id, source, key, number, title, state, link,
+         raw, updated_at, synced_at)
+       select $1 || '#' || n, $1, n::text, n, 'Gone', 'open',
+         'https://github.com/fieldstone/tickets/issues/' || n,
+         '{"number": 1}', now() - interval '1 day', now() - interval '1 day'
+       from generate_series(100, 200) n`,
+      [sourceOf(FAKE_REPOSITORY)],
+    );
+
+    expect((await reconcileNow()).done).toBe(
+      "Read 1 issue: 0 missed and 100 gone, now fixed. The chain isn't done: the next run reads on from where this one stopped.",
+    );
+    expect((await reconcileNow()).done).toBe(
+      "Read 1 issue: 0 missed and 101 gone, now fixed.",
+    );
+  });
+
   test("says when no ticketing system is configured", async () => {
     vi.mocked(githubEnabled).mockReturnValue(false);
 

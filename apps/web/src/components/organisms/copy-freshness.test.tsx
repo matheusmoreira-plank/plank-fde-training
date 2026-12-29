@@ -53,7 +53,7 @@ describe("CopyFreshness", () => {
     );
   });
 
-  test("says a reconciliation stopped at its limit dropped no row", () => {
+  test("says a reconciliation's chain isn't done, and no more", () => {
     const html = renderToStaticMarkup(
       <CopyFreshness
         freshness={{
@@ -71,7 +71,8 @@ describe("CopyFreshness", () => {
       />,
     );
 
-    expect(html).toContain("stopped at its time limit, so it dropped no row.");
+    expect(html).toContain("in a chain not done yet: the next run reads on.");
+    expect(html).not.toContain("dropped no row");
   });
 });
 

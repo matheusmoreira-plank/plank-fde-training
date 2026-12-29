@@ -57,7 +57,7 @@ export function CopyFreshness({ freshness }: { freshness: Freshness }) {
               <FiledAt createdAt={reconciliation.reconciledAt} /> UTC
               {reconciliation.complete
                 ? "."
-                : ", stopped at its time limit, so it dropped no row."}
+                : ", in a chain not done yet: the next run reads on."}
             </>
           ),
         }
