@@ -117,6 +117,16 @@ export async function* issuePages(
   }
 }
 
+// Whether the server refused a cursor, as GitHub's says: "failed to list
+// issues: `<cursor>` does not appear to be a valid cursor." (measured on 29
+// Dec).
+function refusedCursor(error: unknown): boolean {
+  return (
+    error instanceof McpToolError &&
+    /does not appear to be a valid cursor/i.test(error.message)
+  );
+}
+
 // The latest change stored for a source, as an ISO 8601 string.
 async function latestChange(source: string): Promise<string | undefined> {
   const [row] = await query(
@@ -334,9 +344,10 @@ async function pullHeld(
       resumed = true;
     } catch (error) {
       // A stored cursor the server no longer takes would stall every pull,
-      // so a pull whose first page is refused starts afresh. A failure on a
-      // later page, on a cursor the server just gave, fails the pull.
-      if (!(error instanceof McpToolError) || pages > 0) throw error;
+      // so a pull whose first page refuses it starts afresh. Any other
+      // failure, or one on a later page, on a cursor the server just gave,
+      // fails the pull, and the stored cursor waits for the next.
+      if (!refusedCursor(error) || pages > 0) throw error;
       pulledPages = await afresh();
     }
   } else {

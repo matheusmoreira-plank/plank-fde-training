@@ -289,6 +289,10 @@ describe("pullTickets", () => {
     );
   });
 
+  // GitHub's answer to a cursor it doesn't take.
+  const refusal = (cursor: unknown) =>
+    `failed to list issues: \`${String(cursor)}\` does not appear to be a valid cursor.`;
+
   // The cursor a pull that stopped at its limit left.
   async function storedCursor() {
     const [row] = await query(
@@ -311,7 +315,7 @@ describe("pullTickets", () => {
     github.replace("list_issues", (args) => {
       if (args.after === stale && !refused) {
         refused = true;
-        throw new McpToolError("list_issues", "Bad cursor");
+        throw new McpToolError("list_issues", refusal(stale));
       }
       return github.original.list_issues(args);
     });
@@ -339,7 +343,7 @@ describe("pullTickets", () => {
     const stale = await storedCursor();
     github.replace("list_issues", (args) => {
       if (args.after === stale) {
-        throw new McpToolError("list_issues", "Bad cursor");
+        throw new McpToolError("list_issues", refusal(stale));
       }
       return github.original.list_issues(args);
     });
@@ -348,6 +352,25 @@ describe("pullTickets", () => {
       { complete: true },
     );
     expect(await listTickets()).toHaveLength(5);
+  });
+
+  test("fails, and keeps its stored cursor, when the server fails otherwise", async () => {
+    const github = fakeGithub({ pageSize: 2 });
+    for (let index = 1; index <= 3; index += 1) {
+      github.add({ title: `Ticket ${index}` });
+    }
+    await pullTickets(github.connection, FAKE_REPOSITORY, { maxPages: 1 });
+    const stale = await storedCursor();
+    github.calls.length = 0;
+    github.replace("list_issues", () => {
+      throw new McpToolError("list_issues", "API rate limit exceeded");
+    });
+
+    await expect(
+      pullTickets(github.connection, FAKE_REPOSITORY),
+    ).rejects.toThrow("rate limit");
+    expect(listCalls(github)).toHaveLength(1);
+    expect(await storedCursor()).toBe(stale);
   });
 
   test("fails, rather than starting again, when a later page of a resumed pull fails", async () => {
