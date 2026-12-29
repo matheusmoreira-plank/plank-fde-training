@@ -69,6 +69,7 @@ describe("eval workflow", () => {
       "apps/web/src/lib/web.ts",
       "apps/web/src/lib/github.ts",
       "apps/web/src/lib/ticket-tools.ts",
+      "apps/web/src/lib/tickets.ts",
       "apps/web/src/lib/routing.ts",
       "apps/web/src/lib/providers.ts",
       "apps/web/content/knowledge/**",
