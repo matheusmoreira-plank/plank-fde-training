@@ -1952,12 +1952,15 @@ describe("reconcileTickets", () => {
       };
     });
     // Asked for #3, GitHub answers #2, with no page to say it moved.
-    github.replace("issue_read", () => ({
-      ...(github.original.issue_read({
+    github.replace("issue_read", () => {
+      const answer = github.original.issue_read({
         method: "get",
         issue_number: 2,
-      }) as object),
-    }));
+      }) as Record<string, unknown>;
+      return Object.fromEntries(
+        Object.entries(answer).filter(([name]) => name !== "html_url"),
+      );
+    });
 
     await expect(
       reconcileTickets(github.connection, FAKE_REPOSITORY),
