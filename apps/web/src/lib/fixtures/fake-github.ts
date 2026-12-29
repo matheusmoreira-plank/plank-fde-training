@@ -20,13 +20,23 @@ export const FAKE_REPOSITORY = { owner: "fieldstone", repo: "tickets" };
 
 const ISSUES = `https://github.com/${FAKE_REPOSITORY.owner}/${FAKE_REPOSITORY.repo}/issues`;
 
-function cursorOf(offset: number): string {
-  return Buffer.from(`offset:${offset}`).toString("base64");
+// A cursor holds the last issue's place in the order, its updated_at and
+// number, as GitHub's do, so an issue that changes while a pull reads moves
+// past it rather than shifting the rest.
+function cursorOf(issue: { updated_at: string; number: number }): string {
+  return Buffer.from(`${issue.updated_at}|${issue.number}`).toString("base64");
 }
 
-function offsetOf(cursor: unknown): number {
-  if (typeof cursor !== "string") return 0;
-  return Number(Buffer.from(cursor, "base64").toString().split(":")[1]);
+function after(
+  cursor: unknown,
+  issue: { updated_at: string; number: number },
+): boolean {
+  if (typeof cursor !== "string") return true;
+  const [at, number] = Buffer.from(cursor, "base64").toString().split("|");
+  return (
+    issue.updated_at > at ||
+    (issue.updated_at === at && issue.number > Number(number))
+  );
 }
 
 export function fakeGithub(options: { pageSize?: number } = {}) {
@@ -73,8 +83,8 @@ export function fakeGithub(options: { pageSize?: number } = {}) {
             a.updated_at.localeCompare(b.updated_at) || a.number - b.number,
         );
       const perPage = Math.min(Number(args.perPage ?? 30), pageSize);
-      const start = offsetOf(args.after);
-      const page = changed.slice(start, start + perPage);
+      const rest = changed.filter((issue) => after(args.after, issue));
+      const page = rest.slice(0, perPage);
       return {
         issues: page.map(({ comments, labels, ...issue }) => ({
           ...issue,
@@ -85,8 +95,8 @@ export function fakeGithub(options: { pageSize?: number } = {}) {
           comments: comments.length,
         })),
         pageInfo: {
-          endCursor: page.length > 0 ? cursorOf(start + page.length) : null,
-          hasNextPage: start + page.length < changed.length,
+          endCursor: page.length > 0 ? cursorOf(page[page.length - 1]) : null,
+          hasNextPage: rest.length > page.length,
         },
         totalCount: changed.length,
       };

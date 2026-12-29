@@ -114,25 +114,34 @@ export async function pullTickets(
   // Every page first, then one statement, so a pull refused partway, as by
   // a token that expired between pages, leaves the copy and its record as
   // they were.
-  const rows: Record<string, unknown>[] = [];
+  // An issue changed while the pull reads can come again on a later page:
+  // its newest version is kept, as one statement can't write a row twice.
+  const newest = new Map<number, Issue>();
   for await (const issues of issuePages(mcp, repository, {
     since,
     perPage: options.perPage,
   })) {
-    rows.push(
-      ...issues.map((issue) => ({
-        id: `${repository.owner}/${repository.repo}#${issue.number}`,
-        number: issue.number,
-        title: issue.title,
-        body: issue.body,
-        state: issue.state === "OPEN" ? "open" : "closed",
-        assignee: issue.assignees[0] ?? null,
-        labels: issue.labels,
-        link: linkOf(repository, issue.number),
-        updated_at: issue.updated_at,
-      })),
-    );
+    for (const issue of issues) {
+      const kept = newest.get(issue.number);
+      if (
+        !kept ||
+        Date.parse(kept.updated_at) <= Date.parse(issue.updated_at)
+      ) {
+        newest.set(issue.number, issue);
+      }
+    }
   }
+  const rows = [...newest.values()].map((issue) => ({
+    id: `${repository.owner}/${repository.repo}#${issue.number}`,
+    number: issue.number,
+    title: issue.title,
+    body: issue.body,
+    state: issue.state === "OPEN" ? "open" : "closed",
+    assignee: issue.assignees[0] ?? null,
+    labels: issue.labels,
+    link: linkOf(repository, issue.number),
+    updated_at: issue.updated_at,
+  }));
   // Every field but the id is overwritten, as excluded names the incoming
   // row, unless the row holds a change as new or newer, as when an
   // overlapping pull, the cron's and Sync now's, read the issue before the

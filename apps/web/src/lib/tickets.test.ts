@@ -120,6 +120,25 @@ describe("pullTickets", () => {
     expect(tickets.find((entry) => entry.number === 3)?.state).toBe("closed");
   });
 
+  test("keeps an issue's newest version when it comes on 2 pages", async () => {
+    const github = seeded();
+    // #1 changes while the pull reads, so its new version comes on page 2.
+    let pages = 0;
+    github.replace("list_issues", (args) => {
+      pages += 1;
+      const page = github.original.list_issues(args);
+      if (pages === 1) github.close(1);
+      return page;
+    });
+
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(pages).toBe(2);
+    const tickets = await listTickets();
+    expect(tickets).toHaveLength(3);
+    expect(tickets.find((entry) => entry.number === 1)?.state).toBe("closed");
+  });
+
   test("leaves the copy as it was when a later page is refused", async () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);
