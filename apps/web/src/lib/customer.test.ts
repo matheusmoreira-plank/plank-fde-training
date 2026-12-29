@@ -1,6 +1,5 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
-import matter from "gray-matter";
 import { describe, expect, test, vi } from "vitest";
 import {
   type Customer,
@@ -9,7 +8,7 @@ import {
   teamLabel,
   teamList,
 } from "@/lib/customer";
-import { chunksOf, getDocument, grep } from "@/lib/knowledge";
+import { chunksOf, getDocument, grep, listDocuments } from "@/lib/knowledge";
 import { SECTIONS } from "@/lib/knowledge-model";
 import { asPattern } from "@/lib/knowledge-tools";
 
@@ -90,17 +89,11 @@ describe("parseCustomer", () => {
 
   test("names only its own teams in the deployed knowledge base and triage cases", async () => {
     const ids = (await deployed()).teams.map((team) => team.id);
-    const root = path.join(process.cwd(), "content", "knowledge");
-    const owners = SECTIONS.flatMap((section) =>
-      readdirSync(path.join(root, section))
-        .filter((name) => name.endsWith(".md"))
-        .map((name) => {
-          const { data } = matter(
-            readFileSync(path.join(root, section, name), "utf8"),
-          );
-          return { document: `${section}/${name}`, owner: String(data.owner) };
-        }),
-    );
+    // Through the app's own parser, which reads YAML front matter only.
+    const owners = (await listDocuments(SECTIONS)).map(({ path, owner }) => ({
+      document: path,
+      owner,
+    }));
     expect(owners.filter(({ owner }) => !ids.includes(owner))).toEqual([]);
 
     const cases: { id: string; team: string }[] = JSON.parse(
