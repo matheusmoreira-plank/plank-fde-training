@@ -199,6 +199,17 @@ export async function connectMcp(
   transport: Transport,
   options: { timeout?: number; callTimeout?: number } = {},
 ): Promise<McpConnection> {
+  // An HTTP transport must come from remote(), which keeps its address and
+  // headers, so the session of a start that fails after the SDK closed the
+  // transport can still be ended.
+  if (
+    transport instanceof StreamableHTTPClientTransport &&
+    !remotes.has(transport)
+  ) {
+    throw new Error(
+      "Make an HTTP transport with remote(), so a failed start's session can be ended.",
+    );
+  }
   const timeout = options.timeout ?? CALL_TIMEOUT_MS;
   const callTimeout = options.callTimeout ?? CALL_TIMEOUT_MS;
   const client = new Client({ name: "workbot", version: "1.0.0" });

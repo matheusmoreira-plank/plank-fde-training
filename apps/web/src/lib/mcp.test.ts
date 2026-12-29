@@ -256,16 +256,15 @@ describe("remote", () => {
     }
   });
 
-  test("ends the session of a caller's own HTTP transport whose start fails", async () => {
-    const served = await listening({ stallList: true });
+  test("refuses an HTTP transport that remote() didn't make", async () => {
+    const served = await listening({ failStart: true });
     try {
       await expect(
-        connectMcp(new StreamableHTTPClientTransport(new URL(served.url)), {
-          timeout: 500,
-        }),
-      ).rejects.toThrow("didn't finish starting");
+        connectMcp(new StreamableHTTPClientTransport(new URL(served.url))),
+      ).rejects.toThrow("Make an HTTP transport with remote()");
 
-      expect(served.ended).toHaveLength(1);
+      // It never connected, so the server gave no session.
+      expect(served.tokens).toEqual([]);
     } finally {
       await served.stop();
     }
