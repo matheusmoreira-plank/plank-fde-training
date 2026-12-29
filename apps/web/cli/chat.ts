@@ -125,6 +125,11 @@ let confirmWrite: (question: string) => Promise<boolean> = async () => false;
 let asking = false;
 const held: string[] = [];
 
+// Whether the last thing the chat wrote ended a line: readline clears the
+// line it draws a question on, so a reply streamed up to a write's
+// question, without a line break, would vanish under it.
+let lineEnded = true;
+
 function formatPrice(price: Price | undefined): string {
   if (!price) return "no published price";
   const rate = `$${price.input} in, $${price.output} out per million tokens`;
@@ -279,7 +284,10 @@ async function runResearch(question: string): Promise<void> {
   let atLineStart = true;
   const write = (chunk: string) => {
     process.stdout.write(chunk);
-    if (chunk) atLineStart = chunk.endsWith("\n");
+    if (chunk) {
+      atLineStart = chunk.endsWith("\n");
+      lineEnded = atLineStart;
+    }
   };
   try {
     const { answer } = await research(question, session.provider, {
@@ -378,13 +386,19 @@ async function runInvestigation(question: string): Promise<void> {
 }
 
 async function ask(text: string): Promise<void> {
-  if (interactive) process.stdout.write("\nworkbot › ");
+  if (interactive) {
+    process.stdout.write("\nworkbot › ");
+    lineEnded = false;
+  }
   // Whether the last thing written ended a line, so a tool call's line
   // never starts in the middle of the reply.
   let atLineStart = !interactive;
   const write = (chunk: string) => {
     process.stdout.write(chunk);
-    if (chunk) atLineStart = chunk.endsWith("\n");
+    if (chunk) {
+      atLineStart = chunk.endsWith("\n");
+      lineEnded = atLineStart;
+    }
   };
   try {
     await session.send(text, {
@@ -430,6 +444,10 @@ async function chat(): Promise<void> {
       if (lines.line) {
         lines.write(null, { ctrl: true, name: "e" });
         lines.write(null, { ctrl: true, name: "u" });
+      }
+      if (!lineEnded) {
+        process.stdout.write("\n");
+        lineEnded = true;
       }
       asking = true;
       // Ctrl-D closes the input without answering the question, which would
