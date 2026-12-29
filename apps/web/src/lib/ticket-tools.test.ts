@@ -316,6 +316,37 @@ describe("file_ticket", () => {
     expect(writes()).toHaveLength(1);
   });
 
+  test("files nothing when a signed issue has no creation time", async () => {
+    const { github, run, writes } = setUp();
+    await query(
+      `insert into filings (source, kind, key, created_at, claimed_at)
+       values ('github:fieldstone/tickets', 'ticket', 'REQ-88',
+         now() - interval '10 minutes', now() - interval '10 minutes')`,
+    );
+    github.add({
+      title: filing.title,
+      body: `${filing.body}\n\n${signature("ticket", "REQ-88")}`,
+    });
+    github.replace("list_issues", (args) => {
+      const page = github.original.list_issues(args) as {
+        issues: Record<string, unknown>[];
+      };
+      return {
+        ...page,
+        issues: page.issues.map((issue) => {
+          const undated = { ...issue };
+          delete undated.created_at;
+          return undated;
+        }),
+      };
+    });
+
+    await expect(run("file_ticket", filing)).rejects.toThrow(
+      "couldn't tell when #1",
+    );
+    expect(writes()).toEqual([]);
+  });
+
   test("finds a filing whose answer was lost, and makes no second", async () => {
     const { github, run } = setUp();
     github.replace("issue_write", async (args) => {

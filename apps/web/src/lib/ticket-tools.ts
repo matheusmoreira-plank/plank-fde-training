@@ -98,11 +98,19 @@ async function findFiled(
   for await (const { issues } of issuePages(mcp, repository, {
     since: new Date(from).toISOString(),
   })) {
-    const issue = issues.find(
-      (entry) =>
-        entry.created_at !== undefined &&
-        Date.parse(entry.created_at) >= from &&
-        signedWith(entry.body, "ticket", key),
+    const signed = issues.filter((entry) =>
+      signedWith(entry.body, "ticket", key),
+    );
+    // A signed issue with no creation time may be this write, so the look
+    // can't say, and fails, which keeps the claim.
+    const undated = signed.find((entry) => entry.created_at === undefined);
+    if (undated) {
+      throw new Error(
+        `WorkBot couldn't tell when #${undated.number}, signed with ${key}, was filed, so it files nothing.`,
+      );
+    }
+    const issue = signed.find(
+      (entry) => Date.parse(entry.created_at ?? "") >= from,
     );
     if (issue) {
       return { number: issue.number, link: linkOf(repository, issue.number) };
