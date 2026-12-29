@@ -218,6 +218,9 @@ const ADDRESS = new RegExp(
 );
 // A mailbox in angle brackets, whether or not it reads as an address.
 const MARKED = /<[^<>]*@[^<>]*>/u;
+// An address group: a name and a colon before any address, and a
+// semicolon that ends it, so "Attn: Ana Costa" isn't one.
+const GROUP = /^[^@<>]*:[\s\S]*;\s*$/u;
 // An address that fills what encloses it by itself, as in
 // Ana Costa (ana@example.com), unlike one among other words, as in
 // (formerly ana@old.example).
@@ -280,6 +283,9 @@ function addressIn(
   text: string,
 ): { address: string; start: number; end: number } | undefined {
   const { rest, parts } = outsideNames(text);
+  // An address group, as in Billing: ana@example.com, bob@example.com;,
+  // names no one sender.
+  if (GROUP.test(rest)) return undefined;
   const angled = ANGLED.exec(rest);
   if (!angled && MARKED.test(rest)) return undefined;
   const match = angled ?? ADDRESS.exec(rest);

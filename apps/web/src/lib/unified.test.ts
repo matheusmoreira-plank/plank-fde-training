@@ -351,6 +351,9 @@ describe("idOf and emailIn", () => {
     // the address its quotes hold.
     expect(emailIn('"sales@old.example"@new.example')).toBeNull();
     expect(emailIn('Billing <"sales team"@x.example>')).toBeNull();
+    // So does an address group, which names no one sender.
+    expect(emailIn("Billing: ana@x.example, bob@x.example;")).toBeNull();
+    expect(emailIn("Attn: ana@x.example")).toBe("ana@x.example");
     expect(emailIn("Ana Costa ( ana@x.example )")).toBe("ana@x.example");
     expect(
       emailIn("Ana (was <ana@old.example> (until May)) <ana@new.example>"),
