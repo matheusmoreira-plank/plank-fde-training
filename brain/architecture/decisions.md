@@ -1,6 +1,6 @@
 # Decisions
 
-The decisions behind WorkBot from Day 5 to Day 25, numbered so a plan or a
+The decisions behind WorkBot from Day 5 to Day 26, numbered so a plan or a
 pull request can cite one ("D9"). Each says what was decided, why, what it
 costs, and what reversing it would take. A reversed decision stays here,
 marked superseded, with a link to the one that replaced it; nothing here is
@@ -253,7 +253,8 @@ New decisions go at the end with the next number.
   on each model, on the golden set's answer cases: both scored 1.00, the
   small at a thirtieth of the price, so it starts on the small model too.
   The table, the measurements and each row's reason are in
-  [`docs/routing.md`](../../docs/routing.md).
+  [`docs/routing.md`](../../docs/routing.md); the research row's change is
+  part of [D18](#d18-what-varies-is-configuration-and-one-agent-until-an-eval-says-otherwise).
 - **Why:** on the golden set, the small model and the large scored the same
   under 2 judges, within the noise, as they did on the 18 documents; the
   small one costs a thirtieth as much per case, with a lower p95. A route in
@@ -321,3 +322,57 @@ New decisions go at the end with the next number.
     review, starting with the replies the judge scored lowest.
 - **To reverse:** run the evals by hand only, and read their scores as
   information rather than a gate.
+
+## D18. What varies is configuration, and one agent until an eval says otherwise
+
+- **Status:** active, since 2026-12-29 (Day 26, #226 to #229).
+- **Decided:** WorkBot was audited against the 7 principles in
+  [`principles.md`](principles.md), and the 2 largest costs the audit
+  counted were migrated (the audit, with its table and the before and
+  after, is in [`docs/architecture.md`](../../docs/architecture.md)).
+  - **The customer is configuration:** the company, the assistant's name,
+    the teams with what each owns, who handles what is handed on, the filing
+    rules, the prompts' examples and the sections customers may read are
+    [`content/customer.json`](../../apps/web/content/customer.json), parsed by
+    `src/lib/customer.ts` when it loads. A new customer is a new file.
+  - **The research analyst is one agent** with every reading tool, on the
+    small model first (D16's research row), where it had handed its reading
+    to 2 specialist agents (Day 15).
+- **Why:**
+  - **The customer:** 11 files named the company or its teams, so a second
+    customer meant a fork of all 11. Now 1 file does, the system prompt is
+    the same text byte for byte, and the smoke subset didn't move: 0.97,
+    1.00 and 1.00 in CI, against 0.97, 1.00 and 0.94 before.
+  - **The analyst:** `pnpm compare:agents`, at `d118c93`, gave the golden
+    set's 18 answer cases to both designs, under one judge, by a rule set
+    before the run. Every report scored 1.00; one agent on Haiku cost
+    $0.0029 and 8 s a question, against $0.0381 and 18 s for the analyst and
+    its specialists, and $0.0988 for one agent on Opus. The delegation added
+    cost, time, 2 prompts and a nested loop, and no score.
+- **Kept, with what each costs:**
+  - **Typed request columns:** a new field touches 9 files, or 16 for a
+    required one. No customer has asked for one; a per-customer field would
+    be JSONB and configuration.
+  - **The public site:** a second Next.js app, 9 files around 111 lines of
+    page, built in each `pnpm check` and deployed nowhere. Folding it in
+    would take 2 root layouts and a domain decision.
+  - **Uploads as bytes in Postgres**, with no object storage: nothing today,
+    a growing database at volume.
+  - **The reply pipeline's 3 subagents** (Day 12), unmeasured: the next
+    delegation to compare, as this one was.
+  - **pgvector**, which the schema needs to open, for embeddings no
+    environment has a key for.
+  - **The tests' fixed customer:** the tests run on a copy of this
+    customer's file, so a change to the deployed one breaks no test of the
+    code; its content is checked against the deployed teams.
+- **Costs:** the analyst's 18 cases all scored 1.00, so they can't show a
+  gap a harder question might; a set with harder research cases would. The
+  terminal's `/research` moved to the small model with the research route,
+  without an eval of its own. A team taken out of the configuration while
+  requests still name it fails those rows' parse.
+- **To reverse:**
+  - **The customer:** write the file's values back into the modules that
+    read them, and add a schema statement that checks the teams again.
+  - **The analyst:** revert `0efbbaf`, which brings back the specialists and
+    the comparison script, put the research route's large model first, and
+    run `pnpm compare:agents` on a harder set.

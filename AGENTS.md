@@ -336,7 +336,10 @@ and cite the note you relied on in the plan or the pull request, such as
 updates the note. The brain is for the people and agents who build WorkBot:
 WorkBot's assistant never reads it, and the knowledge base in
 `apps/web/content/knowledge/` holds the customer's documents, which the
-assistant answers from.
+assistant answers from. A design or a pull request that adds a deploy unit,
+a store, a layer, an agent or a value that varies by customer is held to
+`brain/architecture/principles.md`: its 7 principles each have a test, and
+its 4 questions are answered with a count or a name.
 
 ## Code conventions
 
