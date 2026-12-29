@@ -51,10 +51,10 @@ async function Tickets() {
               ? `${repository.owner}/${repository.repo}`
               : "No ticketing system"}
           </h2>
+          {/* The last pull shows whatever the configuration, so a copy that
+              can't be refreshed still says how old it is. */}
           <p className="text-sm text-muted-foreground">
-            {!githubEnabled() ? (
-              "Set GITHUB_TOKEN and GITHUB_REPO to connect one; the copy below is what was pulled before."
-            ) : sync ? (
+            {sync ? (
               <>
                 Last pulled <FiledAt createdAt={sync.pulledAt} /> UTC, with{" "}
                 {sync.pulled} {sync.pulled === 1 ? "change" : "changes"}.
@@ -63,6 +63,12 @@ async function Tickets() {
               "Not pulled yet."
             )}
           </p>
+          {!githubEnabled() && (
+            <p className="text-sm text-muted-foreground">
+              Set GITHUB_TOKEN and GITHUB_REPO to connect one; the copy below is
+              what was pulled before.
+            </p>
+          )}
         </div>
         {githubEnabled() && (
           <ActionButton action={syncNow} label="Sync now" busy="Pulling…" />
