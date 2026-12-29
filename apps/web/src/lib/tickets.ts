@@ -632,6 +632,15 @@ export class NothingWritten extends Error {
   }
 }
 
+// Thrown by a write's check, just before it goes out, that finds its claim
+// taken over by another call.
+class ClaimLost extends Error {
+  constructor() {
+    super("Another call took this key's write over.");
+    this.name = "ClaimLost";
+  }
+}
+
 // Thrown by a look that stopped at its page limit: each later look starts
 // from the same claim, over a window only longer, so it would stop there
 // again, and only a person can settle the write.
@@ -855,11 +864,7 @@ export async function once(
        returning claimed_at::text as attempt`,
       [...identity(claim), attempt],
     );
-    if (!renewed) {
-      throw new NothingWritten(
-        "Another call took this key's write over, so this one wrote nothing.",
-      );
-    }
+    if (!renewed) throw new ClaimLost();
     attempt = z.string().parse(renewed.attempt);
   };
 
@@ -867,6 +872,9 @@ export async function once(
   try {
     filing = await write(held);
   } catch (error) {
+    // Another call took the claim over before this write went out: this
+    // one wrote nothing, and hears the other's result.
+    if (error instanceof ClaimLost) return settled(claim);
     if (error instanceof NothingWritten) {
       await giveBack(claim, attempt);
       throw error;

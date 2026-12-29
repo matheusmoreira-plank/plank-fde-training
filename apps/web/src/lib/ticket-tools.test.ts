@@ -533,9 +533,8 @@ describe("file_ticket", () => {
       return github.connection;
     });
 
-    expect(await run("file_ticket", filing)).toBe(
-      "Another call took this key's write over, so this one wrote nothing.",
-    );
+    // The other call is still writing, so this one hears it is in flight.
+    expect(await run("file_ticket", filing)).toMatch(/still running/);
     expect(writes()).toEqual([]);
     const [{ count }] = await query(
       `select count(*)::int as count from filings where key = 'REQ-88'`,
@@ -574,6 +573,25 @@ describe("file_ticket", () => {
     // The claim stays without its result, for a later look to find.
     const [row] = await query(`select link from filings where key = 'REQ-88'`);
     expect(row).toEqual({ link: null });
+  });
+
+  test("answers with the other call's filing when it lost its claim to it", async () => {
+    const { github, connect, run, writes } = setUp();
+    connect.mockImplementationOnce(async () => {
+      // Held up while connecting, the call's claim is taken over, and the
+      // other call files and records.
+      await query(
+        `update filings set claimed_at = now() + interval '1 second',
+           number = 9, link = '${LINK}/9'
+         where key = 'REQ-88'`,
+      );
+      return github.connection;
+    });
+
+    expect(await run("file_ticket", filing)).toBe(
+      `Already done under REQ-88: #9, ${LINK}/9. Nothing new was written.`,
+    );
+    expect(writes()).toEqual([]);
   });
 
   test("keeps the claim of a write that timed out, as it may still land", async () => {
