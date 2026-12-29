@@ -117,7 +117,7 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-106 | The customer in configuration                | M    |        | 26  | Done   |
 | WB-107 | One agent against several, measured          | M    |        | 26  | Done   |
 | WB-108 | The decision record and the principles       | S    |        | 26  | Done   |
-| WB-109 | A route per system, and an MCP client        | S    |        | 27  | Todo   |
+| WB-109 | A route per system, and an MCP client        | S    |        | 27  | Done   |
 | WB-110 | Tickets synced into Postgres                 | M    |        | 27  | Todo   |
 | WB-111 | Ticket tools, once per key                   | M    |        | 27  | Todo   |
 | WB-112 | The 3 routes compared, and the decision      | S    |        | 27  | Todo   |
