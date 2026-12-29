@@ -96,15 +96,15 @@ describe("syncNow", () => {
     expect(githubConnect).not.toHaveBeenCalled();
   });
 
-  test("says a refused token is a token to replace, and keeps the copy", async () => {
+  test("says a refused token is a token to replace, and shows the requests mapped", async () => {
     vi.mocked(githubConnect).mockRejectedValue(
       new StreamableHTTPError(401, "Bad credentials"),
     );
 
     expect((await syncNow()).error).toBe(
-      "GitHub refused the token, which may have expired: the copy stays as it was until GITHUB_TOKEN is replaced.",
+      "GitHub refused the token, which may have expired: the issues stay as they were until GITHUB_TOKEN is replaced, and the requests are up to date.",
     );
-    expect(refresh).not.toHaveBeenCalled();
+    expect(refresh).toHaveBeenCalledOnce();
   });
 
   test("maps the requests and the documents' senders though the pull fails", async () => {
@@ -126,7 +126,7 @@ describe("syncNow", () => {
     vi.mocked(githubConnect).mockRejectedValue(new Error("fetch failed"));
 
     expect((await syncNow()).error).toBe(
-      "WorkBot couldn't pull the tickets: fetch failed",
+      "The requests are up to date, but WorkBot couldn't pull the issues: fetch failed",
     );
     expect(await listTickets()).toHaveLength(1);
     expect((await listContacts()).map((contact) => contact.name)).toEqual([
@@ -141,7 +141,7 @@ describe("syncNow", () => {
     await held();
 
     expect((await syncNow()).error).toBe(
-      "A pull is already running, by the schedule or another person: reload the page in a minute to see its changes.",
+      "A pull is already running, by the schedule or another person: the requests are up to date, and reloading the page in a minute shows the issues' changes.",
     );
     expect(await listTickets()).toEqual([]);
   });
@@ -150,7 +150,7 @@ describe("syncNow", () => {
     vi.mocked(githubConnect).mockRejectedValue(new Error("fetch failed"));
 
     expect((await syncNow()).error).toBe(
-      "WorkBot couldn't pull the tickets: fetch failed",
+      "The requests are up to date, but WorkBot couldn't pull the issues: fetch failed",
     );
   });
 });

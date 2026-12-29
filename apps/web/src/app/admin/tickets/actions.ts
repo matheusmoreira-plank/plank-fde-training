@@ -40,16 +40,19 @@ export async function syncNow(): Promise<ActionButtonState> {
       (mcp) => pullTickets(mcp),
     );
   } catch (cause) {
+    // The requests were mapped, so the page shows them, the pull failed or
+    // not, and the message tells the 2 apart.
+    refresh();
     if (cause instanceof PullRunning) {
       return {
         error:
-          "A pull is already running, by the schedule or another person: reload the page in a minute to see its changes.",
+          "A pull is already running, by the schedule or another person: the requests are up to date, and reloading the page in a minute shows the issues' changes.",
       };
     }
     return {
       error: unauthorized(cause)
-        ? "GitHub refused the token, which may have expired: the copy stays as it was until GITHUB_TOKEN is replaced."
-        : `WorkBot couldn't pull the tickets: ${cause instanceof Error ? cause.message : String(cause)}`,
+        ? "GitHub refused the token, which may have expired: the issues stay as they were until GITHUB_TOKEN is replaced, and the requests are up to date."
+        : `The requests are up to date, but WorkBot couldn't pull the issues: ${cause instanceof Error ? cause.message : String(cause)}`,
     };
   }
   try {
