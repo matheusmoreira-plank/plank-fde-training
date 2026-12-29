@@ -23,17 +23,28 @@ export function nextNumber(kind: string, files: Iterable<string>): number {
   return highest + 1;
 }
 
-// The team and priority of a generated triage message by its turn: with 5
-// teams and 4 priorities, turn n takes team n mod 5 and priority n mod 4, so
-// any 20 turns in a row give every pair once, and any 12 every team at
-// least twice and every priority 3 times.
+function gcd(a: number, b: number): number {
+  return b === 0 ? a : gcd(b, a % b);
+}
+
+// The team and priority of a generated triage message by its turn, for any
+// number of each: turn n takes team n mod T and priority (n + k) mod P,
+// where k counts the whole runs of lcm(T, P) turns before n, modulo
+// gcd(T, P). Each run gives lcm(T, P) different pairs, and k moves the next
+// run onto the pairs it hasn't given, so any T · P turns in a row give every
+// pair once. With 5 teams and 4 priorities, k is always 0: turn n takes
+// priority n mod 4, and any 12 turns give every team at least twice and
+// every priority 3 times.
 export function pairOf<Team, Priority>(
   turn: number,
   teams: readonly Team[],
   priorities: readonly Priority[],
 ): { team: Team; priority: Priority } {
+  const common = gcd(teams.length, priorities.length);
+  const run = (teams.length * priorities.length) / common;
+  const shift = Math.floor(turn / run) % common;
   return {
     team: teams[turn % teams.length],
-    priority: priorities[turn % priorities.length],
+    priority: priorities[(turn + shift) % priorities.length],
   };
 }
