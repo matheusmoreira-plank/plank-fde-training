@@ -20,11 +20,13 @@ const env = readEnvFile(new URL("./.env.local", import.meta.url));
 // The ticket tools' live test files an issue in GITHUB_REPO and comments on
 // it, which everyone watching the repository sees, so it runs only when
 // GITHUB_LIVE_WRITES names that same repository, as one kept for tests.
+// The repository is resolved once, as the tests get it, the file's over
+// the shell's, and handed to them below, so the one approved is the one
+// written to.
 const liveWrites = process.env.GITHUB_LIVE_WRITES ?? env.GITHUB_LIVE_WRITES;
-const githubRepo = process.env.GITHUB_REPO ?? env.GITHUB_REPO;
+const githubRepo = env.GITHUB_REPO ?? process.env.GITHUB_REPO ?? "";
 const writesAllowed =
-  Boolean(liveWrites) &&
-  liveWrites?.toLowerCase() === githubRepo?.toLowerCase();
+  Boolean(liveWrites) && liveWrites?.toLowerCase() === githubRepo.toLowerCase();
 
 export default defineConfig({
   test: {
@@ -41,6 +43,7 @@ export default defineConfig({
     // reach the local one.
     env: {
       ...env,
+      GITHUB_REPO: githubRepo,
       ROUTES:
         "chat=anthropic/small generate=anthropic/small research=anthropic/small judge=anthropic/small",
       // Each test on the small model it names, with no fallback to the large,
