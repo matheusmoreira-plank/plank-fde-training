@@ -264,6 +264,8 @@ describe("idOf and emailIn", () => {
       "sales&support@x.example",
       "a.b+c@x.example",
       "first/last@x.example",
+      "joséana@x.example",
+      "ana@correio.exemplo-ç.pt",
     ]) {
       expect(emailIn(`Desk <${address}>`)).toBe(address);
     }
