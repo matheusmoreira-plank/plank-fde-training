@@ -810,6 +810,31 @@ describe("comment_on_ticket", () => {
     expect(writes()).toEqual([]);
   });
 
+  test("gives the key back when the check before posting fails", async () => {
+    const { github, run, writes } = setUp();
+    github.add({ title: "Lights flicker" });
+    let gets = 0;
+    github.replace("issue_read", (args) => {
+      if (args.method !== "get") return github.original.issue_read(args);
+      gets += 1;
+      if (gets === 2) throw new McpToolError("issue_read", "Bad gateway");
+      return github.original.issue_read(args);
+    });
+    const comment = {
+      number: 1,
+      text: "An electrician comes Friday.",
+      key: "REQ-99",
+    };
+
+    await expect(run("comment_on_ticket", comment)).rejects.toThrow(
+      "couldn't check #1 before posting: Bad gateway",
+    );
+    expect(writes()).toEqual([]);
+    expect(await run("comment_on_ticket", comment)).toMatch(
+      /^Commented on #1: /,
+    );
+  });
+
   test("posts nothing on a dry run", async () => {
     const { run, writes } = setUp();
 

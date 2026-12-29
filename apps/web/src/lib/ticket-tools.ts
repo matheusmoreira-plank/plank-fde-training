@@ -385,8 +385,15 @@ export function ticketTools(
           write: (held) =>
             opened(async (mcp) => {
               // Again after the answer, which can take any time: an issue
-              // moved meanwhile would take the comment elsewhere.
-              await mustBeIssue(number, mcp);
+              // moved meanwhile would take the comment elsewhere. Nothing is
+              // posted yet, so a check that fails gives the key back.
+              await mustBeIssue(number, mcp).catch((cause: unknown) => {
+                if (cause instanceof NothingWritten) throw cause;
+                throw new NothingWritten(
+                  `WorkBot couldn't check #${number} before posting: ${cause instanceof Error ? cause.message : String(cause)}`,
+                  { cause, failed: true },
+                );
+              });
               await held();
               const { url } = written.parse(
                 JSON.parse(
