@@ -277,6 +277,20 @@ describe("findTickets", () => {
     expect(await listTickets()).toHaveLength(4);
   });
 
+  test("matches every word, and refuses a search past its words' limit", async () => {
+    await pullTickets(seeded().connection, FAKE_REPOSITORY);
+    // The first 8 words are all in #1; the 9th, tejo, isn't.
+    const words = "label printer porto warehouse jams every shipping station";
+
+    expect((await findTickets(words)).map((entry) => entry.number)).toEqual([
+      1,
+    ]);
+    expect(await findTickets(`${words} tejo`)).toEqual([]);
+    await expect(findTickets("a b c d e f g h i j k l m")).rejects.toThrow(
+      "at most 12 words; this has 13",
+    );
+  });
+
   test("matches % and _ as written, not as wildcards", async () => {
     const github = fakeGithub();
     github.add({ title: "Refund 100% of order_42" });

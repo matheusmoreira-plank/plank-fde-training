@@ -263,6 +263,9 @@ export async function listTickets(
   return rows.map(parseTicket);
 }
 
+// The most words a search takes.
+const MAX_TERMS = 12;
+
 // The tickets whose title or body holds every word, the latest change
 // first: an exact search of the copy, with no call to the vendor, of one
 // source's tickets, or every source's given none.
@@ -273,9 +276,15 @@ export async function findTickets(
   const terms = words
     .split(/\s+/)
     .map((word) => word.trim())
-    .filter(Boolean)
-    .slice(0, 8);
+    .filter(Boolean);
   if (terms.length === 0) return [];
+  // Every word must match, so a query past the limit is refused rather than
+  // searched for its first words only.
+  if (terms.length > MAX_TERMS) {
+    throw new Error(
+      `Search with at most ${MAX_TERMS} words; this has ${terms.length}.`,
+    );
+  }
   // Each word is a parameter, its % and _ escaped, so it matches as written.
   const patterns = terms.map(
     (term) => `%${term.replace(/[\\%_]/g, (mark) => `\\${mark}`)}%`,
