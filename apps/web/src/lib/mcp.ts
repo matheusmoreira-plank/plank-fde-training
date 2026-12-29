@@ -108,7 +108,10 @@ async function endSession(transport: Transport): Promise<void> {
   }).catch(() => {});
 }
 
-// The most pages a tool list may take.
+// The most pages a tool list may take. The SDK's listTools keeps the
+// metadata of the last page it read, such as output-schema validators, so on
+// a list of several pages the earlier pages' tools skip those checks: a
+// known limit, as WorkBot reads a tool's text, and GitHub's list is one page.
 const MAX_TOOL_PAGES = 50;
 
 // Starts a connection and lists the server's tools, in pages, as the list

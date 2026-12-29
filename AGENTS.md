@@ -558,7 +558,12 @@ its 4 questions are answered with a count or a name.
   server's message, `remote` the Streamable HTTP transport with a bearer
   token, and `withMcp` a connection that closes whatever its work does. A
   call, and a connection's start, is cut off after a minute, and a close
-  ends the server's session, if it gave one, within 2 seconds. The ticketing system is GitHub issues in
+  ends the server's session, if it gave one, within 2 seconds. A known
+  limit: the SDK's `listTools` keeps the metadata of the last page it read,
+  such as output-schema validators, so on a server whose tool list spans
+  pages, the earlier pages' tools skip those checks. GitHub's list is one
+  page, and WorkBot reads a tool's text, not its structured output; keeping
+  them all would mean the SDK's private cache. The ticketing system is GitHub issues in
   `GITHUB_REPO`, through GitHub's server (`src/lib/github.ts`) with the issues
   toolset, and read-only for a reader; without `GITHUB_TOKEN` and
   `GITHUB_REPO`, it is off.
