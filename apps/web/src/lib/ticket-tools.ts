@@ -290,7 +290,9 @@ export function ticketTools(
           .trim()
           .min(1)
           .max(200)
-          .describe("The words to find, such as printer Porto"),
+          .describe(
+            `The words to find, such as a few from a title like "${customer.examples.title}"`,
+          ),
       }),
       async run({ words }) {
         const { tickets, sync } = await searchCopy(words, { source });
