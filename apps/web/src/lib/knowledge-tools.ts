@@ -78,7 +78,7 @@ export function knowledgeTools(
     }),
     tool({
       name: "ls",
-      description: `Lists what's in the knowledge base: with no path, its sections; with a section such as "faq", its documents; with a document such as "${EXAMPLES.document}", its headings. Call it to see the shape of a section or document before you cat it.`,
+      description: `Lists what's in the knowledge base: with no path, its sections; with a section such as "${EXAMPLES.document.split("/")[0]}", its documents; with a document such as "${EXAMPLES.document}", its headings. Call it to see the shape of a section or document before you cat it.`,
       input: z.object({
         path: z
           .string()
