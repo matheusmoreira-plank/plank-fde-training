@@ -71,7 +71,8 @@ Give each environment its own keys and its own database:
 on the server: only variables named `NEXT_PUBLIC_*` reach the browser, and
 WorkBot has none. This project's previews still share production's database;
 to make staging its own, give Vercel's Preview environment a `DATABASE_URL`
-of its own, such as a Neon branch.
+of its own, such as a Neon branch, and an `APP_URL`, staging's address, so a
+request's link in a ticket search opens there.
 
 Before a release, run `/pre-deploy`, the Claude Code skill in
 `.claude/skills/pre-deploy`: it runs the type check and the tests, looks for

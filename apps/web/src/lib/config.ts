@@ -20,11 +20,14 @@ export const config = {
   commit: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) || "local",
   databaseUrl: process.env.DATABASE_URL || undefined,
   // WorkBot's own address, for a link read outside its pages, such as a
-  // request's in a ticket search: production's on Vercel, as every
+  // request's in a ticket search: APP_URL when set, as for a deployment
+  // with a database of its own, else production's on Vercel, as every
   // deployment shares its database, or the local server's.
-  appUrl: process.env.VERCEL_PROJECT_PRODUCTION_URL
-    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
-    : `http://localhost:${process.env.PORT || 3000}`,
+  appUrl:
+    process.env.APP_URL?.trim().replace(/\/+$/, "") ||
+    (process.env.VERCEL_PROJECT_PRODUCTION_URL
+      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+      : `http://localhost:${process.env.PORT || 3000}`),
   posthog: {
     key: process.env.POSTHOG_KEY || undefined,
     host: process.env.POSTHOG_HOST || "https://us.i.posthog.com",
