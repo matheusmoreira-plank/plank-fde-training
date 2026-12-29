@@ -32,29 +32,33 @@ describe.skipIf(!githubEnabled())("the ticket tools, live", () => {
     expect(match).not.toBeNull();
     const number = Number(match?.[1]);
 
-    expect(await run("file_ticket", filing)).toBe(
-      `Already done under ${key}: #${number}, ${match?.[2]}. Nothing new was written.`,
-    );
-    const commented = await run("comment_on_ticket", {
-      number,
-      text: "A comment from the live test.",
-      key,
-    });
-    console.log(commented);
-    expect(commented).toMatch(
-      new RegExp(`^Commented on #${number}: .*#issuecomment-\\d+$`),
-    );
-
-    const repository = githubRepository();
-    if (!repository) throw new Error("No repository");
-    await withMcp(githubConnect, (mcp) =>
-      mcp.call("issue_write", {
-        method: "update",
-        ...repository,
-        issue_number: number,
-        state: "closed",
-        state_reason: "completed",
-      }),
-    );
+    // Whatever fails from here, the issue closes, so a failed run leaves no
+    // open test ticket.
+    try {
+      expect(await run("file_ticket", filing)).toBe(
+        `Already done under ${key}: #${number}, ${match?.[2]}. Nothing new was written.`,
+      );
+      const commented = await run("comment_on_ticket", {
+        number,
+        text: "A comment from the live test.",
+        key,
+      });
+      console.log(commented);
+      expect(commented).toMatch(
+        new RegExp(`^Commented on #${number}: .*#issuecomment-\\d+$`),
+      );
+    } finally {
+      const repository = githubRepository();
+      if (!repository) throw new Error("No repository");
+      await withMcp(githubConnect, (mcp) =>
+        mcp.call("issue_write", {
+          method: "update",
+          ...repository,
+          issue_number: number,
+          state: "closed",
+          state_reason: "completed",
+        }),
+      );
+    }
   });
 });
