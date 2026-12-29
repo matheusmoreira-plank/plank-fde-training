@@ -95,6 +95,9 @@ async function findFiled(
   since: Date,
 ): Promise<Filing | undefined> {
   const from = since.getTime() - SKEW_MS;
+  // The earliest created of them, over every page: a ticket made since
+  // that pastes another's body carries its signature too, and comes after.
+  let earliest: { number: number; created: number } | undefined;
   for await (const { issues } of issuePages(mcp, repository, {
     since: new Date(from).toISOString(),
   })) {
@@ -109,14 +112,19 @@ async function findFiled(
         `WorkBot couldn't tell when #${undated.number}, signed with ${key}, was filed, so it files nothing.`,
       );
     }
-    const issue = signed.find(
-      (entry) => Date.parse(entry.created_at ?? "") >= from,
-    );
-    if (issue) {
-      return { number: issue.number, link: linkOf(repository, issue.number) };
+    for (const entry of signed) {
+      const created = Date.parse(entry.created_at ?? "");
+      if (created >= from && (!earliest || created < earliest.created)) {
+        earliest = { number: entry.number, created };
+      }
     }
   }
-  return undefined;
+  return (
+    earliest && {
+      number: earliest.number,
+      link: linkOf(repository, earliest.number),
+    }
+  );
 }
 
 // The comment posted on an issue under a key since a time, found by its

@@ -396,6 +396,25 @@ describe("file_ticket", () => {
     expect(connect).not.toHaveBeenCalled();
   });
 
+  test("takes the first signed issue for a lost filing, not a later copy", async () => {
+    const { github, run } = setUp();
+    await query(
+      `insert into filings (source, kind, key, created_at, claimed_at)
+       values ('github:fieldstone/tickets', 'ticket', 'REQ-88',
+         now() - interval '10 minutes', now() - interval '10 minutes')`,
+    );
+    const signed = `${filing.body}\n\n${signature("ticket", "REQ-88")}`;
+    github.add({ title: filing.title, body: signed });
+    // A later ticket pastes the first's body, signature and all.
+    github.add({ title: "Same as the dock's reader", body: signed });
+    // Edited since, the first comes after the copy in the list.
+    github.close(1);
+
+    expect(await run("file_ticket", filing)).toMatch(
+      /^Filed #1 under REQ-88, found in the ticketing system/,
+    );
+  });
+
   test("finds a filing whose answer was lost, and makes no second", async () => {
     const { github, run } = setUp();
     github.replace("issue_write", async (args) => {
