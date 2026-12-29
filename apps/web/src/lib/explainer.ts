@@ -50,8 +50,8 @@ export function knowledgeServer() {
   });
 }
 
-// The team that answers customers, from the customer's configuration
-// (content/customer.json), such as "Support".
+// The team that answers customers, by label, from the customer's
+// configuration (content/customer.json).
 const CUSTOMERS = teamLabel(customer, customer.handles.customers);
 
 const RESEARCHER_PROMPT = `You research a customer's question for the company's ${CUSTOMERS} team. Find the sections that could answer it with find, read each one that looks right with cat, and list the facts that answer the question. Use grep for an exact figure, and read a section another one points to.

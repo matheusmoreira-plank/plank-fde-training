@@ -140,8 +140,7 @@ export function teamLabel(of: Customer, id: string): string {
   return of.teams.find((team) => team.id === id)?.label ?? id;
 }
 
-// The teams' labels as one phrase, for the prompts: "Operations, Finance,
-// Support, People and IT".
+// The teams' labels as one phrase, for the prompts, in the file's order.
 export function teamList(of: Customer): string {
   return phrase(of.teams.map((team) => team.label));
 }

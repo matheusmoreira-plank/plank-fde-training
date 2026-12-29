@@ -20,8 +20,8 @@ export const RESEARCH_MODEL = "claude-haiku-5-5";
 // The most model calls a run may make, whatever the framework spends them on.
 export const MAX_STEPS = 20;
 
-// The teams the research answers for, from the customer's configuration
-// (content/customer.json), such as "Operations and Support".
+// The teams the research answers for, by label, from the customer's
+// configuration (content/customer.json).
 const ASKING = phrase(
   customer.handles.research.map((id) => teamLabel(customer, id)),
 );
