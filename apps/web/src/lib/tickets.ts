@@ -330,6 +330,9 @@ export async function upsertTickets(
     legacyNumbers?: ReadonlyMap<string, number>;
     // The path that brought them, whose changes are logged with their lag.
     path?: "webhook";
+    // The delivery that brought them, taken once: a redelivery writes
+    // nothing.
+    delivery?: string;
   } = {},
 ): Promise<number> {
   const legacyNumbers = options.legacyNumbers ?? new Map<string, number>();
@@ -345,10 +348,21 @@ export async function upsertTickets(
     `with incoming as (
        select * from jsonb_to_recordset($1::text::jsonb) as t(${ROW_FIELDS})
      ),
+     delivered as (
+       insert into webhook_deliveries (id)
+       select $3::text where $3::text is not null
+       on conflict (id) do nothing
+       returning id
+     ),
+     pruned as (
+       delete from webhook_deliveries
+       where $3::text is not null and received_at < now() - interval '7 days'
+     ),
      changed as (
        insert into tickets (${INSERTED})
        select ${INSERTED_FROM("incoming")} from incoming
        where ${NOT_DROPPED}
+         and ($3::text is null or exists (select 1 from delivered))
        on conflict (id) do update set ${OVERWRITTEN}
        where ${NEWER}
        returning source, key, updated_at
@@ -366,6 +380,7 @@ export async function upsertTickets(
         ),
       ),
       options.path ?? null,
+      options.delivery ?? null,
     ],
   );
   return z.object({ changed: z.number().int() }).parse(row).changed;
