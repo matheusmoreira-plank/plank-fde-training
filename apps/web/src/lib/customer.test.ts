@@ -45,7 +45,7 @@ function harbor(): Customer {
       section: "policies/cranes#Who may run a crane",
       phrases: ["40 tonnes"],
     },
-    customerSections: ["faq"],
+    customerSections: ["faq", "policies"],
   };
 }
 
@@ -78,6 +78,14 @@ describe("parseCustomer", () => {
       )
       .join("\n");
     for (const phrase of phrases) expect(corpus).toContain(phrase);
+  });
+
+  test("refuses an example in a section customers can't read", () => {
+    const wrong = harbor();
+    wrong.customerSections = ["faq"];
+    expect(() => parseCustomer(wrong)).toThrow(
+      /"policies\/cranes" is in policies, which customers can't read[\s\S]*examples\.section/,
+    );
   });
 
   test("refuses an example document or section outside the knowledge base", () => {

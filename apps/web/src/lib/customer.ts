@@ -139,6 +139,22 @@ export const customerSchema = z
       [["filing", "job"], customer.filing.job],
       [["examples", "team"], customer.examples.team],
     ];
+    // The public chat's tools show the examples, so each is in a section a
+    // customer may read.
+    const examples: [string, string][] = [
+      ["document", customer.examples.document],
+      ["section", documentOf(customer.examples.section)],
+    ];
+    for (const [key, document] of examples) {
+      const section = document.split("/")[0];
+      if (!(customer.customerSections as string[]).includes(section)) {
+        context.addIssue({
+          code: "custom",
+          path: ["examples", key],
+          message: `"${document}" is in ${section}, which customers can't read; the customer sections are ${customer.customerSections.join(", ")}.`,
+        });
+      }
+    }
     for (const [path, id] of rules) {
       if (!ids.includes(id)) {
         context.addIssue({
