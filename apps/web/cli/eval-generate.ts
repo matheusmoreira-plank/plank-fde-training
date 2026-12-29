@@ -194,7 +194,7 @@ const chatCandidate = z.object({
   question: z
     .string()
     .describe(
-      "A question a customer would ask WorkBot that this document answers, in their own words, without naming the document.",
+      `A question a customer would ask ${customer.assistant} that this document answers, in their own words, without naming the document.`,
     ),
   criteria: z
     .array(z.string())
@@ -249,8 +249,7 @@ async function chat(): Promise<string> {
       const { output } = await withTrace(generating, () =>
         generateText({
           model: model(),
-          instructions:
-            "You write test cases for WorkBot, a company's assistant that answers customers from the company's documents. Write one case from the document given, as its fields describe.",
+          instructions: `You write test cases for ${customer.assistant}, a company's assistant that answers customers from the company's documents. Write one case from the document given, as its fields describe.`,
           prompt: `The document ${document.path}, "${document.title}":\n\n${document.body}`,
           output: Output.object({ schema: chatCandidate }),
           // Nothing is stored at OpenAI, as with the chat.
