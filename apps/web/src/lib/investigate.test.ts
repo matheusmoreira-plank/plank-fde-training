@@ -1,7 +1,7 @@
 import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, test, vi } from "vitest";
 import type { Action, Browser } from "@/lib/browser-agent";
-import { type Entry, investigate } from "@/lib/investigate";
+import { type Entry, investigate, investigateAlone } from "@/lib/investigate";
 import type { Fetch } from "@/lib/web";
 
 type GenerateResult = Awaited<ReturnType<MockLanguageModelV4["doGenerate"]>>;
@@ -623,5 +623,215 @@ describe("investigate", () => {
       result: "browse_site failed: The web specialist reached its cost limit.",
     });
     expect(result.log[1]).toMatchObject({ outcome: "dollars", steps: 1 });
+  });
+});
+
+// One priced model for the one-agent design, which runs the browser agent's
+// steps on the same model: Sonnet, $2 and $10 per million tokens.
+function alone(steps: GenerateResult[]) {
+  return new MockLanguageModelV4({
+    modelId: "claude-sonnet-5-5",
+    doGenerate: steps,
+  });
+}
+
+describe("investigateAlone, one agent with every tool", () => {
+  test("searches the knowledge base, saves the finding and reports it", async () => {
+    const model = alone([
+      step("I'll search the knowledge base for who approves refunds.", "find", {
+        query: "Who approves a refund?",
+      }),
+      step("", "cat", { path: source }),
+      step("", "save_finding", { text: limit, source }),
+      step("", "write_report", {
+        report: `Yes: a support agent can approve a $250 refund alone.\n\n1. ${limit} [${source}]`,
+      }),
+    ]);
+
+    const result = await investigateAlone(QUESTION, model, { braveKey: "" });
+
+    expect(result.stopped).toBe("answered");
+    expect(result.report).toContain(`[${source}]`);
+    expect(result.findings).toEqual([{ text: limit, source }]);
+    expect(result.log.map(shape)).toEqual([
+      "analyst thought",
+      "analyst tool find",
+      "analyst tool cat",
+      "analyst tool save_finding",
+      "analyst tool write_report",
+      "analyst done",
+    ]);
+    // cat read the real knowledge base: the limit is in the section.
+    expect(result.log[2]).toMatchObject({ kind: "tool", failed: false });
+    expect(result.log[2].kind === "tool" && result.log[2].result).toContain(
+      "$500",
+    );
+    // One agent holds every tool the specialists did, and the report's.
+    expect(toolNames(model)).toEqual([
+      "find",
+      "ls",
+      "cat",
+      "grep",
+      "read_url",
+      "browse_site",
+      "save_finding",
+      "write_report",
+    ]);
+    expect(result.total).toBeCloseTo(4 * ANALYST_CALL, 10);
+    expect(result.cost.analyst).toBe(result.total);
+  });
+
+  test("reads the page's text when the browser gives up, and the report cites the page", async () => {
+    const text = "Invoice INV-4411: paid on 2026-09-10.";
+    const model = alone([
+      step("", "browse_site", {
+        url: PORTAL,
+        task: "Find the payment status of INV-4411.",
+      }),
+      // The browser agent's step, on the same model.
+      act({
+        action: "give_up",
+        reason: "The lookup form doesn't respond.",
+        why: "Nothing happens on Look up.",
+      }),
+      step("", "save_finding", {
+        text: "INV-4411 was paid on 2026-09-10.",
+        source: PORTAL,
+      }),
+      step("", "write_report", {
+        report: `INV-4411 was paid on 2026-09-10.\n\n1. Paid on 2026-09-10. [${PORTAL}]`,
+      }),
+    ]);
+    const fetch = vi.fn<Fetch>(
+      async () =>
+        new Response(`<title>Invoice status</title><p>${text}</p>`, {
+          headers: { "content-type": "text/html" },
+        }),
+    );
+
+    const result = await investigateAlone(
+      "Has invoice INV-4411 been paid?",
+      model,
+      {
+        braveKey: "",
+        browser: async () => fakeBrowser(),
+        fetch,
+      },
+    );
+
+    expect(result.log[0]).toMatchObject({
+      kind: "tool",
+      name: "browse_site",
+      failed: false,
+      result: `The browser could not finish (gave_up: The lookup form doesn't respond.). The page's text instead:\n\n# Invoice status\n${PORTAL}\n\n${text}`,
+    });
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(result.findings).toEqual([
+      { text: "INV-4411 was paid on 2026-09-10.", source: PORTAL },
+    ]);
+    expect(result.report).toContain(`[${PORTAL}]`);
+    // The browser agent's call is on the same bill as the agent's 3.
+    expect(result.total).toBeCloseTo(4 * ANALYST_CALL, 10);
+  });
+
+  test("launches a browser that crashed again, with both attempts on the bill", async () => {
+    const model = alone([
+      step("", "browse_site", {
+        url: PORTAL,
+        task: "Find the payment status of invoice INV-4411.",
+      }),
+      // The browser agent's first attempt, which crashes after its click.
+      act({ action: "click", x: 330, y: 214, why: "Focus the field." }),
+      // The second attempt.
+      act({ action: "done", result: STATUS, why: "The status is shown." }),
+      step("", "write_report", { report: `Paid. [${PORTAL}]` }),
+    ]);
+    const launch = vi
+      .fn()
+      .mockImplementationOnce(async () => fakeBrowser(1))
+      .mockImplementationOnce(async () => fakeBrowser());
+
+    const result = await investigateAlone(
+      "Has invoice INV-4411 been paid?",
+      model,
+      {
+        braveKey: "",
+        browser: launch,
+      },
+    );
+
+    expect(launch).toHaveBeenCalledTimes(2);
+    expect(result.log[0]).toMatchObject({
+      kind: "tool",
+      name: "browse_site",
+      failed: false,
+      result: STATUS,
+    });
+    expect(model.doGenerateCalls).toHaveLength(4);
+    expect(result.total).toBeCloseTo(4 * ANALYST_CALL, 10);
+    expect(result.stopped).toBe("answered");
+  });
+
+  test("refuses a page on a private address, and goes on to its report", async () => {
+    const fetch = vi.fn<Fetch>();
+    const model = alone([
+      step("", "read_url", { url: "http://127.0.0.1:3100/admin" }),
+      step("", "write_report", {
+        report: "The page is on a private network, so it couldn't be read.",
+      }),
+    ]);
+
+    const result = await investigateAlone(
+      "What does the admin page say?",
+      model,
+      {
+        braveKey: "",
+        fetch,
+      },
+    );
+
+    expect(result.log[0]).toMatchObject({
+      kind: "tool",
+      name: "read_url",
+      failed: true,
+    });
+    expect(result.log[0].kind === "tool" && result.log[0].result).toContain(
+      "is on a private network, so it can't be read.",
+    );
+    expect(fetch).not.toHaveBeenCalled();
+    expect(result.stopped).toBe("answered");
+  });
+
+  test("stops at its limits, with the findings saved by then", async () => {
+    const steps = alone([
+      step("", "save_finding", { text: limit, source }),
+      step("", "write_report", { report: "Never reached." }),
+    ]);
+    const cut = await investigateAlone(QUESTION, steps, {
+      braveKey: "",
+      limits: { steps: 1 },
+    });
+    expect(cut.stopped).toBe("steps");
+    expect(cut.report).toBe(
+      `The investigation stopped (steps) before a report was written.\n\nFindings so far:\n1. ${limit} (${source})`,
+    );
+    expect(cut.log.at(-1)).toMatchObject({
+      kind: "done",
+      outcome: "steps",
+      steps: 1,
+    });
+
+    // A dollar limit under one call's price stops it after that call.
+    const dollars = alone([
+      step("", "save_finding", { text: limit, source }),
+      step("", "write_report", { report: "Never reached." }),
+    ]);
+    const spent = await investigateAlone(QUESTION, dollars, {
+      braveKey: "",
+      limits: { dollars: ANALYST_CALL / 2 },
+    });
+    expect(spent.stopped).toBe("dollars");
+    expect(dollars.doGenerateCalls).toHaveLength(1);
+    expect(spent.findings).toEqual([{ text: limit, source }]);
   });
 });
