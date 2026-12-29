@@ -107,8 +107,8 @@ Run from the repo root (pnpm workspace, pnpm only):
   INCONCLUSIVE, when a run failed or the run couldn't set up, such as on a
   missing key, which says nothing about the change. In CI,
   `.github/workflows/eval.yml` runs the smoke gate on each pull request from
-  a branch of this repository that touches a prompt, the evaluated tasks'
-  code, a tool, a model, a knowledge document or an eval, and posts the
+  a branch of this repository that touches a prompt, the customer's
+  configuration, the evaluated tasks' code, a tool, a model, a knowledge document or an eval, and posts the
   report as one comment, which each run on the pull request's current head
   updates, one at a time; its check is red on FAIL and INCONCLUSIVE. A
   known limit: GitHub keeps one pending job per concurrency group, so a
@@ -173,8 +173,8 @@ Run from the repo root (pnpm workspace, pnpm only):
   before it joins a set: a criterion stays only if the question asks for its
   fact, a forbidden phrase only if no right answer could say it, not even in a
   negation or because the document does, which a wrong figure seldom passes
-  ("not every 15 minutes" holds one), a label only if the team table in
-  `brain/customers/fieldstone-supply.md` agrees, and a document's record only
+  ("not every 15 minutes" holds one), a label only if what each team owns in
+  `content/customer.json` agrees, and a document's record only
   the values it asks about. Append the kept ones with their source, copy each
   kept document beside `expected.json`, and run each new case once with
   `pnpm eval --task <task> --only synthetic --runs 1`, and the sampled requests
@@ -349,6 +349,39 @@ assistant answers from.
 - **One config module.** Read environment variables only in
   `src/lib/config.ts` and import its exported object instead. Never read
   `process.env` directly in pages, components or route handlers.
+- **The customer in one file.** What varies by customer lives in
+  `content/customer.json`: the company and what it is, the assistant's name,
+  the teams with what each owns, the team for security incidents, HR matters,
+  customers' replies and research, where each kind of document is filed, the
+  examples the prompts and the knowledge tools give (a request's title, a
+  team, a document, a section and phrases from its own knowledge base), and
+  the knowledge base's sections customers may read.
+  `src/lib/customer.ts` parses it with Zod when it loads, so a wrong file
+  fails at start: team ids are lowercase letters a to z, each named once, and
+  every rule names a team. Read the customer from there, and never write the
+  company, its teams or the assistant's name in code; the product's own name,
+  WorkBot, stays in its pages and messages. A team is a string the
+  configuration checks, not one of a fixed list, and the database no longer
+  checks it, so a request takes any team the file has; a team taken out of
+  the file while requests still name it fails those rows' parse, so move them
+  first. The knowledge base's 5 sections are WorkBot's own layout
+  (`src/lib/knowledge-model.ts`, described in `content/knowledge/AGENTS.md`),
+  which a customer's documents fill. The file goes into the browser bundle
+  too, through the request model, so it holds nothing secret. The tests run
+  on a fixed copy of the first customer's file
+  (`src/lib/fixtures/fieldstone-customer.json`, mocked in `vitest.setup.ts`),
+  with the deployed file's other teams after its own, so a change to the
+  deployed one breaks no test of the code and its content still parses.
+  `customer.test.ts` checks the deployed file parses, that its examples
+  exist and that its documents' owners and triage cases name its teams, and
+  `eval.test.ts` that the triage set has 5 cases for each of its teams, so a
+  new team arrives with its cases;
+  `system-prompt.test.ts` checks the deployed prompt, which stays under 200
+  words as any version does: this customer's is 199, so a team or a longer
+  name that takes it past fails there, and the prose is cut, as a prompt
+  change, with the evals run on it. The live suite runs on
+  the fixed customer too, as its examples are the first customer's, and
+  `pnpm eval` measures the deployed one.
 - **Atomic design.** Components are atoms, molecules, organisms or
   templates under `src/components/`; see File organization. Reuse an
   existing piece before writing a new one. Use `<Button asChild>` around
@@ -439,7 +472,9 @@ assistant answers from.
   the LangGraph.js and OpenAI Agents SDK ones call `aiModel`. Prices live on
   each provider's model list and
   nowhere else, and WorkBot's system prompt lives in `src/lib/system-prompt.ts`,
-  as prose with no logic around it. That text is version 1: the chat reads the
+  as prose that `systemPromptFor(customer)` fills with the customer's names
+  and teams, and no other logic around it. This customer's text is version 1:
+  the chat reads the
   prompt from the `prompts` table (`src/lib/prompts.ts`), which seeds it on
   first use and keeps later versions with a share of the traffic each. A
   tenant's bucket, the FNV-1a hash of its name modulo 100, picks its version
@@ -530,6 +565,7 @@ apps/web/src/
 ├── lib/                  # non-UI code: config.ts, db.ts, schema.ts, models, queries
 └── mcp/                  # MCP servers for Claude Code; stdio entry points in apps/web/mcp/
 apps/web/cli/             # terminal programs, such as chat.ts (pnpm chat)
+apps/web/content/         # the customer (customer.json), its knowledge base and the eval sets
 apps/site/                # the public site (workbot-site): static, no data
 packages/                 # shared packages (none yet)
 brain/                    # the company brain: notes agents read by path

@@ -39,6 +39,22 @@ describe("pairOf", () => {
     }
   });
 
+  test("gives every pair once for any number of teams and priorities", () => {
+    for (const count of [1, 2, 4, 6, 8]) {
+      const some = Array.from({ length: count }, (_, index) => `team${index}`);
+      const pairs = count * priorities.length;
+      for (const from of [0, 5, pairs + 3]) {
+        const seen = new Set(
+          Array.from({ length: pairs }, (_, index) => {
+            const { team, priority } = pairOf(from + index, some, priorities);
+            return `${team}/${priority}`;
+          }),
+        );
+        expect(seen.size).toBe(pairs);
+      }
+    }
+  });
+
   test("covers every team twice and every priority 3 times in 12 turns", () => {
     for (const from of [0, 12, 5]) {
       const batch = turns(from, 12);

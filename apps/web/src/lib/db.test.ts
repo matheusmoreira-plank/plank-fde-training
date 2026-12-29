@@ -48,10 +48,26 @@ describe("schema", () => {
     );
   });
 
-  test("the database refuses a team the model doesn't have", async () => {
+  test("the database leaves a request's team to the configuration", async () => {
+    // A customer's teams come from content/customer.json, which the request
+    // model checks, so the database takes a team the first customer didn't
+    // have.
     await expect(
       query(
-        "insert into requests (title, team, priority) values ('Refund', 'legal', 'low')",
+        "insert into requests (title, team, priority) values ('Refund', 'legal', 'low') returning team",
+      ),
+    ).resolves.toEqual([{ team: "legal" }]);
+    await expect(
+      query(
+        "select 1 from pg_constraint where conname = 'requests_team_check'",
+      ),
+    ).resolves.toEqual([]);
+  });
+
+  test("the database still refuses a priority the model doesn't have", async () => {
+    await expect(
+      query(
+        "insert into requests (title, team, priority) values ('Refund', 'finance', 'someday')",
       ),
     ).rejects.toThrow("check constraint");
   });

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { customer } from "@/lib/customer";
 import { type Embedder, voyageEmbedder } from "@/lib/embeddings";
 import {
   chunksOf,
@@ -20,8 +21,19 @@ import { tool, type Tool } from "@/lib/tool";
 // A path outside them is "not found", like a wrong one, so the tools don't
 // reveal what exists.
 
-// What a customer may read: the public web chat gets tools over these only.
-export const customerSections: readonly Section[] = ["faq", "policies"];
+// The examples the tools' descriptions give, from the customer's own
+// documents (content/customer.json).
+const EXAMPLES = customer.examples;
+
+// A phrase as a pattern grep matches it by: its regular expression's
+// special characters escaped, as \$500.
+export function asPattern(phrase: string): string {
+  return phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// What a customer may read, from the customer's configuration
+// (content/customer.json): the public web chat gets tools over these only.
+export const customerSections: readonly Section[] = customer.customerSections;
 
 const MAX_SECTION_TEXT = 6_000;
 
@@ -66,8 +78,7 @@ export function knowledgeTools(
     }),
     tool({
       name: "ls",
-      description:
-        'Lists what\'s in the knowledge base: with no path, its sections; with a section such as "faq", its documents; with a document such as "faq/refunds", its headings. Call it to see the shape of a section or document before you cat it.',
+      description: `Lists what's in the knowledge base: with no path, its sections; with a section such as "${EXAMPLES.document.split("/")[0]}", its documents; with a document such as "${EXAMPLES.document}", its headings. Call it to see the shape of a section or document before you cat it.`,
       input: z.object({
         path: z
           .string()
@@ -108,8 +119,7 @@ export function knowledgeTools(
     }),
     tool({
       name: "cat",
-      description:
-        'Reads one section of a document by its path and heading, such as "policies/customer-refunds#Refund approval limits", or a whole document by its path alone. Call it to read the paths find or ls gave, and quote figures exactly as it shows them.',
+      description: `Reads one section of a document by its path and heading, such as "${EXAMPLES.section}", or a whole document by its path alone. Call it to read the paths find or ls gave, and quote figures exactly as it shows them.`,
       input: z.object({
         path: z
           .string()
@@ -146,15 +156,14 @@ export function knowledgeTools(
     }),
     tool({
       name: "grep",
-      description:
-        "Finds the lines that match a pattern, a case-insensitive regular expression, across the knowledge base or in one document, each with its path and heading. Call it for an exact word, figure or phrase, such as \\$500 or business days, that find may not rank first.",
+      description: `Finds the lines that match a pattern, a case-insensitive regular expression, across the knowledge base or in one document, each with its path and heading. Call it for an exact word, figure or phrase, such as ${EXAMPLES.phrases.map(asPattern).join(" or ")}, that find may not rank first.`,
       input: z.object({
         pattern: z.string().min(1).max(100),
         path: z
           .string()
           .max(200)
           .default("")
-          .describe('A document such as "faq/refunds", or "" for all'),
+          .describe(`A document such as "${EXAMPLES.document}", or "" for all`),
       }),
       async run({ pattern, path }) {
         const target = path.trim() || undefined;

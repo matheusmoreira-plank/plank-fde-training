@@ -6,6 +6,7 @@ import {
   type LanguageModel,
 } from "ai";
 import { catalog } from "@/lib/catalog";
+import { customer, teamList } from "@/lib/customer";
 import { ModelSetupError, modelFor } from "@/lib/routing";
 import { requestSummary, type RequestSummary } from "@/lib/requests";
 
@@ -19,7 +20,7 @@ const SYSTEM = `You are WorkBot's page builder. You build pages for the people w
 // catalog's advice to fill state with sample data.
 export const PAGE_RULES = [
   "Use the numbers in REQUEST DATA as they are and never invent figures. Every count, title, team, priority, status and date on the page comes from REQUEST DATA. Where it can't answer the request, say so in a Text or an Alert instead of making something up.",
-  "Write teams, priorities and statuses as people read them: Operations, Finance, Support, People and IT; Low, Normal, High and Urgent; Open, In progress and Done. Write dates as the day, such as Dec 21, 2026, never as the ISO string.",
+  `Write teams, priorities and statuses as people read them: ${teamList(customer)}; Low, Normal, High and Urgent; Open, In progress and Done. Write dates as the day, such as Dec 21, 2026, never as the ISO string.`,
   'A form that files a request has a title Input, a details Textarea, a team Select and a priority Select, bound under /form, and a Button whose press runs submit_request with each field as { "$state": "/form/<field>" }.',
   "Seed state only with values from REQUEST DATA, a tab's first value or empty form fields. Never add sample data.",
   "Send every prop each component lists, with null where there is nothing to say. A prop marked ? in AVAILABLE COMPONENTS takes null; it is never left out.",

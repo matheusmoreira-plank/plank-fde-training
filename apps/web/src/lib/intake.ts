@@ -1,5 +1,6 @@
 import { generateText, type LanguageModel, Output } from "ai";
 import { z } from "zod";
+import { customer } from "@/lib/customer";
 import {
   type CreateRequestResult,
   PRIORITIES,
@@ -13,12 +14,14 @@ import { createRequest } from "@/lib/requests";
 // request.
 
 // The field descriptions are where the routing rules live: the model reads
-// them to fill each field, so changing who owns a topic is a one-line edit.
+// them to fill each field. Who owns what is each team's owns in the
+// customer's configuration (content/customer.json), so changing it is a
+// one-line edit there.
 export const triageSchema = z.object({
   title: z
     .string()
     .describe(
-      "The issue in under 120 characters: what is broken or needed, and where, such as 'Label printer in the Porto warehouse jams on every job'. No greeting, no names, no ticket numbers.",
+      `The issue in under 120 characters: what is broken or needed, and where, such as '${customer.examples.title}'. No greeting, no names, no ticket numbers.`,
     ),
   body: z
     .string()
@@ -28,7 +31,7 @@ export const triageSchema = z.object({
   team: z
     .enum(TEAMS)
     .describe(
-      "The team that owns it. operations: buildings, offices, warehouses, facilities, equipment such as printers and scanners, deliveries, and vendors. finance: invoices, payments, refunds, budgets and expense claims. support: a customer's problem, complaint or ticket. people: hiring, onboarding, leave, payroll and benefits. it: laptops, phones, accounts, access, passwords, software and the network.",
+      `The team that owns it. ${customer.teams.map((team) => `${team.id}: ${team.owns}.`).join(" ")}`,
     ),
   priority: z
     .enum(PRIORITIES)
@@ -38,7 +41,7 @@ export const triageSchema = z.object({
 });
 export type Triage = z.infer<typeof triageSchema>;
 
-const TRIAGE_INSTRUCTIONS = `You triage a message sent to WorkBot, a company's operations assistant, into a work request for the team that owns it. Fill each field as its description says, from what the message says. Don't invent details the message doesn't give.`;
+const TRIAGE_INSTRUCTIONS = `You triage a message sent to ${customer.assistant}, a company's operations assistant, into a work request for the team that owns it. Fill each field as its description says, from what the message says. Don't invent details the message doesn't give.`;
 
 export async function triage(
   message: string,

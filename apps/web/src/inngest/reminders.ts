@@ -9,7 +9,7 @@ import { openSince } from "@/lib/requests";
 
 // The morning reminders, a scheduled agent: a cron trigger and steps. Every
 // day at 09:00 UTC (Inngest reads a cron in UTC unless it names a time zone,
-// as TZ=Europe/Lisbon 0 9 * * *), and whenever someone asks from the inbox,
+// as TZ=America/New_York 0 9 * * *), and whenever someone asks from the inbox,
 // it nudges the reviewers on each document that has waited over a day, and
 // checks in with the team on each request still open after a week. Each
 // message is a step of its own, so a retry never sends one twice, and its

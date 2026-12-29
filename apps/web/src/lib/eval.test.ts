@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { MockLanguageModelV4 } from "ai/test";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { chatTools } from "@/lib/chat";
 import {
   agreement,
@@ -21,7 +21,7 @@ import {
   stats,
   triageScore,
 } from "@/lib/eval";
-import { PRIORITIES, TEAMS } from "@/lib/request-model";
+import { PRIORITIES } from "@/lib/request-model";
 import { customerTools } from "@/lib/tools";
 
 const usage = {
@@ -136,7 +136,7 @@ describe("the golden set", () => {
 });
 
 describe("the triage set", () => {
-  test("holds 32 messages: every team at least 5 times, each priority 7", async () => {
+  test("holds at least 32 messages: every team at least 5 times, each priority 7", async () => {
     const cases = intakeSet.parse(
       JSON.parse(
         await readFile(
@@ -146,8 +146,15 @@ describe("the triage set", () => {
       ),
     );
 
-    expect(cases).toHaveLength(32);
-    for (const team of TEAMS) {
+    // A set only grows, as a case is never taken out to make a prompt pass:
+    // it holds at least the 32 it had, so a new team's cases fit.
+    expect(cases.length).toBeGreaterThanOrEqual(32);
+    // The deployed file's teams, not the tests' fixed customer
+    // (vitest.setup.ts): a team the file names needs 5 cases, so a new team
+    // arrives with its triage cases, and the eval can measure it.
+    const { customer } =
+      await vi.importActual<typeof import("@/lib/customer")>("@/lib/customer");
+    for (const team of customer.teams.map(({ id }) => id)) {
       expect(
         cases.filter((intake) => intake.team === team).length,
         team,
@@ -159,12 +166,14 @@ describe("the triage set", () => {
         priority,
       ).toBeGreaterThanOrEqual(7);
     }
-    // Written by hand, sampled from the requests, and generated.
-    expect(
-      ["golden", "trace", "synthetic"].map(
-        (source) => cases.filter((intake) => intake.source === source).length,
-      ),
-    ).toEqual([12, 3, 17]);
+    // Written by hand, sampled from the requests, and generated: at least as
+    // many of each as the set first held.
+    const sources = ["golden", "trace", "synthetic"].map(
+      (source) => cases.filter((intake) => intake.source === source).length,
+    );
+    [12, 3, 17].forEach((least, index) =>
+      expect(sources[index]).toBeGreaterThanOrEqual(least),
+    );
   });
 
   test("refuses a repeated id and a team that isn't one", () => {
@@ -182,7 +191,7 @@ describe("the triage set", () => {
       'Intake case id "printer" is repeated',
     );
     expect(
-      intakeSet.safeParse([{ ...printer, team: "facilities" }]).success,
+      intakeSet.safeParse([{ ...printer, team: "no-such-team" }]).success,
     ).toBe(false);
   });
 });

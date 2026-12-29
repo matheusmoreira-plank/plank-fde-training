@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { generateText, Output } from "ai";
 import { z } from "zod";
+import { customer } from "../src/lib/customer";
 import { closeDatabase, query } from "../src/lib/db";
 import { DOCUMENT_KINDS, schemas } from "../src/lib/document-model";
 import {
@@ -193,7 +194,7 @@ const chatCandidate = z.object({
   question: z
     .string()
     .describe(
-      "A question a customer would ask WorkBot that this document answers, in their own words, without naming the document.",
+      `A question a customer would ask ${customer.assistant} that this document answers, in their own words, without naming the document.`,
     ),
   criteria: z
     .array(z.string())
@@ -248,8 +249,7 @@ async function chat(): Promise<string> {
       const { output } = await withTrace(generating, () =>
         generateText({
           model: model(),
-          instructions:
-            "You write test cases for WorkBot, a company's assistant that answers customers from the company's documents. Write one case from the document given, as its fields describe.",
+          instructions: `You write test cases for ${customer.assistant}, a company's assistant that answers customers from the company's documents. Write one case from the document given, as its fields describe.`,
           prompt: `The document ${document.path}, "${document.title}":\n\n${document.body}`,
           output: Output.object({ schema: chatCandidate }),
           // Nothing is stored at OpenAI, as with the chat.
@@ -371,7 +371,7 @@ async function triage(): Promise<string> {
       const { output } = await withTrace(generating, () =>
         generateText({
           model: model(),
-          instructions: `You write messages that employees of Fieldstone Supply, a software company with offices in Lisbon and Porto, send to WorkBot, its operations assistant, which files each as a request for a team. Write one about a new issue that belongs to the team and priority given, by these rules.\n\nTeams: ${triageSchema.shape.team.description}\n\nPriorities: ${triageSchema.shape.priority.description}`,
+          instructions: `You write messages that employees of ${customer.company.name}, ${customer.company.about}, send to ${customer.assistant}, its operations assistant, which files each as a request for a team. Write one about a new issue that belongs to the team and priority given, by these rules.\n\nTeams: ${triageSchema.shape.team.description}\n\nPriorities: ${triageSchema.shape.priority.description}`,
           prompt: `Team: ${team}. Priority: ${priority}.${voice ? `\n\nA request someone filed, for how people write, not for its topic:\n${voice}` : ""}`,
           output: Output.object({ schema: message }),
           // A real request's body goes in, so nothing is stored at OpenAI.

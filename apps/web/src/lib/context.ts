@@ -5,6 +5,7 @@ import {
   type LanguageModel,
   type UIMessage,
 } from "ai";
+import { customer } from "@/lib/customer";
 
 // Keeping one conversation within limits. Each reply sends the history to the
 // model, and the history keeps growing, so before each reply it is fitted to a
@@ -75,8 +76,12 @@ function clip(text: string, length: number): string {
   return text.length > length ? `${text.slice(0, length)}…` : text;
 }
 
+// The assistant's name, from the customer's configuration
+// (content/customer.json).
+const ASSISTANT = customer.assistant;
+
 function lineOf(message: UIMessage): string {
-  const who = message.role === "user" ? "The person" : "WorkBot";
+  const who = message.role === "user" ? "The person" : ASSISTANT;
   const parts = message.parts.flatMap((part) => {
     if (part.type === "text") return [part.text];
     if (isToolUIPart(part)) {
@@ -125,9 +130,9 @@ export function transcriptOf(
     : kept.join("\n\n");
 }
 
-const SUMMARY_INSTRUCTIONS = `You summarize part of a conversation between a person and WorkBot, a company's assistant, so WorkBot can go on with the conversation without it. Write under 150 words of plain prose in the third person ("The person asked…").
+const SUMMARY_INSTRUCTIONS = `You summarize part of a conversation between a person and ${ASSISTANT}, a company's assistant, so ${ASSISTANT} can go on with the conversation without it. Write under 150 words of plain prose in the third person ("The person asked…").
 
-Keep what the person asked for, told WorkBot and decided; names, numbers and dates; facts that tools returned; and questions still open. Leave out greetings and anything WorkBot only repeated.`;
+Keep what the person asked for, told ${ASSISTANT} and decided; names, numbers and dates; facts that tools returned; and questions still open. Leave out greetings and anything ${ASSISTANT} only repeated.`;
 
 // Asks the small model for a summary of the dropped messages, under 150
 // words.

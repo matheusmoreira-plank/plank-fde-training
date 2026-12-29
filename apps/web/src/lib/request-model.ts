@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { customer } from "@/lib/customer";
 
 // A request is a piece of work filed for a team. The schema is the one
 // source of truth: the intake form's Server Action parses FormData with it,
@@ -6,13 +7,10 @@ import { z } from "zod";
 // the types derive from it. This module holds no database code, so any
 // component, a Client Component included, may import it.
 
-export const TEAMS = [
-  "operations",
-  "finance",
-  "support",
-  "people",
-  "it",
-] as const;
+// The customer's teams (content/customer.json), so a team is a string the
+// configuration checks, not one of a fixed list the code names.
+const [firstTeam, ...otherTeams] = customer.teams.map((team) => team.id);
+export const TEAMS: readonly [string, ...string[]] = [firstTeam, ...otherTeams];
 export const PRIORITIES = ["low", "normal", "high", "urgent"] as const;
 export const STATUSES = ["open", "in_progress", "done"] as const;
 
@@ -20,13 +18,9 @@ export type Team = (typeof TEAMS)[number];
 export type Priority = (typeof PRIORITIES)[number];
 export type Status = (typeof STATUSES)[number];
 
-export const TEAM_LABELS: Record<Team, string> = {
-  operations: "Operations",
-  finance: "Finance",
-  support: "Support",
-  people: "People",
-  it: "IT",
-};
+export const TEAM_LABELS: Readonly<Record<Team, string>> = Object.fromEntries(
+  customer.teams.map((team) => [team.id, team.label]),
+);
 export const PRIORITY_LABELS: Record<Priority, string> = {
   low: "Low",
   normal: "Normal",

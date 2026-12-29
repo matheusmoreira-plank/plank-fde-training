@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { config } from "@/lib/config";
+import { customer } from "@/lib/customer";
 import { type Policy, readPolicies } from "@/lib/policies";
 import {
   type Message,
@@ -75,13 +76,17 @@ export type ResearchOptions = {
   read?: (url: string) => Promise<Page>;
 };
 
-const PLAN_PROMPT = `You plan the research for a question an employee asked WorkBot, the company's operations assistant. From the list you are given, pick the company policies that could answer it, by slug, and up to 3 web searches for public information the policies wouldn't cover. Pick at most 3 policies, and none of either when nothing fits.
+// The assistant's name, from the customer's configuration
+// (content/customer.json).
+const ASSISTANT = customer.assistant;
+
+const PLAN_PROMPT = `You plan the research for a question an employee asked ${ASSISTANT}, the company's operations assistant. From the list you are given, pick the company policies that could answer it, by slug, and up to 3 web searches for public information the policies wouldn't cover. Pick at most 3 policies, and none of either when nothing fits.
 
 Reply with JSON only, in this shape: {"policies": ["slug"], "searches": ["query"]}`;
 
 const EXTRACT_PROMPT = `You read one source for a research answer. List, as short bullet points, the facts in the source that help answer the question. Keep figures, limits, names and deadlines exactly as the source states them, and use nothing but the source. If nothing in it helps, reply with the single line: Nothing relevant.`;
 
-const WRITE_PROMPT = `You write WorkBot's answer to an employee's question from research notes. Each note starts with its source's number, such as [1]. Use only facts from the notes. End every sentence that states a fact with the number of its source in brackets, such as [1], even when the sentence before cites the same source; cite two sources as [1][2]. Answer first, in a few plain sentences. If the notes don't answer the question, say so and name the team to ask. Don't write a source list: WorkBot adds it.`;
+const WRITE_PROMPT = `You write ${ASSISTANT}'s answer to an employee's question from research notes. Each note starts with its source's number, such as [1]. Use only facts from the notes. End every sentence that states a fact with the number of its source in brackets, such as [1], even when the sentence before cites the same source; cite two sources as [1][2]. Answer first, in a few plain sentences. If the notes don't answer the question, say so and name the team to ask. Don't write a source list: ${ASSISTANT} adds it.`;
 
 export async function research(
   question: string,

@@ -5,7 +5,7 @@ export const metadata: Metadata = {
   title: "Assistant",
 };
 
-// The operations team's assistant: the chat from /chat, on the same route
+// The console's assistant: the chat from /chat, on the same route
 // handler, in a panel of the console. Its own conversation id keeps its
 // conversation apart from the public page's. It isn't stored: Next.js keeps
 // it while the console is open, across its pages, and a reload starts anew.
