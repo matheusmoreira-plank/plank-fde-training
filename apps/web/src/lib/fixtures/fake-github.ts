@@ -33,7 +33,9 @@ export function fakeGithub(options: { pageSize?: number } = {}) {
   const pageSize = options.pageSize ?? 2;
   const issues: FakeIssue[] = [];
   const calls: { name: string; args: Record<string, unknown> }[] = [];
-  let clock = Date.parse("2026-12-29T10:00:00Z");
+  // Shortly before now, as a write's claim is timed by the database's
+  // clock, and a look for it reaches back an hour from there.
+  let clock = Math.floor(Date.now() / 1000) * 1000 - 10 * 60_000;
   let commentId = 1000;
   const tick = () =>
     new Date((clock += 1000)).toISOString().replace(".000Z", "Z");
@@ -124,6 +126,9 @@ export function fakeGithub(options: { pageSize?: number } = {}) {
     },
   };
 
+  // The tools as they were, for a test that replaces one and calls it.
+  const original = { ...tools };
+
   const connection: McpConnection = {
     tools: Object.keys(tools).map((name) => ({
       name,
@@ -154,6 +159,6 @@ export function fakeGithub(options: { pageSize?: number } = {}) {
     replace(name: string, run: (args: Record<string, unknown>) => unknown) {
       tools[name] = run;
     },
-    original: tools,
+    original,
   };
 }
