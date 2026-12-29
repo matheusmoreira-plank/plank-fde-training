@@ -369,6 +369,7 @@ test("the tables resource lists each table with its columns", async () => {
         "resume_after text",
         "resume_since timestamp with time zone",
         "read_from timestamp with time zone",
+        "chain_began timestamp with time zone",
         "lease text",
         "lease_until timestamp with time zone",
       ],

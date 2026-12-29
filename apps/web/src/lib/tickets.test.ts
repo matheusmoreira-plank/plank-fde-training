@@ -341,8 +341,10 @@ describe("pullTickets", () => {
     }
     await pullTickets(github.connection, FAKE_REPOSITORY, { maxPages: 1 });
     const stale = await storedCursor();
+    let refused = false;
     github.replace("list_issues", (args) => {
-      if (args.after === stale) {
+      if (args.after === stale && !refused) {
+        refused = true;
         throw new McpToolError("list_issues", refusal(stale));
       }
       return github.original.list_issues(args);
@@ -352,6 +354,60 @@ describe("pullTickets", () => {
       { complete: true },
     );
     expect(await listTickets()).toHaveLength(5);
+  });
+
+  test("starts a chain again from its own lower bound when its cursor is refused", async () => {
+    const github = fakeGithub({ pageSize: 2 });
+    for (let index = 1; index <= 5; index += 1) {
+      github.add({ title: `Ticket ${index}` });
+    }
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // The last chain ended long ago, so the next reads from then.
+    await query(
+      `update syncs set read_from = '2026-01-01T00:00:00Z' where source = $1`,
+      [SOURCE],
+    );
+    // A chain stops at its page limit, and keeps that lower bound.
+    await pullTickets(github.connection, FAKE_REPOSITORY, { maxPages: 1 });
+    const [record] = await query(
+      `select to_char(read_from at time zone 'UTC',
+         'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "readFrom",
+         to_char(resume_since at time zone 'UTC',
+         'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "resumeSince"
+       from syncs where source = $1`,
+      [SOURCE],
+    );
+    expect(record).toEqual({
+      readFrom: "2026-01-01T00:00:00Z",
+      resumeSince: "2026-01-01T00:00:00Z",
+    });
+    const stale = await storedCursor();
+    let refused = false;
+    github.replace("list_issues", (args) => {
+      if (args.after === stale && !refused) {
+        refused = true;
+        throw new McpToolError("list_issues", refusal(stale));
+      }
+      return github.original.list_issues(args);
+    });
+    github.calls.length = 0;
+
+    expect(await pullTickets(github.connection, FAKE_REPOSITORY)).toMatchObject(
+      { complete: true },
+    );
+    // The chain starts again from its lower bound, not from a later time.
+    const calls = listCalls(github);
+    expect(calls[1].args).not.toHaveProperty("after");
+    expect(Date.parse(String(calls[1].args.since))).toBe(
+      Date.parse("2026-01-01T00:00:00Z"),
+    );
+    // And, having ended, the chain moves the lower bound to its start.
+    const [after] = await query(
+      `select read_from > now() - interval '10 minutes' as moved
+       from syncs where source = $1`,
+      [SOURCE],
+    );
+    expect(after?.moved).toBe(true);
   });
 
   test("fails, and keeps its stored cursor, when the server fails otherwise", async () => {

@@ -572,10 +572,9 @@ its 4 questions are answered with a count or a name.
   toolset, and read-only for a reader; without `GITHUB_TOKEN` and
   `GITHUB_REPO`, it is off. WorkBot reads a copy of the tickets, not the
   vendor: `pullTickets` (`src/lib/tickets.ts`) pulls what changed since the
-  earlier of the latest stored `updated_at` and the last pull's start, less
-  5 minutes for the clocks' difference, as an issue can change again within
-  its second behind the cursor, a page at a time,
-  and upserts each ticket into
+  last finished chain of pulls began, less 5 minutes for the clocks'
+  difference, as an issue can change again within its second behind the
+  cursor, a page at a time, and upserts each ticket into
   `tickets` in one shape (`src/lib/ticket-model.ts`), whatever the system, so
   a closure overwrites its row; `syncs` records each pull's time, even with
   nothing new. One pull of a source runs at a time: a pull claims the
@@ -585,7 +584,8 @@ its 4 questions are answered with a count or a name.
   lapses 5 minutes after its last page. A pull reads at most 100 pages, and
   for at most 2 minutes, as a function on Vercel stops at 300 seconds, and
   stops at the page past 16 MB of issues, under the 256 MB a jsonb value
-  holds; one stopped records its cursor, for the next to read on from. A
+  holds; one stopped records its cursor, for the next to read on from, and
+  a cursor the server refuses starts the chain again from its own start. A
   pull deletes nothing, so a ticket deleted in the system
   stays in the copy, and a token that stays refused leaves the copy as it
   was: `/admin/tickets` shows the copy, when it was last pulled, whether

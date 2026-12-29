@@ -129,22 +129,6 @@ function refusedCursor(error: unknown): boolean {
   );
 }
 
-// The latest change stored for a source, as an ISO 8601 string.
-async function latestChange(source: string): Promise<string | undefined> {
-  const [row] = await query(
-    `select to_char(max(updated_at) at time zone 'UTC',
-       'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as since
-     from tickets where source = $1`,
-    [source],
-  );
-  return (
-    z
-      .string()
-      .nullable()
-      .parse(row?.since ?? null) ?? undefined
-  );
-}
-
 // How long a pull holds its source past its last page, past a call's
 // timeout: a pull renews the lease after each page, and one that crashed
 // lets go after it.
@@ -181,34 +165,42 @@ async function renew(source: string, lease: string): Promise<void> {
 }
 
 // How far GitHub's clock and the database's may differ: a pull reads from
-// this long before the last pull began.
+// this long before the last chain of pulls began.
 const CLOCK_MARGIN_SECONDS = 5 * 60;
 
-// Where the next pull reads from, as the source's record says: the cursor
-// a pull that stopped at its page or time limit left, with the time it read from;
-// and the time a pull that starts afresh reads from.
+// Where the next pull reads from, as the source's record says. A chain of
+// pulls reads every change since its lower bound, one pull at a time, each
+// stopped at a limit leaving its cursor, the chain's lower bound and when
+// the chain began, for the next to read on. And readFrom, when the last
+// chain that ended began, less the clocks' margin, from which the next
+// chain reads.
 async function startOf(source: string): Promise<{
-  resume?: { after: string; since?: string };
+  resume?: { after: string; since?: string; began?: string };
   readFrom?: string;
 }> {
   const [row] = await query(
     `select resume_after as after, to_char(resume_since at time zone 'UTC',
        'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as since,
+       to_char(chain_began at time zone 'UTC',
+       'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as began,
        to_char(read_from at time zone 'UTC',
        'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "readFrom"
      from syncs where source = $1`,
     [source],
   );
   if (!row) return {};
-  const { after, since, readFrom } = z
+  const { after, since, began, readFrom } = z
     .object({
       after: z.string().nullable(),
       since: z.string().nullable(),
+      began: z.string().nullable(),
       readFrom: z.string().nullable(),
     })
     .parse(row);
   return {
-    resume: after ? { after, since: since ?? undefined } : undefined,
+    resume: after
+      ? { after, since: since ?? undefined, began: began ?? undefined }
+      : undefined,
     readFrom: readFrom ?? undefined,
   };
 }
@@ -320,40 +312,31 @@ async function pullHeld(
     }
     return { newest, next, since: from.since };
   };
-  // A pull that starts afresh, as one whose stored cursor was refused,
-  // reads from the earlier of 2 times. The latest stored change, as the
-  // list comes in order of change, so every issue a pull hasn't read yet
-  // changed then or later. And when the last pull that started afresh
-  // began, less the clocks' margin: an issue a pull read on an early page
-  // can change again within its second, behind the cursor, while a later
-  // page brings a newer change, and its new version is newer than that
-  // pull's start. Before any pull, both are unset, and it reads every issue.
-  const afresh = async () => {
-    const latest = await latestChange(source);
-    const since =
-      latest && start.readFrom
-        ? Date.parse(latest) < Date.parse(start.readFrom)
-          ? latest
-          : start.readFrom
-        : (latest ?? start.readFrom);
-    return read({ since });
-  };
+  // A chain starts from when the last one began, less the clocks' margin,
+  // not from the latest stored change: an issue a pull read on an early
+  // page can change again within its second, behind the cursor, while a
+  // later page brings a newer change, and its new version is newer than
+  // the chain's start. Before any chain ended, it reads every issue.
   let pulledPages: Awaited<ReturnType<typeof read>>;
-  let resumed = false;
+  // When the chain this pull belongs to began, less the margin: its own
+  // start, unless it reads on from a cursor.
+  let chainBegan = began;
   if (start.resume) {
     try {
       pulledPages = await read(start.resume);
-      resumed = true;
+      chainBegan = start.resume.began ?? began;
     } catch (error) {
       // A stored cursor the server no longer takes would stall every pull,
-      // so a pull whose first page refuses it starts afresh. Any other
-      // failure, or one on a later page, on a cursor the server just gave,
-      // fails the pull, and the stored cursor waits for the next.
+      // so a pull whose first page refuses it starts the chain again, from
+      // the chain's own lower bound: a later one would skip what the chain
+      // hadn't reached. Any other failure, or one on a later page, on a
+      // cursor the server just gave, fails the pull, and the stored cursor
+      // waits for the next.
       if (!refusedCursor(error) || pages > 0) throw error;
-      pulledPages = await afresh();
+      pulledPages = await read({ since: start.resume.since });
     }
   } else {
-    pulledPages = await afresh();
+    pulledPages = await read({ since: start.readFrom });
   }
   const { newest, next, since } = pulledPages;
   const rows = [...newest.values()].map((issue) => ({
@@ -375,8 +358,9 @@ async function pullHeld(
   // written when its incoming version is newer, or, as GitHub's times are
   // to the second, as new with other fields; so the boundary's rows, which
   // come again unchanged, write nothing, and the pull counts only what
-  // changed. A pull that started afresh records when it began, for the
-  // next to read from; one that resumed keeps its chain's first.
+  // changed. A pull that ends its chain records when the chain began, for
+  // the next to read from; one stopped at a limit keeps the last chain's,
+  // and records its own chain's start beside its cursor.
   const [written] = await query(
     `with incoming as (
        select * from jsonb_to_recordset($2::text::jsonb) as t(id text,
@@ -398,7 +382,10 @@ async function pullHeld(
        update syncs set pulled_at = now(),
          pulled = (select count(*) from fresh), resume_after = $3::text,
          resume_since = $4::timestamptz,
-         read_from = coalesce($6::timestamptz, read_from),
+         read_from = case when $3::text is null then $6::timestamptz
+           else read_from end,
+         chain_began = case when $3::text is null then null
+           else $6::timestamptz end,
          lease = null, lease_until = null
        where source = $1 and lease = $5
        returning pulled
@@ -427,7 +414,7 @@ async function pullHeld(
       next ?? null,
       next ? (since ?? null) : null,
       lease,
-      resumed ? null : began,
+      chainBegan,
     ],
   );
   const { pulled } = z

@@ -1361,8 +1361,8 @@ knowledge:index` rebuilds it.
 ### WB-110 Tickets synced into Postgres
 
 - `tickets`, `syncs` and `filings` tables; `src/lib/tickets.ts` pulls the
-  issues page by page since the earlier of the latest stored `updated_at`
-  and the last pull's start, less 5 minutes, upserts them in one shape
+  issues page by page since the last finished chain of pulls began, less 5
+  minutes, upserts them in one shape
   (number, title, body, state, assignee, labels as JSONB, link,
   `updated_at`) and records each pull in the same statement, one pull of a
   source at a time; `findTickets(words)` searches the copy.
