@@ -68,6 +68,10 @@ function numberOf(link: string): number {
   return number;
 }
 
+// An issue as issue_read's get returns it: its link says whether the
+// number is an issue's or a pull request's.
+const issueAnswer = z.object({ issue: z.object({ html_url: z.url() }) });
+
 // The pages of an issue's comments, as GitHub's server returns them.
 const commentPage = z.object({
   comments: z.array(
@@ -209,6 +213,27 @@ export function ticketTools(
       );
     }
   };
+  // Refuses a number that names a pull request, which GitHub's server
+  // answers with a pull request's link (checked on 29 Dec).
+  const mustBeIssue = async (number: number) => {
+    const { issue } = issueAnswer.parse(
+      JSON.parse(
+        await withMcp(read, (mcp) =>
+          mcp.call("issue_read", {
+            method: "get",
+            owner: repository.owner,
+            repo: repository.repo,
+            issue_number: number,
+          }),
+        ),
+      ),
+    );
+    if (new URL(issue.html_url).pathname.split("/").at(-2) !== "issues") {
+      throw new NothingWritten(
+        `#${number} in ${place} is a pull request, not a ticket, so nothing was posted.`,
+      );
+    }
+  };
   // A connection that fails to open reaches nothing, so its write never
   // started.
   const opened = (work: (mcp: McpConnection) => Promise<Filing>) =>
@@ -330,10 +355,15 @@ export function ticketTools(
           return `Dry run: this would comment on #${number} in ${place}:\n${body}\nNothing was posted.`;
         }
         return run("comment", key, {
-          ask: () =>
-            agreed(
+          // A ticket first: GitHub numbers pull requests with its issues, and
+          // takes a comment on either, so a pull request's number would post
+          // on a code review the person thought a ticket.
+          ask: async () => {
+            await mustBeIssue(number);
+            await agreed(
               `Post this comment on #${number} in ${place} under ${key}?\n\n${body}\n`,
-            ),
+            );
+          },
           target: number,
           write: (held) =>
             opened(async (mcp) => {

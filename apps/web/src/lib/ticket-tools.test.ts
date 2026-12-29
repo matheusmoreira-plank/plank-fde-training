@@ -717,6 +717,36 @@ describe("comment_on_ticket", () => {
     ).toContain("Call comment_on_ticket again with the same key");
   });
 
+  test("posts nothing on a pull request's number", async () => {
+    const confirm = vi.fn<Confirm>(async () => true);
+    const { github, run, writes } = setUp({ confirm });
+    github.add({ title: "Lights flicker" });
+    // #1 is a pull request, as GitHub's server answers for one.
+    github.replace("issue_read", (args) =>
+      args.method === "get"
+        ? {
+            issue: {
+              number: 1,
+              html_url: `https://github.com/fieldstone/tickets/pull/1`,
+            },
+            method: "get",
+          }
+        : github.original.issue_read(args),
+    );
+
+    expect(
+      await run("comment_on_ticket", {
+        number: 1,
+        text: "An electrician comes Friday.",
+        key: "REQ-96",
+      }),
+    ).toBe(
+      "#1 in fieldstone/tickets is a pull request, not a ticket, so nothing was posted.",
+    );
+    expect(confirm).not.toHaveBeenCalled();
+    expect(writes()).toEqual([]);
+  });
+
   test("posts nothing on a dry run", async () => {
     const { run, writes } = setUp();
 

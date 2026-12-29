@@ -141,6 +141,12 @@ export function fakeGithub(options: { pageSize?: number } = {}) {
     },
     issue_read(args) {
       const issue = find(args.issue_number);
+      if (args.method === "get") {
+        return {
+          issue: { ...issue, html_url: `${ISSUES}/${issue.number}` },
+          method: "get",
+        };
+      }
       if (args.method !== "get_comments") return issue;
       const perPage = Number(args.perPage ?? 30);
       const page = Number(args.page ?? 1);
