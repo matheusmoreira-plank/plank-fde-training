@@ -31,10 +31,11 @@ flowchart TB
       direction TB
       routing["Routes per task:<br/>src/lib/routing.ts, ROUTES"]
       kb[("Knowledge base:<br/>content/knowledge/*.md")]
-      cases[("Eval cases:<br/>content/eval")]
+      cases[("Eval cases:<br/>content/eval/*.json")]
       catalog["Page catalog:<br/>src/lib/catalog.ts"]
     end
   end
+  scores[("Scoreboard:<br/>content/eval/scoreboard.jsonl")]
   site["Public site (apps/site):<br/>static, built in CI, not deployed"]
   engine["Inngest Cloud:<br/>document approval, reminders, watch"]
   db[("Postgres + pgvector (Neon):<br/>rows, JSONB records, prompt versions")]
@@ -70,6 +71,8 @@ flowchart TB
   mcp -- "reads events" --> posthog
   ci -- "smoke subset per PR" --> models
   ci -- "builds" --> site
+  ci -- "commits each nightly run" --> scores
+  routes -- "/admin/evals reads at build" --> scores
 ```
 
 The terminal programs import the same `src/lib` and talk to the models and
