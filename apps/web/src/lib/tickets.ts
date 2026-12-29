@@ -571,11 +571,18 @@ export function signedWith(
 
 // Thrown by a write that never reached the ticketing system, such as one
 // the person declined or whose connection failed, so once gives the key
-// back without looking for it there.
+// back without looking for it there. failed marks a failure, as a
+// connection's, which the tool reports as one, from a write that rightly
+// didn't happen, as one the person declined, which it reports as an answer.
 export class NothingWritten extends Error {
-  constructor(message: string, options?: { cause?: unknown }) {
+  readonly failed: boolean;
+  constructor(
+    message: string,
+    options?: { cause?: unknown; failed?: boolean },
+  ) {
     super(message, options);
     this.name = "NothingWritten";
+    this.failed = options?.failed ?? false;
   }
 }
 

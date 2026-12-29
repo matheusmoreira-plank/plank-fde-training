@@ -139,7 +139,8 @@ describe("file_ticket", () => {
     const { connect, run, github } = setUp();
     connect.mockRejectedValueOnce(new Error("fetch failed"));
 
-    expect(await run("file_ticket", filing)).toBe(
+    // The call fails, as a failure, and the key is free again.
+    await expect(run("file_ticket", filing)).rejects.toThrow(
       "WorkBot couldn't reach the ticketing system: fetch failed",
     );
     expect(await run("file_ticket", filing)).toBe(`Filed #1: ${LINK}/1`);
@@ -333,7 +334,7 @@ describe("file_ticket", () => {
       throw new Error("fetch failed");
     });
 
-    expect(await run("file_ticket", filing)).toBe(
+    await expect(run("file_ticket", filing)).rejects.toThrow(
       "WorkBot couldn't reach the ticketing system: fetch failed",
     );
     const [{ count }] = await query(

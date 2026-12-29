@@ -173,7 +173,7 @@ export function ticketTools(
         connect().catch((cause: unknown) => {
           throw new NothingWritten(
             `WorkBot couldn't reach the ticketing system: ${cause instanceof Error ? cause.message : String(cause)}`,
-            { cause },
+            { cause, failed: true },
           );
         }),
       work,
@@ -186,7 +186,11 @@ export function ticketTools(
     try {
       return told(kind, key, await once({ source, kind, key }, steps));
     } catch (error) {
-      if (error instanceof NothingWritten) return error.message;
+      // A declined write is the tool's answer; a failed one fails the call,
+      // so the model and the terminal see it failed.
+      if (error instanceof NothingWritten && !error.failed) {
+        return error.message;
+      }
       throw error;
     }
   };
