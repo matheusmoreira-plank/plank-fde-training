@@ -4,15 +4,14 @@ import { query } from "@/lib/db";
 import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
 import { McpToolError } from "@/lib/mcp";
 import {
-  countTickets,
   findTickets,
   lastSync,
-  lastSyncs,
   linkOf,
   listTickets,
   PullRunning,
   pullTickets,
   sourceOf,
+  ticketsView,
 } from "@/lib/tickets";
 
 const SOURCE = sourceOf(FAKE_REPOSITORY);
@@ -463,23 +462,25 @@ describe("pullTickets", () => {
   });
 });
 
-describe("countTickets", () => {
-  test("counts one source's tickets, or every source's", async () => {
+describe("ticketsView", () => {
+  test("reads one source's newest tickets, their count and its last pull", async () => {
     await pullTickets(seeded().connection, FAKE_REPOSITORY);
-    const other = fakeGithub();
-    other.add({ title: "Old archive ticket" });
-    await pullTickets(other.connection, {
-      owner: "fieldstone",
-      repo: "archive",
-    });
+    const other = { owner: "fieldstone", repo: "archive" };
+    const archive = fakeGithub();
+    archive.add({ title: "Old archive ticket" });
+    await pullTickets(archive.connection, other);
 
-    expect(await countTickets({ source: SOURCE })).toBe(3);
-    expect(await countTickets()).toBe(4);
+    const view = await ticketsView({ source: SOURCE, limit: 2 });
+
+    expect(view.tickets.map((entry) => entry.number)).toEqual([3, 2]);
+    expect(view.tickets[0]).toMatchObject({ source: SOURCE, labels: [] });
+    expect(view.total).toBe(3);
+    expect(view.syncs).toEqual([
+      expect.objectContaining({ source: SOURCE, pulled: 3, complete: true }),
+    ]);
   });
-});
 
-describe("lastSyncs", () => {
-  test("lists each pulled source's last pull, by source", async () => {
+  test("reads every source's, with each pulled source's last pull", async () => {
     await pullTickets(seeded().connection, FAKE_REPOSITORY);
     const other = { owner: "fieldstone", repo: "archive" };
     await pullTickets(fakeGithub().connection, other);
@@ -489,10 +490,22 @@ describe("lastSyncs", () => {
        values ('github:fieldstone/new', 'running', now() + interval '1 minute')`,
     );
 
-    expect(await lastSyncs()).toEqual([
+    const view = await ticketsView();
+
+    expect(view.total).toBe(3);
+    expect(view.tickets.at(-1)).toMatchObject({
+      number: 1,
+      labels: ["facilities"],
+      assignee: "rita",
+    });
+    expect(view.syncs).toEqual([
       expect.objectContaining({ source: sourceOf(other), pulled: 0 }),
-      expect.objectContaining({ source: SOURCE, pulled: 3, complete: true }),
+      expect.objectContaining({ source: SOURCE, pulled: 3 }),
     ]);
+  });
+
+  test("reads an empty copy", async () => {
+    expect(await ticketsView()).toEqual({ tickets: [], total: 0, syncs: [] });
   });
 });
 

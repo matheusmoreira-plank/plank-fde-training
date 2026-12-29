@@ -447,19 +447,6 @@ export async function listTickets(
   return rows.map(parseTicket);
 }
 
-// How many tickets the copy holds: one source's, or every source's given
-// none.
-export async function countTickets(
-  options: { source?: string } = {},
-): Promise<number> {
-  const [row] = await query(
-    `select count(*)::int as count from tickets
-     where $1::text is null or source = $1`,
-    [options.source ?? null],
-  );
-  return z.number().int().parse(row?.count);
-}
-
 // The most words a search takes.
 const MAX_TERMS = 12;
 
@@ -518,12 +505,33 @@ export async function lastSync(
   return row && ticketSync.parse(row);
 }
 
-// Every source's last pull, by source, as when no system is configured and
-// the page shows the tickets of each.
-export async function lastSyncs(): Promise<TicketSync[]> {
-  const rows = await query(
-    `select ${SYNC_COLUMNS} from syncs
-     where pulled_at is not null order by source`,
+// What /admin/tickets shows, in one statement, so the pulls it reports are
+// those of the tickets it lists, though a pull commits while it reads: the
+// newest tickets of one source, or of every source given none, how many the
+// copy holds of them, and the last pull of each source it reads.
+export async function ticketsView(
+  options: { source?: string; limit?: number } = {},
+): Promise<{ tickets: Ticket[]; total: number; syncs: TicketSync[] }> {
+  const [row] = await query(
+    `select
+       (select coalesce(jsonb_agg(t order by t.place), '[]'::jsonb)
+        from (select ${COLUMNS},
+                row_number() over (order by updated_at desc, id) as place
+              from tickets where $1::text is null or source = $1
+              order by updated_at desc, id limit $2) t) as tickets,
+       (select count(*)::int from tickets
+        where $1::text is null or source = $1) as total,
+       (select coalesce(jsonb_agg(s order by s.source), '[]'::jsonb)
+        from (select ${SYNC_COLUMNS} from syncs
+              where pulled_at is not null
+                and ($1::text is null or source = $1)) s) as syncs`,
+    [options.source ?? null, options.limit ?? 200],
   );
-  return rows.map((row) => ticketSync.parse(row));
+  return z
+    .object({
+      tickets: z.array(ticket),
+      total: z.number().int(),
+      syncs: z.array(ticketSync),
+    })
+    .parse(row);
 }

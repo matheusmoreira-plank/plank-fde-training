@@ -5,13 +5,7 @@ import { FiledAt } from "@/components/molecules/filed-at";
 import { TicketsTable } from "@/components/organisms/tickets-table";
 import { syncNow } from "@/app/admin/tickets/actions";
 import { githubEnabled, githubRepository } from "@/lib/github";
-import {
-  countTickets,
-  lastSync,
-  lastSyncs,
-  listTickets,
-  sourceOf,
-} from "@/lib/tickets";
+import { sourceOf, ticketsView } from "@/lib/tickets";
 
 export const metadata: Metadata = { title: "Tickets" };
 
@@ -41,13 +35,7 @@ async function Tickets() {
   const repository = githubRepository();
   // The configured system's tickets, or, with none, every source's.
   const source = repository ? sourceOf(repository) : undefined;
-  const [tickets, total, syncs] = await Promise.all([
-    listTickets({ source }),
-    countTickets({ source }),
-    source
-      ? lastSync(source).then((sync) => (sync ? [sync] : []))
-      : lastSyncs(),
-  ]);
+  const { tickets, total, syncs } = await ticketsView({ source });
   return (
     <>
       <section
