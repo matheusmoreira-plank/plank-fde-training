@@ -661,15 +661,22 @@ const IDENTITY = `source = $1 and kind = $2 and key = $3`;
 
 const identity = ({ source, kind, key }: FilingKey) => [source, kind, key];
 
-// Records a write's result: one found in the ticketing system whatever the
-// claim, and one this call made only on its own claim, so a call held up
-// while another took its claim over and wrote leaves the other's result.
-async function record(claim: FilingKey, filing: Filing, attempt?: string) {
-  await query(
+// Records a write's result on the claim the call looked at or made, by its
+// attempt, and only while it has none: a call held up while another took
+// the claim over and recorded leaves the other's result, and hears that it
+// did. Says whether it recorded.
+async function record(
+  claim: FilingKey,
+  filing: Filing,
+  attempt: string,
+): Promise<boolean> {
+  const [row] = await query(
     `update filings set number = $4, link = $5
-     where ${IDENTITY} and ($6::text is null or claimed_at = $6::timestamptz)`,
-    [...identity(claim), filing.number, filing.link, attempt ?? null],
+     where ${IDENTITY} and link is null and claimed_at = $6::timestamptz
+     returning key`,
+    [...identity(claim), filing.number, filing.link, attempt],
   );
+  return row !== undefined;
 }
 
 // Gives the key back, if this call's claim still holds it: a call whose
@@ -751,7 +758,7 @@ export async function once(
   if (existing) {
     const made = await find(new Date(existing.createdAt), existing.target);
     if (made) {
-      await record(claim, made);
+      if (!(await record(claim, made, existing.attempt))) return settled(claim);
       return { status: "found", filing: made };
     }
   }
@@ -825,7 +832,7 @@ export async function once(
     // again; only a write that never started gives its key back, above.
     const made = await find(since, target).catch(() => undefined);
     if (made) {
-      await record(claim, made);
+      if (!(await record(claim, made, attempt))) return settled(claim);
       return { status: "found", filing: made };
     }
     throw error;

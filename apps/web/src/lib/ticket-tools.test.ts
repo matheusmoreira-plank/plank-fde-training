@@ -347,6 +347,36 @@ describe("file_ticket", () => {
     expect(writes()).toEqual([]);
   });
 
+  test("records a found filing only on the claim it looked at", async () => {
+    const { github, run } = setUp();
+    await query(
+      `insert into filings (source, kind, key, created_at, claimed_at)
+       values ('github:fieldstone/tickets', 'ticket', 'REQ-88',
+         now() - interval '10 minutes', now() - interval '10 minutes')`,
+    );
+    github.add({
+      title: filing.title,
+      body: `${filing.body}\n\n${signature("ticket", "REQ-88")}`,
+    });
+    github.replace("list_issues", async (args) => {
+      // While this call looks, another takes the claim over and records.
+      await query(
+        `update filings set claimed_at = now() + interval '1 second',
+           number = 9, link = '${LINK}/9'
+         where key = 'REQ-88'`,
+      );
+      return github.original.list_issues(args);
+    });
+
+    expect(await run("file_ticket", filing)).toBe(
+      `Already done under REQ-88: #9, ${LINK}/9. Nothing new was written.`,
+    );
+    const [row] = await query(
+      `select number, link from filings where key = 'REQ-88'`,
+    );
+    expect(row).toEqual({ number: 9, link: `${LINK}/9` });
+  });
+
   test("finds a filing whose answer was lost, and makes no second", async () => {
     const { github, run } = setUp();
     github.replace("issue_write", async (args) => {
