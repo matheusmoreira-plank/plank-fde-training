@@ -107,8 +107,8 @@ Run from the repo root (pnpm workspace, pnpm only):
   INCONCLUSIVE, when a run failed or the run couldn't set up, such as on a
   missing key, which says nothing about the change. In CI,
   `.github/workflows/eval.yml` runs the smoke gate on each pull request from
-  a branch of this repository that touches a prompt, the evaluated tasks'
-  code, a tool, a model, a knowledge document or an eval, and posts the
+  a branch of this repository that touches a prompt, the customer's
+  configuration, the evaluated tasks' code, a tool, a model, a knowledge document or an eval, and posts the
   report as one comment, which each run on the pull request's current head
   updates, one at a time; its check is red on FAIL and INCONCLUSIVE. A
   known limit: GitHub keeps one pending job per concurrency group, so a
