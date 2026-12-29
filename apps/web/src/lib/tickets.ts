@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { query, type Row } from "@/lib/db";
 import { githubRepository, type Repository } from "@/lib/github";
-import type { McpConnection } from "@/lib/mcp";
+import { type McpConnection, McpToolError } from "@/lib/mcp";
 import {
   type Ticket,
   ticket,
@@ -42,7 +42,9 @@ const issuePage = z.object({
 export type Issue = z.infer<typeof issuePage>["issues"][number];
 
 // The most a page holds, and the most pages one pull reads: a pull past
-// 10,000 changes stops there, and the next one goes on from its latest.
+// 10,000 changes stops there, and records the cursor it stopped at, so the
+// next pull reads on from it rather than from its latest change, which may
+// be the same second as thousands of others.
 export const PAGE_SIZE = 100;
 const MAX_PAGES = 100;
 
@@ -56,14 +58,15 @@ export function linkOf({ owner, repo }: Repository, number: number): string {
 }
 
 // Each page of the repository's issues, oldest change first, changed since
-// the given time, which GitHub counts inclusively.
+// the given time, which GitHub counts inclusively, from a cursor when given,
+// each with the cursor of the page after it, if there is one.
 export async function* issuePages(
   mcp: McpConnection,
   repository: Repository,
-  options: { since?: string; perPage?: number } = {},
-): AsyncGenerator<Issue[]> {
-  let after: string | undefined;
-  for (let page = 0; page < MAX_PAGES; page += 1) {
+  options: { since?: string; after?: string; perPage?: number } = {},
+): AsyncGenerator<{ issues: Issue[]; next?: string }> {
+  let after = options.after;
+  for (;;) {
     const text = await mcp.call("list_issues", {
       owner: repository.owner,
       repo: repository.repo,
@@ -74,9 +77,13 @@ export async function* issuePages(
       ...(after ? { after } : {}),
     });
     const { issues, pageInfo } = issuePage.parse(JSON.parse(text));
-    yield issues;
-    if (!pageInfo.hasNextPage || !pageInfo.endCursor) return;
-    after = pageInfo.endCursor;
+    const next =
+      pageInfo.hasNextPage && pageInfo.endCursor && pageInfo.endCursor !== after
+        ? pageInfo.endCursor
+        : undefined;
+    yield { issues, next };
+    if (!next) return;
+    after = next;
   }
 }
 
@@ -96,41 +103,87 @@ async function latestChange(source: string): Promise<string | undefined> {
   );
 }
 
-// pulled counts the tickets the pull added or changed.
-export type Pull = { source: string; since: string | null; pulled: number };
+// Where a pull that stopped at its page limit left off, if one did.
+async function resumePoint(
+  source: string,
+): Promise<{ since?: string; after: string } | undefined> {
+  const [row] = await query(
+    `select resume_after as after, to_char(resume_since at time zone 'UTC',
+       'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as since
+     from syncs where source = $1 and resume_after is not null`,
+    [source],
+  );
+  if (!row) return undefined;
+  const { after, since } = z
+    .object({ after: z.string(), since: z.string().nullable() })
+    .parse(row);
+  return { after, since: since ?? undefined };
+}
+
+// pulled counts the tickets the pull added or changed; complete is false
+// when it stopped at its page limit, for the next pull to read on.
+export type Pull = {
+  source: string;
+  since: string | null;
+  pulled: number;
+  complete: boolean;
+};
 
 // Pulls the repository's changes into the copy and records the pull, its
 // time even when nothing changed, so the page can say how old the copy is.
 export async function pullTickets(
   mcp: McpConnection,
   repository: Repository | undefined = githubRepository(),
-  options: { perPage?: number } = {},
+  options: { perPage?: number; maxPages?: number } = {},
 ): Promise<Pull> {
   if (!repository) {
     throw new Error("No ticketing system: set GITHUB_REPO as owner/name.");
   }
   const source = sourceOf(repository);
-  const since = await latestChange(source);
+  const resume = await resumePoint(source);
+  const maxPages = options.maxPages ?? MAX_PAGES;
   // Every page first, then one statement, so a pull refused partway, as by
   // a token that expired between pages, leaves the copy and its record as
   // they were.
   // An issue changed while the pull reads can come again on a later page:
   // its newest version is kept, as one statement can't write a row twice.
-  const newest = new Map<number, Issue>();
-  for await (const issues of issuePages(mcp, repository, {
-    since,
-    perPage: options.perPage,
-  })) {
-    for (const issue of issues) {
-      const kept = newest.get(issue.number);
-      if (
-        !kept ||
-        Date.parse(kept.updated_at) <= Date.parse(issue.updated_at)
-      ) {
-        newest.set(issue.number, issue);
+  const read = async (start: { since?: string; after?: string }) => {
+    const newest = new Map<number, Issue>();
+    let pages = 0;
+    let next: string | undefined;
+    for await (const page of issuePages(mcp, repository, {
+      ...start,
+      perPage: options.perPage,
+    })) {
+      for (const issue of page.issues) {
+        const kept = newest.get(issue.number);
+        if (
+          !kept ||
+          Date.parse(kept.updated_at) <= Date.parse(issue.updated_at)
+        ) {
+          newest.set(issue.number, issue);
+        }
       }
+      next = page.next;
+      pages += 1;
+      if (pages >= maxPages) break;
     }
+    return { newest, next, since: start.since };
+  };
+  let pulledPages: Awaited<ReturnType<typeof read>>;
+  if (resume) {
+    try {
+      pulledPages = await read(resume);
+    } catch (error) {
+      // A cursor the server no longer takes would stall every pull, so the
+      // pull starts again from the latest stored change.
+      if (!(error instanceof McpToolError)) throw error;
+      pulledPages = await read({ since: await latestChange(source) });
+    }
+  } else {
+    pulledPages = await read({ since: await latestChange(source) });
   }
+  const { newest, next, since } = pulledPages;
   const rows = [...newest.values()].map((issue) => ({
     id: `${repository.owner}/${repository.repo}#${issue.number}`,
     number: issue.number,
@@ -173,15 +226,18 @@ export async function pullTickets(
              excluded.assignee, excluded.labels))
        returning id
      )
-     insert into syncs (source, pulled_at, pulled)
-     select $1, now(), count(*)::int from changed
+     insert into syncs (source, pulled_at, pulled, resume_after,
+       resume_since)
+     select $1, now(), count(*)::int, $3::text, $4::timestamptz from changed
      on conflict (source) do update
-       set pulled_at = excluded.pulled_at, pulled = excluded.pulled
+       set pulled_at = excluded.pulled_at, pulled = excluded.pulled,
+         resume_after = excluded.resume_after,
+         resume_since = excluded.resume_since
      returning pulled`,
-    [source, JSON.stringify(rows)],
+    [source, JSON.stringify(rows), next ?? null, next ? (since ?? null) : null],
   );
   const pulled = z.number().int().parse(recorded?.pulled);
-  return { source, since: since ?? null, pulled };
+  return { source, since: since ?? null, pulled, complete: !next };
 }
 
 const COLUMNS = `id, source, number, title, body, state, assignee, labels,

@@ -2,6 +2,7 @@ import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamable
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { query } from "@/lib/db";
 import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
+import { McpToolError } from "@/lib/mcp";
 import {
   findTickets,
   lastSync,
@@ -41,7 +42,12 @@ describe("pullTickets", () => {
 
     const pull = await pullTickets(github.connection, FAKE_REPOSITORY);
 
-    expect(pull).toEqual({ source: SOURCE, since: null, pulled: 3 });
+    expect(pull).toEqual({
+      source: SOURCE,
+      since: null,
+      pulled: 3,
+      complete: true,
+    });
     const calls = listCalls(github);
     expect(calls).toHaveLength(2);
     expect(calls[0].args).not.toHaveProperty("since");
@@ -150,6 +156,42 @@ describe("pullTickets", () => {
     expect(pull.pulled).toBe(1);
     const tickets = await listTickets();
     expect(tickets.find((entry) => entry.number === 3)?.state).toBe("closed");
+  });
+
+  test("reads on from where a pull stopped, though every issue shares one second", async () => {
+    const github = fakeGithub({ pageSize: 2 });
+    for (let index = 1; index <= 5; index += 1) {
+      github.add({ title: `Ticket ${index}` });
+    }
+    for (const issue of github.issues) {
+      issue.updated_at = github.issues[0].updated_at;
+    }
+    // One page of 2 a pull: from its latest change alone, each pull would
+    // read the same first page again.
+    const pull = () =>
+      pullTickets(github.connection, FAKE_REPOSITORY, { maxPages: 1 });
+
+    expect(await pull()).toMatchObject({ pulled: 2, complete: false });
+    expect(await pull()).toMatchObject({ pulled: 2, complete: false });
+    expect(await pull()).toMatchObject({ pulled: 1, complete: true });
+    expect(await listTickets()).toHaveLength(5);
+  });
+
+  test("starts again from its latest change when its cursor is refused", async () => {
+    const github = fakeGithub({ pageSize: 2 });
+    for (let index = 1; index <= 3; index += 1) {
+      github.add({ title: `Ticket ${index}` });
+    }
+    await pullTickets(github.connection, FAKE_REPOSITORY, { maxPages: 1 });
+    github.replace("list_issues", (args) => {
+      if (args.after) throw new McpToolError("list_issues", "Bad cursor");
+      return github.original.list_issues(args);
+    });
+
+    expect(await pullTickets(github.connection, FAKE_REPOSITORY)).toMatchObject(
+      { complete: true },
+    );
+    expect(await listTickets()).toHaveLength(3);
   });
 
   test("leaves the copy as it was when a later page is refused", async () => {
