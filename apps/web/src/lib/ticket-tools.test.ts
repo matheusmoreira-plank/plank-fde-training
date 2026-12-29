@@ -8,7 +8,21 @@ import { pullTickets, signature } from "@/lib/tickets";
 // The 3 tools on the fake GitHub, through their real copy, claims and
 // finds. Each call opens a connection, as the tools do against GitHub.
 
+// The database as it is, but for a test that makes recording a result fail.
+const failRecording = vi.hoisted(() => ({ on: false }));
+vi.mock("@/lib/db", async (importOriginal) => {
+  const db = await importOriginal<typeof import("@/lib/db")>();
+  return {
+    ...db,
+    query: (text: string, params?: unknown[]) =>
+      failRecording.on && text.includes("set number")
+        ? Promise.reject(new Error("Connection terminated"))
+        : db.query(text, params),
+  };
+});
+
 beforeEach(async () => {
+  failRecording.on = false;
   await query("delete from tickets");
   await query("delete from syncs");
   await query("delete from filings");
@@ -526,6 +540,17 @@ describe("file_ticket", () => {
       `select number, link from filings where key = 'REQ-88'`,
     );
     expect(row).toEqual({ number: 9, link: `${LINK}/9` });
+  });
+
+  test("answers with a write it made though recording it failed", async () => {
+    const { run } = setUp();
+    failRecording.on = true;
+
+    expect(await run("file_ticket", filing)).toBe(`Filed #1: ${LINK}/1`);
+    failRecording.on = false;
+    // The claim stays without its result, for a later look to find.
+    const [row] = await query(`select link from filings where key = 'REQ-88'`);
+    expect(row).toEqual({ link: null });
   });
 
   test("keeps the claim of a write that timed out, as it may still land", async () => {

@@ -671,19 +671,28 @@ const identity = ({ source, kind, key }: FilingKey) => [source, kind, key];
 // Records a write's result on the claim the call looked at or made, by its
 // attempt, and only while it has none: a call held up while another took
 // the claim over and recorded leaves the other's result, and hears that it
-// did. Says whether it recorded.
+// did. Says whether it recorded, the claim was taken, or the database
+// failed.
 async function record(
   claim: FilingKey,
   filing: Filing,
   attempt: string,
-): Promise<boolean> {
-  const [row] = await query(
-    `update filings set number = $4, link = $5
-     where ${IDENTITY} and link is null and claimed_at = $6::text::timestamptz
-     returning key`,
-    [...identity(claim), filing.number, filing.link, attempt],
-  );
-  return row !== undefined;
+): Promise<"recorded" | "taken" | "unrecorded"> {
+  try {
+    const [row] = await query(
+      `update filings set number = $4, link = $5
+       where ${IDENTITY} and link is null
+         and claimed_at = $6::text::timestamptz
+       returning key`,
+      [...identity(claim), filing.number, filing.link, attempt],
+    );
+    return row ? "recorded" : "taken";
+  } catch {
+    // The write is made whatever the database does, so the call still
+    // answers with it; the claim stays without its result, and a later
+    // call's look finds the write.
+    return "unrecorded";
+  }
 }
 
 // Gives the key back, if this call's claim still holds it: a call whose
@@ -768,7 +777,9 @@ export async function once(
   if (existing) {
     const made = await find(new Date(existing.createdAt), existing.target);
     if (made) {
-      if (!(await record(claim, made, existing.attempt))) return settled(claim);
+      if ((await record(claim, made, existing.attempt)) === "taken") {
+        return settled(claim);
+      }
       return { status: "found", filing: made };
     }
   }
@@ -842,7 +853,9 @@ export async function once(
     // again; only a write that never started gives its key back, above.
     const made = await find(since, target).catch(() => undefined);
     if (made) {
-      if (!(await record(claim, made, attempt))) return settled(claim);
+      if ((await record(claim, made, attempt)) === "taken") {
+        return settled(claim);
+      }
       return { status: "found", filing: made };
     }
     // An answer, not a failure: a call told only that it failed could try
@@ -854,6 +867,6 @@ export async function once(
   }
   // A call held up while another took its claim over and recorded hears
   // the recorded result, the one the key returns from now on.
-  if (!(await record(claim, filing, attempt))) return settled(claim);
+  if ((await record(claim, filing, attempt)) === "taken") return settled(claim);
   return { status: "made", filing };
 }
