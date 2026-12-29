@@ -140,6 +140,11 @@ export async function pullTickets(
     throw new Error("No ticketing system: set GITHUB_REPO as owner/name.");
   }
   const source = sourceOf(repository);
+  // When the pull began, by the database's clock: a row another pull wrote
+  // since then holds a version this one may have read too late.
+  const started = z
+    .string()
+    .parse((await query(`select now()::text as now`))[0]?.now);
   const resume = await resumePoint(source);
   const maxPages = options.maxPages ?? MAX_PAGES;
   // Every page first, then one statement, so a pull refused partway, as by
@@ -200,7 +205,7 @@ export async function pullTickets(
   // overlapping pull, the cron's and Sync now's, read the issue before the
   // other stored its closure. GitHub's times are to the second, so a change
   // in the same second as the stored version is taken when its fields
-  // differ. So the inclusive boundary's row, which comes again unchanged,
+  // differ, unless another pull wrote the row after this one began. So the inclusive boundary's row, which comes again unchanged,
   // writes nothing, and the pull, recorded in the same statement, counts
   // only what changed.
   const [recorded] = await query(
@@ -220,6 +225,7 @@ export async function pullTickets(
          synced_at = excluded.synced_at
        where tickets.updated_at < excluded.updated_at
          or (tickets.updated_at = excluded.updated_at
+           and tickets.synced_at <= $5::timestamptz
            and (tickets.title, tickets.body, tickets.state, tickets.assignee,
              tickets.labels)
            is distinct from (excluded.title, excluded.body, excluded.state,
@@ -234,7 +240,13 @@ export async function pullTickets(
          resume_after = excluded.resume_after,
          resume_since = excluded.resume_since
      returning pulled`,
-    [source, JSON.stringify(rows), next ?? null, next ? (since ?? null) : null],
+    [
+      source,
+      JSON.stringify(rows),
+      next ?? null,
+      next ? (since ?? null) : null,
+      started,
+    ],
   );
   const pulled = z.number().int().parse(recorded?.pulled);
   return { source, since: since ?? null, pulled, complete: !next };

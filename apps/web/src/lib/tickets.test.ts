@@ -158,6 +158,33 @@ describe("pullTickets", () => {
     expect(tickets.find((entry) => entry.number === 3)?.state).toBe("closed");
   });
 
+  test("keeps a same-second change another pull stored while this one read", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    const slow = fakeGithub({ pageSize: 2 });
+    for (const issue of github.issues) slow.issues.push({ ...issue });
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    slow.replace("list_issues", async (args) => {
+      const page = slow.original.list_issues(args);
+      await gate;
+      return page;
+    });
+    const slowPull = pullTickets(slow.connection, FAKE_REPOSITORY);
+    await vi.waitFor(() => expect(slow.calls).toHaveLength(1));
+
+    // #3 closes within the same second, and another pull stores it.
+    github.issues[2].state = "CLOSED";
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    release();
+    await slowPull;
+
+    const tickets = await listTickets();
+    expect(tickets.find((entry) => entry.number === 3)?.state).toBe("closed");
+  });
+
   test("reads on from where a pull stopped, though every issue shares one second", async () => {
     const github = fakeGithub({ pageSize: 2 });
     for (let index = 1; index <= 5; index += 1) {
