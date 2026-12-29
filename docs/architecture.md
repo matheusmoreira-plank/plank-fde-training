@@ -425,3 +425,30 @@ question could still show a gap, which a set with harder research cases
 would measure. `investigate` is now that one agent, the research route
 puts Haiku first with Opus behind it, and the script went in the same
 commit.
+
+**The 2 migrations, before and after:**
+
+| The customer, into configuration                       | Before, at `ebcb896`                                                 | After, at `12957ae` (#227)                                                  |
+| ------------------------------------------------------ | -------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Files a new customer changes                           | 11 that name the company or its teams, 1 for its sections, 8 prompts | 1, `content/customer.json`, 59 lines, read by `src/lib/customer.ts`         |
+| Files outside tests and fixtures that name the company | 1                                                                    | 0                                                                           |
+| Files outside tests and fixtures that name its teams   | 10                                                                   | 1, the shipped schema statement, which a statement after it undoes          |
+| The system prompt                                      | 199 words                                                            | The same text, byte for byte, pinned by its hash in `system-prompt.test.ts` |
+| The smoke subset in CI: chat, extraction, triage       | 0.97, 1.00, 0.94                                                     | 0.97, 1.00, 1.00, within the noise                                          |
+
+| The research analyst, one agent           | Before: the analyst and 2 specialists | After: one agent, at `0efbbaf` (#228) |
+| ----------------------------------------- | ------------------------------------- | ------------------------------------- |
+| Lines in `src/lib/investigate.ts`         | 375                                   | 232                                   |
+| Prompts and agents                        | 3 and 3                               | 1 and 1                               |
+| Score on the golden set's 18 answer cases | 1.00                                  | 1.00                                  |
+| Dollars per question                      | $0.0381                               | $0.0029                               |
+| Seconds per question                      | 18 s                                  | 8 s                                   |
+| Model calls per question                  | 7.4                                   | 4.4                                   |
+
+Neither migration touched the request's columns, so a field still touches 9
+files, or 16 for a required one, and the deploy units stay at 1, with the
+site built in CI and deployed nowhere. No field was added on Day 26, so the
+count stands in for the time to add one. The decision is D18 in
+[`brain/architecture/decisions.md`](../brain/architecture/decisions.md), and
+the principles a design is held to from here are in
+[`brain/architecture/principles.md`](../brain/architecture/principles.md).
