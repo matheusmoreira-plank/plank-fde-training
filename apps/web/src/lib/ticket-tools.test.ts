@@ -452,7 +452,7 @@ describe("file_ticket", () => {
     }
 
     expect(await run("file_ticket", filing)).toMatch(
-      /may or may not have gone through \(.*couldn't finish looking for its filing under REQ-88/,
+      /^WorkBot can't tell whether the write under REQ-88 went through \(.*couldn't finish looking for its filing under REQ-88.*\)\. A person has to look in fieldstone\/tickets/,
     );
     expect(writes()).toEqual([]);
   });
@@ -907,7 +907,9 @@ describe("comment_on_ticket", () => {
         text: "An electrician comes Friday.",
         key: "REQ-92",
       }),
-    ).toMatch(/may or may not have gone through \(.*couldn't\ finish\ looking/);
+    ).toMatch(
+      /^WorkBot can't tell whether the write under REQ-92 went through \(.*couldn't finish looking.*\)\. A person has to look/,
+    );
     expect(writes()).toEqual([]);
     const [{ count }] = await query(
       `select count(*)::int as count from filings where key = 'REQ-92'`,

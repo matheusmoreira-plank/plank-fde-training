@@ -632,6 +632,16 @@ export class NothingWritten extends Error {
   }
 }
 
+// Thrown by a look that stopped at its page limit: each later look starts
+// from the same claim, over a window only longer, so it would stop there
+// again, and only a person can settle the write.
+export class LookExhausted extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "LookExhausted";
+  }
+}
+
 export type OnceResult =
   // Written now, or found in the ticketing system after a write that crashed
   // or lost its answer.
@@ -643,7 +653,10 @@ export type OnceResult =
   // This call's write failed in a way that leaves it unknown whether it
   // went through, and the look after found nothing yet: the claim stays,
   // and the same key again settles it.
-  | { status: "unknown"; reason: string };
+  | { status: "unknown"; reason: string }
+  // A look for the write stopped at its limit, as every later one would:
+  // the claim stays, for a person to settle.
+  | { status: "unsettled"; reason: string };
 
 // A claim with no result after this long is a write that crashed: no write
 // runs this long, as a call is cut off after a minute (src/lib/mcp.ts).
@@ -784,7 +797,7 @@ export async function once(
       made = await find(new Date(existing.createdAt), existing.target);
     } catch (error) {
       return {
-        status: "unknown",
+        status: error instanceof LookExhausted ? "unsettled" : "unknown",
         reason: error instanceof Error ? error.message : String(error),
       };
     }
@@ -863,7 +876,11 @@ export async function once(
     // or a tool error, which GitHub's server also returns for an upstream
     // timeout. So the claim stays, and turns stale for a later call to look
     // again; only a write that never started gives its key back, above.
-    const made = await find(since, target).catch(() => undefined);
+    let exhausted: LookExhausted | undefined;
+    const made = await find(since, target).catch((look: unknown) => {
+      if (look instanceof LookExhausted) exhausted = look;
+      return undefined;
+    });
     if (made) {
       if ((await record(claim, made, attempt)) === "taken") {
         return settled(claim);
@@ -872,10 +889,10 @@ export async function once(
     }
     // An answer, not a failure: a call told only that it failed could try
     // again under another key, and write twice.
-    return {
-      status: "unknown",
-      reason: error instanceof Error ? error.message : String(error),
-    };
+    const reason = error instanceof Error ? error.message : String(error);
+    return exhausted
+      ? { status: "unsettled", reason: `${reason}; ${exhausted.message}` }
+      : { status: "unknown", reason };
   }
   // A call held up while another took its claim over and recorded hears
   // the recorded result, the one the key returns from now on.

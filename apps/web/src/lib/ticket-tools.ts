@@ -8,6 +8,7 @@ import {
   type FilingKind,
   issuePages,
   linkOf,
+  LookExhausted,
   NothingWritten,
   once,
   type OnceResult,
@@ -168,7 +169,7 @@ async function findFiled(
     // fails, which keeps the claim.
     pages += 1;
     if (next && pages >= MAX_FILED_PAGES) {
-      throw new Error(
+      throw new LookExhausted(
         `WorkBot couldn't finish looking for its filing under ${key}: over ${MAX_FILED_PAGES} pages of issues changed since, so it files nothing.`,
       );
     }
@@ -212,7 +213,7 @@ async function findPosted(
   let earliest: { created: number; id: number; link: string } | undefined;
   for (let page = last, read = 0; page >= 1; page -= 1, read += 1) {
     if (read === MAX_COMMENT_PAGES) {
-      throw new Error(
+      throw new LookExhausted(
         `WorkBot couldn't finish looking for its comment on #${number}, which has over ${COMMENTS_PER_PAGE * MAX_COMMENT_PAGES} comments since the claim, so it posts nothing.`,
       );
     }
@@ -257,7 +258,12 @@ async function findPosted(
 }
 
 // What the model hears about a write, made, repeated or in flight.
-function told(kind: FilingKind, key: string, result: OnceResult): string {
+function told(
+  kind: FilingKind,
+  key: string,
+  result: OnceResult,
+  place: string,
+): string {
   const what = kind === "ticket" ? "Filed" : "Commented on";
   const again = kind === "ticket" ? "file_ticket" : "comment_on_ticket";
   switch (result.status) {
@@ -272,6 +278,8 @@ function told(kind: FilingKind, key: string, result: OnceResult): string {
     // missing. find_ticket reads no comments, and a copy pulled since.
     case "in-flight":
       return `A write under ${key} is still running, or stopped before its answer came. Call ${again} again with the same key in a few minutes: it returns the write once it is recorded, or looks for it and writes only if it's missing.`;
+    case "unsettled":
+      return `WorkBot can't tell whether the write under ${key} went through (${result.reason}). A person has to look in ${place} for one signed with ${key}; until then nothing more is written under it, and calling again won't settle it.`;
     case "unknown":
       return `The write under ${key} may or may not have gone through (${result.reason}). Call ${again} again with the same key in a few minutes, never another key: it looks for the write and makes it only if it's missing.`;
   }
@@ -350,7 +358,7 @@ export function ticketTools(
     steps: Parameters<typeof once>[1],
   ) => {
     try {
-      return told(kind, key, await once({ source, kind, key }, steps));
+      return told(kind, key, await once({ source, kind, key }, steps), place);
     } catch (error) {
       // A declined write is the tool's answer; a failed one fails the call,
       // so the model and the terminal see it failed.
