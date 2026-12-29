@@ -104,6 +104,18 @@ describe("mapContacts", () => {
     ]);
   });
 
+  test("finds a letter's writer by the organization in parentheses", async () => {
+    await filed("letter", {
+      from: "Ana Costa (Brightline Audits)",
+      fields: [{ name: "Email", value: "ana@brightline.example" }],
+    });
+    await mapContacts();
+
+    expect(await findContact.run({ words: "brightline audits" })).toBe(
+      "Ana Costa (Brightline Audits), <ana@brightline.example>",
+    );
+  });
+
   test("finds no one by a former address in a sender's comment", async () => {
     await filed("email", {
       from: "Ana Costa (formerly ana@old.example) <ana@new.example>",

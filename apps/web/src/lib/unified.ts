@@ -320,13 +320,19 @@ export function emailIn(text: string): string | null {
 // text itself when it has none: the quotes around a name go, and one
 // within it, as in O'Brien, stays. A bare address names no one, so its
 // name is empty, for a later sighting to fill, and find_contact shows the
-// address in its place. A comment is no part of a name either, as in
-// Ana Costa (formerly ana@old.example) <ana@new.example>, so a former
-// address never makes her name.
+// address in its place. A comment that holds an address is no part of a
+// name either, as in Ana Costa (formerly ana@old.example)
+// <ana@new.example>, so a former address never makes her name; one that
+// holds none, as in Ana Costa (Brightline Audits), names her
+// organization, and stays.
 function nameBefore(text: string): string {
   const address = addressIn(text);
   const cut = [
-    ...outsideNames(text).parts.filter((part) => text[part.start] === "("),
+    ...outsideNames(text).parts.filter(
+      (part) =>
+        text[part.start] === "(" &&
+        text.slice(part.start, part.end).includes("@"),
+    ),
     ...(address ? [address] : []),
   ];
   // By UTF-16 index, as the spans count, and a pair of surrogates stays
