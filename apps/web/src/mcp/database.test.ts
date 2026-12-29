@@ -430,7 +430,14 @@ test("the tables resource lists each table with its columns", async () => {
     },
     {
       name: "ticket_tombstones",
-      columns: ["id text", "dropped_at timestamp with time zone"],
+      columns: [
+        "id text",
+        "dropped_at timestamp with time zone",
+        "source text",
+        "key text",
+        "body text",
+        "updated_at timestamp with time zone",
+      ],
     },
     {
       name: "tickets",

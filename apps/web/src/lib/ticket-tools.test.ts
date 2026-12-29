@@ -10,7 +10,13 @@ import {
   visible,
 } from "@/lib/ticket-tools";
 import { createRequest } from "@/lib/requests";
-import { mapRequests, pullTickets, signature } from "@/lib/tickets";
+import {
+  dropTicket,
+  mapRequests,
+  pullTickets,
+  signature,
+  sourceOf,
+} from "@/lib/tickets";
 
 // The 3 tools on the fake GitHub, through their real copy, claims and
 // finds. Each call opens a connection, as the tools do against GitHub.
@@ -546,6 +552,29 @@ describe("file_ticket", () => {
 
     expect(await run("file_ticket", filing)).toMatch(
       /^WorkBot can't tell whether the write under REQ-88 went through \(the copy holds #1, signed with REQ-88/,
+    );
+    expect(writes()).toEqual([]);
+  });
+
+  test("still finds a lost filing the copy dropped as moved away", async () => {
+    const { github, run, writes } = setUp();
+    await query(
+      `insert into filings (source, kind, key, created_at, claimed_at)
+       values ('github:fieldstone/tickets', 'ticket', 'REQ-88',
+         now() - interval '10 minutes', now() - interval '10 minutes')`,
+    );
+    // The filing reached GitHub and the copy, then moved away, and a
+    // delivery or a reconciliation dropped its row.
+    github.add({
+      title: filing.title,
+      body: `${filing.body}\n\n${signature("ticket", "REQ-88")}`,
+    });
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.issues.length = 0;
+    await dropTicket(sourceOf(FAKE_REPOSITORY), "1");
+
+    expect(await run("file_ticket", filing)).toMatch(
+      /the copy holds #1, signed with REQ-88/,
     );
     expect(writes()).toEqual([]);
   });

@@ -502,7 +502,14 @@ export const schema: readonly string[] = [
   // nothing.
   `create table if not exists ticket_tombstones (
     id text primary key,
-    dropped_at timestamptz not null default now()
+    dropped_at timestamptz not null default now(),
+    -- The dropped row's source, key, body and version, as a filing's
+    -- signature, which a lost answer is looked up by, outlives a move
+    -- (signedInCopy); none when the copy had no row.
+    source text,
+    key text,
+    body text,
+    updated_at timestamptz
   )`,
   // The logins of a ticket's assignees, lower-cased and sorted, for the
   // copy's version check, which the shape's first assignee alone can't do
@@ -554,6 +561,10 @@ export const schema: readonly string[] = [
     `(target text, by_path text, by_chain text, written_before timestamptz)
       returns table (dropped_source text, dropped_key text)`,
     `
+  declare
+    dropped_body text;
+    dropped_at timestamptz;
+    held boolean;
   begin
     perform pg_advisory_xact_lock(hashtext('workbot ticket ' || target));
     if written_before is not null and exists (
@@ -562,11 +573,19 @@ export const schema: readonly string[] = [
     ) then
       return;
     end if;
-    insert into ticket_tombstones (id) values (target)
-      on conflict (id) do nothing;
     delete from tickets where tickets.id = target
-      returning tickets.source, tickets.key into dropped_source, dropped_key;
-    if found then
+      returning tickets.source, tickets.key, tickets.body, tickets.updated_at
+      into dropped_source, dropped_key, dropped_body, dropped_at;
+    held := found;
+    insert into ticket_tombstones (id, source, key, body, updated_at)
+      values (target, dropped_source, dropped_key, dropped_body, dropped_at)
+      on conflict (id) do update set
+        source = coalesce(excluded.source, ticket_tombstones.source),
+        key = coalesce(excluded.key, ticket_tombstones.key),
+        body = coalesce(excluded.body, ticket_tombstones.body),
+        updated_at = coalesce(excluded.updated_at,
+          ticket_tombstones.updated_at);
+    if held then
       insert into ticket_log (source, key, path, kind, chain)
         values (dropped_source, dropped_key, by_path, 'gone', by_chain);
       return next;

@@ -1219,8 +1219,9 @@ export async function lastSync(
 
 // An issue in a source's copy signed as a filing under a key, by its
 // number, if one is: the copy keeps a ticket GitHub no longer lists, as
-// one transferred away, so a filing whose answer was lost can show here
-// when the server no longer has it. Only a ticket changed since the given
+// one transferred away, and a dropped one's tombstone keeps its body, so
+// a filing whose answer was lost can show here when the server no longer
+// has it. Only a ticket changed since the given
 // time counts, as a write since then was, and none of the numbers the
 // server still listed, which the look ruled on itself. Every ticket that
 // mentions the key is read, as only its signature line counts, and prose
@@ -1231,8 +1232,12 @@ export async function signedInCopy(
   options: { since: Date; except: readonly number[] },
 ): Promise<number | undefined> {
   const rows = await query(
-    `select key, body from tickets
-     where source = $1 and body like $2 and updated_at >= $3::text::timestamptz
+    `select key, body from (
+       select key, body, updated_at from tickets where source = $1
+       union all
+       select key, body, updated_at from ticket_tombstones where source = $1
+     ) copied
+     where body like $2 and updated_at >= $3::text::timestamptz
        and key not in (
          select value from jsonb_array_elements_text($4::text::jsonb))
      order by length(key), key`,
