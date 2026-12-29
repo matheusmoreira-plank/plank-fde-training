@@ -17,6 +17,7 @@
     "explain": "pnpm --silent --filter web explain",
     "knowledge:index": "pnpm --silent --filter web knowledge:index",
     "compare:retrieval": "pnpm --silent --filter web compare:retrieval",
+    "compare:agents": "pnpm --silent --filter web compare:agents",
     "scrape": "pnpm --silent --filter web scrape",
     "browse": "pnpm --silent --filter web browse",
     "video": "pnpm --silent --filter web video",
