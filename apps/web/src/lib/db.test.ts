@@ -72,6 +72,17 @@ describe("schema", () => {
     expect(row?.backfilled).toBe(true);
   });
 
+  test("indexes the requests and documents by the order they were filed", async () => {
+    expect(
+      await query(
+        `select tablename from pg_indexes
+         where tablename in ('requests', 'documents')
+           and indexdef like '%(seq)'
+         order by tablename`,
+      ),
+    ).toEqual([{ tablename: "documents" }, { tablename: "requests" }]);
+  });
+
   test("the database leaves a request's team to the configuration", async () => {
     // A customer's teams come from content/customer.json, which the request
     // model checks, so the database takes a team the first customer didn't

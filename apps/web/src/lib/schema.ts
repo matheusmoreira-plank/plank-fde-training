@@ -352,4 +352,9 @@ export const schema: readonly string[] = [
   `alter table requests alter column updated_at set default now()`,
   `update requests set updated_at = created_at where updated_at is null`,
   `alter table requests alter column updated_at set not null`,
+  // The mappings into the one shape read the requests and the documents a
+  // batch at a time, in the order they were filed (src/lib/tickets.ts and
+  // src/lib/contacts.ts), so each batch starts at its place in an index.
+  `create index if not exists requests_seq on requests (seq)`,
+  `create index if not exists documents_seq on documents (seq)`,
 ];
