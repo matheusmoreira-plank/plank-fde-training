@@ -304,6 +304,13 @@ describe("idOf and emailIn", () => {
         '"The \\"Sales <sales@old.example>\\" team" <billing@new.example>',
       ),
     ).toBe("billing@new.example");
+    // Nor one in a comment, a comment within a comment too.
+    expect(emailIn("Ana (formerly <ana@old.example>) <ana@new.example>")).toBe(
+      "ana@new.example",
+    );
+    expect(
+      emailIn("Ana (was <ana@old.example> (until May)) <ana@new.example>"),
+    ).toBe("ana@new.example");
     // The mailbox in angle brackets, not an address in the display name.
     expect(emailIn('"sales@old.example" <Billing@New.example>')).toBe(
       "billing@new.example",

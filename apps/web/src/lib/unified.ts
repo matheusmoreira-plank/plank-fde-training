@@ -219,19 +219,35 @@ const ADDRESS = new RegExp(
 // A mailbox in angle brackets, whether or not it reads as an address.
 const MARKED = /<[^<>]*@[^<>]*>/u;
 
+// A part of a text blanked to its length, so every index after it stays.
+const blank = (part: string) => " ".repeat(part.length);
+const QUOTED_PART = /"(?:[^"\\]|\\.)*"/g;
+const COMMENT = /\((?:[^()\\]|\\.)*\)/g;
+
+// The text with its quoted parts and its comments in parentheses blanked,
+// each read past an escaped character within it, a comment within a
+// comment too.
+function outsideNames(text: string): string {
+  let rest = text.replace(QUOTED_PART, blank);
+  for (let before = ""; before !== rest;) {
+    before = rest;
+    rest = rest.replace(COMMENT, blank);
+  }
+  return rest;
+}
+
 // The address in a text, with where its match starts and ends. A mailbox
 // in angle brackets that doesn't read as an address leaves the text with
 // none, rather than another address in it, as in its display name. The
-// mailbox is looked for outside a quoted display name, which can hold one
-// of its own, as in "Sales <sales@old.example>" <billing@new.example>:
-// each quoted part, read past an escaped quote within it, is blanked to
-// its length, so every index stays.
+// mailbox is looked for outside a quoted display name and a comment, which
+// can hold one of their own, as in "Sales <sales@old.example>"
+// <billing@new.example> or Ana (formerly <ana@old.example>)
+// <ana@new.example>; an address written in parentheses alone is still
+// read, as the rest of the text is.
 function addressIn(
   text: string,
 ): { address: string; start: number; end: number } | undefined {
-  const unquoted = text.replace(/"(?:[^"\\]|\\.)*"/g, (part) =>
-    " ".repeat(part.length),
-  );
+  const unquoted = outsideNames(text);
   const angled = ANGLED.exec(unquoted);
   if (!angled && MARKED.test(unquoted)) return undefined;
   const match = angled ?? ADDRESS.exec(text);
