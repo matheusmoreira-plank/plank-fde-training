@@ -403,11 +403,18 @@ export function fromDocument(
   switch (document.type) {
     case "invoice": {
       const data = documentData.invoice.parse(document.data);
-      // A blank vendor names no company, for a later invoice to fill.
-      const vendor = data.vendor.trim();
+      // An invoice read before vendorEmail may hold the address in its
+      // vendor, as in Acme Supplies <billing@acme.example>: it is the
+      // address when vendorEmail gives none, and the vendor is named
+      // around it. A vendor with no address is its name as written, its
+      // parentheses too. A blank one names no company, for a later
+      // invoice to fill.
+      const inVendor = emailIn(data.vendor);
+      const vendor = (inVendor ? nameBefore(data.vendor) : data.vendor).trim();
       return contact({
         name: vendor,
-        email: data.vendorEmail ? emailIn(data.vendorEmail) : null,
+        email:
+          (data.vendorEmail ? emailIn(data.vendorEmail) : null) ?? inVendor,
         phone: data.vendorPhone?.trim() || null,
         company: vendor || null,
       });

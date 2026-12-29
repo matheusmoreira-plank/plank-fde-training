@@ -153,6 +153,26 @@ describe("mapContacts", () => {
     expect((await listContacts()).map((entry) => entry.name)).toEqual(["Rui"]);
   });
 
+  test("keys an invoice read before vendorEmail by the address in its vendor", async () => {
+    await filed("invoice", { vendor: "Acme Supplies <billing@acme.example>" });
+    await filed("email", { from: "Billing <billing@acme.example>" });
+    await filed("invoice", {
+      vendor: "Tejo (Portugal), Lda",
+      vendorEmail: null,
+    });
+
+    await mapContacts();
+
+    expect(await listContacts()).toEqual([
+      expect.objectContaining({
+        key: "billing@acme.example",
+        name: "Acme Supplies",
+        company: "Acme Supplies",
+      }),
+      expect.objectContaining({ company: "Tejo (Portugal), Lda" }),
+    ]);
+  });
+
   test("keys a sender by its document when its address is too long to be one", async () => {
     const document = await filed("email", {
       from: `Spam <${"a".repeat(400)}@x.example>`,
