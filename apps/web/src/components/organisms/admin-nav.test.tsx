@@ -4,7 +4,7 @@ import { AdminNav } from "@/components/organisms/admin-nav";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/admin/settings" }));
 
-test("links to the overview, the inbox, the traces, the evals, the prompts, the assistant and settings, and marks the current page", () => {
+test("links to the overview, the inbox, the traces, the evals, the tickets, the prompts, the assistant and settings, and marks the current page", () => {
   const html = renderToStaticMarkup(<AdminNav />);
 
   expect(html).toMatch(/href="\/admin"(?![^>]*aria-current)[^>]*>Overview</);
@@ -23,10 +23,18 @@ test("links to the overview, the inbox, the traces, the evals, the prompts, the 
     /href="\/admin\/prompts"(?![^>]*aria-current)[^>]*>Prompts</,
   );
   expect(html.indexOf(">Traces<")).toBeLessThan(html.indexOf(">Evals<"));
-  expect(html.indexOf(">Evals<")).toBeLessThan(html.indexOf(">Prompts<"));
+  expect(html).toMatch(
+    /href="\/admin\/tickets"(?![^>]*aria-current)[^>]*>Tickets</,
+  );
+  expect(html.indexOf(">Evals<")).toBeLessThan(html.indexOf(">Tickets<"));
+  expect(html.indexOf(">Tickets<")).toBeLessThan(html.indexOf(">Prompts<"));
   expect(html.indexOf(">Prompts<")).toBeLessThan(html.indexOf(">Assistant<"));
   expect(html.indexOf(">Assistant<")).toBeLessThan(html.indexOf(">Settings<"));
   expect(html).toMatch(
     /(?=[^>]*href="\/admin\/settings")(?=[^>]*aria-current="page")[^>]*>Settings</,
   );
+});
+
+test("wraps its links on a narrow screen", () => {
+  expect(renderToStaticMarkup(<AdminNav />)).toMatch(/<nav[^>]*flex-wrap/);
 });
