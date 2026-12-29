@@ -56,6 +56,12 @@ const MAX_PAGES = 100;
 // minute, and the write a moment.
 const PULL_BUDGET_MS = 120_000;
 
+// The most issue text a pull writes at once, as JSON: GitHub allows bodies
+// of 65,536 characters, so 10,000 issues could pass the 256 MB a jsonb
+// value holds, and a write that failed there would fail every pull. A pull
+// stops at the page that passes it, as at its page limit.
+const MAX_BATCH_BYTES = 16_000_000;
+
 // A repository's name as WorkBot keeps it: GitHub reads owner and name in
 // any case, so one repository configured as Fieldstone/Tickets and then as
 // fieldstone/tickets keeps one copy, under one source and one lease.
@@ -209,7 +215,12 @@ export type Pull = {
 export async function pullTickets(
   mcp: McpConnection,
   repository: Repository | undefined = githubRepository(),
-  options: { perPage?: number; maxPages?: number; budgetMs?: number } = {},
+  options: {
+    perPage?: number;
+    maxPages?: number;
+    budgetMs?: number;
+    maxBytes?: number;
+  } = {},
 ): Promise<Pull> {
   if (!repository) {
     throw new Error("No ticketing system: set GITHUB_REPO as owner/name.");
@@ -250,27 +261,36 @@ async function pullHeld(
   mcp: McpConnection,
   repository: Repository,
   { source, lease, began }: { source: string; lease: string; began: string },
-  options: { perPage?: number; maxPages?: number; budgetMs?: number },
+  options: {
+    perPage?: number;
+    maxPages?: number;
+    budgetMs?: number;
+    maxBytes?: number;
+  },
 ): Promise<Pull> {
   const start = await startOf(source);
   const maxPages = options.maxPages ?? MAX_PAGES;
   const deadline = Date.now() + (options.budgetMs ?? PULL_BUDGET_MS);
+  const maxBytes = options.maxBytes ?? MAX_BATCH_BYTES;
   // Every page first, then one statement, so a pull refused partway, as by
   // a token that expired between pages, leaves the copy and its record as
   // they were.
   // An issue changed while the pull reads can come again on a later page:
   // its newest version is kept, as one statement can't write a row twice.
   // The pages and the time count across a restart, so a pull reads at most
-  // maxPages, and for at most its budget.
+  // maxPages, and for at most its budget. bytes counts each version read,
+  // a little over what the write holds.
   let pages = 0;
   const read = async (from: { since?: string; after?: string }) => {
     const newest = new Map<number, Issue>();
     let next: string | undefined;
+    let bytes = 0;
     for await (const page of issuePages(mcp, repository, {
       ...from,
       perPage: options.perPage,
     })) {
       for (const issue of page.issues) {
+        bytes += Buffer.byteLength(JSON.stringify(issue));
         const kept = newest.get(issue.number);
         if (
           !kept ||
@@ -282,7 +302,9 @@ async function pullHeld(
       next = page.next;
       pages += 1;
       await renew(source, lease);
-      if (pages >= maxPages || Date.now() >= deadline) break;
+      if (pages >= maxPages || Date.now() >= deadline || bytes >= maxBytes) {
+        break;
+      }
     }
     return { newest, next, since: from.since };
   };

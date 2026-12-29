@@ -278,6 +278,18 @@ describe("pullTickets", () => {
     expect(await listTickets()).toHaveLength(3);
   });
 
+  test("stops at the page that passes its byte budget, and the next reads on", async () => {
+    const github = seeded();
+
+    expect(
+      await pullTickets(github.connection, FAKE_REPOSITORY, { maxBytes: 1 }),
+    ).toMatchObject({ pulled: 2, complete: false });
+    expect(listCalls(github)).toHaveLength(1);
+    expect(await pullTickets(github.connection, FAKE_REPOSITORY)).toMatchObject(
+      { pulled: 1, complete: true },
+    );
+  });
+
   // The cursor a pull that stopped at its limit left.
   async function storedCursor() {
     const [row] = await query(
