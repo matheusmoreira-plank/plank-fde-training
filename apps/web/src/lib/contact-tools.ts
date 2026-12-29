@@ -1,0 +1,40 @@
+import { z } from "zod";
+import { findContacts } from "@/lib/contacts";
+import { tool } from "@/lib/tool";
+
+// find_contact: the people and companies WorkBot can reach, from its own
+// copy, the documents' senders and the people on the tickets
+// (src/lib/contacts.ts).
+export const findContact = tool({
+  name: "find_contact",
+  description:
+    "Finds the people and companies WorkBot knows, the senders of the documents filed as requests and the people on the tickets, whose name, email, phone or company holds every word given, and returns up to 10, each with the email, phone and company known. Call it to find who sent a document, or how to reach a vendor or a person on a ticket. It reads WorkBot's own records, not an address book, so someone WorkBot has never seen isn't there.",
+  input: z.object({
+    words: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .describe("The words to find, such as a name, an email or a phone"),
+  }),
+  async run({ words }) {
+    const contacts = await findContacts(words);
+    if (contacts.length === 0) {
+      return `No contact holds every word of "${words}".`;
+    }
+    return contacts
+      .map((entry) =>
+        [
+          entry.name,
+          entry.email && `<${entry.email}>`,
+          entry.phone && `phone ${entry.phone}`,
+          entry.company &&
+            entry.company !== entry.name &&
+            `at ${entry.company}`,
+        ]
+          .filter(Boolean)
+          .join(", "),
+      )
+      .join("\n");
+  },
+});

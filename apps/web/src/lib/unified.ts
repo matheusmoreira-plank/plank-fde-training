@@ -146,12 +146,9 @@ export function fromRequest(request: WorkRequest): UnifiedTicket {
 // A person on an issue, its author or an assignee, as a contact: GitHub
 // reads a login in any case, so the key is lower-cased, and the name keeps
 // it as written.
-export function fromLogin(
-  repository: Repository,
-  person: string,
-): UnifiedContact {
+export function fromLogin(source: string, person: string): UnifiedContact {
   return {
-    source: sourceOf(repository),
+    source,
     key: person.toLowerCase(),
     name: person,
     email: null,

@@ -1,0 +1,145 @@
+import { beforeEach, describe, expect, test } from "vitest";
+import { findContact } from "@/lib/contact-tools";
+import {
+  findContacts,
+  listContacts,
+  mapContacts,
+  upsertContacts,
+} from "@/lib/contacts";
+import { query } from "@/lib/db";
+import { saveDocument } from "@/lib/document-store";
+import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
+import { createRequest } from "@/lib/requests";
+import { pullTickets } from "@/lib/tickets";
+import { WORKBOT } from "@/lib/unified";
+
+beforeEach(async () => {
+  await query("delete from contacts");
+  await query("delete from documents");
+  await query("delete from tickets");
+  await query("delete from syncs");
+});
+
+// Files a document on a request of its own.
+async function filed(
+  type: "invoice" | "email" | "letter" | "job",
+  data: object,
+) {
+  const request = await createRequest({
+    title: `A ${type}`,
+    details: "",
+    team: "finance",
+    priority: "normal",
+  });
+  if (!request.ok) throw new Error("No request");
+  return saveDocument({
+    requestId: request.request.id,
+    type,
+    name: `${type}.pdf`,
+    data,
+    confidence: {},
+    review: [],
+  });
+}
+
+describe("mapContacts", () => {
+  test("maps each document's sender, and a sender seen twice as one contact", async () => {
+    await filed("invoice", {
+      vendor: "Acme Supplies Co.",
+      vendorEmail: "billing@acme.example",
+      vendorPhone: null,
+    });
+    // The same sender again, now with a phone, and an email from another.
+    await filed("invoice", {
+      vendor: "Acme Supplies Co.",
+      vendorEmail: "Billing@Acme.example",
+      vendorPhone: "(555) 010-2030",
+    });
+    await filed("email", { from: "Ana Costa <ana@brightline-retail.example>" });
+    await filed("job", { title: "Driver" });
+
+    expect(await mapContacts()).toBe(2);
+
+    expect(await listContacts()).toEqual([
+      expect.objectContaining({
+        id: `${WORKBOT}#billing@acme.example`,
+        name: "Acme Supplies Co.",
+        email: "billing@acme.example",
+        phone: "(555) 010-2030",
+        company: "Acme Supplies Co.",
+      }),
+      expect.objectContaining({
+        id: `${WORKBOT}#ana@brightline-retail.example`,
+        name: "Ana Costa",
+      }),
+    ]);
+    // Mapped again, nothing changes.
+    expect(await mapContacts()).toBe(0);
+  });
+
+  test("maps the people on the issues in the copy", async () => {
+    const github = fakeGithub();
+    github.add({ title: "Lights flicker", assignees: ["Rita"] });
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    await mapContacts();
+
+    // The fake's author and the assignee, keyed by login in lower case.
+    expect((await listContacts()).map((entry) => entry.key)).toEqual([
+      "fieldstone-bot",
+      "rita",
+    ]);
+  });
+});
+
+describe("upsertContacts", () => {
+  test("fills a stored contact's missing fields, and keeps the rest", async () => {
+    const ana = {
+      source: WORKBOT,
+      key: "ana@x.example",
+      name: "Ana",
+      email: "ana@x.example",
+      phone: null,
+      company: "X",
+      raw: {},
+    };
+    await upsertContacts([ana]);
+
+    expect(
+      await upsertContacts([
+        { ...ana, name: "Ana Costa", phone: "+351 912 345 678", company: "Y" },
+      ]),
+    ).toBe(1);
+    expect(await listContacts()).toEqual([
+      expect.objectContaining({
+        name: "Ana",
+        phone: "+351 912 345 678",
+        company: "X",
+      }),
+    ]);
+  });
+});
+
+describe("find_contact", () => {
+  test("finds a contact by every word, with its email, phone and company", async () => {
+    await upsertContacts([
+      {
+        source: WORKBOT,
+        key: "billing@acme.example",
+        name: "Billing team",
+        email: "billing@acme.example",
+        phone: "+15550102030",
+        company: "Acme Supplies Co.",
+        raw: {},
+      },
+    ]);
+
+    expect(await findContacts("acme billing")).toHaveLength(1);
+    expect(await findContact.run({ words: "acme" })).toBe(
+      "Billing team, <billing@acme.example>, phone +15550102030, at Acme Supplies Co.",
+    );
+    expect(await findContact.run({ words: "nobody" })).toBe(
+      'No contact holds every word of "nobody".',
+    );
+  });
+});

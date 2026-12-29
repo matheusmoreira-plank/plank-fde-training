@@ -516,10 +516,13 @@ const MAX_TERMS = 12;
 
 // A search's words as patterns, each a parameter with its % and _
 // escaped, so it matches as written, and the condition, on $1 to $n, that
-// a ticket's title or body holds them all. Every word must match, so a
-// search past MAX_TERMS is refused rather than searched for its first
-// words only.
-function wordsOf(words: string): { patterns: string[]; holdsAll: string } {
+// one of the columns holds each of them: a ticket's title or body, unless
+// given others. Every word must match, so a search past MAX_TERMS is
+// refused rather than searched for its first words only.
+export function wordsOf(
+  words: string,
+  columns: readonly string[] = ["title", "body"],
+): { patterns: string[]; holdsAll: string } {
   const terms = words
     .split(/\s+/)
     .map((word) => word.trim())
@@ -535,7 +538,8 @@ function wordsOf(words: string): { patterns: string[]; holdsAll: string } {
   const holdsAll =
     patterns
       .map(
-        (_, index) => `(title ilike $${index + 1} or body ilike $${index + 1})`,
+        (_, index) =>
+          `(${columns.map((column) => `${column} ilike $${index + 1}`).join(" or ")})`,
       )
       .join(" and ") || "false";
   return { patterns, holdsAll };

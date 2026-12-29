@@ -26,6 +26,18 @@ export const Invoice = z.object({
   vendor: z
     .string()
     .describe("The company that issued the invoice and is to be paid"),
+  vendorEmail: z
+    .string()
+    .nullable()
+    .describe(
+      "The vendor's email address as printed, or null when none is given",
+    ),
+  vendorPhone: z
+    .string()
+    .nullable()
+    .describe(
+      "The vendor's phone number as printed, or null when none is given",
+    ),
   number: z
     .string()
     .describe("The invoice number as printed, such as INV-4471"),

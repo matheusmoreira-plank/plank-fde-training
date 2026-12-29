@@ -288,4 +288,19 @@ export const schema: readonly string[] = [
     end if;
   end $$`,
   `alter table tickets alter column key set not null`,
+  // The people and companies WorkBot can reach, in one shape: a document's
+  // sender, keyed by its email when it has one, so one seen twice is one
+  // row, and a person on an issue, keyed by their login.
+  `create table if not exists contacts (
+    id text primary key check (length(id) between 1 and 500),
+    source text not null check (length(source) between 1 and 300),
+    key text not null check (length(key) between 1 and 300),
+    name text not null,
+    email text,
+    phone text,
+    company text,
+    raw jsonb not null default '{}'::jsonb,
+    applied jsonb not null default '[]'::jsonb,
+    updated_at timestamptz not null default now()
+  )`,
 ];

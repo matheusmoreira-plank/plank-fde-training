@@ -4,6 +4,7 @@ import { config } from "@/lib/config";
 import { githubConnect, githubEnabled } from "@/lib/github";
 import { customerSections, knowledgeTools } from "@/lib/knowledge-tools";
 import { saveNote } from "@/lib/notes";
+import { findContact } from "@/lib/contact-tools";
 import { type Confirm, ticketTools } from "@/lib/ticket-tools";
 import { tool, type Tool } from "@/lib/tool";
 import { readPage, searchWeb } from "@/lib/web";
@@ -90,6 +91,7 @@ export function employeeTools(
     calculator,
     readUrl,
     saveNoteTool,
+    findContact,
     ...(braveKey ? [webSearch(braveKey)] : []),
     ...(githubEnabled()
       ? ticketTools(githubConnect, {

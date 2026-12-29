@@ -115,7 +115,7 @@ describe("fromRequest", () => {
 
 describe("fromLogin", () => {
   test("keys a person by their login in lower case", () => {
-    expect(fromLogin(REPOSITORY, "Ana")).toEqual({
+    expect(fromLogin("github:fieldstone/tickets", "Ana")).toEqual({
       source: "github:fieldstone/tickets",
       key: "ana",
       name: "Ana",

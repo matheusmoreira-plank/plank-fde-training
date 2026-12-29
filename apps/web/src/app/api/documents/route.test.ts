@@ -61,6 +61,8 @@ const email = {
 
 const invoice = {
   vendor: "Acme Supplies Co.",
+  vendorEmail: null,
+  vendorPhone: null,
   number: "INV-4471",
   issued: "2026-12-01",
   due: "2026-12-31",

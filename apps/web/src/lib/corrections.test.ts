@@ -8,6 +8,8 @@ import type { Invoice } from "@/lib/document-model";
 
 const invoice: Invoice = {
   vendor: "Acme Supplies Co.",
+  vendorEmail: null,
+  vendorPhone: null,
   number: "INV-4471",
   issued: "2026-12-01",
   due: null,
