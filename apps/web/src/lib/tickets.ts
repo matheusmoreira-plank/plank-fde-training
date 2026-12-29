@@ -96,6 +96,7 @@ async function latestChange(source: string): Promise<string | undefined> {
   );
 }
 
+// pulled counts the tickets the pull added or changed.
 export type Pull = { source: string; since: string | null; pulled: number };
 
 // Pulls the repository's changes into the copy and records the pull, its
@@ -132,12 +133,13 @@ export async function pullTickets(
       })),
     );
   }
-  const pulled = rows.length;
   // Every field but the id is overwritten, as excluded names the incoming
   // row, unless the row holds a change as new or newer, as when an
   // overlapping pull, the cron's and Sync now's, read the issue before the
-  // other stored its closure. The pull is recorded in the same statement.
-  await query(
+  // other stored its closure. So the inclusive boundary's row, which comes
+  // again unchanged, writes nothing, and the pull, recorded in the same
+  // statement, counts only what changed.
+  const [recorded] = await query(
     `with changed as (
        insert into tickets (id, source, number, title, body, state, assignee,
          labels, link, updated_at, synced_at)
@@ -156,12 +158,13 @@ export async function pullTickets(
        returning id
      )
      insert into syncs (source, pulled_at, pulled)
-     select $1, now(), $3::int
-     from (select count(*) from changed) as written
+     select $1, now(), count(*)::int from changed
      on conflict (source) do update
-       set pulled_at = excluded.pulled_at, pulled = excluded.pulled`,
-    [source, JSON.stringify(rows), pulled],
+       set pulled_at = excluded.pulled_at, pulled = excluded.pulled
+     returning pulled`,
+    [source, JSON.stringify(rows)],
   );
+  const pulled = z.number().int().parse(recorded?.pulled);
   return { source, since: since ?? null, pulled };
 }
 

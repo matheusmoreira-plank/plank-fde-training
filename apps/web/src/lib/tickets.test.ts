@@ -81,10 +81,11 @@ describe("pullTickets", () => {
     const pull = await pullTickets(github.connection, FAKE_REPOSITORY);
 
     // since is the latest stored change, and GitHub counts it inclusively:
-    // the newest row of the last pull comes again, with the closed one.
+    // the newest row of the last pull comes again, unchanged, with the
+    // closed one, and only the closure counts.
     expect(Date.parse(pull.since ?? "")).toBe(Date.parse(newest));
     expect(listCalls(github)[0].args.since).toBe(pull.since);
-    expect(pull.pulled).toBe(2);
+    expect(pull.pulled).toBe(1);
     const tickets = await listTickets();
     expect(tickets).toHaveLength(3);
     expect(tickets.find((entry) => entry.number === 2)?.state).toBe("closed");
@@ -141,6 +142,16 @@ describe("pullTickets", () => {
 
     expect(await listTickets()).toEqual(before);
     expect(await lastSync(SOURCE)).toEqual(synced);
+  });
+
+  test("counts nothing when nothing changed, though the boundary's row comes again", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    const again = await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(again.pulled).toBe(0);
+    expect((await lastSync(SOURCE))?.pulled).toBe(0);
   });
 
   test("records a pull's time, even with nothing to pull", async () => {
