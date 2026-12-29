@@ -191,7 +191,8 @@ export function peopleOf(raw: unknown): { login: string; raw: unknown }[] {
 // unquoted, letters of any script among them. A dot or an apostrophe goes
 // only within it, so a quote around it stays out.
 const ATOM = "\\p{L}\\p{M}\\p{N}_!#$%&*+/=?^`{|}~\\-";
-const MAILBOX = `[${ATOM}](?:[${ATOM}.']*[${ATOM}])?@[\\p{L}\\p{M}\\p{N}\\-]+(?:\\.[\\p{L}\\p{M}\\p{N}\\-]+)+`;
+const DOMAIN = "[\\p{L}\\p{M}\\p{N}\\-]+(?:\\.[\\p{L}\\p{M}\\p{N}\\-]+)+";
+const MAILBOX = `[${ATOM}](?:[${ATOM}.']*[${ATOM}])?@${DOMAIN}`;
 
 // The address in "Ana Costa <ana@example.com>", "(ana@example.com)" or
 // bare: the match takes the marks around it, so the name before it is read
@@ -200,8 +201,10 @@ const MAILBOX = `[${ATOM}](?:[${ATOM}.']*[${ATOM}])?@[\\p{L}\\p{M}\\p{N}\\-]+(?:
 // address's characters, so neither sales&support@ nor joséana@ is read as
 // the end of itself. One in angle brackets is the mailbox, and is taken
 // before any other, as one in a display name, as in
-// "sales@old.example" <billing@new.example>.
-const ANGLED = new RegExp(`<\\s*(${MAILBOX})\\s*>`, "u");
+// "sales@old.example" <billing@new.example>: the brackets mark where it
+// starts and ends, so it is read whole, an apostrophe or a dot at either
+// end too, as in <'sales@example.com>.
+const ANGLED = new RegExp(`<\\s*([${ATOM}.']+@${DOMAIN})\\s*>`, "u");
 const ADDRESS = new RegExp(`[<([]?(?<![${ATOM}.])(${MAILBOX})[>)\\]]?`, "u");
 
 function addressIn(text: string): RegExpExecArray | null {

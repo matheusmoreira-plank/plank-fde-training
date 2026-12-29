@@ -107,13 +107,17 @@ describe("mapContacts", () => {
     await filed("email", { from: "Support <support@acme.example>" });
     await filed("email", { from: "José Ana <joséana@acme.example>" });
     await filed("email", { from: "Ana <ana@acme.example>" });
+    await filed("email", { from: "Desk <'sales@acme.example>" });
+    await filed("email", { from: "Sales <sales@acme.example>" });
 
-    expect(await mapContacts()).toBe(4);
+    expect(await mapContacts()).toBe(6);
     expect((await listContacts()).map((contact) => contact.key).sort()).toEqual(
       [
+        "'sales@acme.example",
         "ana@acme.example",
         "joséana@acme.example",
         "sales&support@acme.example",
+        "sales@acme.example",
         "support@acme.example",
       ],
     );
