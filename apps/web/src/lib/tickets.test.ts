@@ -676,6 +676,29 @@ describe("pullTickets", () => {
     expect(await listTickets()).toHaveLength(2);
   });
 
+  test("skips the re-key, and its lock, once the key is required", async () => {
+    const rekey = schema.find((statement) => statement.startsWith("do $$"));
+    if (!rekey) throw new Error("No re-keying block in the schema");
+    const installed = async () =>
+      (
+        await query(
+          `select count(*)::int as count from pg_trigger
+           where tgname = 'tickets_keyed'`,
+        )
+      )[0]?.count;
+    await query(`drop trigger tickets_keyed on tickets`);
+
+    // The migration is done, so the block finds nothing to do.
+    await query(rekey);
+    expect(await installed()).toBe(0);
+
+    // Before the key was required, it puts the trigger back.
+    await query(`alter table tickets alter column key drop not null`);
+    await query(rekey);
+    await query(`alter table tickets alter column key set not null`);
+    expect(await installed()).toBe(1);
+  });
+
   test("keys a row Day 27's pull writes, and lands its upsert on the issue's row", async () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);

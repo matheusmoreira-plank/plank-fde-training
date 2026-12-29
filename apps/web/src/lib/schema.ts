@@ -307,13 +307,19 @@ export const schema: readonly string[] = [
   // are keyed by their source and key, once: a row with no key yet takes
   // its number. The trigger goes on in the same statement, under a lock
   // that holds off every other writer, so no row Day 27's pull writes
-  // between the two goes unkeyed. The number column stays, nullable and
-  // unread, as previews share production's database, whose deployed code
-  // still reads it until this merges; a later statement drops it.
+  // between the two goes unkeyed. It runs until the key is required, as
+  // the next statement makes it, so a start after that takes no lock. The
+  // number column stays, nullable and unread, as previews share
+  // production's database, whose deployed code still reads it until this
+  // merges; a later statement drops it.
   `do $$ begin
     if exists (select 1 from information_schema.columns
                where table_schema = current_schema()
-                 and table_name = 'tickets' and column_name = 'number') then
+                 and table_name = 'tickets' and column_name = 'number')
+       and exists (select 1 from information_schema.columns
+               where table_schema = current_schema()
+                 and table_name = 'tickets' and column_name = 'key'
+                 and is_nullable = 'YES') then
       lock table tickets in access exclusive mode;
       create or replace trigger tickets_keyed before insert or update
         on tickets for each row execute function tickets_keyed();
