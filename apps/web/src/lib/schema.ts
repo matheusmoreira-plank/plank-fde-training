@@ -399,12 +399,16 @@ export const schema: readonly string[] = [
   // first, so one Day 27 files meanwhile gets a time too.
   `alter table requests add column if not exists updated_at timestamptz`,
   `alter table requests alter column updated_at set default now()`,
-  // Once, while the column may be null, so a start after it scans nothing.
+  // Once, while the column may be null, so a start after it scans nothing,
+  // and under a lock taken first, so 2 starts at once, or a start and Day
+  // 27's change of a status, never each hold the table while the other
+  // waits to alter it.
   `do $$ begin
     if exists (select 1 from information_schema.columns
                where table_schema = current_schema()
                  and table_name = 'requests' and column_name = 'updated_at'
                  and is_nullable = 'YES') then
+      lock table requests in access exclusive mode;
       update requests set updated_at = created_at where updated_at is null;
       alter table requests alter column updated_at set not null;
     end if;
