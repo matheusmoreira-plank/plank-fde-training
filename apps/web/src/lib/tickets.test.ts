@@ -221,6 +221,22 @@ describe("pullTickets", () => {
     expect(await listTickets()).toHaveLength(3);
   });
 
+  test("fails, and changes nothing, on a page that says more come with no cursor", async () => {
+    const github = seeded();
+    github.replace("list_issues", (args) => {
+      const page = github.original.list_issues(args) as {
+        pageInfo: { endCursor: string | null };
+      };
+      return { ...page, pageInfo: { ...page.pageInfo, endCursor: null } };
+    });
+
+    await expect(
+      pullTickets(github.connection, FAKE_REPOSITORY),
+    ).rejects.toThrow("gave no new cursor");
+    expect(await listTickets()).toEqual([]);
+    expect(await lastSync(SOURCE)).toBeUndefined();
+  });
+
   test("leaves the copy as it was when a later page is refused", async () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);

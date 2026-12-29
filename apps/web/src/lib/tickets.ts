@@ -77,10 +77,19 @@ export async function* issuePages(
       ...(after ? { after } : {}),
     });
     const { issues, pageInfo } = issuePage.parse(JSON.parse(text));
-    const next =
-      pageInfo.hasNextPage && pageInfo.endCursor && pageInfo.endCursor !== after
-        ? pageInfo.endCursor
-        : undefined;
+    // A page that says more come, with no cursor to reach them or the same
+    // one again, would end the pull short and record it as complete.
+    if (
+      pageInfo.hasNextPage &&
+      (!pageInfo.endCursor || pageInfo.endCursor === after)
+    ) {
+      throw new Error(
+        "GitHub said more issues come, but gave no new cursor to read them.",
+      );
+    }
+    const next = pageInfo.hasNextPage
+      ? (pageInfo.endCursor ?? undefined)
+      : undefined;
     yield { issues, next };
     if (!next) return;
     after = next;
