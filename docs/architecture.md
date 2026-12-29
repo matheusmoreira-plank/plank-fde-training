@@ -29,6 +29,7 @@ flowchart TB
     lib["src/lib: chat, agents, extraction,<br/>prompts, tracing, rate limit"]
     subgraph conf["Configuration the code reads"]
       direction TB
+      cust[("The customer:<br/>content/customer.json")]
       routing["Routes per task:<br/>src/lib/routing.ts, ROUTES"]
       kb[("Knowledge base:<br/>content/knowledge/*.md")]
       cases[("Eval cases:<br/>content/eval/*.json")]
@@ -84,7 +85,8 @@ servers run beside the coding CLIs on a developer's machine, never with the
 app: Linear, GitHub and Figma are remote, and `database` and `posthog` run
 from `apps/web/mcp/` with their keys from the app's local env file. The
 configuration the code reads also includes the prompt versions, kept in
-Postgres's `prompts` table.
+Postgres's `prompts` table. The customer, its company, teams, filing rules
+and the assistant's name, is one file, `content/customer.json` (Day 26).
 
 ## The agents
 

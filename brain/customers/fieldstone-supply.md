@@ -17,8 +17,10 @@ with offices in Lisbon and Porto.
 
 ## Its teams
 
-The 5 teams that receive its requests and own its documents (`TEAMS` in
-[`src/lib/request-model.ts`](../../apps/web/src/lib/request-model.ts)):
+The 5 teams that receive its requests and own its documents. WorkBot reads
+them, with what each owns, from the customer's configuration,
+[`content/customer.json`](../../apps/web/content/customer.json), with the
+company, the assistant's name and the filing rules:
 
 | Team       | What WorkBot does for it                                                            |
 | ---------- | ----------------------------------------------------------------------------------- |
