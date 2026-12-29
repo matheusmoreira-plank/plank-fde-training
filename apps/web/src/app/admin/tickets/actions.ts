@@ -106,7 +106,7 @@ export async function reconcileNow(): Promise<ActionButtonState> {
   refresh();
   const rest = found.complete
     ? ""
-    : " It stopped at its time limit before the last issue, so it dropped no row.";
+    : " It stopped at its time limit: the next run reads on from there, and drops a row only once every issue is read.";
   const read = `Read ${found.listed} ${found.listed === 1 ? "issue" : "issues"}`;
   return {
     done:

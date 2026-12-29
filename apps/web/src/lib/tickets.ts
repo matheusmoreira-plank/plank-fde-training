@@ -22,6 +22,7 @@ import {
   type GithubIssue,
   githubIssue,
   idOf,
+  linkOf,
   sourceOf,
   type UnifiedTicket,
   WORKBOT,
@@ -641,10 +642,12 @@ async function pullHeld(
   return { source, since: since ?? null, pulled, complete: !next };
 }
 
-// What a reconciliation found: the issues GitHub lists, the rows the copy
-// had older than GitHub or not at all (missed), and those it held that
-// GitHub no longer lists (gone), each fixed. complete is false when it
-// stopped at its time limit, and then it drops no row.
+// What a reconciliation found, over its chain of runs: the issues GitHub
+// listed, the rows the copy had older than GitHub or not at all (missed),
+// and those it held that GitHub no longer has (gone), each fixed. complete
+// is false when the run stopped at its time limit, and the next run reads
+// on from where it stopped; a chain drops rows only once it has listed
+// every issue.
 export type Reconciliation = {
   source: string;
   listed: number;
@@ -653,15 +656,29 @@ export type Reconciliation = {
   complete: boolean;
 };
 
+// The states a reconciliation lists, each by name rather than trusting the
+// server's default, and then VERIFY, when it checks the rows it didn't see.
+const RECONCILE_STATES = ["OPEN", "CLOSED", "VERIFY"] as const;
+type ReconcileState = (typeof RECONCILE_STATES)[number];
+
+// How many rows a run checks one by one, so a copy with many rows GitHub
+// didn't list takes a run per hundred, each within its time.
+const MAX_CHECKS = 100;
+
 // The nightly reconciliation: it reads every issue GitHub lists, the open
-// and the closed each asked for by name rather than trusting the server's
-// default, writes each the copy had older or lacked, and drops each row
-// the copy holds that GitHub no longer lists, as a deleted issue, which no
-// pull sees. It holds the source's lease, as a pull does, so the 2 never
-// write at once; a webhook may, so it writes through the version check,
-// and drops no row written since it began. Each row it fixed is logged as
-// drift, but on a copy no chain of pulls has filled yet, which it reads as
-// a backfill; a gone row is logged either way.
+// and the closed, writes each the copy had older or lacked, and drops each
+// row the copy holds that GitHub no longer has, as a deleted issue, which
+// no pull sees. A row the listings didn't show is first asked for alone,
+// as an issue closed and reopened between the 2 listings shows in
+// neither: only one GitHub answers as missing, or as moved to another
+// repository, is dropped, and one it still has is written. A run stops at
+// its time limit, recording where it is, and the next reads on, so a
+// repository too big for one run is reconciled over several. It holds the
+// source's lease, as a pull does, so the 2 never write at once; a webhook
+// may, so it writes through the version check, and drops no row written
+// since the chain began. Each row it fixed is logged as drift, but on a
+// copy no chain of pulls has filled yet, which it reads as a backfill; a
+// gone row is logged either way.
 export async function reconcileTickets(
   mcp: McpConnection,
   repository: Repository | undefined = githubRepository(),
@@ -680,6 +697,43 @@ export async function reconcileTickets(
   }
 }
 
+// The issue as GitHub has it now, asked for alone, or undefined when the
+// repository no longer has it: deleted, which GitHub's server answers with
+// a 404, or transferred, which it answers with the issue's new place.
+async function issueNow(
+  mcp: McpConnection,
+  repository: Repository,
+  number: number,
+): Promise<Issue | undefined> {
+  let text: string;
+  try {
+    text = await mcp.call("issue_read", {
+      method: "get",
+      owner: repository.owner,
+      repo: repository.repo,
+      issue_number: number,
+    });
+  } catch (error) {
+    if (
+      error instanceof McpToolError &&
+      /\b404\b|not found/i.test(error.message)
+    ) {
+      return undefined;
+    }
+    throw error;
+  }
+  const raw: unknown = JSON.parse(text);
+  const place = z.looseObject({ html_url: z.string() }).safeParse(raw);
+  if (
+    place.success &&
+    place.data.html_url.toLowerCase() !==
+      linkOf(repository, number).toLowerCase()
+  ) {
+    return undefined;
+  }
+  return { ...githubIssue.parse(raw), raw };
+}
+
 async function reconcileHeld(
   mcp: McpConnection,
   repository: Repository,
@@ -687,122 +741,227 @@ async function reconcileHeld(
   options: { perPage?: number; budgetMs?: number },
 ): Promise<Reconciliation> {
   const [record] = await query(
-    `select read_from is not null as filled from syncs where source = $1`,
+    `select read_from is not null as filled, reconcile_state as state,
+       reconcile_after as after,
+       to_char(reconcile_began at time zone 'UTC',
+         'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as began
+     from syncs where source = $1`,
     [source],
   );
-  const drift = z.object({ filled: z.boolean() }).parse(record).filled;
+  const stored = z
+    .object({
+      filled: z.boolean(),
+      state: z.enum(RECONCILE_STATES).nullable(),
+      after: z.string().nullable(),
+      began: z.string().nullable(),
+    })
+    .parse(record);
+  // A chain stopped at a limit reads on from its place; else one begins.
+  const resumed = stored.state !== null && stored.began !== null;
+  const began = resumed && stored.began ? stored.began : at;
+  let state: ReconcileState = resumed && stored.state ? stored.state : "OPEN";
+  let after = resumed ? (stored.after ?? undefined) : undefined;
   const deadline = Date.now() + (options.budgetMs ?? PULL_BUDGET_MS);
-  const listed = new Set<string>();
-  let missed = 0;
-  let complete = true;
-  reading: for (const state of ["OPEN", "CLOSED"] as const) {
+  // Writes a run's place for the next, and renews the lease.
+  const save = async (next: ReconcileState, cursor: string | undefined) => {
+    const [saved] = await query(
+      `update syncs set reconcile_state = $3, reconcile_after = $4,
+         reconcile_began = $5::text::timestamptz,
+         lease_until = now() + make_interval(secs => $6)
+       where source = $1 and lease = $2
+       returning source`,
+      [source, lease, next, cursor ?? null, began, LEASE_SECONDS],
+    );
+    if (!saved) throw new LeaseLost(source);
+  };
+  let spent = false;
+  while (state !== "VERIFY" && !spent) {
     for await (const page of issuePages(mcp, repository, {
       state,
+      after,
       perPage: options.perPage,
     })) {
-      for (const issue of page.issues) listed.add(String(issue.number));
-      // Each page written as it comes, so a long read holds no more than a
-      // page, and the lease is renewed with it.
-      const [written] = await query(
-        `with incoming as (
-           select * from jsonb_to_recordset($2::text::jsonb) as t(${ROW_FIELDS})
-         ),
-         leased as (
-           select source from syncs where source = $1 and lease = $3
-           for update
-         ),
-         missed as (
-           select incoming.key, incoming.updated_at from incoming
-           left join tickets on tickets.id = incoming.id
-           where $4::boolean
-             and (tickets.id is null or tickets.updated_at < incoming.updated_at)
-         ),
-         changed as (
-           insert into tickets (${INSERTED})
-           select ${INSERTED_FROM("incoming")} from incoming
-           where exists (select 1 from leased)
-           on conflict (id) do update set ${OVERWRITTEN}
-           where ${NEWER}
-           returning id
-         ),
-         logged as (
-           insert into ticket_log (source, key, path, kind, lag_seconds)
-           select $1, key, 'reconcile', 'missed', ${LAG("updated_at")}
-           from missed where exists (select 1 from leased)
-         ),
-         renewed as (
-           update syncs set lease_until = now() + make_interval(secs => $5)
-           where source = $1 and exists (select 1 from leased)
-         )
-         select exists (select 1 from leased) as held,
-           (select count(*) from missed)::int as missed`,
-        [
-          source,
-          JSON.stringify(
-            page.issues.map((issue) =>
-              rowOf(fromIssue(repository, issue, issue.raw)),
-            ),
-          ),
-          lease,
-          drift,
-          LEASE_SECONDS,
-        ],
+      await writeListed(
+        source,
+        lease,
+        page.issues.map((issue) =>
+          rowOf(fromIssue(repository, issue, issue.raw)),
+        ),
+        stored.filled,
       );
-      const page_ = z
-        .object({ held: z.boolean(), missed: z.number().int() })
-        .parse(written);
-      if (!page_.held) throw new LeaseLost(source);
-      missed += page_.missed;
-      if (page.next && Date.now() >= deadline) {
-        complete = false;
-        break reading;
+      const next = page.next
+        ? { state, after: page.next }
+        : { state: state === "OPEN" ? "CLOSED" : "VERIFY", after: undefined };
+      await save(next.state as ReconcileState, next.after);
+      if (Date.now() >= deadline) spent = true;
+      // The budget is checked before any further page, of this state or
+      // the next.
+      if (spent || !page.next) {
+        state = next.state as ReconcileState;
+        after = next.after;
+        break;
       }
     }
   }
-  // A row no listing holds is gone, once every issue was read: one written
-  // since the reconciliation began, as a delivered new issue, isn't.
+  if (state === "VERIFY" && !spent) {
+    // The rows the chain didn't see listed, and nobody wrote since it
+    // began, each asked for alone.
+    const unseen = await query(
+      `select key from tickets
+       where source = $1 and (seen_at is null or seen_at < $2::text::timestamptz)
+         and synced_at <= $2::text::timestamptz
+       order by key limit $3`,
+      [source, began, MAX_CHECKS + 1],
+    );
+    const keys = unseen.map((row) => z.string().parse(row.key));
+    const gone: string[] = [];
+    const still: Issue[] = [];
+    for (const key of keys.slice(0, MAX_CHECKS)) {
+      const issue = await issueNow(mcp, repository, Number(key));
+      if (issue) still.push(issue);
+      else gone.push(key);
+      if (Date.now() >= deadline) {
+        spent = true;
+        break;
+      }
+    }
+    if (still.length > 0) {
+      await writeListed(
+        source,
+        lease,
+        still.map((issue) => rowOf(fromIssue(repository, issue, issue.raw))),
+        false,
+      );
+    }
+    const done = !spent && keys.length <= MAX_CHECKS;
+    return finish(source, lease, began, gone, done);
+  }
+  return finish(source, lease, began, [], false);
+}
+
+// Writes the issues a listing gave, through the version check, logs each
+// the copy had older or lacked as missed when the copy is one a chain of
+// pulls filled, and stamps each as seen.
+async function writeListed(
+  source: string,
+  lease: string,
+  rows: ReturnType<typeof rowOf>[],
+  drift: boolean,
+): Promise<void> {
+  const [written] = await query(
+    `with incoming as (
+       select * from jsonb_to_recordset($2::text::jsonb) as t(${ROW_FIELDS})
+     ),
+     leased as (
+       select source from syncs where source = $1 and lease = $3
+       for update
+     ),
+     missed as (
+       select incoming.key, incoming.updated_at from incoming
+       left join tickets on tickets.id = incoming.id
+       where $4::boolean
+         and (tickets.id is null or tickets.updated_at < incoming.updated_at)
+     ),
+     changed as (
+       insert into tickets (${INSERTED})
+       select ${INSERTED_FROM("incoming")} from incoming
+       where exists (select 1 from leased)
+       on conflict (id) do update set ${OVERWRITTEN}
+       where ${NEWER}
+       returning id
+     ),
+     logged as (
+       insert into ticket_log (source, key, path, kind, lag_seconds)
+       select $1, key, 'reconcile', 'missed', ${LAG("updated_at")}
+       from missed where exists (select 1 from leased)
+     )
+     select exists (select 1 from leased) as held`,
+    [source, JSON.stringify(rows), lease, drift],
+  );
+  if (!z.object({ held: z.boolean() }).parse(written).held) {
+    throw new LeaseLost(source);
+  }
+  // Stamped apart from the write, which leaves a row unchanged as it was:
+  // one statement can't write a row twice.
+  await query(
+    `update tickets set seen_at = now()
+     where id in (select jsonb_array_elements_text($1::text::jsonb))`,
+    [JSON.stringify(rows.map((row) => row.id))],
+  );
+}
+
+// Ends a run: drops the rows found gone and logs them, records the run with
+// the chain's counts, which the rows seen and the log since it began give,
+// clears the chain once it is done, and gives the lease back.
+async function finish(
+  source: string,
+  lease: string,
+  began: string,
+  gone: readonly string[],
+  done: boolean,
+): Promise<Reconciliation> {
   const [finished] = await query(
     `with leased as (
        select source from syncs where source = $1 and lease = $2 for update
      ),
-     gone as (
+     dropped as (
        delete from tickets
-       where source = $1 and $3::boolean
-         and synced_at <= $4::text::timestamptz
-         and key not in (select jsonb_array_elements_text($5::text::jsonb))
+       where source = $1
+         and key in (select jsonb_array_elements_text($4::text::jsonb))
          and exists (select 1 from leased)
        returning key
      ),
      logged as (
        insert into ticket_log (source, key, path, kind)
-       select $1, key, 'reconcile', 'gone' from gone
+       select $1, key, 'reconcile', 'gone' from dropped
+     ),
+     counts as (
+       select
+         (select count(*) from tickets
+          where source = $1 and seen_at >= $3::text::timestamptz)::int
+           as listed,
+         (select count(*) from ticket_log
+          where source = $1 and path = 'reconcile' and kind = 'missed'
+            and logged_at >= $3::text::timestamptz)::int as missed,
+         ((select count(*) from ticket_log
+           where source = $1 and path = 'reconcile' and kind = 'gone'
+             and logged_at >= $3::text::timestamptz)
+          + (select count(*) from dropped))::int as gone
      ),
      recorded as (
        insert into reconciliations (source, listed, missed, gone, complete)
-       select $1, $6, $7, (select count(*) from gone), $3::boolean
+       select $1, listed, missed, gone, $5::boolean from counts
        where exists (select 1 from leased)
      ),
      released as (
-       update syncs set lease = null, lease_until = null
+       update syncs set lease = null, lease_until = null,
+         reconcile_state = case when $5::boolean then null
+           else reconcile_state end,
+         reconcile_after = case when $5::boolean then null
+           else reconcile_after end,
+         reconcile_began = case when $5::boolean then null
+           else reconcile_began end
        where source = $1 and exists (select 1 from leased)
      )
-     select exists (select 1 from leased) as held,
-       (select count(*) from gone)::int as gone`,
-    [
-      source,
-      lease,
-      complete,
-      at,
-      JSON.stringify([...listed]),
-      listed.size,
-      missed,
-    ],
+     select exists (select 1 from leased) as held, counts.* from counts`,
+    [source, lease, began, JSON.stringify(gone), done],
   );
-  const { held, gone } = z
-    .object({ held: z.boolean(), gone: z.number().int() })
+  const counts = z
+    .object({
+      held: z.boolean(),
+      listed: z.number().int(),
+      missed: z.number().int(),
+      gone: z.number().int(),
+    })
     .parse(finished);
-  if (!held) throw new LeaseLost(source);
-  return { source, listed: listed.size, missed, gone, complete };
+  if (!counts.held) throw new LeaseLost(source);
+  return {
+    source,
+    listed: counts.listed,
+    missed: counts.missed,
+    gone: counts.gone,
+    complete: done,
+  };
 }
 
 // Drops an issue's row, as a delivery says GitHub deleted it, and logs it

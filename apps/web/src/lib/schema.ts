@@ -475,4 +475,15 @@ export const schema: readonly string[] = [
   )`,
   `create index if not exists reconciliations_recent
     on reconciliations (source, reconciled_at desc)`,
+  // A reconciliation is a chain of runs, each stopped at its time limit:
+  // where it has read to, the state it lists (OPEN, CLOSED, or VERIFY once
+  // every issue is listed and the rows it didn't see are checked one by
+  // one), the cursor in it and when the chain began; and on each ticket,
+  // when a reconciliation last saw GitHub list it, so a chain spread over
+  // runs knows the rows it saw.
+  `alter table syncs add column if not exists reconcile_state text
+    check (reconcile_state in ('OPEN', 'CLOSED', 'VERIFY'))`,
+  `alter table syncs add column if not exists reconcile_after text`,
+  `alter table syncs add column if not exists reconcile_began timestamptz`,
+  `alter table tickets add column if not exists seen_at timestamptz`,
 ];

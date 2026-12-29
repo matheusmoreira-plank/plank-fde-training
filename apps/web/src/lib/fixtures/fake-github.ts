@@ -1,4 +1,4 @@
-import type { McpConnection } from "@/lib/mcp";
+import { type McpConnection, McpToolError } from "@/lib/mcp";
 
 // A GitHub MCP server in memory, for the tests: the issues toolset's tools
 // that WorkBot calls, answering in the shapes GitHub's server does. Each
@@ -59,7 +59,13 @@ export function fakeGithub(options: { pageSize?: number } = {}) {
     new Date((clock += 1000)).toISOString().replace(".000Z", "Z");
   const find = (number: unknown) => {
     const issue = issues.find((entry) => entry.number === number);
-    if (!issue) throw new Error(`Issue ${String(number)} not found`);
+    // As GitHub's server answers a number the repository doesn't hold.
+    if (!issue) {
+      throw new McpToolError(
+        "issue_read",
+        `failed to get issue: GET https://api.github.com/repos/${FAKE_REPOSITORY.owner}/${FAKE_REPOSITORY.repo}/issues/${String(number)}: 404 Not Found []`,
+      );
+    }
     return issue;
   };
 

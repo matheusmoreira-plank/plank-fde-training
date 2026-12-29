@@ -5,7 +5,12 @@ import { reconcile } from "@/inngest/reconcile-tickets";
 import { query } from "@/lib/db";
 import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
 import { githubConnect, githubEnabled } from "@/lib/github";
-import { listTickets, pullTickets, sourceOf } from "@/lib/tickets";
+import {
+  listTickets,
+  pullTickets,
+  reconcileTickets,
+  sourceOf,
+} from "@/lib/tickets";
 
 // The reconciliation on @inngest/test's engine, against the fake GitHub:
 // the tests have no ticketing system configured, so each says whether it
@@ -17,6 +22,12 @@ vi.mock("@/lib/github", async (importOriginal) => ({
   githubRepository: vi.fn(() => FAKE_REPOSITORY),
 }));
 
+// The reconciliation runs as it is, unless a test says how a run ends.
+vi.mock("@/lib/tickets", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/tickets")>();
+  return { ...actual, reconcileTickets: vi.fn(actual.reconcileTickets) };
+});
+
 beforeEach(async () => {
   await query("delete from tickets");
   await query("delete from syncs");
@@ -24,6 +35,12 @@ beforeEach(async () => {
   await query("delete from reconciliations");
   vi.mocked(githubEnabled).mockReturnValue(false);
   vi.mocked(githubConnect).mockReset();
+  // Reset, so no answer a test queued and didn't use reaches the next.
+  const actual =
+    await vi.importActual<typeof import("@/lib/tickets")>("@/lib/tickets");
+  vi.mocked(reconcileTickets)
+    .mockReset()
+    .mockImplementation(actual.reconcileTickets);
 });
 
 const run = () => new InngestTestEngine({ function: reconcile }).execute();
@@ -56,6 +73,28 @@ describe("reconcile", () => {
     });
     expect(githubConnect).toHaveBeenCalledWith({ readOnly: true });
     expect((await listTickets()).map((ticket) => ticket.key)).toEqual(["1"]);
+  });
+
+  test("runs again until the chain ends, as a repository too big for one run", async () => {
+    const github = fakeGithub();
+    github.add({ title: "Label printer jams" });
+    vi.mocked(githubEnabled).mockReturnValue(true);
+    vi.mocked(githubConnect).mockResolvedValue(github.connection);
+    const stopped = {
+      source: sourceOf(FAKE_REPOSITORY),
+      listed: 0,
+      missed: 0,
+      gone: 0,
+      complete: false,
+    };
+    vi.mocked(reconcileTickets)
+      .mockResolvedValueOnce(stopped)
+      .mockResolvedValueOnce(stopped);
+
+    const { result } = await run();
+
+    expect(result).toMatchObject({ listed: 1, complete: true });
+    expect(reconcileTickets).toHaveBeenCalledTimes(3);
   });
 
   test("fails without retrying when GitHub refuses the token", async () => {

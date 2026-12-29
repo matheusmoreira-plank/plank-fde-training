@@ -1469,6 +1469,107 @@ describe("reconcileTickets", () => {
       reconcileTickets(github.connection, FAKE_REPOSITORY),
     ).rejects.toThrow(PullRunning);
   });
+
+  test("keeps an issue closed and reopened between the 2 listings, which shows in neither", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // #2 closes as the open issues are listed, and opens again before the
+    // closed ones are.
+    github.replace("list_issues", (args) => {
+      github.edit(2, { state: args.state === "OPEN" ? "CLOSED" : "OPEN" });
+      return github.original.list_issues(args);
+    });
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ listed: 3, gone: 0, complete: true });
+    expect(
+      (await listTickets()).find((entry) => entry.key === "2"),
+    ).toMatchObject({
+      state: "open",
+    });
+  });
+
+  test("reads on over several runs, each stopped at its time limit, and drops once done", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.close(1);
+    github.remove(3);
+
+    // Pages of one issue and no time: each run reads a page, or checks
+    // the rows it didn't see, and stops.
+    const runs = [];
+    for (let run = 0; run < 10; run += 1) {
+      const found = await reconcileTickets(github.connection, FAKE_REPOSITORY, {
+        perPage: 1,
+        budgetMs: 0,
+      });
+      runs.push(found);
+      if (found.complete) break;
+    }
+
+    expect(runs.length).toBeGreaterThan(2);
+    // A run that only listed drops nothing: a row is dropped once every
+    // issue is listed, and GitHub has said it's gone.
+    expect(runs[0]).toMatchObject({ complete: false, gone: 0 });
+    expect(runs.at(-1)).toMatchObject({
+      listed: 2,
+      missed: 1,
+      gone: 1,
+      complete: true,
+    });
+    expect((await listTickets()).map((entry) => entry.key).sort()).toEqual([
+      "1",
+      "2",
+    ]);
+    // The chain is cleared: the next begins again.
+    const [chain] = await query(`select reconcile_state from syncs`);
+    expect(chain?.reconcile_state).toBeNull();
+  });
+
+  test("drops an issue moved to another repository", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // #3 left the listings, and GitHub answers it with its new place.
+    github.replace("list_issues", (args) => {
+      const page = github.original.list_issues(args) as {
+        issues: { number: number }[];
+      };
+      return {
+        ...page,
+        issues: page.issues.filter((issue) => issue.number !== 3),
+      };
+    });
+    github.replace("issue_read", (args) => ({
+      ...(github.original.issue_read(args) as object),
+      html_url: "https://github.com/fieldstone/archive/issues/1",
+    }));
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ gone: 1, complete: true });
+    expect((await listTickets()).map((entry) => entry.key).sort()).toEqual([
+      "1",
+      "2",
+    ]);
+  });
+
+  test("drops nothing when GitHub fails as a row is checked", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.remove(3);
+    github.replace("issue_read", () => {
+      throw new McpToolError(
+        "issue_read",
+        "failed to get issue: 502 Bad Gateway",
+      );
+    });
+
+    await expect(
+      reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).rejects.toThrow("502 Bad Gateway");
+    expect(await listTickets()).toHaveLength(3);
+  });
 });
 
 describe("copyFreshness", () => {
@@ -1479,7 +1580,7 @@ describe("copyFreshness", () => {
       `insert into ticket_log (source, key, path, kind, lag_seconds)
        values ($1, '1', 'webhook', 'change', 2), ($1, '2', 'webhook', 'change', 4),
          ($1, '3', 'webhook', 'change', 30), ($1, '1', 'pull', 'change', 80),
-         ($1, '2', 'reconcile', 'gone', null),
+         ($1, '2', 'webhook', 'gone', null),
          ($1, '3', 'pull', 'change', 9000)`,
       [SOURCE],
     );

@@ -3,6 +3,7 @@ import { githubConnect, githubEnabled, githubRepository } from "@/lib/github";
 import { receiveDelivery, signatureOf } from "@/lib/github-webhook";
 import { withMcp } from "@/lib/mcp";
 import {
+  copyFreshness,
   issuePages,
   listTickets,
   pullTickets,
@@ -89,8 +90,6 @@ describe.skipIf(!githubEnabled())("the copy's paths, live", () => {
     console.log(found);
     expect(found).toMatchObject({ complete: true, gone: 0 });
     expect(found.listed).toBeGreaterThan(0);
-    expect(
-      await listTickets({ sources: [found.source], limit: 1000 }),
-    ).toHaveLength(found.listed);
+    expect((await copyFreshness(found.source)).issues).toBe(found.listed);
   });
 });
