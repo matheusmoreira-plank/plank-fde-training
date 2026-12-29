@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { query } from "@/lib/db";
 import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
 import {
@@ -88,6 +88,34 @@ describe("pullTickets", () => {
     expect(tickets).toHaveLength(3);
     expect(tickets.find((entry) => entry.number === 2)?.state).toBe("closed");
     expect(tickets[0].number).toBe(2);
+  });
+
+  test("keeps a newer change than the one a slower pull brings", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // A slow pull reads #3, the newest, as it is now, open, and waits.
+    const slow = fakeGithub({ pageSize: 2 });
+    for (const issue of github.issues) slow.issues.push({ ...issue });
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    slow.replace("list_issues", async (args) => {
+      const page = slow.original.list_issues(args);
+      await gate;
+      return page;
+    });
+    const slowPull = pullTickets(slow.connection, FAKE_REPOSITORY);
+    await vi.waitFor(() => expect(slow.calls).toHaveLength(1));
+
+    // Meanwhile #3 closes, and another pull stores the closure.
+    github.close(3);
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    release();
+    await slowPull;
+
+    const tickets = await listTickets();
+    expect(tickets.find((entry) => entry.number === 3)?.state).toBe("closed");
   });
 
   test("records a pull's time, even with nothing to pull", async () => {

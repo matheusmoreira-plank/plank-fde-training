@@ -128,7 +128,9 @@ export async function pullTickets(
       updated_at: issue.updated_at,
     }));
     // One statement a page: every field but the id is overwritten, as
-    // excluded names the incoming row.
+    // excluded names the incoming row, unless the row holds a change as new
+    // or newer, as when an overlapping pull, the cron's and Sync now's, read
+    // the issue before the other stored its closure.
     await query(
       `insert into tickets (id, source, number, title, body, state, assignee,
          labels, link, updated_at, synced_at)
@@ -142,7 +144,8 @@ export async function pullTickets(
          body = excluded.body, state = excluded.state,
          assignee = excluded.assignee, labels = excluded.labels,
          link = excluded.link, updated_at = excluded.updated_at,
-         synced_at = excluded.synced_at`,
+         synced_at = excluded.synced_at
+       where tickets.updated_at < excluded.updated_at`,
       [source, JSON.stringify(rows)],
     );
     pulled += issues.length;
