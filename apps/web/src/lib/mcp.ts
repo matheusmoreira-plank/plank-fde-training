@@ -234,8 +234,11 @@ export async function connectMcp(
       }),
     ]);
   } catch (error) {
-    await endSession(transport);
+    // The client closes first, which aborts what is still open, so the
+    // start stops at its limit, then the session ends by the client's own
+    // request, as the SDK's can't go on a closed transport.
     await client.close().catch(() => {});
+    await endSession(transport);
     throw error;
   } finally {
     clearTimeout(timer);

@@ -117,6 +117,7 @@ async function listening(
   // A tool that never answers, and the calls whose request has ended.
   const aborted: string[] = [];
   const closedAt: number[] = [];
+  const listClosedAt: number[] = [];
   server.registerTool(
     "hang",
     { inputSchema: {} },
@@ -154,13 +155,16 @@ async function listening(
       }
       if (options.stallStart) return;
     }
-    if (options.stallList && method === "tools/list") return;
     if (method === "tools/call") {
       response.on("close", () => {
         aborted.push("tools/call");
         closedAt.push(Date.now());
       });
     }
+    if (method === "tools/list") {
+      response.on("close", () => listClosedAt.push(Date.now()));
+    }
+    if (options.stallList && method === "tools/list") return;
     void transport.handleRequest(request, response, body);
   });
   await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
@@ -171,6 +175,7 @@ async function listening(
     tokens,
     aborted,
     closedAt,
+    listClosedAt,
     async stop() {
       http.closeAllConnections();
       await server.close();
@@ -277,6 +282,21 @@ describe("remote", () => {
       // session's end may take.
       expect(served.closedAt[0] - started).toBeLessThan(1_500);
       await mcp.close();
+    } finally {
+      await served.stop();
+    }
+  });
+
+  test("stops a start at its limit, though the server stalls on the session's end", async () => {
+    const served = await listening({ stallList: true, stalled: true });
+    try {
+      const started = Date.now();
+      await expect(
+        connectMcp(remote(served.url, "token-1"), { timeout: 300 }),
+      ).rejects.toThrow("didn't finish starting");
+      await vi.waitFor(() => expect(served.listClosedAt).toHaveLength(1));
+
+      expect(served.listClosedAt[0] - started).toBeLessThan(1_500);
     } finally {
       await served.stop();
     }
