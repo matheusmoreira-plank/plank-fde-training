@@ -10,9 +10,10 @@ import { ticketTools } from "@/lib/ticket-tools";
 // tool exposes. Without a ticketing system configured, it is skipped.
 
 const run = (name: string, input: object) => {
-  const tool = ticketTools(githubConnect, { confirm: async () => true }).find(
-    (entry) => entry.name === name,
-  );
+  const tool = ticketTools(githubConnect, {
+    confirm: async () => true,
+    read: () => githubConnect({ readOnly: true }),
+  }).find((entry) => entry.name === name);
   if (!tool) throw new Error(`No tool ${name}`);
   return tool.run(input);
 };

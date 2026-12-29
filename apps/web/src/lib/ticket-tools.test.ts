@@ -17,9 +17,11 @@ beforeEach(async () => {
 function setUp(options: { confirm?: Confirm } = {}) {
   const github = fakeGithub();
   const connect = vi.fn(async () => github.connection);
+  const read = vi.fn(async () => github.connection);
   const tools = ticketTools(connect, {
     repository: FAKE_REPOSITORY,
     confirm: options.confirm ?? (async () => true),
+    read,
   });
   const run = (name: string, input: object) => {
     const found = tools.find((entry) => entry.name === name);
@@ -31,7 +33,7 @@ function setUp(options: { confirm?: Confirm } = {}) {
       (call) =>
         call.name === "issue_write" || call.name === "add_issue_comment",
     );
-  return { github, connect, run, writes };
+  return { github, connect, read, run, writes };
 }
 
 const LINK = `https://github.com/${FAKE_REPOSITORY.owner}/${FAKE_REPOSITORY.repo}/issues`;
@@ -375,6 +377,23 @@ describe("file_ticket", () => {
       `select number, link from filings where key = 'REQ-88'`,
     );
     expect(row).toEqual({ number: 9, link: `${LINK}/9` });
+  });
+
+  test("looks for a lost filing on a connection that can't write", async () => {
+    const { github, connect, read, run } = setUp();
+    await query(
+      `insert into filings (source, kind, key, created_at, claimed_at)
+       values ('github:fieldstone/tickets', 'ticket', 'REQ-88',
+         now() - interval '10 minutes', now() - interval '10 minutes')`,
+    );
+    github.add({
+      title: filing.title,
+      body: `${filing.body}\n\n${signature("ticket", "REQ-88")}`,
+    });
+
+    expect(await run("file_ticket", filing)).toMatch(/^Filed #1 under REQ-88/);
+    expect(read).toHaveBeenCalledOnce();
+    expect(connect).not.toHaveBeenCalled();
   });
 
   test("finds a filing whose answer was lost, and makes no second", async () => {

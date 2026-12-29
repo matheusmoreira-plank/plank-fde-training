@@ -176,11 +176,19 @@ function told(kind: FilingKind, key: string, result: OnceResult): string {
   }
 }
 
+// connect opens a connection that can write, for a confirmed write alone;
+// read, one that can't, for the looks after a lost answer, so a look never
+// holds a write's rights.
 export function ticketTools(
   connect: () => Promise<McpConnection>,
-  options: { repository?: Repository; confirm?: Confirm } = {},
+  options: {
+    repository?: Repository;
+    confirm?: Confirm;
+    read?: () => Promise<McpConnection>;
+  } = {},
 ): Tool[] {
   const repository = options.repository ?? githubRepository();
+  const read = options.read ?? connect;
   if (!repository) return [];
   const place = `${repository.owner}/${repository.repo}`;
   const source = sourceOf(repository);
@@ -294,7 +302,7 @@ export function ticketTools(
               return { number: numberOf(url), link: url };
             }),
           find: (since) =>
-            withMcp(connect, (mcp) => findFiled(mcp, repository, key, since)),
+            withMcp(read, (mcp) => findFiled(mcp, repository, key, since)),
         });
       },
     }),
@@ -337,7 +345,7 @@ export function ticketTools(
           // Where the first write under the key went, which a later call
           // may name differently.
           find: (since, target) =>
-            withMcp(connect, (mcp) =>
+            withMcp(read, (mcp) =>
               findPosted(mcp, repository, target ?? number, key, since),
             ),
         });

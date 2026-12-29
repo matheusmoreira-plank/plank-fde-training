@@ -92,7 +92,10 @@ export function employeeTools(
     saveNoteTool,
     ...(braveKey ? [webSearch(braveKey)] : []),
     ...(githubEnabled()
-      ? ticketTools(githubConnect, { confirm: options.confirm })
+      ? ticketTools(githubConnect, {
+          confirm: options.confirm,
+          read: () => githubConnect({ readOnly: true }),
+        })
       : []),
   ];
 }
