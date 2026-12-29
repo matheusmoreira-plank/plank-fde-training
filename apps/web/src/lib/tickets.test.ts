@@ -1587,6 +1587,41 @@ describe("reconcileTickets", () => {
     ]);
   });
 
+  test("keeps a row a delivery writes while GitHub is asked about it", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.remove(3);
+    // #3 is delivered again as the reconciliation asks for it alone.
+    github.replace("issue_read", async (args) => {
+      await upsertTickets(
+        [
+          {
+            source: SOURCE,
+            key: "3",
+            title: "Delivered meanwhile",
+            body: "",
+            state: "open",
+            assignee: null,
+            labels: [],
+            team: null,
+            link: linkOf(FAKE_REPOSITORY, 3),
+            updatedAt: new Date(Date.now() + 60_000).toISOString(),
+            raw: { number: 3 },
+          },
+        ],
+        { path: "webhook" },
+      );
+      return github.original.issue_read(args);
+    });
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ gone: 0 });
+    expect(
+      (await listTickets()).find((entry) => entry.key === "3")?.title,
+    ).toBe("Delivered meanwhile");
+  });
+
   test("drops nothing when GitHub fails as a row is checked", async () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);

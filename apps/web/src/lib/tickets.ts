@@ -911,6 +911,9 @@ async function finish(
        delete from tickets
        where source = $1
          and key in (select jsonb_array_elements_text($4::text::jsonb))
+         -- Checked again here, as a delivery may write one while GitHub
+         -- is asked.
+         and synced_at <= $3::text::timestamptz
          and exists (select 1 from leased)
        returning key
      ),
