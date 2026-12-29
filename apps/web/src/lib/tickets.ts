@@ -775,7 +775,19 @@ export async function once(
   }
   if (existing && !existing.stale) return { status: "in-flight" };
   if (existing) {
-    const made = await find(new Date(existing.createdAt), existing.target);
+    // A look that fails, or can't finish, says nothing of the write before
+    // it, which may have gone through: the claim stays, and the call hears
+    // so, as after a write whose outcome is unknown, so it calls again with
+    // the same key rather than another.
+    let made: Filing | undefined;
+    try {
+      made = await find(new Date(existing.createdAt), existing.target);
+    } catch (error) {
+      return {
+        status: "unknown",
+        reason: error instanceof Error ? error.message : String(error),
+      };
+    }
     if (made) {
       if ((await record(claim, made, existing.attempt)) === "taken") {
         return settled(claim);

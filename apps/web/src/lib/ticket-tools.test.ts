@@ -362,8 +362,8 @@ describe("file_ticket", () => {
       };
     });
 
-    await expect(run("file_ticket", filing)).rejects.toThrow(
-      "couldn't tell when #1",
+    expect(await run("file_ticket", filing)).toMatch(
+      /^The write under REQ-88 may or may not have gone through \(.*couldn't tell when #1/,
     );
     expect(writes()).toEqual([]);
   });
@@ -451,8 +451,8 @@ describe("file_ticket", () => {
       github.add({ title: `Ticket ${index}` });
     }
 
-    await expect(run("file_ticket", filing)).rejects.toThrow(
-      "couldn't finish looking for its filing under REQ-88",
+    expect(await run("file_ticket", filing)).toMatch(
+      /may or may not have gone through \(.*couldn't finish looking for its filing under REQ-88/,
     );
     expect(writes()).toEqual([]);
   });
@@ -863,13 +863,15 @@ describe("comment_on_ticket", () => {
           },
     );
 
-    await expect(
-      run("comment_on_ticket", {
+    expect(
+      await run("comment_on_ticket", {
         number: 1,
         text: "An electrician comes Friday.",
         key: "REQ-101",
       }),
-    ).rejects.toThrow("came back fewer than counted");
+    ).toMatch(
+      /may or may not have gone through \(.*came\ back\ fewer\ than\ counted/,
+    );
     expect(writes()).toEqual([]);
   });
 
@@ -899,13 +901,13 @@ describe("comment_on_ticket", () => {
           },
     );
 
-    await expect(
-      run("comment_on_ticket", {
+    expect(
+      await run("comment_on_ticket", {
         number: 1,
         text: "An electrician comes Friday.",
         key: "REQ-92",
       }),
-    ).rejects.toThrow("couldn't finish looking");
+    ).toMatch(/may or may not have gone through \(.*couldn't\ finish\ looking/);
     expect(writes()).toEqual([]);
     const [{ count }] = await query(
       `select count(*)::int as count from filings where key = 'REQ-92'`,
