@@ -116,7 +116,7 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-105 | Draw and score WorkBot                       | S    |        | 26  | Done   |
 | WB-106 | The customer in configuration                | M    |        | 26  | Done   |
 | WB-107 | One agent against several, measured          | M    |        | 26  | Done   |
-| WB-108 | The decision record and the principles       | S    |        | 26  | Todo   |
+| WB-108 | The decision record and the principles       | S    |        | 26  | Done   |
 
 ## Acceptance criteria
 
