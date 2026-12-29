@@ -42,8 +42,9 @@ export async function syncNow(): Promise<ActionButtonState> {
   const rest = complete
     ? ""
     : " More remain, and the next pull reads on from where this one stopped.";
+  // The pull is done and refresh() shows it, so no at: it would set the
+  // button's auto-refresh polling for changes still to come.
   return {
     done: `Pulled ${pulled} ${pulled === 1 ? "change" : "changes"} from the ticketing system.${rest}`,
-    at: Date.now(),
   };
 }

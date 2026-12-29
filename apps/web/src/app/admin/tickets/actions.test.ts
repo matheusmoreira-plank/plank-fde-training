@@ -40,7 +40,6 @@ describe("syncNow", () => {
 
     expect(await syncNow()).toEqual({
       done: "Pulled 1 change from the ticketing system.",
-      at: expect.any(Number),
     });
     expect(githubConnect).toHaveBeenCalledWith({ readOnly: true });
     expect(refresh).toHaveBeenCalledOnce();
