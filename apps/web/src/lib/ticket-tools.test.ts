@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { query } from "@/lib/db";
 import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
 import { McpTimeoutError } from "@/lib/mcp";
-import { type Confirm, ticketTools } from "@/lib/ticket-tools";
+import { type Confirm, oneAtATime, ticketTools } from "@/lib/ticket-tools";
 import { pullTickets, signature } from "@/lib/tickets";
 
 // The 3 tools on the fake GitHub, through their real copy, claims and
@@ -283,5 +283,42 @@ describe("comment_on_ticket", () => {
       }),
     ).toContain("Nothing was posted.");
     expect(writes()).toEqual([]);
+  });
+});
+
+describe("oneAtATime", () => {
+  test("asks each question once the one before is answered", async () => {
+    const asked: string[] = [];
+    let answer = (_: boolean) => {};
+    const confirm = oneAtATime(
+      (question) =>
+        new Promise<boolean>((resolve) => {
+          asked.push(question);
+          answer = resolve;
+        }),
+    );
+
+    const first = confirm("File the first?");
+    const second = confirm("File the second?");
+    await vi.waitFor(() => expect(asked).toEqual(["File the first?"]));
+    answer(true);
+    await vi.waitFor(() =>
+      expect(asked).toEqual(["File the first?", "File the second?"]),
+    );
+    answer(false);
+
+    expect([await first, await second]).toEqual([true, false]);
+  });
+
+  test("asks the next after one that failed", async () => {
+    let calls = 0;
+    const confirm = oneAtATime(async () => {
+      calls += 1;
+      if (calls === 1) throw new Error("The input closed");
+      return true;
+    });
+
+    await expect(confirm("First?")).rejects.toThrow("The input closed");
+    expect(await confirm("Second?")).toBe(true);
   });
 });

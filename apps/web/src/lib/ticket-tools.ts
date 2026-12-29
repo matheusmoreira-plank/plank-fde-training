@@ -27,6 +27,18 @@ import {
 // Asks the person whether a write may go ahead, with what it would do.
 export type Confirm = (question: string) => Promise<boolean>;
 
+// One question at a time: the model can ask for 2 writes in one turn, which
+// run at once, and a terminal's readline keeps one pending question, so the
+// second would never be answered. Each waits for the answer before it.
+export function oneAtATime(confirm: Confirm): Confirm {
+  let last: Promise<unknown> = Promise.resolve();
+  return (question) => {
+    const answer = last.then(() => confirm(question));
+    last = answer.catch(() => undefined);
+    return answer;
+  };
+}
+
 // What names a write: a request's id, an invoice number or the like.
 const KEY = z
   .string()

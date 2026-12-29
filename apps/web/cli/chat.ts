@@ -17,6 +17,7 @@ import { type Entry, investigate } from "../src/lib/investigate";
 import { research } from "../src/lib/research";
 import { Session } from "../src/lib/session";
 import { SYSTEM_PROMPT } from "../src/lib/system-prompt";
+import { oneAtATime } from "../src/lib/ticket-tools";
 import { type ToolCall } from "../src/lib/tool";
 import { employeeTools } from "../src/lib/tools";
 import { TENANTS } from "../src/lib/trace-model";
@@ -400,8 +401,9 @@ async function chat(): Promise<void> {
   });
   lines.setPrompt("you › ");
   if (interactive) {
-    confirmWrite = async (question) =>
-      /^y(es)?$/i.test((await lines.question(`\n${question} [y/N] `)).trim());
+    confirmWrite = oneAtATime(async (question) =>
+      /^y(es)?$/i.test((await lines.question(`\n${question} [y/N] `)).trim()),
+    );
   }
   const prompt = () => {
     if (!interactive) return;
