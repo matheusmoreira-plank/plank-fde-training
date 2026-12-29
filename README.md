@@ -40,6 +40,16 @@ WorkBot runs on 3 hosted services, each set up once:
 - **Postgres with pgvector**, such as Neon, holds the data. The app runs its
   schema when it first connects, so a new database needs no step of its own.
 
+The customer's ticketing system is optional: GitHub issues in one repository,
+through GitHub's remote MCP server. Make a fine-grained token with Issues:
+read and write on that repository alone, and set it as `GITHUB_TOKEN`, marked
+Sensitive, with `GITHUB_REPO` as owner/name, on Vercel for production and
+preview. Check them with `pnpm github:probe`. Then the sync copies the issues
+every 15 minutes, `/admin/tickets` shows the copy, and the terminal chat gets
+the ticket tools. Without both settings, none of these runs.
+[`docs/integrations.md`](docs/integrations.md) says why this route, against
+Composio and Nango.
+
 Give each environment its own keys and its own database:
 
 | Environment | Where it runs                 | Its keys and database                                               |
