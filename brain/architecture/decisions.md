@@ -1,6 +1,6 @@
 # Decisions
 
-The decisions behind WorkBot from Day 5 to Day 26, numbered so a plan or a
+The decisions behind WorkBot from Day 5 to Day 27, numbered so a plan or a
 pull request can cite one ("D9"). Each says what was decided, why, what it
 costs, and what reversing it would take. A reversed decision stays here,
 marked superseded, with a link to the one that replaced it; nothing here is
@@ -376,3 +376,49 @@ New decisions go at the end with the next number.
   - **The analyst:** revert `0efbbaf`, which brings back the specialists and
     the comparison script, put the research route's large model first, and
     run `pnpm compare:agents` on a harder set.
+
+## D19. Other systems through their vendor's MCP server, with WorkBot's own copy and tools
+
+- **Status:** active, since 2026-12-29 (Day 27, #230 to #233).
+- **Decided:** WorkBot reaches a customer's system through the server its
+  vendor keeps, where there is one, and a platform for the long tail.
+  - **The ticketing system** is GitHub issues, through GitHub's remote MCP
+    server with a fine-grained token (`GITHUB_TOKEN`, `GITHUB_REPO`).
+  - **The copy:** a sync pulls the changed issues into `tickets` every 15
+    minutes and on demand, one pull of a repository at a time, and the
+    assistant searches the copy, not GitHub.
+  - **The tools:** the model sees 3, `find_ticket`, `file_ticket` and
+    `comment_on_ticket`, in place of the server's 11. Each write is made
+    once per idempotency key, after the person sees its text and says yes.
+- **Why:** the comparison in
+  [`docs/integrations.md`](../../docs/integrations.md), with GitHub's server
+  measured and Composio and Nango from their documentation, as no account
+  was opened for them.
+  - **What only WorkBot can own:** what the model sees and what it may write.
+    A platform's catalog tools have fixed schemas, and over MCP their
+    modifiers don't apply.
+  - **Speed of the route:** a token and a probe were enough to make the
+    first call.
+  - **Resilience:** the copy answers when GitHub or the token fails, where a
+    call to the vendor per question would share its rate limit.
+- **Costs:**
+  - **The code and its review:** WorkBot owns 1,634 lines, and their review
+    took 66 Codex rounds over 3 pull requests. The sync took 14 of those,
+    and a platform's would replace it.
+  - **Attribution:** every write is the token's account's, not the person
+    asking.
+  - **Gaps:** a ticket deleted in GitHub stays in the copy.
+  - **What a person must settle:** a write whose look stops at its limit,
+    or finds its ticket moved.
+  - **A known limit:** a signature pasted elsewhere can pass for a lost
+    write.
+  - **The token's lifetime:** it expires on its date, 30 days by default,
+    and the sync then fails until someone replaces it.
+- **To reverse:**
+  - **Off:** unset `GITHUB_TOKEN` or `GITHUB_REPO`, which turns the
+    integration off. The tools go, the sync does nothing, and
+    `/admin/tickets` shows the copy as it was.
+  - **Removed:** revert #230 to #233, and add schema statements that drop
+    `tickets`, `syncs` and `filings`.
+  - **A platform instead:** another system through Composio or Nango keeps
+    the same 3 tools in front of the model, and swaps what is behind them.

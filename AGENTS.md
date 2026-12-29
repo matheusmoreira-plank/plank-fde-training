@@ -296,7 +296,9 @@ system as built: what runs, where the state lives, which model does what, and
 what has no fallback. `docs/frameworks.md` measures the research agent on 3
 agent frameworks, and says why WorkBot keeps its own loop (D15), and
 `docs/routing.md` says where the 2 model providers differ and why each task
-is routed as it is (D16).
+is routed as it is (D16), and `docs/integrations.md` compares the 3 routes to
+a customer's system, Composio, Nango and the vendor's MCP server, and why
+the ticketing system takes the last (D19).
 `docs/agentic-development.md` is how the 3 coding
 agents work on the repository, from issue to merged pull request.
 `docs/design/` holds designs for other companies' systems,
@@ -559,8 +561,13 @@ its 4 questions are answered with a count or a name.
   its own module and test. A tool that changes anything outside WorkBot needs a
   confirmation step before it runs.
 - **Other systems through their vendor's MCP server.** WorkBot reaches a
-  customer's system through the server its vendor keeps, where there is one
-  (`docs/integrations.md`). `src/lib/mcp.ts` is the client: `connectMcp`
+  customer's system through the server its vendor keeps, where there is one,
+  and a platform for the long tail (`docs/integrations.md`, D19): Composio
+  for breadth of actions, Nango where the data must be synced and the team
+  would rather not own the sync. Whatever the route, the model sees
+  WorkBot's own few tools, not the vendor's, each write once per key and
+  after the person's yes, and a copy the tools read where the data is read
+  often. `src/lib/mcp.ts` is the client: `connectMcp`
   gives the server's tools and a call that returns their text or throws the
   server's message, `remote` the Streamable HTTP transport with a bearer
   token, and `withMcp` a connection that closes whatever its work does. A
