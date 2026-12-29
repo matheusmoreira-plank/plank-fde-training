@@ -1724,7 +1724,7 @@ describe("reconcileTickets", () => {
     // takes.
     await query(
       `update syncs set reconcile_state = 'OPEN', reconcile_after = 'stale',
-         reconcile_began = now()`,
+         reconcile_began = now(), reconcile_chain = 'a-chain'`,
     );
     github.replace("list_issues", (args) => {
       if (args.after === "stale") {
@@ -1780,6 +1780,11 @@ describe("reconcileTickets", () => {
     expect(
       await reconcileTickets(github.connection, FAKE_REPOSITORY),
     ).toMatchObject({ listed: 3, gone: 0, complete: true });
+    // The saved cursor was asked first, then the state from its start.
+    expect(listCalls(github).map((call) => call.args.after ?? null)).toEqual(
+      expect.arrayContaining(["stale", null]),
+    );
+    expect(listCalls(github)[0]?.args.after).toBe("stale");
   });
 
   test("drops an issue moved to another repository", async () => {
