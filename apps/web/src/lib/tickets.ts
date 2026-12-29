@@ -665,9 +665,10 @@ export async function findTickets(
 }
 
 // The given sources' tickets that hold every word, as findTickets finds
-// them, and those sources' last pulls, in one statement, so the copy's age
-// said beside the tickets is that of the copy they came from, though a pull
-// commits while the search reads.
+// them, up to the limit from each source, so many new requests never hide
+// an older issue, and those sources' last pulls, in one statement, so the
+// copy's age said beside the tickets is that of the copy they came from,
+// though a pull commits while the search reads.
 export async function searchCopy(
   words: string,
   options: { sources: readonly string[]; limit?: number },
@@ -676,11 +677,12 @@ export async function searchCopy(
   const n = patterns.length + 1;
   const [row] = await query(
     `select
-       (select coalesce(jsonb_agg(t order by t.place), '[]'::jsonb)
-        from (select ${COLUMNS},
-                row_number() over (order by updated_at desc, id) as place
-              from tickets where ${IN_SOURCES(n)} and ${holdsAll}
-              order by updated_at desc, id limit $${n + 1}) t) as tickets,
+       (select coalesce(jsonb_agg(t order by t.at desc, t.id), '[]'::jsonb)
+        from (select ${COLUMNS}, updated_at as at,
+                row_number() over (partition by source
+                  order by updated_at desc, id) as place
+              from tickets where ${IN_SOURCES(n)} and ${holdsAll}) t
+        where t.place <= $${n + 1}) as tickets,
        (select coalesce(jsonb_agg(s order by s.source), '[]'::jsonb)
         from (select ${SYNC_COLUMNS} from syncs
               where ${IN_SOURCES(n)} and pulled_at is not null) s) as syncs`,

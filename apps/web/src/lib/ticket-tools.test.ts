@@ -116,6 +116,31 @@ describe("find_ticket", () => {
     );
   });
 
+  test("finds an issue that newer requests with its words would crowd out", async () => {
+    const { github, run } = setUp();
+    github.add({ title: "Label printer jams" });
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    await query("delete from requests");
+    for (let index = 1; index <= 11; index += 1) {
+      await createRequest({
+        title: `Label printer ${index}`,
+        details: "",
+        team: "operations",
+        priority: "normal",
+      });
+    }
+    await mapRequests();
+
+    const found = (await run("find_ticket", { words: "label printer" })).split(
+      "\n",
+    );
+
+    expect(found).toContain(`#1 [open] Label printer jams: ${LINK}/1`);
+    expect(found.filter((line) => line.startsWith("Request "))).toHaveLength(
+      10,
+    );
+  });
+
   test("says when the copy is still filling", async () => {
     const { github, run } = setUp();
     for (let index = 1; index <= 3; index += 1) {

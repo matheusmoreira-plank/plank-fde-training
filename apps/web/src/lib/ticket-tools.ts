@@ -398,7 +398,7 @@ export function ticketTools(
   return [
     tool({
       name: "find_ticket",
-      description: `Searches WorkBot's copy of the company's ticketing system (GitHub issues in ${place}), and the requests filed in WorkBot, for the tickets whose title or body holds every word given, and returns up to 10, each with its number or request id, state, title and link, a request with its team, and when the issues were last pulled. Call it before file_ticket, to see whether the issue is filed already, and to answer a question about tickets. The issues are pulled every 15 minutes, and the requests copied as often, so a ticket filed in the last minutes may be missing.`,
+      description: `Searches WorkBot's copy of the company's ticketing system (GitHub issues in ${place}), and the requests filed in WorkBot, for the tickets whose title or body holds every word given, and returns up to 10 issues and 10 requests, each with its number or request id, state, title and link, a request with its team, and when the issues were last pulled. Call it before file_ticket, to see whether the issue is filed already, and to answer a question about tickets. The issues are pulled every 15 minutes, and the requests copied as often, so a ticket filed in the last minutes may be missing.`,
       input: z.object({
         words: z
           .string()
