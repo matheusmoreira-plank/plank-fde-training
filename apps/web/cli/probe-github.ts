@@ -1,0 +1,83 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { config } from "../src/lib/config";
+import { GITHUB_MCP_URL, githubRepository } from "../src/lib/github";
+
+// `pnpm github:probe`: GitHub's MCP server as the SDK sees it, before any
+// product code. It connects with GITHUB_TOKEN, lists the issues toolset's
+// tools, reads one page of GITHUB_REPO's issues, then connects with a bad
+// token and prints the error, each step timed.
+
+async function connect(token: string): Promise<Client> {
+  const client = new Client({ name: "workbot-probe", version: "1.0.0" });
+  const transport = new StreamableHTTPClientTransport(new URL(GITHUB_MCP_URL), {
+    requestInit: {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "X-MCP-Toolsets": "issues",
+      },
+    },
+  });
+  await client.connect(transport);
+  return client;
+}
+
+async function timed<T>(label: string, work: () => Promise<T>): Promise<T> {
+  const started = performance.now();
+  const result = await work();
+  console.log(
+    `${label}: ${((performance.now() - started) / 1000).toFixed(1)} s`,
+  );
+  return result;
+}
+
+async function main(): Promise<void> {
+  const repository = githubRepository();
+  if (!config.githubToken || !repository) {
+    throw new Error("Set GITHUB_TOKEN and GITHUB_REPO (owner/name) first.");
+  }
+  const token = config.githubToken;
+  const client = await timed("Connect", () => connect(token));
+  const { tools } = await timed("List the tools", () => client.listTools());
+  console.log(
+    `${tools.length} tools: ${tools.map((tool) => tool.name).join(", ")}`,
+  );
+  const page = await timed("Read a page of 100 issues", () =>
+    client.callTool({
+      name: "list_issues",
+      arguments: {
+        ...repository,
+        perPage: 100,
+        orderBy: "UPDATED_AT",
+        direction: "ASC",
+      },
+    }),
+  );
+  const [first] = page.content as { type: string; text: string }[];
+  const parsed = JSON.parse(first.text) as {
+    issues: { number: number; state: string; title: string }[];
+    totalCount: number;
+  };
+  console.log(`${parsed.issues.length} of ${parsed.totalCount} issues:`);
+  for (const issue of parsed.issues) {
+    console.log(`  #${issue.number} ${issue.state} ${issue.title}`);
+  }
+  await client.close();
+
+  try {
+    await timed("Connect with a bad token", () => connect("github_pat_bad"));
+    console.log("A bad token connected, which it shouldn't.");
+  } catch (error) {
+    console.log(
+      `A bad token: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
+// tsx runs this file as CommonJS, which has no top-level await.
+main().catch((error: unknown) => {
+  console.error(
+    `Error: ${error instanceof Error ? error.message : String(error)}`,
+  );
+  process.exitCode = 1;
+});
