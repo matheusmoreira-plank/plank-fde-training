@@ -4,7 +4,7 @@ import { refresh } from "next/cache";
 import type { ActionButtonState } from "@/components/molecules/action-button";
 import { githubConnect, githubEnabled } from "@/lib/github";
 import { unauthorized, withMcp } from "@/lib/mcp";
-import { mapContacts } from "@/lib/contacts";
+import { mapPeople, mapSenders } from "@/lib/contacts";
 import {
   mapRequests,
   type Pull,
@@ -13,8 +13,9 @@ import {
 } from "@/lib/tickets";
 
 // Syncs the copy now, as the sync does every 15 minutes: it maps the
-// requests, pulls the ticketing system's changes on a read-only
-// connection, and maps the contacts, then refreshes the page. A refused
+// requests and the documents' senders, pulls the ticketing system's
+// changes on a read-only connection, and maps the people on the issues,
+// then refreshes the page. A refused
 // token is said as such, since its fix is a new token, not a retry.
 export async function syncNow(): Promise<ActionButtonState> {
   if (!githubEnabled()) {
@@ -23,9 +24,17 @@ export async function syncNow(): Promise<ActionButtonState> {
         "No ticketing system is configured: set GITHUB_TOKEN, and GITHUB_REPO as owner/name.",
     };
   }
-  let pull: Pull;
+  // WorkBot's own rows first, so a pull that fails leaves them mapped.
   try {
     await mapRequests();
+    await mapSenders();
+  } catch (cause) {
+    return {
+      error: `WorkBot couldn't map its requests and documents: ${cause instanceof Error ? cause.message : String(cause)}`,
+    };
+  }
+  let pull: Pull;
+  try {
     pull = await withMcp(
       () => githubConnect({ readOnly: true }),
       (mcp) => pullTickets(mcp),
@@ -44,11 +53,11 @@ export async function syncNow(): Promise<ActionButtonState> {
     };
   }
   try {
-    await mapContacts();
+    await mapPeople();
   } catch (cause) {
     refresh();
     return {
-      error: `The tickets were pulled, but WorkBot couldn't map the contacts: ${cause instanceof Error ? cause.message : String(cause)}`,
+      error: `The tickets were pulled, but WorkBot couldn't map the people on them: ${cause instanceof Error ? cause.message : String(cause)}`,
     };
   }
   refresh();

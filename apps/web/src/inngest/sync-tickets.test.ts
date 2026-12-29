@@ -5,6 +5,8 @@ import { syncTickets } from "@/inngest/sync-tickets";
 import { query } from "@/lib/db";
 import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
 import { githubConnect, githubEnabled } from "@/lib/github";
+import { listContacts } from "@/lib/contacts";
+import { saveDocument } from "@/lib/document-store";
 import { createRequest } from "@/lib/requests";
 import { listTickets, sourceOf } from "@/lib/tickets";
 import { WORKBOT } from "@/lib/unified";
@@ -22,6 +24,7 @@ beforeEach(async () => {
   await query("delete from tickets");
   await query("delete from syncs");
   await query("delete from contacts");
+  await query("delete from documents");
   await query("delete from requests");
   vi.mocked(githubEnabled).mockReturnValue(false);
   vi.mocked(githubConnect).mockReset();
@@ -52,8 +55,9 @@ describe("syncTickets", () => {
 
     expect(result).toEqual({
       requests: 1,
+      senders: 0,
       pull: { skipped: "No ticketing system is configured." },
-      contacts: 0,
+      people: 0,
     });
     expect(githubConnect).not.toHaveBeenCalled();
     expect(await listTickets()).toEqual([
@@ -74,7 +78,7 @@ describe("syncTickets", () => {
     expect(result).toMatchObject({
       pull: { pulled: 3, since: null },
       // The fake's author of the 3 issues.
-      contacts: 1,
+      people: 1,
     });
     expect(githubConnect).toHaveBeenCalledWith({ readOnly: true });
     expect((await listTickets()).map((ticket) => ticket.title)).toEqual([
@@ -101,7 +105,22 @@ describe("syncTickets", () => {
     expect(await listTickets()).toEqual([]);
   });
 
-  test("fails without retrying when GitHub refuses the token", async () => {
+  test("fails without retrying when GitHub refuses the token, with WorkBot's own rows mapped", async () => {
+    const filed = await createRequest({
+      title: "Replace the badge reader",
+      details: "",
+      team: "operations",
+      priority: "high",
+    });
+    if (!filed.ok) throw new Error("No request");
+    await saveDocument({
+      requestId: filed.request.id,
+      type: "email",
+      name: "email.eml",
+      data: { from: "Ana Costa <ana@brightline-retail.example>" },
+      confidence: {},
+      review: [],
+    });
     vi.mocked(githubEnabled).mockReturnValue(true);
     vi.mocked(githubConnect).mockRejectedValue(
       new StreamableHTTPError(401, "Bad credentials"),
@@ -112,6 +131,10 @@ describe("syncTickets", () => {
     // The engine gives the error back serialized, so by its name.
     expect(error).toMatchObject({ name: "NonRetriableError" });
     expect((error as Error).message).toContain("replace GITHUB_TOKEN");
+    expect(await listTickets()).toHaveLength(1);
+    expect((await listContacts()).map((contact) => contact.name)).toEqual([
+      "Ana Costa",
+    ]);
   });
 
   test("leaves another failure to the engine's retries", async () => {

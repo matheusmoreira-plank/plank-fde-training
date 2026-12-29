@@ -611,8 +611,11 @@ its 4 questions are answered with a count or a name.
   a field only one source has stays there until a second needs it.
   `upsertTickets` keeps a version only when it isn't older than the row's,
   `upsertContacts` fills a contact's missing fields from a new sighting,
-  and each sync maps every request (`mapRequests`) first, then pulls, then
-  maps every contact (`mapContacts`); `find_ticket` reads the issues and the
+  and each sync maps every request (`mapRequests`) and document sender
+  (`mapSenders`) first, so a ticketing system that fails leaves them
+  mapped, then pulls, then maps the people on the issues (`mapPeople`). A
+  request's version is its `updated_at`, which each change of status moves
+  later; `find_ticket` reads the issues and the
   requests, and `find_contact` the contacts. The model sees 3 tools for the
   ticketing system, not the server's 10 (`src/lib/ticket-tools.ts`, in
   `employeeTools` when one is configured): `find_ticket` reads the copy, and

@@ -93,12 +93,11 @@ const documentRow = z.object({
   data: z.record(z.string(), z.unknown()),
 });
 
-// Every contact WorkBot can find, mapped whole on each run, a batch at a
-// time: each filed document's sender, and each person on an issue in the
-// copy, its author and its assignees, read without the rest of the issue.
-// A document whose record doesn't parse names no one, and is passed over.
-// Gives the count it wrote.
-export async function mapContacts(
+// Each filed document's sender, mapped whole on each run, a batch at a
+// time. These are WorkBot's own rows, so they map whatever the ticketing
+// system does. A document whose record doesn't parse names no one, and is
+// passed over. Gives the count it wrote.
+export async function mapSenders(
   options: { batch?: number } = {},
 ): Promise<number> {
   const batch = options.batch ?? BATCH;
@@ -122,8 +121,18 @@ export async function mapContacts(
       }
     });
     written += await upsertContacts(senders);
-    if (rows.length < batch) break;
+    if (rows.length < batch) return written;
   }
+}
+
+// Each person on an issue in the copy, its author and its assignees, read
+// without the rest of the issue, mapped whole on each run, a batch at a
+// time, after a pull. Gives the count it wrote.
+export async function mapPeople(
+  options: { batch?: number } = {},
+): Promise<number> {
+  const batch = options.batch ?? BATCH;
+  let written = 0;
   for (let after = ""; ;) {
     const rows = await query(
       `select id, source, raw->'user' as "user", raw->'assignees' as assignees
@@ -146,9 +155,15 @@ export async function mapContacts(
       );
     });
     written += await upsertContacts(people);
-    if (rows.length < batch) break;
+    if (rows.length < batch) return written;
   }
-  return written;
+}
+
+// Every contact WorkBot can find: the senders, then the people.
+export async function mapContacts(
+  options: { batch?: number } = {},
+): Promise<number> {
+  return (await mapSenders(options)) + (await mapPeople(options));
 }
 
 const COLUMNS = `id, source, key, name, email, phone, company, applied,

@@ -6,6 +6,7 @@ import { query } from "@/lib/db";
 import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
 import { githubConnect, githubEnabled } from "@/lib/github";
 import { listContacts } from "@/lib/contacts";
+import { saveDocument } from "@/lib/document-store";
 import { createRequest } from "@/lib/requests";
 import { listTickets, sourceOf } from "@/lib/tickets";
 import { WORKBOT } from "@/lib/unified";
@@ -23,6 +24,7 @@ beforeEach(async () => {
   await query("delete from syncs");
   await query("delete from requests");
   await query("delete from contacts");
+  await query("delete from documents");
   vi.mocked(refresh).mockReset();
   vi.mocked(githubEnabled).mockReturnValue(true);
   vi.mocked(githubConnect).mockReset();
@@ -103,6 +105,33 @@ describe("syncNow", () => {
       "GitHub refused the token, which may have expired: the copy stays as it was until GITHUB_TOKEN is replaced.",
     );
     expect(refresh).not.toHaveBeenCalled();
+  });
+
+  test("maps the requests and the documents' senders though the pull fails", async () => {
+    const filed = await createRequest({
+      title: "Replace the badge reader",
+      details: "",
+      team: "operations",
+      priority: "high",
+    });
+    if (!filed.ok) throw new Error("No request");
+    await saveDocument({
+      requestId: filed.request.id,
+      type: "email",
+      name: "email.eml",
+      data: { from: "Ana Costa <ana@brightline-retail.example>" },
+      confidence: {},
+      review: [],
+    });
+    vi.mocked(githubConnect).mockRejectedValue(new Error("fetch failed"));
+
+    expect((await syncNow()).error).toBe(
+      "WorkBot couldn't pull the tickets: fetch failed",
+    );
+    expect(await listTickets()).toHaveLength(1);
+    expect((await listContacts()).map((contact) => contact.name)).toEqual([
+      "Ana Costa",
+    ]);
   });
 
   test("says when another pull is running, and changes nothing", async () => {
