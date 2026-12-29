@@ -9,7 +9,9 @@ import {
   teamLabel,
   teamList,
 } from "@/lib/customer";
+import { chunksOf, getDocument, grep } from "@/lib/knowledge";
 import { SECTIONS } from "@/lib/knowledge-model";
+import { asPattern } from "@/lib/knowledge-tools";
 
 // A customer that isn't the deployed one, so the checks hold whatever
 // content/customer.json says. Each test changes one thing in a copy.
@@ -67,25 +69,23 @@ describe("parseCustomer", () => {
     expect(parseCustomer(file)).toEqual(await deployed());
   });
 
-  test("names example documents and phrases the knowledge base has", async () => {
+  test("names example documents and phrases the knowledge tools can read", async () => {
+    // Through the tools' own lookups, on the sections a customer may read:
+    // ls's document, cat's section and grep's phrases, each as the public
+    // chat would ask for it.
     const customer = await deployed();
-    const read = (document: string) =>
-      readFileSync(
-        path.join(process.cwd(), "content", "knowledge", `${document}.md`),
-        "utf8",
-      );
     const { document, section, phrases } = customer.examples;
-    expect(read(document)).toMatch(/^## /m);
+    const sections = customer.customerSections;
+    expect(await getDocument(document, sections)).toBeDefined();
     const [page, heading] = section.split("#");
-    expect(read(page).split("\n")).toContain(`## ${heading}`);
-    const corpus = customer.customerSections
-      .flatMap((name) =>
-        readdirSync(path.join(process.cwd(), "content", "knowledge", name)).map(
-          (file) => read(`${name}/${file.replace(/\.md$/, "")}`),
-        ),
-      )
-      .join("\n");
-    for (const phrase of phrases) expect(corpus).toContain(phrase);
+    const found = await getDocument(page, sections);
+    expect(found && chunksOf(found).map((chunk) => chunk.heading)).toContain(
+      heading,
+    );
+    for (const phrase of phrases) {
+      const { matches } = await grep(asPattern(phrase), undefined, sections);
+      expect(matches.length, phrase).toBeGreaterThan(0);
+    }
   });
 
   test("names only its own teams in the deployed knowledge base and triage cases", async () => {

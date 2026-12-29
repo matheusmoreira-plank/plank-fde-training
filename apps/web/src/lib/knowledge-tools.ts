@@ -27,7 +27,7 @@ const EXAMPLES = customer.examples;
 
 // A phrase as a pattern grep matches it by: its regular expression's
 // special characters escaped, as \$500.
-function asPattern(phrase: string): string {
+export function asPattern(phrase: string): string {
   return phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
