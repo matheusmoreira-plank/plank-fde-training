@@ -119,6 +119,12 @@ const interactive = Boolean(process.stdin.isTTY);
 // written either.
 let confirmWrite: (question: string) => Promise<boolean> = async () => false;
 
+// While a write's question waits, the tools that run beside it in the same
+// turn hold their lines here, printed after the answer, so the cursor stays
+// on the question and the person answers the write it shows.
+let asking = false;
+const held: string[] = [];
+
 function formatPrice(price: Price | undefined): string {
   if (!price) return "no published price";
   const rate = `$${price.input} in, $${price.output} out per million tokens`;
@@ -374,8 +380,10 @@ async function ask(text: string): Promise<void> {
   try {
     await session.send(text, {
       text: write,
-      tool: (call) =>
-        write(`${atLineStart ? "" : "\n"}${describeCall(call)}\n`),
+      tool: (call) => {
+        if (asking) held.push(`${describeCall(call)}\n`);
+        else write(`${atLineStart ? "" : "\n"}${describeCall(call)}\n`);
+      },
     });
     write("\n");
   } catch (error) {
@@ -414,8 +422,14 @@ async function chat(): Promise<void> {
         lines.write(null, { ctrl: true, name: "e" });
         lines.write(null, { ctrl: true, name: "u" });
       }
-      const answer = await lines.question(`\n${question} [y/N] `);
-      return /^y(es)?$/i.test(answer.trim());
+      asking = true;
+      try {
+        const answer = await lines.question(`\n${question} [y/N] `);
+        return /^y(es)?$/i.test(answer.trim());
+      } finally {
+        asking = false;
+        for (const line of held.splice(0)) process.stdout.write(line);
+      }
     });
   }
   const prompt = () => {
