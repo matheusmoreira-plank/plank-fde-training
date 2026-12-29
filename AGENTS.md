@@ -353,7 +353,9 @@ assistant answers from.
   `content/customer.json`: the company and what it is, the assistant's name,
   the teams with what each owns, the team for security incidents, HR matters,
   customers' replies and research, where each kind of document is filed, the
-  prompts' examples, and the knowledge base's sections customers may read.
+  examples the prompts and the knowledge tools give (a request's title, a
+  team, a document, a section and phrases from its own knowledge base), and
+  the knowledge base's sections customers may read.
   `src/lib/customer.ts` parses it with Zod when it loads, so a wrong file
   fails at start: team ids are lowercase letters a to z, each named once, and
   every rule names a team. Read the customer from there, and never write the

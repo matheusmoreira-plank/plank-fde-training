@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
 import {
@@ -38,7 +38,13 @@ function harbor(): Customer {
       letter: "docks",
       job: "accounts",
     },
-    examples: { title: "Crane 3 on the north berth won't lift", team: "docks" },
+    examples: {
+      title: "Crane 3 on the north berth won't lift",
+      team: "docks",
+      document: "faq/berths",
+      section: "policies/cranes#Who may run a crane",
+      phrases: ["40 tonnes"],
+    },
     customerSections: ["faq"],
   };
 }
@@ -52,6 +58,36 @@ describe("parseCustomer", () => {
       ),
     );
     expect(parseCustomer(deployed)).toEqual(customer);
+  });
+
+  test("names example documents and phrases the knowledge base has", () => {
+    const read = (document: string) =>
+      readFileSync(
+        path.join(process.cwd(), "content", "knowledge", `${document}.md`),
+        "utf8",
+      );
+    const { document, section, phrases } = customer.examples;
+    expect(read(document)).toMatch(/^## /m);
+    const [page, heading] = section.split("#");
+    expect(read(page).split("\n")).toContain(`## ${heading}`);
+    const corpus = customer.customerSections
+      .flatMap((name) =>
+        readdirSync(path.join(process.cwd(), "content", "knowledge", name)).map(
+          (file) => read(`${name}/${file.replace(/\.md$/, "")}`),
+        ),
+      )
+      .join("\n");
+    for (const phrase of phrases) expect(corpus).toContain(phrase);
+  });
+
+  test("refuses an example document or section outside the knowledge base", () => {
+    const document = harbor();
+    document.examples.document = "pricing/berths";
+    expect(() => parseCustomer(document)).toThrow(/examples\.document/);
+
+    const section = harbor();
+    section.examples.section = "policies/cranes";
+    expect(() => parseCustomer(section)).toThrow(/examples\.section/);
   });
 
   test("takes a customer whose rules all name its teams", () => {

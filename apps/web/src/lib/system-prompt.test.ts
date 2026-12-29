@@ -37,7 +37,11 @@ describe("systemPromptFor", () => {
         letter: "ops",
         job: "accounts",
       },
-      examples: { title: "Crane 3 on the north dock won't lift", team: "ops" },
+      examples: {
+        ...fieldstone.examples,
+        title: "Crane 3 on the north dock won't lift",
+        team: "ops",
+      },
     });
     const prompt = systemPromptFor(harbor);
 

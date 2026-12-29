@@ -15,6 +15,16 @@ import file from "../../content/customer.json";
 // model, so the file goes into the browser bundle too: it holds nothing
 // secret.
 
+// A knowledge base document's path, its section and slug, such as one in
+// faq.
+const DOCUMENT = `(?:${SECTIONS.join("|")})/[a-z0-9-]+`;
+const documentPath = z
+  .string()
+  .regex(
+    new RegExp(`^${DOCUMENT}$`),
+    "A document is a knowledge base section and a slug, such as faq/a-slug.",
+  );
+
 // A team's id, as requests store it and triage writes it.
 const teamId = z
   .string()
@@ -58,11 +68,21 @@ export const customerSchema = z
       letter: teamId,
       job: teamId,
     }),
-    // The examples the prompts give, in the customer's own terms: a
-    // request's title and a team someone works on.
+    // The examples the prompts and the knowledge tools give, in the
+    // customer's own terms: a request's title, a team someone works on, a
+    // document and a section of its knowledge base, and phrases its
+    // documents hold, for grep.
     examples: z.object({
       title: z.string().min(1).max(120),
       team: teamId,
+      document: documentPath,
+      section: z
+        .string()
+        .regex(
+          new RegExp(`^${DOCUMENT}#\\S.*$`),
+          "A section is a document's path, #, and one of its headings.",
+        ),
+      phrases: z.array(z.string().min(1)).min(1),
     }),
     // The knowledge base's sections a customer may read, through the public
     // web chat.
@@ -156,6 +176,12 @@ export function phrase(words: readonly string[]): string {
 // doesn't have.
 export function teamLabel(of: Customer, id: string): string {
   return of.teams.find((team) => team.id === id)?.label ?? id;
+}
+
+// The document a section of the knowledge base belongs to: its path before
+// the #.
+export function documentOf(section: string): string {
+  return section.split("#")[0];
 }
 
 // The teams' labels as one phrase, for the prompts, in the file's order.

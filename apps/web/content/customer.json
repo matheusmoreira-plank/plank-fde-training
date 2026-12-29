@@ -50,7 +50,10 @@
   },
   "examples": {
     "title": "Label printer in the Porto warehouse jams on every job",
-    "team": "finance"
+    "team": "finance",
+    "document": "faq/refunds",
+    "section": "policies/customer-refunds#Refund approval limits",
+    "phrases": ["$500", "business days"]
   },
   "customerSections": ["faq", "policies"]
 }

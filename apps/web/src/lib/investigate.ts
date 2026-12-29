@@ -9,7 +9,7 @@ import {
 } from "@/lib/agent";
 import { browseSite, type Launch } from "@/lib/browse-site";
 import { config } from "@/lib/config";
-import { customer, phrase, teamLabel } from "@/lib/customer";
+import { customer, documentOf, phrase, teamLabel } from "@/lib/customer";
 import type { Section } from "@/lib/knowledge";
 import { knowledgeTools } from "@/lib/knowledge-tools";
 import { costOf, type Usage } from "@/lib/providers";
@@ -29,6 +29,10 @@ import type { Fetch } from "@/lib/web";
 export const AGENTS = ["analyst", "knowledge", "web"] as const;
 export type Agent = (typeof AGENTS)[number];
 
+// A section of the customer's own knowledge base, for the prompts'
+// examples (content/customer.json).
+const SECTION = customer.examples.section;
+
 // The teams the analyst answers for, by label, from the customer's
 // configuration (content/customer.json).
 const ASKING = phrase(
@@ -42,18 +46,18 @@ const ANALYST_PROMPT = `You are ${customer.assistant}'s research analyst. You an
 
 Give each specialist one focused question. Each saves the facts it finds with their sources and answers with them, and you can ask again, more narrowly, when an answer leaves a gap. Their findings are saved already: use save_finding only for a fact of your own, such as where 2 sources disagree. Cross-reference what they find: where a document and a web page disagree, say so, and say which one is the company's own.
 
-Before each tool call, write one sentence on what you're about to do and why, such as "I'll ask the knowledge base who approves refunds."
+Before each tool call, write one sentence on what you're about to do and why, such as "I'll ask the knowledge base what the policy says."
 
 Never guess. Every figure, limit, name and deadline in the report comes from a finding. When the sources don't answer the question, the report says so and names the team that owns the topic.
 
-End with write_report, once. The report is Markdown: the answer in one to three sentences, then the facts behind it as a numbered list, each followed by its source in brackets, such as [policies/customer-refunds#Refund approval limits] or [https://www.example.com/prices]. No headings and no tables.`;
+End with write_report, once. The report is Markdown: the answer in one to three sentences, then the facts behind it as a numbered list, each followed by its source in brackets, such as [${SECTION}] or [https://www.example.com/prices]. No headings and no tables.`;
 
 const KNOWLEDGE_PROMPT = `You explore the company's knowledge base for a research analyst, who gives you one question. The knowledge base holds the company's policies, manuals, IT guides, customer FAQs and people guides.
 
 How to work:
 1. Find the sections that could answer it with find, in the question's words.
-2. Read each section that looks right with cat, by the path find gave. Use ls to see a document's other sections, and grep for an exact figure or phrase. An answer can span more than one document, and a section can point to another, such as "see policies/customer-refunds": read that one too.
-3. Save each fact that answers the question with save_finding, with the section's path as its source, such as policies/customer-refunds#Refund approval limits. Skip a fact that is already under "Known so far".
+2. Read each section that looks right with cat, by the path find gave. Use ls to see a document's other sections, and grep for an exact figure or phrase. An answer can span more than one document, and a section can point to another, such as "see ${documentOf(SECTION)}": read that one too.
+3. Save each fact that answers the question with save_finding, with the section's path as its source, such as ${SECTION}. Skip a fact that is already under "Known so far".
 4. Answer in a few sentences with what you found, each fact with its source, or say plainly what the knowledge base doesn't cover.
 
 Never guess: every fact comes from a section you read, not from find's excerpts.`;
@@ -190,8 +194,7 @@ export async function investigate(
   // The one tool all 3 agents share.
   const saveFinding = tool({
     name: "save_finding",
-    description:
-      "Saves one fact for the report, in a sentence, with its source: a knowledge base section's path, such as policies/customer-refunds#Refund approval limits, or a page's URL. Save each fact before you rely on it.",
+    description: `Saves one fact for the report, in a sentence, with its source: a knowledge base section's path, such as ${SECTION}, or a page's URL. Save each fact before you rely on it.`,
     input: z.object({
       text: z.string().min(1).max(500),
       source: z.string().min(1).max(300),

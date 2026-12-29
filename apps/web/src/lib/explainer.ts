@@ -9,7 +9,7 @@ import {
   tool as sdkTool,
 } from "@anthropic-ai/claude-agent-sdk";
 import { config } from "@/lib/config";
-import { customer, teamLabel } from "@/lib/customer";
+import { customer, documentOf, teamLabel } from "@/lib/customer";
 import { customerSections, knowledgeTools } from "@/lib/knowledge-tools";
 import { runTool } from "@/lib/tool";
 
@@ -57,7 +57,7 @@ const CUSTOMERS = teamLabel(customer, customer.handles.customers);
 const RESEARCHER_PROMPT = `You research a customer's question for the company's ${CUSTOMERS} team. Find the sections that could answer it with find, read each one that looks right with cat, and list the facts that answer the question. Use grep for an exact figure, and read a section another one points to.
 
 Answer with the facts only, one per line. Start each line with "- " and end it with its source in brackets, the section's path, such as:
-- Refunds can take 5 to 10 business days to appear. [policies/customer-refunds#Issue an approved refund and tell the customer]
+- A fact the section states, with its figures exactly as given. [${customer.examples.section}]
 
 Give figures, limits and deadlines exactly as the knowledge base states them, and use nothing else. When it doesn't answer the question, say so in one line that doesn't start with "- ".`;
 
@@ -194,7 +194,7 @@ export const guardrail: HookCallback = async (input) => {
     if (unsourced.length > 0) {
       return {
         decision: "block",
-        reason: `The researcher listed ${unsourced.length === 1 ? "a fact" : `${unsourced.length} facts`} without a source in brackets: ${unsourced.join(" ")} Run the researcher again, and tell it to end every fact with its source, such as [content/knowledge/policies/customer-refunds.md].`,
+        reason: `The researcher listed ${unsourced.length === 1 ? "a fact" : `${unsourced.length} facts`} without a source in brackets: ${unsourced.join(" ")} Run the researcher again, and tell it to end every fact with its source, such as [content/knowledge/${documentOf(customer.examples.section)}.md].`,
       };
     }
   }

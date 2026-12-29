@@ -12,7 +12,7 @@ import { readPage, searchWeb } from "@/lib/web";
 // owns, which each framework's own state reads from.
 
 // A document in the knowledge base, as web_search gives it and read_url
-// reads it: knowledge://section/slug, such as knowledge://policies/customer-refunds.
+// reads it: knowledge://section/slug, such as knowledge://faq/a-slug.
 export const KNOWLEDGE_SCHEME = "knowledge://";
 
 // A page or document is cut to this many characters, so one read can't fill

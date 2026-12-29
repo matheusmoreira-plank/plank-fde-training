@@ -1,6 +1,7 @@
 import { generateText } from "ai";
 import { aiModel, modelOf } from "../src/lib/routing";
 import { costOf } from "../src/lib/providers";
+import { customer } from "../src/lib/customer";
 import { closeDatabase } from "../src/lib/db";
 import { voyageEmbedder } from "../src/lib/embeddings";
 import { type Agent, investigate } from "../src/lib/investigate";
@@ -34,7 +35,7 @@ const QUESTIONS = [
   "How long are backups of work files kept, and how long are support tickets kept?",
 ];
 
-const TOP5_INSTRUCTIONS = `You answer an employee's question from the 5 knowledge base sections below, and nothing else. Answer in one to three sentences, with every figure exactly as the sections give it, and cite the path of each section you used in brackets, such as [policies/customer-refunds#Refund approval limits]. When the sections don't answer the question, say so.`;
+const TOP5_INSTRUCTIONS = `You answer an employee's question from the 5 knowledge base sections below, and nothing else. Answer in one to three sentences, with every figure exactly as the sections give it, and cite the path of each section you used in brackets, such as [${customer.examples.section}]. When the sections don't answer the question, say so.`;
 
 type Answer = {
   text: string;
