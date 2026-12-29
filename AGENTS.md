@@ -376,7 +376,10 @@ assistant answers from.
   exist and that its documents' owners and triage cases name its teams, and
   `eval.test.ts` that the triage set has 5 cases for each of its teams, so a
   new team arrives with its cases;
-  `system-prompt.test.ts` checks the deployed prompt. The live suite runs on
+  `system-prompt.test.ts` checks the deployed prompt, which stays under 200
+  words as any version does: this customer's is 199, so a team or a longer
+  name that takes it past fails there, and the prose is cut, as a prompt
+  change, with the evals run on it. The live suite runs on
   the fixed customer too, as its examples are the first customer's, and
   `pnpm eval` measures the deployed one.
 - **Atomic design.** Components are atoms, molecules, organisms or

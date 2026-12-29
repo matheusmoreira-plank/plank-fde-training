@@ -4,7 +4,9 @@ import { type Customer, customer, teamLabel, teamList } from "@/lib/customer";
 // conversation. It is a product decision, so it lives here as prose a person
 // can review, with the customer's names and teams from its configuration
 // (content/customer.json) and no other logic around it. Keep it under 200
-// words.
+// words for the deployed customer: a team or a longer name that takes it
+// past is a reason to cut the prose, as a prompt change with its evals, not
+// to word it differently per customer.
 
 const COUNTS = ["no", "one", "two", "three", "four", "five", "six", "seven"];
 
