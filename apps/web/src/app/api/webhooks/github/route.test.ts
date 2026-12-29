@@ -175,6 +175,18 @@ describe("POST /api/webhooks/github", () => {
     ]);
   });
 
+  test("keeps the copy's body in the tombstone when the deletion comes again", async () => {
+    await delivery(event("opened", { body: "Filed by WorkBot (REQ-88)." }));
+    await delivery(event("deleted", { body: "Filed by WorkBot (REQ-88)." }));
+
+    // Redelivered with the body edited before the deletion.
+    await delivery(event("deleted", { body: "Edited." }));
+
+    expect(await query(`select body from ticket_tombstones`)).toEqual([
+      { body: "Filed by WorkBot (REQ-88)." },
+    ]);
+  });
+
   test("refuses a delivery whose signature doesn't match, or has none", async () => {
     for (const signature of [
       signatureOf("another body", SECRET),

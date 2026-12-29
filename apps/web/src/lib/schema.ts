@@ -604,12 +604,14 @@ export const schema: readonly string[] = [
     end if;
     insert into ticket_tombstones (id, source, key, body, updated_at)
       values (target, dropped_source, dropped_key, dropped_body, dropped_at)
+      -- What a tombstone holds stays, as a redelivery's body may lack the
+      -- signature the copy's had: only what it lacks is filled.
       on conflict (id) do update set
-        source = coalesce(excluded.source, ticket_tombstones.source),
-        key = coalesce(excluded.key, ticket_tombstones.key),
-        body = coalesce(excluded.body, ticket_tombstones.body),
-        updated_at = coalesce(excluded.updated_at,
-          ticket_tombstones.updated_at);
+        source = coalesce(ticket_tombstones.source, excluded.source),
+        key = coalesce(ticket_tombstones.key, excluded.key),
+        body = coalesce(ticket_tombstones.body, excluded.body),
+        updated_at = coalesce(ticket_tombstones.updated_at,
+          excluded.updated_at);
     if held then
       insert into ticket_log (source, key, path, kind, chain)
         values (dropped_source, dropped_key, by_path, 'gone', by_chain);
