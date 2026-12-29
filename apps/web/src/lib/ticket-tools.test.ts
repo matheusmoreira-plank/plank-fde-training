@@ -781,6 +781,35 @@ describe("comment_on_ticket", () => {
     expect(writes()).toEqual([]);
   });
 
+  test("posts nothing on an issue that moved while the person read", async () => {
+    const { github, run, writes } = setUp();
+    github.add({ title: "Lights flicker" });
+    let gets = 0;
+    github.replace("issue_read", (args) => {
+      if (args.method !== "get") return github.original.issue_read(args);
+      gets += 1;
+      return gets === 1
+        ? github.original.issue_read(args)
+        : {
+            issue: {
+              number: 12,
+              html_url: "https://github.com/fieldstone/facilities/issues/12",
+            },
+            method: "get",
+          };
+    });
+
+    expect(
+      await run("comment_on_ticket", {
+        number: 1,
+        text: "An electrician comes Friday.",
+        key: "REQ-98",
+      }),
+    ).toMatch(/^#1 in fieldstone\/tickets has moved to/);
+    expect(gets).toBe(2);
+    expect(writes()).toEqual([]);
+  });
+
   test("posts nothing on a dry run", async () => {
     const { run, writes } = setUp();
 

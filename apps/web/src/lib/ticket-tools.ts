@@ -222,18 +222,17 @@ export function ticketTools(
   };
   // Refuses a number that names a pull request, which GitHub's server
   // answers with a pull request's link (checked on 29 Dec).
-  const mustBeIssue = async (number: number) => {
+  // On the connection given, or a read one of its own.
+  const mustBeIssue = async (number: number, on?: McpConnection) => {
+    const get = (mcp: McpConnection) =>
+      mcp.call("issue_read", {
+        method: "get",
+        owner: repository.owner,
+        repo: repository.repo,
+        issue_number: number,
+      });
     const { issue } = issueAnswer.parse(
-      JSON.parse(
-        await withMcp(read, (mcp) =>
-          mcp.call("issue_read", {
-            method: "get",
-            owner: repository.owner,
-            repo: repository.repo,
-            issue_number: number,
-          }),
-        ),
-      ),
+      JSON.parse(await (on ? get(on) : withMcp(read, get))),
     );
     if (new URL(issue.html_url).pathname.split("/").at(-2) !== "issues") {
       throw new NothingWritten(
@@ -385,6 +384,9 @@ export function ticketTools(
           target: number,
           write: (held) =>
             opened(async (mcp) => {
+              // Again after the answer, which can take any time: an issue
+              // moved meanwhile would take the comment elsewhere.
+              await mustBeIssue(number, mcp);
               await held();
               const { url } = written.parse(
                 JSON.parse(
