@@ -112,8 +112,10 @@ const interactive = Boolean(process.stdin.isTTY);
 
 // Asks the person before a write outside WorkBot, such as a ticket, on the
 // chat's own input: readline hands the answer to the question rather than
-// to the chat, so a "y" is never read as a message. Until the chat starts,
-// nothing is written.
+// to the chat, so a "y" is never read as a message. Only at a terminal:
+// piped input shows no question, so a "y" in it would approve a write no
+// one saw, and nothing is written. Until the chat starts, nothing is
+// written either.
 let confirmWrite: (question: string) => Promise<boolean> = async () => false;
 
 function formatPrice(price: Price | undefined): string {
@@ -397,8 +399,10 @@ async function chat(): Promise<void> {
     terminal: interactive,
   });
   lines.setPrompt("you › ");
-  confirmWrite = async (question) =>
-    /^y(es)?$/i.test((await lines.question(`\n${question} [y/N] `)).trim());
+  if (interactive) {
+    confirmWrite = async (question) =>
+      /^y(es)?$/i.test((await lines.question(`\n${question} [y/N] `)).trim());
+  }
   const prompt = () => {
     if (!interactive) return;
     process.stdout.write("\n");
