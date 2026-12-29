@@ -700,7 +700,7 @@ describe("comment_on_ticket", () => {
     expect(writes()).toHaveLength(1);
   });
 
-  test("posts nothing when a comment is deleted while it looks", async () => {
+  test("finds a lost comment that a deletion moved onto a page still to read", async () => {
     const { github, run, writes } = setUp();
     github.add({ title: "Lights flicker" });
     await query(
@@ -709,34 +709,78 @@ describe("comment_on_ticket", () => {
          now() - interval '10 minutes', now() - interval '10 minutes')`,
     );
     const now = new Date().toISOString();
+    // The signed comment is the last of page 1, of 150.
     const comments = Array.from({ length: 150 }, (_, index) => ({
       id: index + 1,
       body:
-        index === 100
+        index === 99
           ? `An electrician comes Friday.\n\n${signature("comment", "REQ-100")}`
           : "Someone else's comment.",
       html_url: `${LINK}/1#issuecomment-${index + 1}`,
       created_at: now,
     }));
     github.issues[0].comments.push(...comments);
+    const pages: unknown[] = [];
     github.replace("issue_read", (args) => {
+      if (args.method === "get_comments") pages.push(args.page);
       const answer = github.original.issue_read(args);
-      // Once page 1 is read, an earlier comment is deleted, so the signed
-      // one moves onto page 1, and page 2 starts after it.
-      if (args.method === "get_comments" && args.page === 1) {
+      // Once page 2 is read, the first comment is deleted, and the rest
+      // move back a place.
+      if (args.method === "get_comments" && args.page === 2) {
         github.issues[0].comments.splice(0, 1);
       }
       return answer;
     });
 
-    await expect(
-      run("comment_on_ticket", {
+    expect(
+      await run("comment_on_ticket", {
         number: 1,
         text: "An electrician comes Friday.",
         key: "REQ-100",
       }),
-    ).rejects.toThrow("comments changed while WorkBot looked");
+    ).toMatch(/^Commented on #1 under REQ-100, found in the ticketing system/);
+    expect(pages).toEqual([2, 1]);
     expect(writes()).toEqual([]);
+  });
+
+  test("stops at the last page when its comments all came before the claim", async () => {
+    const { github, run, writes } = setUp();
+    github.add({ title: "Lights flicker" });
+    await query(
+      `insert into filings (source, kind, key, target, created_at, claimed_at)
+       values ('github:fieldstone/tickets', 'comment', 'REQ-102', 1,
+         now() - interval '10 minutes', now() - interval '10 minutes')`,
+    );
+    const old = new Date(Date.now() - 3 * 24 * 60 * 60_000).toISOString();
+    const pages: unknown[] = [];
+    // Exactly 5,000 comments, all days old.
+    github.replace("issue_read", (args) => {
+      if (args.method === "get") {
+        return {
+          issue: { number: 1, comments: 5_000, html_url: `${LINK}/1` },
+          method: "get",
+        };
+      }
+      pages.push(args.page);
+      return {
+        comments: Array.from({ length: 100 }, (_, index) => ({
+          id: index,
+          body: "Someone else's comment.",
+          html_url: `${LINK}/1#issuecomment-${index}`,
+          created_at: old,
+        })),
+      };
+    });
+
+    expect(
+      await run("comment_on_ticket", {
+        number: 1,
+        text: "An electrician comes Friday.",
+        key: "REQ-102",
+      }),
+    ).toMatch(/^Commented on #1: /);
+    expect(pages).toEqual([50]);
+    expect(writes()).toHaveLength(1);
   });
 
   test("posts nothing when the pages hold fewer comments than counted", async () => {
@@ -783,9 +827,13 @@ describe("comment_on_ticket", () => {
        values ('github:fieldstone/tickets', 'comment', 'REQ-92', now() - interval '1 hour',
          now() - interval '1 hour')`,
     );
+    // 6,000 comments, every one since the claim.
     github.replace("issue_read", (args) =>
       args.method === "get"
-        ? github.original.issue_read(args)
+        ? {
+            issue: { number: 1, comments: 6_000, html_url: `${LINK}/1` },
+            method: "get",
+          }
         : {
             comments: Array.from({ length: 100 }, (_, index) => ({
               id: index,

@@ -144,8 +144,14 @@ async function findFiled(
 }
 
 // The comment posted on an issue under a key since a time, found by its
-// signature line, page by page: one from before the first claim, less the
-// hour of skew, is an older write under the key, not this one.
+// signature line. Comments come oldest first, by page number, so the look
+// reads from the last page back, and stops at a page whose comments all
+// came before the first claim, less the hour of skew, as every page before
+// it is older still. Read that way, a comment deleted meanwhile moves the
+// rest back into pages still to read, so none passes unread, and a comment
+// added after the count goes at the end. A page shorter than the count
+// says, or a look that reaches the page limit with newer comments still
+// before it, can't say, and fails, which keeps the claim.
 async function findPosted(
   mcp: McpConnection,
   repository: Repository,
@@ -154,25 +160,23 @@ async function findPosted(
   since: Date,
 ): Promise<Filing | undefined> {
   const from = since.getTime() - SKEW_MS;
-  // Pages go by number, so a comment deleted while the look reads moves the
-  // rest back a place, and one could pass between pages unread; and a page
-  // can come back shorter than the count says. So a look that found nothing
-  // reads the count again, and fails unless it held still and the look saw
-  // that many comments.
-  const count = async () =>
-    commentCount.parse(
-      JSON.parse(
-        await mcp.call("issue_read", {
-          method: "get",
-          owner: repository.owner,
-          repo: repository.repo,
-          issue_number: number,
-        }),
-      ),
-    ).issue.comments;
-  const before = await count();
-  let seen = 0;
-  for (let page = 1; page <= MAX_COMMENT_PAGES; page += 1) {
+  const { issue } = commentCount.parse(
+    JSON.parse(
+      await mcp.call("issue_read", {
+        method: "get",
+        owner: repository.owner,
+        repo: repository.repo,
+        issue_number: number,
+      }),
+    ),
+  );
+  const last = Math.ceil(issue.comments / COMMENTS_PER_PAGE);
+  for (let page = last, read = 0; page >= 1; page -= 1, read += 1) {
+    if (read === MAX_COMMENT_PAGES) {
+      throw new Error(
+        `WorkBot couldn't finish looking for its comment on #${number}, which has over ${COMMENTS_PER_PAGE * MAX_COMMENT_PAGES} comments since the claim, so it posts nothing.`,
+      );
+    }
     const { comments } = commentPage.parse(
       JSON.parse(
         await mcp.call("issue_read", {
@@ -191,22 +195,20 @@ async function findPosted(
         signedWith(entry.body, "comment", key),
     );
     if (comment) return { number, link: comment.html_url };
-    seen += comments.length;
-    if (comments.length < COMMENTS_PER_PAGE) {
-      const after = await count();
-      if (after !== before || seen !== after) {
-        throw new Error(
-          `#${number}'s comments changed while WorkBot looked for its own, or came back fewer than counted, so it posts nothing.`,
-        );
-      }
+    const expected =
+      page < last
+        ? COMMENTS_PER_PAGE
+        : issue.comments - (last - 1) * COMMENTS_PER_PAGE;
+    if (comments.length < expected) {
+      throw new Error(
+        `#${number}'s comments came back fewer than counted while WorkBot looked for its own, so it posts nothing.`,
+      );
+    }
+    if (comments.every((entry) => Date.parse(entry.created_at) < from)) {
       return undefined;
     }
   }
-  // Past the last page read, the comment may still be there: not finding it
-  // would post it again, so the look fails, and the claim stays.
-  throw new Error(
-    `WorkBot couldn't finish looking for its comment on #${number}, which has over ${COMMENTS_PER_PAGE * MAX_COMMENT_PAGES} comments, so it posts nothing.`,
-  );
+  return undefined;
 }
 
 // What the model hears about a write, made, repeated or in flight.
