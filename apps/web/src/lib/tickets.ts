@@ -749,7 +749,7 @@ async function reconcileHeld(
 ): Promise<Reconciliation> {
   const [record] = await query(
     `select read_from is not null as filled, reconcile_state as state,
-       reconcile_after as after,
+       reconcile_after as after, reconcile_chain as chain,
        to_char(reconcile_began at time zone 'UTC',
          'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as began
      from syncs where source = $1`,
@@ -761,11 +761,14 @@ async function reconcileHeld(
       state: z.enum(RECONCILE_STATES).nullable(),
       after: z.string().nullable(),
       began: z.string().nullable(),
+      chain: z.string().nullable(),
     })
     .parse(record);
   // A chain stopped at a limit reads on from its place; else one begins.
-  const resumed = stored.state !== null && stored.began !== null;
+  const resumed =
+    stored.state !== null && stored.began !== null && stored.chain !== null;
   const began = resumed && stored.began ? stored.began : at;
+  const chain = resumed && stored.chain ? stored.chain : randomUUID();
   let state: ReconcileState = resumed && stored.state ? stored.state : "OPEN";
   let after = resumed ? (stored.after ?? undefined) : undefined;
   const deadline = Date.now() + (options.budgetMs ?? PULL_BUDGET_MS);
@@ -773,11 +776,11 @@ async function reconcileHeld(
   const save = async (next: ReconcileState, cursor: string | undefined) => {
     const [saved] = await query(
       `update syncs set reconcile_state = $3, reconcile_after = $4,
-         reconcile_began = $5::text::timestamptz,
+         reconcile_began = $5::text::timestamptz, reconcile_chain = $7,
          lease_until = now() + make_interval(secs => $6)
        where source = $1 and lease = $2
        returning source`,
-      [source, lease, next, cursor ?? null, began, LEASE_SECONDS],
+      [source, lease, next, cursor ?? null, began, LEASE_SECONDS, chain],
     );
     if (!saved) throw new LeaseLost(source);
   };
@@ -794,6 +797,7 @@ async function reconcileHeld(
         await writeListed(
           source,
           lease,
+          chain,
           page.issues.map((issue) =>
             rowOf(fromIssue(repository, issue, issue.raw)),
           ),
@@ -828,10 +832,10 @@ async function reconcileHeld(
     // began, each asked for alone.
     const unseen = await query(
       `select key from tickets
-       where source = $1 and (seen_at is null or seen_at < $2::text::timestamptz)
+       where source = $1 and seen_by is distinct from $4
          and synced_at <= $2::text::timestamptz
        order by key limit $3`,
-      [source, began, MAX_CHECKS + 1],
+      [source, began, MAX_CHECKS + 1, chain],
     );
     const keys = unseen.map((row) => z.string().parse(row.key));
     const gone: string[] = [];
@@ -849,15 +853,16 @@ async function reconcileHeld(
       await writeListed(
         source,
         lease,
+        chain,
         still.map((issue) => rowOf(fromIssue(repository, issue, issue.raw))),
         // Missed too, when the copy had it older: no listing showed it.
         stored.filled,
       );
     }
     const done = !spent && keys.length <= MAX_CHECKS;
-    return finish(source, lease, began, gone, done);
+    return finish(source, lease, { began, chain }, gone, done);
   }
-  return finish(source, lease, began, [], false);
+  return finish(source, lease, { began, chain }, [], false);
 }
 
 // Writes the issues a listing gave, through the version check, logs each
@@ -866,6 +871,7 @@ async function reconcileHeld(
 async function writeListed(
   source: string,
   lease: string,
+  chain: string,
   rows: ReturnType<typeof rowOf>[],
   drift: boolean,
 ): Promise<void> {
@@ -877,12 +883,6 @@ async function writeListed(
        select source from syncs where source = $1 and lease = $3
        for update
      ),
-     missed as (
-       select incoming.key, incoming.updated_at from incoming
-       left join tickets on tickets.id = incoming.id
-       where $4::boolean
-         and (tickets.id is null or tickets.updated_at < incoming.updated_at)
-     ),
      changed as (
        insert into tickets (${INSERTED})
        select ${INSERTED_FROM("incoming")} from incoming
@@ -891,13 +891,30 @@ async function writeListed(
        where ${NEWER}
        returning id
      ),
+     -- The rows it wrote whose copy was missing, older or of another shape,
+     -- as of the statement's start, which tickets still reads here: a
+     -- change within the second counts, and a row that only took its
+     -- record doesn't.
+     missed as (
+       select incoming.key, incoming.updated_at from changed
+       join incoming on incoming.id = changed.id
+       left join tickets on tickets.id = changed.id
+       where $4::boolean
+         and (tickets.id is null
+           or tickets.updated_at < incoming.updated_at
+           or (tickets.title, tickets.body, tickets.state, tickets.assignee,
+               tickets.labels, tickets.team, tickets.link)
+             is distinct from (incoming.title, incoming.body, incoming.state,
+               incoming.assignee, incoming.labels, incoming.team,
+               incoming.link))
+     ),
      logged as (
-       insert into ticket_log (source, key, path, kind, lag_seconds)
-       select $1, key, 'reconcile', 'missed', ${LAG("updated_at")}
+       insert into ticket_log (source, key, path, kind, lag_seconds, chain)
+       select $1, key, 'reconcile', 'missed', ${LAG("updated_at")}, $5
        from missed where exists (select 1 from leased)
      )
      select exists (select 1 from leased) as held`,
-    [source, JSON.stringify(rows), lease, drift],
+    [source, JSON.stringify(rows), lease, drift, chain],
   );
   if (!z.object({ held: z.boolean() }).parse(written).held) {
     throw new LeaseLost(source);
@@ -905,9 +922,9 @@ async function writeListed(
   // Stamped apart from the write, which leaves a row unchanged as it was:
   // one statement can't write a row twice.
   await query(
-    `update tickets set seen_at = now()
+    `update tickets set seen_by = $2
      where id in (select jsonb_array_elements_text($1::text::jsonb))`,
-    [JSON.stringify(rows.map((row) => row.id))],
+    [JSON.stringify(rows.map((row) => row.id)), chain],
   );
 }
 
@@ -917,7 +934,7 @@ async function writeListed(
 async function finish(
   source: string,
   lease: string,
-  began: string,
+  { began, chain }: { began: string; chain: string },
   gone: readonly string[],
   done: boolean,
 ): Promise<Reconciliation> {
@@ -936,20 +953,18 @@ async function finish(
        returning key
      ),
      logged as (
-       insert into ticket_log (source, key, path, kind)
-       select $1, key, 'reconcile', 'gone' from dropped
+       insert into ticket_log (source, key, path, kind, chain)
+       select $1, key, 'reconcile', 'gone', $6 from dropped
      ),
      counts as (
        select
          (select count(*) from tickets
-          where source = $1 and seen_at >= $3::text::timestamptz)::int
-           as listed,
+          where source = $1 and seen_by = $6)::int as listed,
          (select count(*) from ticket_log
-          where source = $1 and path = 'reconcile' and kind = 'missed'
-            and logged_at >= $3::text::timestamptz)::int as missed,
+          where source = $1 and chain = $6 and kind = 'missed')::int
+           as missed,
          ((select count(*) from ticket_log
-           where source = $1 and path = 'reconcile' and kind = 'gone'
-             and logged_at >= $3::text::timestamptz)
+           where source = $1 and chain = $6 and kind = 'gone')
           + (select count(*) from dropped))::int as gone
      ),
      recorded as (
@@ -964,11 +979,13 @@ async function finish(
          reconcile_after = case when $5::boolean then null
            else reconcile_after end,
          reconcile_began = case when $5::boolean then null
-           else reconcile_began end
+           else reconcile_began end,
+         reconcile_chain = case when $5::boolean then null
+           else reconcile_chain end
        where source = $1 and exists (select 1 from leased)
      )
      select exists (select 1 from leased) as held, counts.* from counts`,
-    [source, lease, began, JSON.stringify(gone), done],
+    [source, lease, began, JSON.stringify(gone), done, chain],
   );
   const counts = z
     .object({

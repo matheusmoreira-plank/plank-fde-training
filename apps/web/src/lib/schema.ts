@@ -457,7 +457,9 @@ export const schema: readonly string[] = [
     path text not null check (path in ('pull', 'webhook', 'reconcile')),
     kind text not null check (kind in ('change', 'missed', 'gone')),
     lag_seconds integer check (lag_seconds >= 0),
-    logged_at timestamptz not null default now()
+    logged_at timestamptz not null default now(),
+    -- The reconciliation's chain a missed or gone row was found by.
+    chain text
   )`,
   `create index if not exists ticket_log_recent
     on ticket_log (source, path, logged_at desc)`,
@@ -478,12 +480,14 @@ export const schema: readonly string[] = [
   // A reconciliation is a chain of runs, each stopped at its time limit:
   // where it has read to, the state it lists (OPEN, CLOSED, or VERIFY once
   // every issue is listed and the rows it didn't see are checked one by
-  // one), the cursor in it and when the chain began; and on each ticket,
-  // when a reconciliation last saw GitHub list it, so a chain spread over
-  // runs knows the rows it saw.
+  // one), the cursor in it, when the chain began and its id; and on each
+  // ticket, the chain that last saw GitHub list it, so a chain spread over
+  // runs knows the rows it saw, by its id rather than by a time another
+  // chain could share.
   `alter table syncs add column if not exists reconcile_state text
     check (reconcile_state in ('OPEN', 'CLOSED', 'VERIFY'))`,
   `alter table syncs add column if not exists reconcile_after text`,
   `alter table syncs add column if not exists reconcile_began timestamptz`,
-  `alter table tickets add column if not exists seen_at timestamptz`,
+  `alter table syncs add column if not exists reconcile_chain text`,
+  `alter table tickets add column if not exists seen_by text`,
 ];

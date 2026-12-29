@@ -1418,6 +1418,22 @@ describe("reconcileTickets", () => {
     ).resolves.toBeDefined();
   });
 
+  test("counts a change made within the second the copy has as missed", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // #1 changed again within the second of the version the copy holds.
+    const issue = github.issues.find((entry) => entry.number === 1);
+    if (!issue) throw new Error("No #1");
+    issue.title = "Label printer fixed";
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ missed: 1, gone: 0 });
+    expect(
+      (await listTickets()).find((entry) => entry.key === "1")?.title,
+    ).toBe("Label printer fixed");
+  });
+
   test("finds nothing on a copy that matches", async () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);

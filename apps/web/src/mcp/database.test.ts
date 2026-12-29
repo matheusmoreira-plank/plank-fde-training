@@ -411,6 +411,7 @@ test("the tables resource lists each table with its columns", async () => {
         "reconcile_state text",
         "reconcile_after text",
         "reconcile_began timestamp with time zone",
+        "reconcile_chain text",
       ],
     },
     {
@@ -423,6 +424,7 @@ test("the tables resource lists each table with its columns", async () => {
         "kind text",
         "lag_seconds integer",
         "logged_at timestamp with time zone",
+        "chain text",
       ],
     },
     {
@@ -443,7 +445,7 @@ test("the tables resource lists each table with its columns", async () => {
         "team text",
         "raw jsonb",
         "applied jsonb",
-        "seen_at timestamp with time zone",
+        "seen_by text",
       ],
     },
     {
