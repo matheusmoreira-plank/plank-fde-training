@@ -224,11 +224,14 @@ const MARKED = /<[^<>]*@[^<>]*>/u;
 // none, rather than another address in it, as in its display name. The
 // mailbox is looked for outside a quoted display name, which can hold one
 // of its own, as in "Sales <sales@old.example>" <billing@new.example>:
-// each quoted part is blanked to its length, so every index stays.
+// each quoted part, read past an escaped quote within it, is blanked to
+// its length, so every index stays.
 function addressIn(
   text: string,
 ): { address: string; start: number; end: number } | undefined {
-  const unquoted = text.replace(/"[^"]*"/g, (part) => " ".repeat(part.length));
+  const unquoted = text.replace(/"(?:[^"\\]|\\.)*"/g, (part) =>
+    " ".repeat(part.length),
+  );
   const angled = ANGLED.exec(unquoted);
   if (!angled && MARKED.test(unquoted)) return undefined;
   const match = angled ?? ADDRESS.exec(text);
