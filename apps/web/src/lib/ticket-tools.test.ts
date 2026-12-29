@@ -405,8 +405,13 @@ describe("file_ticket", () => {
     );
     const signed = `${filing.body}\n\n${signature("ticket", "REQ-88")}`;
     github.add({ title: filing.title, body: signed });
-    // A later ticket pastes the first's body, signature and all.
-    github.add({ title: "Same as the dock's reader", body: signed });
+    // A later ticket pastes the first's body, signature and all, within
+    // the same second, as GitHub's times are to the second.
+    github.add({
+      title: "Same as the dock's reader",
+      body: signed,
+      created_at: github.issues[0].created_at,
+    });
     // Edited since, the first comes after the copy in the list.
     github.close(1);
 

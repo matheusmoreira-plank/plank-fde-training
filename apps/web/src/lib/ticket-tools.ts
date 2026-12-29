@@ -118,7 +118,14 @@ async function findFiled(
     }
     for (const entry of signed) {
       const created = Date.parse(entry.created_at ?? "");
-      if (created >= from && (!earliest || created < earliest.created)) {
+      // GitHub's times are to the second, so in a tie the lower number,
+      // filed first, wins.
+      if (
+        created >= from &&
+        (!earliest ||
+          created < earliest.created ||
+          (created === earliest.created && entry.number < earliest.number))
+      ) {
         earliest = { number: entry.number, created };
       }
     }
