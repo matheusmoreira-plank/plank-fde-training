@@ -253,11 +253,20 @@ const MAX_INPUT_SHOWN = 160;
 
 // Each tool call gets its own line, with its input, and with the error when
 // it failed.
+// The tools that write outside WorkBot: their result is the person's to
+// keep whatever the model does next, as a model call that fails after them
+// ends the turn without a reply, and it holds the link, or the key to call
+// again with.
+const WRITE_TOOLS = new Set(["file_ticket", "comment_on_ticket"]);
+
 function describeCall(call: ToolCall): string {
   const input = JSON.stringify(call.input);
-  return dim(
+  const line = dim(
     `${call.failed ? "✗" : "→"} ${call.name} ${input.length > MAX_INPUT_SHOWN ? `${input.slice(0, MAX_INPUT_SHOWN)}…` : input}${call.failed ? `: ${call.result}` : ""}`,
   );
+  return !call.failed && WRITE_TOOLS.has(call.name)
+    ? `${line}\n${dim(`  ${call.result}`)}`
+    : line;
 }
 
 // Runs the research chain: each step on its own line, then the answer as it
