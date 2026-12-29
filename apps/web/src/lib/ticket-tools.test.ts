@@ -743,6 +743,38 @@ describe("comment_on_ticket", () => {
     expect(writes()).toEqual([]);
   });
 
+  test("takes the first signed comment for a lost one, not a later copy", async () => {
+    const { github, run, writes } = setUp();
+    github.add({ title: "Lights flicker" });
+    await query(
+      `insert into filings (source, kind, key, target, created_at, claimed_at)
+       values ('github:fieldstone/tickets', 'comment', 'REQ-103', 1,
+         now() - interval '10 minutes', now() - interval '10 minutes')`,
+    );
+    const now = new Date().toISOString();
+    const signed = `An electrician comes Friday.\n\n${signature("comment", "REQ-103")}`;
+    // The original on page 1, a copy of it on page 2, of 150.
+    github.issues[0].comments.push(
+      ...Array.from({ length: 150 }, (_, index) => ({
+        id: index + 1,
+        body: index === 50 || index === 120 ? signed : "Someone else's.",
+        html_url: `${LINK}/1#issuecomment-${index + 1}`,
+        created_at: now,
+      })),
+    );
+
+    expect(
+      await run("comment_on_ticket", {
+        number: 1,
+        text: "An electrician comes Friday.",
+        key: "REQ-103",
+      }),
+    ).toBe(
+      `Commented on #1 under REQ-103, found in the ticketing system after a write whose answer was lost: ${LINK}/1#issuecomment-51. Nothing new was written.`,
+    );
+    expect(writes()).toEqual([]);
+  });
+
   test("stops at the last page when its comments all came before the claim", async () => {
     const { github, run, writes } = setUp();
     github.add({ title: "Lights flicker" });

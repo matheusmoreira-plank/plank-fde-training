@@ -81,6 +81,7 @@ const commentCount = z.object({
 const commentPage = z.object({
   comments: z.array(
     z.object({
+      id: z.number().int(),
       body: z.string(),
       html_url: z.url(),
       created_at: z.iso.datetime(),
@@ -171,6 +172,7 @@ async function findPosted(
     ),
   );
   const last = Math.ceil(issue.comments / COMMENTS_PER_PAGE);
+  let earliest: { created: number; id: number; link: string } | undefined;
   for (let page = last, read = 0; page >= 1; page -= 1, read += 1) {
     if (read === MAX_COMMENT_PAGES) {
       throw new Error(
@@ -189,12 +191,20 @@ async function findPosted(
         }),
       ),
     );
-    const comment = comments.find(
-      (entry) =>
-        Date.parse(entry.created_at) >= from &&
-        signedWith(entry.body, "comment", key),
-    );
-    if (comment) return { number, link: comment.html_url };
+    // The earliest signed one, the lower id in a tie, read on to the stop:
+    // a later comment that copies the first's text carries its signature.
+    for (const entry of comments) {
+      const created = Date.parse(entry.created_at);
+      if (
+        created >= from &&
+        signedWith(entry.body, "comment", key) &&
+        (!earliest ||
+          created < earliest.created ||
+          (created === earliest.created && entry.id < earliest.id))
+      ) {
+        earliest = { created, id: entry.id, link: entry.html_url };
+      }
+    }
     const expected =
       page < last
         ? COMMENTS_PER_PAGE
@@ -204,11 +214,9 @@ async function findPosted(
         `#${number}'s comments came back fewer than counted while WorkBot looked for its own, so it posts nothing.`,
       );
     }
-    if (comments.every((entry) => Date.parse(entry.created_at) < from)) {
-      return undefined;
-    }
+    if (comments.every((entry) => Date.parse(entry.created_at) < from)) break;
   }
-  return undefined;
+  return earliest && { number, link: earliest.link };
 }
 
 // What the model hears about a write, made, repeated or in flight.
