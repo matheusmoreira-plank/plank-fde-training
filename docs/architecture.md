@@ -301,10 +301,10 @@ WorkBot does and what that costs today, counted from the code, with
 | **Tools to find and read before a retrieval pipeline**, with embeddings one tool among several         | The chat and the agents use `find`, `ls`, `cat` and `grep` over the 52 Markdown documents. `find` ranks by pgvector embeddings only with a Voyage key                                                                                                                                                                                                                                                                                                                            | No environment has a Voyage key, so `find` searches the `chunks` table by words everywhere, and its embeddings (`src/lib/embeddings.ts`, the `embedding` column) are kept for later. The schema still needs pgvector, for the extension and that column, so a Postgres without it doesn't open. Day 13 measured the tools at 10 of 10 questions, against top-5 retrieval's 8 |
 | **Thin routes, plain functions and typed queries**, with no controller, service and repository layers  | A table read is a page or route, a function in `src/lib` and `query` in `db.ts`, its rows parsed by Zod: `/requests` calls `listRequests`, which runs one `select`                                                                                                                                                                                                                                                                                                               | Nothing in layers. 3 modules insert a request with their own column list (`requests.ts`, `inbox.ts`, `document-store.ts`), and a required field would change all 3                                                                                                                                                                                                           |
 | **One agent with good tools, or a small fixed pipeline**, and a second agent only when an eval says so | The chat is one agent with tools, and the rest are fixed pipelines: intake is one call, a voice call one per question, at most 2, then intake's, and a document a workflow that classifies it, then extracts its record, in up to 3 attempts. 2 designs delegate with no eval of the delegation: the research analyst hands each question to a knowledge and a web specialist (Day 15), and the reply pipeline's orchestrator runs a researcher, a writer and an editor (Day 12) | The analyst: 3 prompts and 2 nested loops in 365 lines, a log with a column for the agent, and its cost split by agent. The 2 reports in the local database, from 22 Dec, cost $0.038 a question on average, and no table records the seconds. The reply pipeline: 4 prompts, billed to Claude Code's sign-in and untraced                                                   |
-| **What varies by customer, route or version is configuration** the code reads, never a fork            | The routes (`src/lib/routing.ts` and `ROUTES`), the prompt versions (`prompts`), the knowledge base and the eval cases (`content/`), and the generated pages' catalog are configuration. The customer is code                                                                                                                                                                                                                                                                    | A second customer edits the 10 files below that name the company or its teams, and 2 more for the knowledge base's sections. The database's check on a request's team lists the 5 teams, so another team also needs a schema statement                                                                                                                                       |
+| **What varies by customer, route or version is configuration** the code reads, never a fork            | The routes (`src/lib/routing.ts` and `ROUTES`), the prompt versions (`prompts`), the knowledge base and the eval cases (`content/`), and the generated pages' catalog are configuration. The customer is code                                                                                                                                                                                                                                                                    | A second customer edits the 11 files below that name the company or its teams, and 2 more for the knowledge base's sections. The database's check on a request's team lists the 5 teams, so another team also needs a schema statement                                                                                                                                       |
 | **Boring technology**: Postgres, a queue, object storage and a serverless runtime                      | Postgres on Neon, Inngest for the queue and the crons, and Vercel's functions. There is no object storage: the inbox keeps each upload's bytes in Postgres, and a recording keeps only what the model saw in it                                                                                                                                                                                                                                                                  | Nothing today: 18 uploads take 1 MB in the local database. At volume the uploads grow the database, and a batch takes at most 4 MB on Vercel                                                                                                                                                                                                                                 |
 
-**A new customer** changes 10 files outside the tests and fixtures, each of
+**A new customer** changes 11 files outside the tests and fixtures, each of
 which names the company or its teams:
 
 1. `src/lib/request-model.ts`: the 5 team ids and their labels.
@@ -322,7 +322,9 @@ which names the company or its teams:
    analyst's prompt.
 9. `src/lib/frameworks/researcher.ts`: the same teams, in Day 23's research
    agent.
-10. `cli/eval-generate.ts`: "Fieldstone Supply, a software company with
+10. `src/lib/memory.ts`: "the finance team", in the memory extractor's
+    example.
+11. `cli/eval-generate.ts`: "Fieldstone Supply, a software company with
     offices in Lisbon and Porto".
 
 Beside them, `src/lib/knowledge.ts` lists the knowledge base's 5 sections,
@@ -364,12 +366,12 @@ to add one.
    need Chrome.
 4. **Can an agent regenerate this part from configuration?** The routes, the
    prompt versions, the knowledge base, the eval cases and the page catalog,
-   yes. The customer, no: it is 10 files of code. Nor the analyst's design,
+   yes. The customer, no: it is 11 files of code. Nor the analyst's design,
    whose 3 prompts and 2 loops are code.
 
 **The 2 migrations,** picked by cost:
 
-1. **The customer, into configuration.** The largest count in the table, 10
+1. **The customer, into configuration.** The largest count in the table, 11
    files, and every new customer pays it again, as a fork. This week connects
    WorkBot to a customer's own systems.
 2. **The analyst's delegation, measured against one agent.** The one cost
