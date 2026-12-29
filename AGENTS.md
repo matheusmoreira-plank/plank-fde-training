@@ -373,7 +373,9 @@ assistant answers from.
   with the deployed file's other teams after its own, so a change to the
   deployed one breaks no test of the code and its content still parses.
   `customer.test.ts` checks the deployed file parses, that its examples
-  exist and that its documents' owners and triage cases name its teams;
+  exist and that its documents' owners and triage cases name its teams, and
+  `eval.test.ts` that the triage set has 5 cases for each of its teams, so a
+  new team arrives with its cases;
   `system-prompt.test.ts` checks the deployed prompt, and the live suite runs
   on it.
 - **Atomic design.** Components are atoms, molecules, organisms or

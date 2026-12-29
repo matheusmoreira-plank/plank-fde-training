@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { MockLanguageModelV4 } from "ai/test";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { chatTools } from "@/lib/chat";
 import {
   agreement,
@@ -21,7 +21,7 @@ import {
   stats,
   triageScore,
 } from "@/lib/eval";
-import { PRIORITIES, TEAMS } from "@/lib/request-model";
+import { PRIORITIES } from "@/lib/request-model";
 import { customerTools } from "@/lib/tools";
 
 const usage = {
@@ -147,7 +147,12 @@ describe("the triage set", () => {
     );
 
     expect(cases).toHaveLength(32);
-    for (const team of TEAMS) {
+    // The deployed file's teams, not the tests' fixed customer
+    // (vitest.setup.ts): a team the file names needs 5 cases, so a new team
+    // arrives with its triage cases, and the eval can measure it.
+    const { customer } =
+      await vi.importActual<typeof import("@/lib/customer")>("@/lib/customer");
+    for (const team of customer.teams.map(({ id }) => id)) {
       expect(
         cases.filter((intake) => intake.team === team).length,
         team,
@@ -182,7 +187,7 @@ describe("the triage set", () => {
       'Intake case id "printer" is repeated',
     );
     expect(
-      intakeSet.safeParse([{ ...printer, team: "facilities" }]).success,
+      intakeSet.safeParse([{ ...printer, team: "no-such-team" }]).success,
     ).toBe(false);
   });
 });
