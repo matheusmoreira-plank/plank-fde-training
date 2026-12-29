@@ -1,8 +1,8 @@
 # WorkBot backlog
 
 The copy of the Linear backlog that Claude Code reads by path. The team key is
-`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-99 are the
-features of Days 3 to 24. Sizes: **S** is under an hour, **M** is 2 to 4
+`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-108 are the
+features of Days 3 to 26. Sizes: **S** is under an hour, **M** is 2 to 4
 hours. "Screen" marks a ticket whose Figma frame belongs on the Linear issue.
 
 Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
@@ -113,6 +113,10 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-102 | How far to trust the judge                   | M    |        | 25  | Done   |
 | WB-103 | The gate and the scoreboard                  | M    |        | 25  | Done   |
 | WB-104 | The fleet's eval tasks, and the gate's proof | M    |        | 25  | Done   |
+| WB-105 | Draw and score WorkBot                       | S    |        | 26  | Todo   |
+| WB-106 | The customer in configuration                | M    |        | 26  | Todo   |
+| WB-107 | One agent against several, measured          | M    |        | 26  | Todo   |
+| WB-108 | The decision record and the principles       | S    |        | 26  | Todo   |
 
 ## Acceptance criteria
 
@@ -1269,3 +1273,59 @@ knowledge:index` rebuilds it.
   closed.
 - `/admin/evals` shows the chat's mean on the merged prompt above the
   baseline recorded before the fleet started.
+
+### WB-105 Draw and score WorkBot
+
+- `docs/architecture.md`'s diagram shows every deployable, engine, store,
+  queue and outside service, with the configuration the code reads, the
+  public site and the MCP servers the coding CLIs use, and renders in
+  Mermaid.
+- An audit section scores WorkBot against the 7 principles in a table, a row
+  each, with what WorkBot does and what that costs today in files, deploy
+  units and failure modes, "nothing" included. It counts, by name, the files
+  a new customer changes, the files a new request field touches and the
+  public site's files, and answers the 4 questions.
+- It picks the 2 migrations by the 2 largest costs in the table.
+
+### WB-106 The customer in configuration
+
+- `content/customer.json` holds what varies by customer: the company and
+  what it is, the assistant's name, the teams with what each owns, where each
+  kind of document is filed, and the knowledge base's sections with the ones
+  customers may read. `src/lib/customer.ts` parses it with Zod when it loads:
+  team ids of lowercase letters, unique, and a team for every filing rule.
+- The prompts, the triage schema, the request model, the filing rules, the
+  voice line, the reply pipeline, the analyst, the framework researcher, the
+  customer sections and the case generator read it, and the system prompt
+  for this customer is the same text, byte for byte.
+- A test rejects a filing rule that names no team and a team named twice,
+  and builds the system prompt for another customer. No file outside
+  `content/customer.json`, tests and fixtures names the company or its teams,
+  and the smoke subset scores within the noise of its last recorded run.
+
+### WB-107 One agent against several, measured
+
+- `pnpm compare:agents` runs the golden set's answer cases through the
+  analyst with its 2 specialists, and through one agent with the same tools
+  on the large model and on the small one, judged alike, and prints score,
+  dollars and seconds per question with the means and the detectable change.
+- A decision rule written before the run picks the design. When one agent
+  wins, `investigate` becomes one agent with the knowledge tools,
+  `read_url`, `browse_site`, `web_search` with its key, `save_finding` and
+  `write_report`, on one model per caller; the research route follows the
+  winner, and the comparison script goes in the same commit, with its table
+  kept in `docs/architecture.md`.
+- 5 scripted tests cover a search that saves and reports, the browser's
+  fallback to a page's text, the retry after a browser fails midway, a
+  private address refused, and the limits. The live test asks one question
+  that needs the vendor onboarding policy and a public store page, and
+  passes for under $0.30.
+
+### WB-108 The decision record and the principles
+
+- The audit section of `docs/architecture.md` gains the 2 migrations' before
+  and after: files, lines, prompts, agents, score, dollars and seconds.
+- `brain/architecture/decisions.md` records the decision with its evidence,
+  what was kept and at what cost, and what reversing it takes.
+- `brain/architecture/principles.md` holds the 7 principles, a test for
+  each, and the 4 questions, for Weeks 7 and 8.
