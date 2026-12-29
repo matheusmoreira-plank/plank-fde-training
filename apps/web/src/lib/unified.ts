@@ -218,6 +218,14 @@ const ADDRESS = new RegExp(
 );
 // A mailbox in angle brackets, whether or not it reads as an address.
 const MARKED = /<[^<>]*@[^<>]*>/u;
+// An address that fills a quoted part, a comment or brackets by itself, as
+// in Ana Costa (ana@example.com), unlike one among other words, as in
+// (formerly ana@old.example).
+const ENCLOSED = new RegExp(
+  `(?<quote>["'])\\s*(?<quoted>${BOUNDED})\\s*\\k<quote>` +
+    `|\\(\\s*(?<parened>${BOUNDED})\\s*\\)|\\[\\s*(?<bracketed>${BOUNDED})\\s*\\]`,
+  "u",
+);
 
 // A part of a text blanked to its length, so every index after it stays.
 const blank = (part: string) => " ".repeat(part.length);
@@ -243,18 +251,24 @@ function outsideNames(text: string): string {
 // can hold one of their own, as in "Sales <sales@old.example>"
 // <billing@new.example> or Ana (formerly <ana@old.example>)
 // <ana@new.example>, and so is a bare one, as in (formerly
-// old@example.com) new@example.com; an address written in parentheses or
-// quotes alone is still read, from the whole text.
+// old@example.com) new@example.com; an address that fills parentheses or
+// quotes by itself is still read, and one among a comment's words isn't.
 function addressIn(
   text: string,
 ): { address: string; start: number; end: number } | undefined {
   const unquoted = outsideNames(text);
   const angled = ANGLED.exec(unquoted);
   if (!angled && MARKED.test(unquoted)) return undefined;
-  // An address outside the names and comments first, then one within.
-  const match = angled ?? ADDRESS.exec(unquoted) ?? ADDRESS.exec(text);
+  // An address outside the names and comments first, then one that fills
+  // a name or a comment by itself.
+  const match = angled ?? ADDRESS.exec(unquoted) ?? ENCLOSED.exec(text);
+  const groups = match?.groups ?? {};
   const address =
-    match?.groups?.angled ?? match?.groups?.quoted ?? match?.groups?.bare;
+    groups.angled ??
+    groups.quoted ??
+    groups.bare ??
+    groups.parened ??
+    groups.bracketed;
   return match && address
     ? { address, start: match.index, end: match.index + match[0].length }
     : undefined;

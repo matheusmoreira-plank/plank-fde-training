@@ -217,6 +217,17 @@ describe("fromDocument", () => {
     });
   });
 
+  test("keys a letter's writer by its Email field over a former address", () => {
+    const data = {
+      from: "Ana Costa (formerly ana@old.example)",
+      fields: [{ name: "Email", value: "ana@new.example" }],
+    };
+
+    expect(fromDocument({ id, type: "letter", data })).toMatchObject({
+      key: "ana@new.example",
+    });
+  });
+
   test("takes no one else's field for a letter's writer", () => {
     const data = {
       from: "Rui Lopes <rui@fieldstone.example>",
@@ -311,6 +322,9 @@ describe("idOf and emailIn", () => {
     expect(emailIn("(formerly ana@old.example) ana@new.example")).toBe(
       "ana@new.example",
     );
+    // An address among a comment's words is none, unlike one alone in it.
+    expect(emailIn("Ana Costa (formerly ana@old.example)")).toBeNull();
+    expect(emailIn("Ana Costa ( ana@x.example )")).toBe("ana@x.example");
     expect(
       emailIn("Ana (was <ana@old.example> (until May)) <ana@new.example>"),
     ).toBe("ana@new.example");
