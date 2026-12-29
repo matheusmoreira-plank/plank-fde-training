@@ -1,5 +1,6 @@
 import type { LanguageModel } from "ai";
 import { z } from "zod";
+import { customer } from "@/lib/customer";
 import {
   DOCUMENT_KINDS,
   type DocumentKind,
@@ -76,9 +77,10 @@ const PRIORITY_BY_URGENCY = {
   high: "high",
 } as const;
 
-// What a document asks of the company, as a request: invoices go to
-// finance, an email's complaints and questions to support, and the rest to
-// operations. An email's urgency is its priority.
+// What a document asks of the company, as a request, filed to the team the
+// customer's configuration names for its kind, and an email's by what it
+// asks (filing in content/customer.json). An email's urgency is its
+// priority.
 export function toRequest(document: DocumentRecord): DocumentRequest {
   switch (document.type) {
     case "invoice": {
@@ -97,7 +99,7 @@ export function toRequest(document: DocumentRecord): DocumentRequest {
           due && `Due ${due}.`,
           terms && `Terms: ${terms}.`,
         ),
-        team: "finance",
+        team: customer.filing.invoice,
         priority: "normal",
       };
     }
@@ -109,10 +111,7 @@ export function toRequest(document: DocumentRecord): DocumentRequest {
           `An email from ${from}, read as ${intent === "information" ? "information" : `a ${intent}`}.`,
           actions.length > 0 && `It asks to: ${actions.join("; ")}.`,
         ),
-        team:
-          intent === "complaint" || intent === "question"
-            ? "support"
-            : "operations",
+        team: customer.filing.email[intent],
         priority: PRIORITY_BY_URGENCY[urgency],
       };
     }
@@ -127,7 +126,7 @@ export function toRequest(document: DocumentRecord): DocumentRequest {
           summary,
           requested.length > 0 && `It asks for: ${requested.join("; ")}.`,
         ),
-        team: "operations",
+        team: customer.filing.letter,
         priority: "normal",
       };
     }
@@ -138,7 +137,7 @@ export function toRequest(document: DocumentRecord): DocumentRequest {
         details: lines(
           `${title} at ${company}${location ? `, ${location}` : ""}.`,
         ),
-        team: "operations",
+        team: customer.filing.job,
         priority: "normal",
       };
     }
