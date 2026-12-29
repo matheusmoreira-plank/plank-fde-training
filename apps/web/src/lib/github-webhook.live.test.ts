@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { githubConnect, githubEnabled, githubRepository } from "@/lib/github";
 import { receiveDelivery, signatureOf } from "@/lib/github-webhook";
 import { McpToolError, withMcp } from "@/lib/mcp";
+import { issueOf } from "@/lib/unified";
 import {
   copyFreshness,
   issuePages,
@@ -32,13 +33,16 @@ describe.skipIf(!githubEnabled())("the copy's paths, live", () => {
         const first = await issuePages(mcp, repository, { perPage: 1 }).next();
         const number = first.value?.issues[0]?.number;
         if (!number) throw new Error("The repository has no issue to copy");
-        return JSON.parse(
-          await mcp.call("issue_read", {
-            method: "get",
-            owner: repository.owner,
-            repo: repository.repo,
-            issue_number: number,
-          }),
+        // Bare or wrapped, as the server answers (issueOf).
+        return issueOf(
+          JSON.parse(
+            await mcp.call("issue_read", {
+              method: "get",
+              owner: repository.owner,
+              repo: repository.repo,
+              issue_number: number,
+            }),
+          ),
         ) as { number: number; title: string };
       },
     );
