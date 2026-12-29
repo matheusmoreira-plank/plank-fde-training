@@ -5,6 +5,7 @@ import matter from "gray-matter";
 import { z } from "zod";
 import { query } from "@/lib/db";
 import type { Embedder } from "@/lib/embeddings";
+import { SECTIONS, type Section } from "@/lib/knowledge-model";
 import { policyFrontMatter } from "@/lib/policies";
 
 // The knowledge base: Markdown documents in content/knowledge/<section>, which
@@ -13,8 +14,7 @@ import { policyFrontMatter } from "@/lib/policies";
 // embeddings, when an embedder is set. A chunk carries its document's title,
 // so a search hit is a place a person could open.
 
-export const SECTIONS = ["policies", "manuals", "it", "faq", "people"] as const;
-export type Section = (typeof SECTIONS)[number];
+export { SECTIONS, type Section };
 
 const ROOT = path.join(process.cwd(), "content", "knowledge");
 // A document's path: its section and slug, such as faq/refunds.

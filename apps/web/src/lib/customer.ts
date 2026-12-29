@@ -1,0 +1,147 @@
+import { z } from "zod";
+import { EMAIL_INTENTS } from "@/lib/document-model";
+import { SECTIONS } from "@/lib/knowledge-model";
+// content/ sits beside src/, outside the @/ alias.
+import file from "../../content/customer.json";
+
+// What varies from one customer to the next, in one file the code reads:
+// content/customer.json. The prompts, triage, the request model and the
+// filing rules take the company, its teams and the assistant's name from it,
+// so a new customer is a new file, not an edit to the code. The schema
+// parses the file when this module loads, so a wrong file fails at start,
+// not at the first request. Configuration is for what varies, not for
+// logic: the tools, the document schemas, the workflows and the request's
+// columns stay code. Components import this module through the request
+// model, so the file goes into the browser bundle too: it holds nothing
+// secret.
+
+// A team's id, as requests store it and triage writes it.
+const teamId = z
+  .string()
+  .regex(/^[a-z]+$/, "A team id is lowercase letters a to z only.");
+
+export const customerSchema = z
+  .object({
+    company: z.object({
+      name: z.string().min(1),
+      // What the company is, as a phrase after its name, such as "a
+      // software company with 2 offices".
+      about: z.string().min(1),
+    }),
+    // The assistant's name, as the models are told it and its replies are
+    // labeled in their prompts. WorkBot's pages keep the product's name.
+    assistant: z.string().min(1),
+    // The teams a request goes to, in the order the prompts name them, each
+    // with what gets filed to it, as triage reads it.
+    teams: z
+      .array(
+        z.object({
+          id: teamId,
+          label: z.string().min(1),
+          owns: z.string().min(1),
+        }),
+      )
+      .min(1),
+    // The team for what the assistant hands on: security incidents, HR
+    // matters and pay, the replies to customers, and the questions the
+    // research analyst answers.
+    handles: z.object({
+      security: teamId,
+      hr: teamId,
+      customers: teamId,
+      research: z.array(teamId).min(1),
+    }),
+    // Where a document of each kind is filed, and an email by what it asks.
+    filing: z.object({
+      invoice: teamId,
+      email: z.record(z.enum(EMAIL_INTENTS), teamId),
+      letter: teamId,
+      job: teamId,
+    }),
+    // The examples the prompts give, in the customer's own terms: a
+    // request's title and a team someone works on.
+    examples: z.object({
+      title: z.string().min(1).max(120),
+      team: teamId,
+    }),
+    // The knowledge base's sections a customer may read, through the public
+    // web chat.
+    customerSections: z.array(z.enum(SECTIONS)).min(1),
+  })
+  .superRefine((customer, context) => {
+    const ids = customer.teams.map((team) => team.id);
+    ids.forEach((id, index) => {
+      if (ids.indexOf(id) !== index) {
+        context.addIssue({
+          code: "custom",
+          path: ["teams", index, "id"],
+          message: `The team "${id}" is named twice.`,
+        });
+      }
+    });
+    // Every rule that names a team names one of the teams.
+    const rules: [(string | number)[], string][] = [
+      [["handles", "security"], customer.handles.security],
+      [["handles", "hr"], customer.handles.hr],
+      [["handles", "customers"], customer.handles.customers],
+      ...customer.handles.research.map(
+        (id, index): [(string | number)[], string] => [
+          ["handles", "research", index],
+          id,
+        ],
+      ),
+      [["filing", "invoice"], customer.filing.invoice],
+      ...Object.entries(customer.filing.email).map(
+        ([intent, id]): [(string | number)[], string] => [
+          ["filing", "email", intent],
+          id,
+        ],
+      ),
+      [["filing", "letter"], customer.filing.letter],
+      [["filing", "job"], customer.filing.job],
+      [["examples", "team"], customer.examples.team],
+    ];
+    for (const [path, id] of rules) {
+      if (!ids.includes(id)) {
+        context.addIssue({
+          code: "custom",
+          path,
+          message: `"${id}" names no team; the teams are ${ids.join(", ")}.`,
+        });
+      }
+    }
+  });
+
+export type Customer = z.infer<typeof customerSchema>;
+
+// Parses a customer's configuration, or throws with every problem in it.
+export function parseCustomer(input: unknown): Customer {
+  const parsed = customerSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new Error(
+      `content/customer.json doesn't parse:\n${z.prettifyError(parsed.error)}`,
+    );
+  }
+  return parsed.data;
+}
+
+// This deployment's customer.
+export const customer: Customer = parseCustomer(file);
+
+// Words in a list, as a sentence joins them: "a", "a and b", "a, b and c".
+export function phrase(words: readonly string[]): string {
+  if (words.length <= 1) return words.join("");
+  return `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
+}
+
+// A team's label, by its id; the id itself for a team the configuration
+// doesn't have.
+export function teamLabel(of: Customer, id: string): string {
+  return of.teams.find((team) => team.id === id)?.label ?? id;
+}
+
+// The teams' labels as one phrase, for the prompts: "Operations, Finance,
+// Support, People and IT".
+export function teamList(of: Customer): string {
+  return phrase(of.teams.map((team) => team.label));
+}

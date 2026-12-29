@@ -1,0 +1,56 @@
+{
+  "company": {
+    "name": "Fieldstone Supply",
+    "about": "a software company with offices in Lisbon and Porto"
+  },
+  "assistant": "WorkBot",
+  "teams": [
+    {
+      "id": "operations",
+      "label": "Operations",
+      "owns": "buildings, offices, warehouses, facilities, equipment such as printers and scanners, deliveries, and vendors"
+    },
+    {
+      "id": "finance",
+      "label": "Finance",
+      "owns": "invoices, payments, refunds, budgets and expense claims"
+    },
+    {
+      "id": "support",
+      "label": "Support",
+      "owns": "a customer's problem, complaint or ticket"
+    },
+    {
+      "id": "people",
+      "label": "People",
+      "owns": "hiring, onboarding, leave, payroll and benefits"
+    },
+    {
+      "id": "it",
+      "label": "IT",
+      "owns": "laptops, phones, accounts, access, passwords, software and the network"
+    }
+  ],
+  "handles": {
+    "security": "it",
+    "hr": "people",
+    "customers": "support",
+    "research": ["operations", "support"]
+  },
+  "filing": {
+    "invoice": "finance",
+    "email": {
+      "complaint": "support",
+      "request": "operations",
+      "question": "support",
+      "information": "operations"
+    },
+    "letter": "operations",
+    "job": "operations"
+  },
+  "examples": {
+    "title": "Label printer in the Porto warehouse jams on every job",
+    "team": "finance"
+  },
+  "customerSections": ["faq", "policies"]
+}
