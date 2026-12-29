@@ -931,6 +931,33 @@ describe("mapRequests and upsertTickets", () => {
     expect(await listTickets({ sources: [WORKBOT] })).toHaveLength(3);
   });
 
+  test("writes a ticket that comes twice in a batch at its newest version", async () => {
+    const ticket = {
+      source: WORKBOT,
+      key: "9",
+      title: "Badge reader",
+      body: "",
+      state: "open" as const,
+      assignee: null,
+      labels: [],
+      team: "it",
+      link: "/requests/9",
+      updatedAt: "2026-12-29T10:00:00.000Z",
+      raw: {},
+    };
+    const newer = {
+      ...ticket,
+      state: "closed" as const,
+      updatedAt: "2026-12-29T11:00:00.000Z",
+    };
+
+    // In either order.
+    expect(await upsertTickets([ticket, newer])).toBe(1);
+    await query("delete from tickets");
+    expect(await upsertTickets([newer, ticket])).toBe(1);
+    expect((await listTickets())[0]?.state).toBe("closed");
+  });
+
   test("drops a version older than the row's", async () => {
     const ticket = {
       source: WORKBOT,

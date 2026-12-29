@@ -276,13 +276,22 @@ const NEWER = `tickets.updated_at < excluded.updated_at
 // Writes tickets of any source outside a pull, as the requests WorkBot
 // filed, each kept only when its version isn't older than the row's, and,
 // at the same time, only when it changes something; so the same version
-// twice writes nothing, and an older one loses to a newer one stored.
-// Gives the count it wrote.
+// twice writes nothing, and an older one loses to a newer one stored. A
+// ticket that comes twice in the batch is written once, at its newest
+// version, or the later at the same time, as one statement can't write a
+// row twice. Gives the count it wrote.
 export async function upsertTickets(
   tickets: readonly UnifiedTicket[],
   legacyNumbers: ReadonlyMap<string, number> = new Map(),
 ): Promise<number> {
   if (tickets.length === 0) return 0;
+  const newest = new Map<string, UnifiedTicket>();
+  for (const ticket of tickets) {
+    const kept = newest.get(idOf(ticket));
+    if (!kept || Date.parse(kept.updatedAt) <= Date.parse(ticket.updatedAt)) {
+      newest.set(idOf(ticket), ticket);
+    }
+  }
   const [row] = await query(
     `with incoming as (
        select * from jsonb_to_recordset($1::text::jsonb) as t(${ROW_FIELDS})
@@ -297,7 +306,9 @@ export async function upsertTickets(
      select count(*)::int as changed from changed`,
     [
       JSON.stringify(
-        tickets.map((ticket) => rowOf(ticket, legacyNumbers.get(idOf(ticket)))),
+        [...newest.values()].map((ticket) =>
+          rowOf(ticket, legacyNumbers.get(idOf(ticket))),
+        ),
       ),
     ],
   );
