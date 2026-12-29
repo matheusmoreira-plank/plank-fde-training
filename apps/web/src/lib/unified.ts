@@ -1,0 +1,250 @@
+import { z } from "zod";
+import type { Repository } from "@/lib/github";
+import type { StoredDocument } from "@/lib/document-model";
+import type { WorkRequest } from "@/lib/request-model";
+
+// One shape per concept, whatever its source: a ticket and a contact, each
+// mapped in code from every source that has one, with the source's own
+// record kept whole in raw. Tools and rules are written once for the shape;
+// a field only one source has stays in raw until a second source needs it,
+// and then joins the shape. This module maps; tickets.ts and contacts.ts
+// store.
+
+// A source is where a record came from, and its key names the record there:
+// github:owner/repo with an issue's number or a person's login, workbot
+// with a request's id or a document sender's email.
+export const WORKBOT = "workbot";
+
+export type UnifiedTicket = {
+  source: string;
+  key: string;
+  title: string;
+  body: string;
+  state: "open" | "closed";
+  assignee: string | null;
+  labels: string[];
+  // The team that owns it: a request's own, or null until a rule routes it.
+  team: string | null;
+  // Where a person opens it: an issue's page, or a request's.
+  link: string;
+  updatedAt: string;
+  raw: unknown;
+};
+
+export type UnifiedContact = {
+  source: string;
+  key: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  company: string | null;
+  raw: unknown;
+};
+
+// A repository's name as WorkBot keeps it: GitHub reads owner and name in
+// any case, so one repository configured as Fieldstone/Tickets and then as
+// fieldstone/tickets keeps one copy, under one source and one lease.
+function nameOf({ owner, repo }: Repository): string {
+  return `${owner}/${repo}`.toLowerCase();
+}
+
+export function sourceOf(repository: Repository): string {
+  return `github:${nameOf(repository)}`;
+}
+
+// The issues carry no link when listed, so it is built from the repository
+// and number, the same for an issue listed and one delivered.
+export function linkOf({ owner, repo }: Repository, number: number): string {
+  return `https://github.com/${owner}/${repo}/issues/${number}`;
+}
+
+// A record's id: its source and its key, so records of 2 sources never
+// share one, as a login and a sender's email never merge.
+export function idOf({ source, key }: { source: string; key: string }) {
+  return `${source}#${key}`;
+}
+
+// A GitHub issue as its MCP server lists it and as a webhook delivers it.
+// The list gives label and assignee names, an upper-case state and no link,
+// and leaves an empty list out; a delivery gives objects, a lower-case
+// state, [] and html_url. Both parse to the same values.
+const name = z.union([
+  z.string(),
+  z.object({ name: z.string() }).transform(({ name }) => name),
+]);
+const login = z.union([
+  z.string(),
+  z.object({ login: z.string() }).transform(({ login }) => login),
+]);
+export const githubIssue = z.looseObject({
+  number: z.number().int().positive(),
+  title: z.string(),
+  body: z
+    .string()
+    .nullish()
+    .transform((body) => body ?? ""),
+  state: z
+    .string()
+    .transform((state) => state.toLowerCase())
+    .pipe(z.enum(["open", "closed"])),
+  assignees: z
+    .array(login)
+    .nullish()
+    .transform((assignees) => assignees ?? []),
+  labels: z
+    .array(name)
+    .nullish()
+    .transform((labels) => labels ?? []),
+  user: login.nullish(),
+  created_at: z.iso.datetime().optional(),
+  updated_at: z.iso.datetime(),
+});
+export type GithubIssue = z.infer<typeof githubIssue>;
+
+// An issue as a ticket. raw is the record as the source sent it, before
+// any parse.
+export function fromIssue(
+  repository: Repository,
+  issue: GithubIssue,
+  raw: unknown,
+): UnifiedTicket {
+  return {
+    source: sourceOf(repository),
+    key: String(issue.number),
+    title: issue.title,
+    body: issue.body,
+    state: issue.state,
+    assignee: issue.assignees[0] ?? null,
+    labels: issue.labels,
+    team: null,
+    link: linkOf(repository, issue.number),
+    updatedAt: issue.updated_at,
+    raw,
+  };
+}
+
+// A request WorkBot filed as a ticket. Its team is set already, so no rule
+// routes it. A request keeps no time of its last change, so its version is
+// when it was filed, and a change of status, at the same version with
+// another state, still replaces the row.
+export function fromRequest(request: WorkRequest): UnifiedTicket {
+  return {
+    source: WORKBOT,
+    key: request.id,
+    title: request.title,
+    body: request.details,
+    state: request.status === "done" ? "closed" : "open",
+    assignee: null,
+    labels: [request.priority],
+    team: request.team,
+    link: `/requests/${request.id}`,
+    updatedAt: request.createdAt,
+    raw: request,
+  };
+}
+
+// A person on an issue, its author or an assignee, as a contact: GitHub
+// reads a login in any case, so the key is lower-cased, and the name keeps
+// it as written.
+export function fromLogin(
+  repository: Repository,
+  person: string,
+): UnifiedContact {
+  return {
+    source: sourceOf(repository),
+    key: person.toLowerCase(),
+    name: person,
+    email: null,
+    phone: null,
+    company: null,
+    raw: { login: person },
+  };
+}
+
+// The address in "Ana Costa <ana@example.com>", or a bare one, lower-cased.
+const ADDRESS = /<?([^\s<>@]+@[^\s<>@]+\.[^\s<>@]+)>?/;
+
+export function emailIn(text: string): string | null {
+  return ADDRESS.exec(text)?.[1]?.toLowerCase() ?? null;
+}
+
+// The name before an address, as in "Ana Costa <ana@example.com>", or the
+// text itself when it has none.
+function nameBefore(text: string): string {
+  const before = text.replace(ADDRESS, "").replace(/["']/g, "").trim();
+  return before || text.trim();
+}
+
+// A field of a form or letter by its label, such as Email or Phone.
+function fieldOf(
+  fields: readonly { name: string; value: string }[],
+  label: RegExp,
+): string | null {
+  return fields.find((field) => label.test(field.name))?.value.trim() || null;
+}
+
+const documentData = {
+  invoice: z.object({
+    vendor: z.string(),
+    vendorEmail: z.string().nullish(),
+    vendorPhone: z.string().nullish(),
+  }),
+  email: z.object({ from: z.string() }),
+  letter: z.object({
+    from: z.string(),
+    fields: z.array(z.object({ name: z.string(), value: z.string() })),
+  }),
+};
+
+// A document's sender as a contact: an invoice's vendor, an email's From,
+// and a letter's writer with the email and phone its form carries; a job
+// posting names no one to reach, so it maps to nothing. A sender with an
+// email is keyed by it, so one seen twice is one contact; one without is
+// keyed by its document.
+export function fromDocument(
+  document: Pick<StoredDocument, "id" | "type" | "data">,
+): UnifiedContact | undefined {
+  const contact = (fields: {
+    name: string;
+    email: string | null;
+    phone: string | null;
+    company: string | null;
+  }): UnifiedContact => ({
+    source: WORKBOT,
+    key: fields.email ?? document.id,
+    ...fields,
+    raw: document.data,
+  });
+  switch (document.type) {
+    case "invoice": {
+      const data = documentData.invoice.parse(document.data);
+      return contact({
+        name: data.vendor,
+        email: data.vendorEmail ? emailIn(data.vendorEmail) : null,
+        phone: data.vendorPhone?.trim() || null,
+        company: data.vendor,
+      });
+    }
+    case "email": {
+      const { from } = documentData.email.parse(document.data);
+      return contact({
+        name: nameBefore(from),
+        email: emailIn(from),
+        phone: null,
+        company: null,
+      });
+    }
+    case "letter": {
+      const { from, fields } = documentData.letter.parse(document.data);
+      const email = fieldOf(fields, /e-?mail/i);
+      return contact({
+        name: from,
+        email: email ? emailIn(email) : emailIn(from),
+        phone: fieldOf(fields, /phone|tel/i),
+        company: null,
+      });
+    }
+    case "job":
+      return undefined;
+  }
+}

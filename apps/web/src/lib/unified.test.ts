@@ -1,0 +1,205 @@
+import { describe, expect, test } from "vitest";
+import {
+  emailIn,
+  fromDocument,
+  fromIssue,
+  fromLogin,
+  fromRequest,
+  githubIssue,
+  idOf,
+  WORKBOT,
+} from "@/lib/unified";
+
+const REPOSITORY = { owner: "Fieldstone", repo: "Tickets" };
+
+// The same issue as GitHub's MCP server lists it, and as a webhook delivers
+// it.
+const listed = {
+  number: 164,
+  title: "Label printer jams",
+  body: "Every label jams at station 2.",
+  state: "OPEN",
+  assignees: ["rita"],
+  labels: ["facilities"],
+  user: { login: "Ana" },
+  created_at: "2026-12-28T09:00:00Z",
+  updated_at: "2026-12-29T10:00:00Z",
+};
+const delivered = {
+  number: 164,
+  title: "Label printer jams",
+  body: "Every label jams at station 2.",
+  state: "open",
+  assignees: [{ login: "rita", id: 7 }],
+  labels: [{ name: "facilities", color: "ededed" }],
+  user: { login: "Ana", id: 3 },
+  html_url: "https://github.com/Fieldstone/Tickets/issues/164",
+  created_at: "2026-12-28T09:00:00Z",
+  updated_at: "2026-12-29T10:00:00Z",
+};
+
+describe("fromIssue", () => {
+  test("maps an issue listed and the same issue delivered equal", () => {
+    const fromList = fromIssue(REPOSITORY, githubIssue.parse(listed), listed);
+    const fromDelivery = fromIssue(
+      REPOSITORY,
+      githubIssue.parse(delivered),
+      delivered,
+    );
+
+    // Everything but raw, which keeps each record as its source sent it.
+    const shape = { ...fromList, raw: undefined };
+    expect(shape).toEqual({ ...fromDelivery, raw: undefined });
+    expect(shape).toEqual({
+      source: "github:fieldstone/tickets",
+      key: "164",
+      title: "Label printer jams",
+      body: "Every label jams at station 2.",
+      state: "open",
+      assignee: "rita",
+      labels: ["facilities"],
+      team: null,
+      link: "https://github.com/Fieldstone/Tickets/issues/164",
+      updatedAt: "2026-12-29T10:00:00Z",
+      raw: undefined,
+    });
+    expect(fromList.raw).toBe(listed);
+    expect(fromDelivery.raw).toBe(delivered);
+  });
+
+  test("reads an issue with no body, labels or assignees", () => {
+    const bare = {
+      number: 3,
+      title: "VPN drops",
+      body: null,
+      state: "CLOSED",
+      updated_at: "2026-12-29T10:00:00Z",
+    };
+
+    expect(fromIssue(REPOSITORY, githubIssue.parse(bare), bare)).toMatchObject({
+      body: "",
+      state: "closed",
+      assignee: null,
+      labels: [],
+    });
+  });
+});
+
+describe("fromRequest", () => {
+  test("maps a request with its team, and closes a done one", () => {
+    const request = {
+      id: "6f1c3c5e-6d1b-4c55-9a8f-3c1d9b7a2e10",
+      title: "Replace the badge reader",
+      details: "It rejects every card.",
+      team: "operations",
+      priority: "high" as const,
+      status: "done" as const,
+      createdAt: "2026-12-29T08:00:00.000Z",
+    };
+
+    expect(fromRequest(request)).toEqual({
+      source: WORKBOT,
+      key: request.id,
+      title: "Replace the badge reader",
+      body: "It rejects every card.",
+      state: "closed",
+      assignee: null,
+      labels: ["high"],
+      team: "operations",
+      link: `/requests/${request.id}`,
+      updatedAt: "2026-12-29T08:00:00.000Z",
+      raw: request,
+    });
+  });
+});
+
+describe("fromLogin", () => {
+  test("keys a person by their login in lower case", () => {
+    expect(fromLogin(REPOSITORY, "Ana")).toEqual({
+      source: "github:fieldstone/tickets",
+      key: "ana",
+      name: "Ana",
+      email: null,
+      phone: null,
+      company: null,
+      raw: { login: "Ana" },
+    });
+  });
+});
+
+describe("fromDocument", () => {
+  const id = "0d9e2f1a-4b6c-4e8f-9a1b-2c3d4e5f6a7b";
+
+  test("maps an invoice's vendor, with its email and phone", () => {
+    const data = {
+      vendor: "Acme Supplies Co.",
+      vendorEmail: "Billing <Billing@Acme.example>",
+      vendorPhone: "(555) 010-2030",
+      number: "INV-4471",
+    };
+
+    expect(fromDocument({ id, type: "invoice", data })).toEqual({
+      source: WORKBOT,
+      key: "billing@acme.example",
+      name: "Acme Supplies Co.",
+      email: "billing@acme.example",
+      phone: "(555) 010-2030",
+      company: "Acme Supplies Co.",
+      raw: data,
+    });
+  });
+
+  test("keys a sender with no email by its document", () => {
+    const data = { vendor: "Acme Supplies Co.", vendorEmail: null };
+
+    expect(fromDocument({ id, type: "invoice", data })).toMatchObject({
+      key: id,
+      email: null,
+      phone: null,
+    });
+  });
+
+  test("maps an email's sender, by the name before the address", () => {
+    const data = { from: '"Ana Costa" <ana@brightline-retail.example>' };
+
+    expect(fromDocument({ id, type: "email", data })).toMatchObject({
+      key: "ana@brightline-retail.example",
+      name: "Ana Costa",
+      email: "ana@brightline-retail.example",
+      company: null,
+    });
+  });
+
+  test("maps a letter's writer, with the email and phone its form carries", () => {
+    const data = {
+      from: "João Silva, Cascadia Millwork",
+      fields: [
+        { name: "E-mail", value: "joao@cascadiamillwork.example" },
+        { name: "Phone number", value: "+351 912 345 678" },
+      ],
+    };
+
+    expect(fromDocument({ id, type: "letter", data })).toMatchObject({
+      key: "joao@cascadiamillwork.example",
+      name: "João Silva, Cascadia Millwork",
+      email: "joao@cascadiamillwork.example",
+      phone: "+351 912 345 678",
+    });
+  });
+
+  test("maps a job posting to nothing", () => {
+    expect(
+      fromDocument({ id, type: "job", data: { title: "Driver" } }),
+    ).toBeUndefined();
+  });
+});
+
+describe("idOf and emailIn", () => {
+  test("give a record's id by its source, and an address in lower case", () => {
+    expect(idOf({ source: WORKBOT, key: "ana@x.example" })).toBe(
+      "workbot#ana@x.example",
+    );
+    expect(emailIn("Ana <Ana@X.Example>")).toBe("ana@x.example");
+    expect(emailIn("no address here")).toBeNull();
+  });
+});
