@@ -735,18 +735,15 @@ export async function once(
       await giveBack(claim, attempt);
       throw error;
     }
-    // The write may have been made before it failed. Only the server's own
-    // refusal, a tool error, says it wasn't: after a timeout or a dropped
-    // connection, the server may have the write and not list it yet, so
-    // the claim stays, and turns stale for a later call to look again, as
-    // it does when find can't say.
-    const made = await find(since, target).catch(() => null);
+    // The write may have been made before it failed, and the server may
+    // have it and not list it yet: after a timeout, a dropped connection,
+    // or a tool error, which GitHub's server also returns for an upstream
+    // timeout. So the claim stays, and turns stale for a later call to look
+    // again; only a write that never started gives its key back, above.
+    const made = await find(since, target).catch(() => undefined);
     if (made) {
       await record(claim, made);
       return { status: "found", filing: made };
-    }
-    if (made === undefined && error instanceof McpToolError) {
-      await giveBack(claim, attempt);
     }
     throw error;
   }

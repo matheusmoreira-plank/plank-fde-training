@@ -290,32 +290,33 @@ describe("file_ticket", () => {
     expect(github.issues).toEqual([]);
   });
 
-  test("gives the key back when the server refuses the write", async () => {
+  test("keeps the claim when the server answers with an error, as the write may still land", async () => {
     const { github, run } = setUp();
     github.replace("issue_write", () => {
-      throw new McpToolError("issue_write", "Validation Failed");
+      throw new McpToolError("issue_write", "upstream request timeout");
     });
 
     await expect(run("file_ticket", filing)).rejects.toThrow(
-      "Validation Failed",
+      "upstream request timeout",
     );
     github.replace("issue_write", github.original.issue_write);
-    expect(await run("file_ticket", filing)).toBe(`Filed #1: ${LINK}/1`);
+    expect(await run("file_ticket", filing)).toMatch(/still running/);
+    expect(github.issues).toEqual([]);
   });
 
-  test("leaves alone a claim another call took over while it failed", async () => {
-    const { github, run } = setUp();
-    github.replace("issue_write", async () => {
-      // Another call takes the claim over meanwhile.
+  test("leaves alone a claim another call took over before it gave the key back", async () => {
+    const { connect, run } = setUp();
+    connect.mockImplementationOnce(async () => {
+      // Another call takes the claim over while this one connects.
       await query(
         `update filings set claimed_at = now() + interval '1 second'
          where key = 'REQ-88'`,
       );
-      throw new McpToolError("issue_write", "Validation Failed");
+      throw new Error("fetch failed");
     });
 
-    await expect(run("file_ticket", filing)).rejects.toThrow(
-      "Validation Failed",
+    expect(await run("file_ticket", filing)).toBe(
+      "WorkBot couldn't reach the ticketing system: fetch failed",
     );
     const [{ count }] = await query(
       `select count(*)::int as count from filings where key = 'REQ-88'`,
