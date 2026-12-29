@@ -1,0 +1,647 @@
+import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { query } from "@/lib/db";
+import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
+import { McpToolError } from "@/lib/mcp";
+import {
+  findTickets,
+  lastSync,
+  linkOf,
+  listTickets,
+  PullRunning,
+  pullTickets,
+  sourceOf,
+  ticketsView,
+} from "@/lib/tickets";
+
+const SOURCE = sourceOf(FAKE_REPOSITORY);
+
+beforeEach(async () => {
+  await query("delete from tickets");
+  await query("delete from syncs");
+});
+
+// The fake pages by 2, so 3 issues take 2 pages.
+function seeded() {
+  const github = fakeGithub({ pageSize: 2 });
+  github.add({
+    title: "Label printer in the Porto warehouse jams",
+    body: "Every shipping label jams at station 2.",
+    labels: ["facilities"],
+    assignees: ["rita"],
+  });
+  github.add({ title: "Lights flicker in the Tejo room" });
+  github.add({ title: "VPN drops for the support team" });
+  return github;
+}
+
+const listCalls = (github: ReturnType<typeof fakeGithub>) =>
+  github.calls.filter((call) => call.name === "list_issues");
+
+// A pull whose first page waits until the test lets it go.
+function gated(github: ReturnType<typeof fakeGithub>) {
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  github.replace("list_issues", async (args) => {
+    const page = github.original.list_issues(args);
+    await gate;
+    return page;
+  });
+  return release;
+}
+
+describe("pullTickets", () => {
+  test("backfills every issue over the pages, with no since", async () => {
+    const github = seeded();
+
+    const pull = await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(pull).toEqual({
+      source: SOURCE,
+      since: null,
+      pulled: 3,
+      complete: true,
+    });
+    const calls = listCalls(github);
+    expect(calls).toHaveLength(2);
+    expect(calls[0].args).not.toHaveProperty("since");
+    expect(calls[0].args).not.toHaveProperty("after");
+    expect(calls[1].args).toHaveProperty("after");
+    expect(calls[0].args).toMatchObject({
+      owner: "fieldstone",
+      repo: "tickets",
+      orderBy: "UPDATED_AT",
+      direction: "ASC",
+    });
+
+    const tickets = await listTickets();
+    expect(tickets.map((entry) => entry.number)).toEqual([3, 2, 1]);
+    expect(tickets.at(-1)).toEqual({
+      id: "fieldstone/tickets#1",
+      source: SOURCE,
+      number: 1,
+      title: "Label printer in the Porto warehouse jams",
+      body: "Every shipping label jams at station 2.",
+      state: "open",
+      assignee: "rita",
+      labels: ["facilities"],
+      link: linkOf(FAKE_REPOSITORY, 1),
+      updatedAt: github.issues[0].updated_at.replace("Z", ".000Z"),
+    });
+    expect(tickets[0]).toMatchObject({ assignee: null, labels: [] });
+  });
+
+  test("pulls what changed since the last pull began, a closure included", async () => {
+    const github = seeded();
+    const before = Date.now();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.calls.length = 0;
+    github.close(2);
+
+    const pull = await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    // since is when the last pull began, less 5 minutes for the clocks'
+    // difference: the rows the last pull stored come again, unchanged, with
+    // the closed one, and only the closure counts.
+    const since = Date.parse(pull.since ?? "");
+    expect(before - since).toBeGreaterThanOrEqual(5 * 60_000 - 1000);
+    expect(before - since).toBeLessThan(5 * 60_000 + 60_000);
+    expect(listCalls(github)[0].args.since).toBe(pull.since);
+    expect(pull.pulled).toBe(1);
+    const tickets = await listTickets();
+    expect(tickets).toHaveLength(3);
+    expect(tickets.find((entry) => entry.number === 2)?.state).toBe("closed");
+    expect(tickets[0].number).toBe(2);
+  });
+
+  test("skips a pull while another of the source runs, and the next takes its changes", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // A slow pull reads #3 as it is now, open, and waits.
+    const slow = fakeGithub({ pageSize: 2 });
+    for (const issue of github.issues) slow.issues.push({ ...issue });
+    const release = gated(slow);
+    const slowPull = pullTickets(slow.connection, FAKE_REPOSITORY);
+    await vi.waitFor(() => expect(slow.calls).toHaveLength(1));
+
+    // Meanwhile #3 closes within the same second, and a second pull skips.
+    github.issues[2].state = "CLOSED";
+    await expect(
+      pullTickets(github.connection, FAKE_REPOSITORY),
+    ).rejects.toBeInstanceOf(PullRunning);
+    release();
+    await slowPull;
+
+    // The slow pull wrote #3 open; the next pull reads the closure.
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    const tickets = await listTickets();
+    expect(tickets.find((entry) => entry.number === 3)?.state).toBe("closed");
+  });
+
+  test("writes nothing once another pull took its lapsed lease", async () => {
+    const github = seeded();
+    const release = gated(github);
+    const slowPull = pullTickets(github.connection, FAKE_REPOSITORY);
+    await vi.waitFor(() => expect(github.calls).toHaveLength(1));
+    // The slow pull's lease lapses, and another pull takes the source.
+    await query(
+      `update syncs set lease = 'another', lease_until = now() + interval '1 minute'
+       where source = $1`,
+      [SOURCE],
+    );
+    release();
+
+    await expect(slowPull).rejects.toThrow("stalled past its lease");
+    expect(await listTickets()).toEqual([]);
+  });
+
+  test("takes the source of a pull whose lease lapsed", async () => {
+    const github = seeded();
+    // A pull that crashed holds a lease that ended.
+    await query(
+      `insert into syncs (source, lease, lease_until)
+       values ($1, 'crashed', now() - interval '1 second')`,
+      [SOURCE],
+    );
+
+    expect(await pullTickets(github.connection, FAKE_REPOSITORY)).toMatchObject(
+      { pulled: 3, complete: true },
+    );
+    const [row] = await query(`select lease from syncs where source = $1`, [
+      SOURCE,
+    ]);
+    expect(row?.lease).toBeNull();
+  });
+
+  test("gives its lease back when it fails", async () => {
+    const github = seeded();
+    github.replace("list_issues", () => {
+      throw new StreamableHTTPError(401, "Bad credentials");
+    });
+    await expect(
+      pullTickets(github.connection, FAKE_REPOSITORY),
+    ).rejects.toThrow("Bad credentials");
+
+    const healthy = seeded();
+    expect(
+      await pullTickets(healthy.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ pulled: 3 });
+  });
+
+  test("takes a same-second change made behind the cursor while a pull read", async () => {
+    const github = seeded();
+    // While the first page is read, #1, on it, closes within its second,
+    // behind the cursor, and the second page brings a newer change.
+    let pages = 0;
+    github.replace("list_issues", (args) => {
+      pages += 1;
+      const page = github.original.list_issues(args);
+      if (pages === 1) github.issues[0].state = "CLOSED";
+      return page;
+    });
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.replace("list_issues", github.original.list_issues);
+
+    const pull = await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(pull.pulled).toBe(1);
+    const tickets = await listTickets();
+    expect(tickets.find((entry) => entry.number === 1)?.state).toBe("closed");
+  });
+
+  test("keeps an issue's newest version when it comes on 2 pages", async () => {
+    const github = seeded();
+    // #1 changes while the pull reads, so its new version comes on page 2.
+    let pages = 0;
+    github.replace("list_issues", (args) => {
+      pages += 1;
+      const page = github.original.list_issues(args);
+      if (pages === 1) github.close(1);
+      return page;
+    });
+
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(pages).toBe(2);
+    const tickets = await listTickets();
+    expect(tickets).toHaveLength(3);
+    expect(tickets.find((entry) => entry.number === 1)?.state).toBe("closed");
+  });
+
+  test("takes a change made in the same second as the stored version", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // #3 closes within the second its stored version was made.
+    github.issues[2].state = "CLOSED";
+
+    const pull = await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(pull.pulled).toBe(1);
+    const tickets = await listTickets();
+    expect(tickets.find((entry) => entry.number === 3)?.state).toBe("closed");
+  });
+
+  test("reads on from where a pull stopped, though every issue shares one second", async () => {
+    const github = fakeGithub({ pageSize: 2 });
+    for (let index = 1; index <= 5; index += 1) {
+      github.add({ title: `Ticket ${index}` });
+    }
+    for (const issue of github.issues) {
+      issue.updated_at = github.issues[0].updated_at;
+    }
+    // One page of 2 a pull: from its latest change alone, each pull would
+    // read the same first page again.
+    const pull = () =>
+      pullTickets(github.connection, FAKE_REPOSITORY, { maxPages: 1 });
+
+    expect(await pull()).toMatchObject({ pulled: 2, complete: false });
+    expect(await pull()).toMatchObject({ pulled: 2, complete: false });
+    expect(await lastSync(SOURCE)).toMatchObject({ complete: false });
+    expect(await pull()).toMatchObject({ pulled: 1, complete: true });
+    expect(await lastSync(SOURCE)).toMatchObject({ complete: true });
+    expect(await listTickets()).toHaveLength(5);
+  });
+
+  test("stops at its time budget, and the next pull reads on", async () => {
+    const github = seeded();
+
+    expect(
+      await pullTickets(github.connection, FAKE_REPOSITORY, { budgetMs: 0 }),
+    ).toMatchObject({ pulled: 2, complete: false });
+    expect(listCalls(github)).toHaveLength(1);
+    expect(await pullTickets(github.connection, FAKE_REPOSITORY)).toMatchObject(
+      { pulled: 1, complete: true },
+    );
+    expect(await listTickets()).toHaveLength(3);
+  });
+
+  test("stops at the page that passes its byte budget, and the next reads on", async () => {
+    const github = seeded();
+
+    expect(
+      await pullTickets(github.connection, FAKE_REPOSITORY, { maxBytes: 1 }),
+    ).toMatchObject({ pulled: 2, complete: false });
+    expect(listCalls(github)).toHaveLength(1);
+    expect(await pullTickets(github.connection, FAKE_REPOSITORY)).toMatchObject(
+      { pulled: 1, complete: true },
+    );
+  });
+
+  // GitHub's answer to a cursor it doesn't take.
+  const refusal = (cursor: unknown) =>
+    `failed to list issues: \`${String(cursor)}\` does not appear to be a valid cursor.`;
+
+  // The cursor a pull that stopped at its limit left.
+  async function storedCursor() {
+    const [row] = await query(
+      `select resume_after from syncs where source = $1`,
+      [SOURCE],
+    );
+    return row?.resume_after;
+  }
+
+  test("starts afresh when its stored cursor is refused", async () => {
+    const github = fakeGithub({ pageSize: 2 });
+    for (let index = 1; index <= 3; index += 1) {
+      github.add({ title: `Ticket ${index}` });
+    }
+    await pullTickets(github.connection, FAKE_REPOSITORY, { maxPages: 1 });
+    // The stored cursor went stale: the server refuses it once, and takes
+    // the one a fresh read gives.
+    const stale = await storedCursor();
+    let refused = false;
+    github.replace("list_issues", (args) => {
+      if (args.after === stale && !refused) {
+        refused = true;
+        throw new McpToolError("list_issues", refusal(stale));
+      }
+      return github.original.list_issues(args);
+    });
+
+    expect(await pullTickets(github.connection, FAKE_REPOSITORY)).toMatchObject(
+      { complete: true },
+    );
+    expect(refused).toBe(true);
+    expect(await listTickets()).toHaveLength(3);
+  });
+
+  test("reads every unread issue, however old, when its stored cursor is refused", async () => {
+    const github = fakeGithub({ pageSize: 2 });
+    for (let index = 1; index <= 5; index += 1) {
+      github.add({ title: `Ticket ${index}` });
+    }
+    // A backfill of issues changed 3 days ago, well before any pull began.
+    const days = Date.now() - 3 * 24 * 60 * 60_000;
+    for (const [index, issue] of github.issues.entries()) {
+      issue.updated_at = new Date(Math.floor(days / 1000) * 1000 + index * 1000)
+        .toISOString()
+        .replace(".000Z", "Z");
+    }
+    await pullTickets(github.connection, FAKE_REPOSITORY, { maxPages: 1 });
+    const stale = await storedCursor();
+    let refused = false;
+    github.replace("list_issues", (args) => {
+      if (args.after === stale && !refused) {
+        refused = true;
+        throw new McpToolError("list_issues", refusal(stale));
+      }
+      return github.original.list_issues(args);
+    });
+
+    expect(await pullTickets(github.connection, FAKE_REPOSITORY)).toMatchObject(
+      { complete: true },
+    );
+    expect(await listTickets()).toHaveLength(5);
+  });
+
+  test("starts a chain again from its own lower bound when its cursor is refused", async () => {
+    const github = fakeGithub({ pageSize: 2 });
+    for (let index = 1; index <= 5; index += 1) {
+      github.add({ title: `Ticket ${index}` });
+    }
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // The last chain ended long ago, so the next reads from then.
+    await query(
+      `update syncs set read_from = '2026-01-01T00:00:00Z' where source = $1`,
+      [SOURCE],
+    );
+    // A chain stops at its page limit, and keeps that lower bound.
+    await pullTickets(github.connection, FAKE_REPOSITORY, { maxPages: 1 });
+    const [record] = await query(
+      `select to_char(read_from at time zone 'UTC',
+         'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "readFrom",
+         to_char(resume_since at time zone 'UTC',
+         'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "resumeSince"
+       from syncs where source = $1`,
+      [SOURCE],
+    );
+    expect(record).toEqual({
+      readFrom: "2026-01-01T00:00:00Z",
+      resumeSince: "2026-01-01T00:00:00Z",
+    });
+    const stale = await storedCursor();
+    let refused = false;
+    github.replace("list_issues", (args) => {
+      if (args.after === stale && !refused) {
+        refused = true;
+        throw new McpToolError("list_issues", refusal(stale));
+      }
+      return github.original.list_issues(args);
+    });
+    github.calls.length = 0;
+
+    expect(await pullTickets(github.connection, FAKE_REPOSITORY)).toMatchObject(
+      { complete: true },
+    );
+    // The chain starts again from its lower bound, not from a later time.
+    const calls = listCalls(github);
+    expect(calls[1].args).not.toHaveProperty("after");
+    expect(Date.parse(String(calls[1].args.since))).toBe(
+      Date.parse("2026-01-01T00:00:00Z"),
+    );
+    // And, having ended, the chain moves the lower bound to its start.
+    const [after] = await query(
+      `select read_from > now() - interval '10 minutes' as moved
+       from syncs where source = $1`,
+      [SOURCE],
+    );
+    expect(after?.moved).toBe(true);
+  });
+
+  test("fails, and keeps its stored cursor, when the server fails otherwise", async () => {
+    const github = fakeGithub({ pageSize: 2 });
+    for (let index = 1; index <= 3; index += 1) {
+      github.add({ title: `Ticket ${index}` });
+    }
+    await pullTickets(github.connection, FAKE_REPOSITORY, { maxPages: 1 });
+    const stale = await storedCursor();
+    github.calls.length = 0;
+    github.replace("list_issues", () => {
+      throw new McpToolError("list_issues", "API rate limit exceeded");
+    });
+
+    await expect(
+      pullTickets(github.connection, FAKE_REPOSITORY),
+    ).rejects.toThrow("rate limit");
+    expect(listCalls(github)).toHaveLength(1);
+    expect(await storedCursor()).toBe(stale);
+  });
+
+  test("fails, rather than starting again, when a later page of a resumed pull fails", async () => {
+    const github = fakeGithub({ pageSize: 2 });
+    for (let index = 1; index <= 7; index += 1) {
+      github.add({ title: `Ticket ${index}` });
+    }
+    await pullTickets(github.connection, FAKE_REPOSITORY, { maxPages: 1 });
+    const stale = await storedCursor();
+    github.calls.length = 0;
+    // The stored cursor reads, and the cursor after it is refused.
+    github.replace("list_issues", (args) => {
+      if (args.after && args.after !== stale) {
+        throw new McpToolError("list_issues", "Server error");
+      }
+      return github.original.list_issues(args);
+    });
+
+    await expect(
+      pullTickets(github.connection, FAKE_REPOSITORY),
+    ).rejects.toThrow("Server error");
+    expect(listCalls(github)).toHaveLength(2);
+    expect(await storedCursor()).toBe(stale);
+  });
+
+  test("fails, and changes nothing, on a page that says more come with no cursor", async () => {
+    const github = seeded();
+    github.replace("list_issues", (args) => {
+      const page = github.original.list_issues(args) as {
+        pageInfo: { endCursor: string | null };
+      };
+      return { ...page, pageInfo: { ...page.pageInfo, endCursor: null } };
+    });
+
+    await expect(
+      pullTickets(github.connection, FAKE_REPOSITORY),
+    ).rejects.toThrow("gave no new cursor");
+    expect(await listTickets()).toEqual([]);
+    expect(await lastSync(SOURCE)).toBeUndefined();
+  });
+
+  test("leaves the copy as it was when a later page is refused", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    const before = await listTickets();
+    const synced = await lastSync(SOURCE);
+    github.close(3);
+    github.add({ title: "Printer out of toner" });
+    github.add({ title: "Wi-Fi drops in the Porto office" });
+    // The token expires after the first page of the next pull.
+    let pages = 0;
+    github.replace("list_issues", (args) => {
+      pages += 1;
+      if (pages === 2) throw new StreamableHTTPError(401, "Bad credentials");
+      return github.original.list_issues(args);
+    });
+
+    await expect(
+      pullTickets(github.connection, FAKE_REPOSITORY),
+    ).rejects.toThrow("Bad credentials");
+
+    expect(await listTickets()).toEqual(before);
+    expect(await lastSync(SOURCE)).toEqual(synced);
+  });
+
+  test("counts nothing when nothing changed, though the boundary's row comes again", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    const again = await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(again.pulled).toBe(0);
+    expect((await lastSync(SOURCE))?.pulled).toBe(0);
+  });
+
+  test("records a pull's time, even with nothing to pull", async () => {
+    const github = fakeGithub();
+
+    const pull = await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(pull.pulled).toBe(0);
+    const sync = await lastSync(SOURCE);
+    expect(sync).toMatchObject({ source: SOURCE, pulled: 0 });
+    expect(Date.now() - Date.parse(sync?.pulledAt ?? "")).toBeLessThan(60_000);
+  });
+
+  test("keeps one copy of a repository whatever the case of its name", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, {
+      owner: "Fieldstone",
+      repo: "Tickets",
+    });
+    github.close(2);
+
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    const tickets = await listTickets();
+    expect(tickets).toHaveLength(3);
+    expect(new Set(tickets.map((entry) => entry.source))).toEqual(
+      new Set([SOURCE]),
+    );
+    expect(tickets.find((entry) => entry.number === 2)).toMatchObject({
+      id: "fieldstone/tickets#2",
+      state: "closed",
+    });
+  });
+
+  test("refuses to pull without a repository", async () => {
+    await expect(
+      pullTickets(fakeGithub().connection, undefined),
+    ).rejects.toThrow("No ticketing system");
+  });
+});
+
+describe("ticketsView", () => {
+  test("reads one source's newest tickets, their count and its last pull", async () => {
+    await pullTickets(seeded().connection, FAKE_REPOSITORY);
+    const other = { owner: "fieldstone", repo: "archive" };
+    const archive = fakeGithub();
+    archive.add({ title: "Old archive ticket" });
+    await pullTickets(archive.connection, other);
+
+    const view = await ticketsView({ source: SOURCE, limit: 2 });
+
+    expect(view.tickets.map((entry) => entry.number)).toEqual([3, 2]);
+    expect(view.tickets[0]).toMatchObject({ source: SOURCE, labels: [] });
+    expect(view.tickets[0]).not.toHaveProperty("body");
+    expect(view.total).toBe(3);
+    expect(view.syncs).toEqual([
+      expect.objectContaining({ source: SOURCE, pulled: 3, complete: true }),
+    ]);
+  });
+
+  test("reads every source's, with each pulled source's last pull", async () => {
+    await pullTickets(seeded().connection, FAKE_REPOSITORY);
+    const other = { owner: "fieldstone", repo: "archive" };
+    await pullTickets(fakeGithub().connection, other);
+    // A source whose first pull is running has no last pull yet.
+    await query(
+      `insert into syncs (source, lease, lease_until)
+       values ('github:fieldstone/new', 'running', now() + interval '1 minute')`,
+    );
+
+    const view = await ticketsView();
+
+    expect(view.total).toBe(3);
+    expect(view.tickets.at(-1)).toMatchObject({
+      number: 1,
+      labels: ["facilities"],
+      assignee: "rita",
+    });
+    expect(view.syncs).toEqual([
+      expect.objectContaining({ source: sourceOf(other), pulled: 0 }),
+      expect.objectContaining({ source: SOURCE, pulled: 3 }),
+    ]);
+  });
+
+  test("reads an empty copy", async () => {
+    expect(await ticketsView()).toEqual({ tickets: [], total: 0, syncs: [] });
+  });
+});
+
+describe("findTickets", () => {
+  test("finds the tickets whose title or body holds every word", async () => {
+    await pullTickets(seeded().connection, FAKE_REPOSITORY);
+
+    expect(
+      (await findTickets("printer jams")).map((entry) => entry.number),
+    ).toEqual([1]);
+    expect(
+      (await findTickets("station label")).map((entry) => entry.number),
+    ).toEqual([1]);
+    expect(await findTickets("printer tejo")).toEqual([]);
+    expect(await findTickets("   ")).toEqual([]);
+  });
+
+  test("keeps to one source when asked, and reads every source otherwise", async () => {
+    await pullTickets(seeded().connection, FAKE_REPOSITORY);
+    const other = { owner: "fieldstone", repo: "old-tickets" };
+    const old = fakeGithub();
+    old.add({ title: "Label printer in the old warehouse jams" });
+    await pullTickets(old.connection, other);
+
+    expect(
+      (await findTickets("printer", { source: SOURCE })).map(
+        (entry) => entry.id,
+      ),
+    ).toEqual(["fieldstone/tickets#1"]);
+    expect(await findTickets("printer")).toHaveLength(2);
+    expect(await listTickets({ source: sourceOf(other) })).toHaveLength(1);
+    expect(await listTickets()).toHaveLength(4);
+  });
+
+  test("matches every word, and refuses a search past its words' limit", async () => {
+    await pullTickets(seeded().connection, FAKE_REPOSITORY);
+    // The first 8 words are all in #1; the 9th, tejo, isn't.
+    const words = "label printer porto warehouse jams every shipping station";
+
+    expect((await findTickets(words)).map((entry) => entry.number)).toEqual([
+      1,
+    ]);
+    expect(await findTickets(`${words} tejo`)).toEqual([]);
+    await expect(findTickets("a b c d e f g h i j k l m")).rejects.toThrow(
+      "at most 12 words; this has 13",
+    );
+  });
+
+  test("matches % and _ as written, not as wildcards", async () => {
+    const github = fakeGithub();
+    github.add({ title: "Refund 100% of order_42" });
+    github.add({ title: "Refund 1000 of order 42" });
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(
+      (await findTickets("100% order_42")).map((entry) => entry.number),
+    ).toEqual([1]);
+  });
+});

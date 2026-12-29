@@ -2,6 +2,7 @@ import { serve } from "inngest/next";
 import { inngest } from "@/inngest/client";
 import { documentApproval } from "@/inngest/document-approval";
 import { reminders } from "@/inngest/reminders";
+import { syncTickets } from "@/inngest/sync-tickets";
 import { watch } from "@/inngest/watch";
 
 // Inngest's serve route, the one route the SDK writes rather than this
@@ -10,5 +11,5 @@ import { watch } from "@/inngest/watch";
 // learns of a function only from this list.
 export const { GET, POST, PUT } = serve({
   client: inngest,
-  functions: [documentApproval, reminders, watch],
+  functions: [documentApproval, reminders, watch, syncTickets],
 });

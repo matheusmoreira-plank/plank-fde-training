@@ -203,4 +203,55 @@ export const schema: readonly string[] = [
   // (content/customer.json), which the request model checks on every write
   // and read, so the database no longer names the first customer's 5 teams.
   `alter table requests drop constraint if exists requests_team_check`,
+  // A copy of the customer's tickets (src/lib/tickets.ts), so WorkBot
+  // searches a table rather than waiting on the vendor. id is the ticket's
+  // place in its system, such as owner/repo#12, and source the system it
+  // came from, such as github:owner/repo. A pull overwrites a ticket's row,
+  // closures included, and deletes nothing.
+  `create table if not exists tickets (
+    id text primary key check (length(id) between 1 and 300),
+    source text not null check (length(source) between 1 and 300),
+    number integer not null check (number >= 1),
+    title text not null,
+    body text not null default '',
+    state text not null check (state in ('open', 'closed')),
+    assignee text,
+    labels jsonb not null default '[]',
+    link text not null,
+    updated_at timestamptz not null,
+    synced_at timestamptz not null default now()
+  )`,
+  `create index if not exists tickets_source_newest
+    on tickets (source, updated_at desc)`,
+  // Each source's pulls: when the last one ended, null before the first,
+  // how many tickets it added or changed, and, for one that stopped at its
+  // page or time limit, the cursor and the time it read from, for the next pull to
+  // read on, with when its chain of pulls began. read_from is when the next
+  // chain reads from.
+  // lease is the running pull's id, so one pull runs at a time, and
+  // lease_until when its claim lapses.
+  `create table if not exists syncs (
+    source text primary key check (length(source) between 1 and 300),
+    pulled_at timestamptz,
+    pulled integer not null default 0 check (pulled >= 0),
+    resume_after text,
+    resume_since timestamptz,
+    read_from timestamptz,
+    chain_began timestamptz,
+    lease text,
+    lease_until timestamptz
+  )`,
+  // The writes WorkBot made in a ticketing system, once per kind and key
+  // (once in src/lib/tickets.ts): a row claims the key before the write, and
+  // gets the ticket's number and link after it. created_at is the first
+  // claim and claimed_at the latest attempt.
+  `create table if not exists filings (
+    kind text not null check (kind in ('ticket', 'comment')),
+    key text not null check (length(key) between 1 and 200),
+    number integer check (number >= 1),
+    link text,
+    created_at timestamptz not null default now(),
+    claimed_at timestamptz not null default now(),
+    primary key (kind, key)
+  )`,
 ];

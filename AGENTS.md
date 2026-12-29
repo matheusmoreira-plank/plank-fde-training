@@ -542,7 +542,11 @@ its 4 questions are answered with a count or a name.
   `src/lib/alerts.ts`): over 10% of the last hour's calls failing, across at
   least 10, or a day's spend over `ALERT_DAILY_DOLLARS` (5 by default), and
   each alert is an `alert-<n>` step that writes to the outbox for `ops`, keyed
-  by its hour or day so it goes once. On Vercel the functions run on Inngest
+  by its hour or day so it goes once. The tickets' sync
+  (`src/inngest/sync-tickets.ts`) runs every 15 minutes on
+  `cron("*/15 * * * *")` and on `tickets/sync.requested`, and does nothing
+  without a ticketing system; its one step pulls the changes into the copy
+  (`pullTickets` in `src/lib/tickets.ts`). On Vercel the functions run on Inngest
   Cloud, whose Vercel integration sets `INNGEST_EVENT_KEY` and
   `INNGEST_SIGNING_KEY` and syncs the functions on each deploy; the README's
   Deploy section has the steps.
@@ -566,7 +570,28 @@ its 4 questions are answered with a count or a name.
   them all would mean the SDK's private cache. The ticketing system is GitHub issues in
   `GITHUB_REPO`, through GitHub's server (`src/lib/github.ts`) with the issues
   toolset, and read-only for a reader; without `GITHUB_TOKEN` and
-  `GITHUB_REPO`, it is off.
+  `GITHUB_REPO`, it is off. WorkBot reads a copy of the tickets, not the
+  vendor: `pullTickets` (`src/lib/tickets.ts`) pulls what changed since the
+  last finished chain of pulls began, less 5 minutes for the clocks'
+  difference, as an issue can change again within its second behind the
+  cursor, a page at a time, and upserts each ticket into
+  `tickets` in one shape (`src/lib/ticket-model.ts`), whatever the system, so
+  a closure overwrites its row; `syncs` records each pull's time, even with
+  nothing new. One pull of a source runs at a time: a pull claims the
+  source's lease in `syncs`, renews it after each page and writes only while
+  it holds it, and a pull that finds it taken throws `PullRunning`, which
+  Sync now reports and the scheduled run skips; a crashed pull's lease
+  lapses 5 minutes after its last page. A pull reads at most 100 pages, and
+  for at most 2 minutes, as a function on Vercel stops at 300 seconds, and
+  stops at the page past 16 MB of issues, under the 256 MB a jsonb value
+  holds; one stopped records its cursor, for the next to read on from, and
+  a cursor the server refuses starts the chain again from its own start. A
+  pull deletes nothing, so a ticket deleted in the system
+  stays in the copy, and a token that stays refused leaves the copy as it
+  was: `/admin/tickets` shows the copy, when it was last pulled, whether
+  more remain, and Sync
+  now. The tests run on a fake GitHub (`src/lib/fixtures/fake-github.ts`)
+  that answers in the server's shapes.
 - **Generated pages from one catalog.** A page the model builds
   (`/dashboards`) uses only the components in `src/lib/catalog.ts`, drawn by
   the registry in `src/components/organisms/generated-ui.tsx`. Add a component

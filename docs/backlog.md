@@ -118,7 +118,7 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-107 | One agent against several, measured          | M    |        | 26  | Done   |
 | WB-108 | The decision record and the principles       | S    |        | 26  | Done   |
 | WB-109 | A route per system, and an MCP client        | S    |        | 27  | Done   |
-| WB-110 | Tickets synced into Postgres                 | M    |        | 27  | Todo   |
+| WB-110 | Tickets synced into Postgres                 | M    |        | 27  | Done   |
 | WB-111 | Ticket tools, once per key                   | M    |        | 27  | Todo   |
 | WB-112 | The 3 routes compared, and the decision      | S    |        | 27  | Todo   |
 
@@ -1361,15 +1361,16 @@ knowledge:index` rebuilds it.
 ### WB-110 Tickets synced into Postgres
 
 - `tickets`, `syncs` and `filings` tables; `src/lib/tickets.ts` pulls the
-  issues page by page since the latest stored `updated_at`, upserts them in
-  one shape (number, title, body, state, assignee, labels as JSONB, link,
-  `updated_at`) and records each pull; `findTickets(words)` searches the
-  copy.
+  issues page by page since the last finished chain of pulls began, less 5
+  minutes, upserts them in one shape
+  (number, title, body, state, assignee, labels as JSONB, link,
+  `updated_at`) and records each pull in the same statement, one pull of a
+  source at a time; `findTickets(words)` searches the copy.
 - `src/inngest/sync-tickets.ts` pulls every 15 minutes and on demand, and
   does nothing without a configured system. `/admin/tickets` shows the copy,
-  when it was last pulled, and Sync now.
+  when it was last pulled, whether more remain, and Sync now.
 - Tests on a fake GitHub that pages by 2: the backfill over 2 pages with no
-  `since`, then a pull after a closure that sends the stored time and
+  `since`, then a pull after a closure that sends the time it read from and
   updates the closed issue; a pull with nothing new still records its time.
 
 ### WB-111 Ticket tools, once per key

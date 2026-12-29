@@ -1,0 +1,102 @@
+import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { refresh } from "next/cache";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { syncNow } from "@/app/admin/tickets/actions";
+import { query } from "@/lib/db";
+import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
+import { githubConnect, githubEnabled } from "@/lib/github";
+import { listTickets, sourceOf } from "@/lib/tickets";
+
+vi.mock("next/cache", () => ({ refresh: vi.fn() }));
+vi.mock("@/lib/github", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/github")>()),
+  githubEnabled: vi.fn(() => false),
+  githubConnect: vi.fn(),
+  githubRepository: vi.fn(() => FAKE_REPOSITORY),
+}));
+
+beforeEach(async () => {
+  await query("delete from tickets");
+  await query("delete from syncs");
+  vi.mocked(refresh).mockReset();
+  vi.mocked(githubEnabled).mockReturnValue(true);
+  vi.mocked(githubConnect).mockReset();
+});
+
+// Another pull holds the source.
+async function held() {
+  await query(
+    `insert into syncs (source, lease, lease_until)
+     values ($1, 'another', now() + interval '1 minute')`,
+    [sourceOf(FAKE_REPOSITORY)],
+  );
+}
+
+describe("syncNow", () => {
+  test("pulls the changes on a read-only connection, then refreshes the page", async () => {
+    const github = fakeGithub();
+    github.add({ title: "Label printer jams" });
+    vi.mocked(githubConnect).mockResolvedValue(github.connection);
+
+    expect(await syncNow()).toEqual({
+      done: "Pulled 1 change from the ticketing system.",
+    });
+    expect(githubConnect).toHaveBeenCalledWith({ readOnly: true });
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(await listTickets()).toHaveLength(1);
+  });
+
+  test("says when more changes remain for the next pull", async () => {
+    // A page of one issue, so 101 issues take one page past the limit.
+    const github = fakeGithub({ pageSize: 1 });
+    for (let index = 1; index <= 101; index += 1) {
+      github.add({ title: `Ticket ${index}` });
+    }
+    vi.mocked(githubConnect).mockResolvedValue(github.connection);
+
+    expect((await syncNow()).done).toBe(
+      "Pulled 100 changes from the ticketing system. More remain, and the next pull reads on from where this one stopped.",
+    );
+  });
+
+  test("says when no ticketing system is configured", async () => {
+    vi.mocked(githubEnabled).mockReturnValue(false);
+
+    expect(await syncNow()).toEqual({
+      error:
+        "No ticketing system is configured: set GITHUB_TOKEN, and GITHUB_REPO as owner/name.",
+    });
+    expect(githubConnect).not.toHaveBeenCalled();
+  });
+
+  test("says a refused token is a token to replace, and keeps the copy", async () => {
+    vi.mocked(githubConnect).mockRejectedValue(
+      new StreamableHTTPError(401, "Bad credentials"),
+    );
+
+    expect((await syncNow()).error).toBe(
+      "GitHub refused the token, which may have expired: the copy stays as it was until GITHUB_TOKEN is replaced.",
+    );
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  test("says when another pull is running, and changes nothing", async () => {
+    const github = fakeGithub();
+    github.add({ title: "Label printer jams" });
+    vi.mocked(githubConnect).mockResolvedValue(github.connection);
+    await held();
+
+    expect((await syncNow()).error).toBe(
+      "A pull is already running, by the schedule or another person: reload the page in a minute to see its changes.",
+    );
+    expect(await listTickets()).toEqual([]);
+  });
+
+  test("says what else failed", async () => {
+    vi.mocked(githubConnect).mockRejectedValue(new Error("fetch failed"));
+
+    expect((await syncNow()).error).toBe(
+      "WorkBot couldn't pull the tickets: fetch failed",
+    );
+  });
+});

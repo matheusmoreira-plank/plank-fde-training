@@ -1,0 +1,544 @@
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { query, type Row } from "@/lib/db";
+import { githubRepository, type Repository } from "@/lib/github";
+import { type McpConnection, McpToolError } from "@/lib/mcp";
+import {
+  type Ticket,
+  ticket,
+  type TicketSummary,
+  ticketSummary,
+  type TicketSync,
+  ticketSync,
+} from "@/lib/ticket-model";
+
+// The copy of the customer's tickets: a sync pulls what changed in the
+// ticketing system since the latest change already stored, a page at a
+// time, and upserts each ticket, so the assistant searches a table rather
+// than waiting on the vendor, and goes on answering from the last copy when
+// the vendor or the token fails. The first pull, with nothing stored, is the
+// backfill. A closure is a change, so a closed ticket comes through the same
+// pull and overwrites its row; a ticket deleted in the system stays.
+
+// GitHub's list_issues page, as its MCP server returns it: no link, labels
+// and assignees as names, labels left out when there are none.
+const issuePage = z.object({
+  issues: z.array(
+    z.object({
+      number: z.number().int().positive(),
+      title: z.string(),
+      body: z
+        .string()
+        .nullish()
+        .transform((body) => body ?? ""),
+      state: z.enum(["OPEN", "CLOSED"]),
+      assignees: z.array(z.string()).default([]),
+      labels: z.array(z.string()).default([]),
+      updated_at: z.iso.datetime(),
+    }),
+  ),
+  pageInfo: z.object({
+    endCursor: z.string().nullish(),
+    hasNextPage: z.boolean(),
+  }),
+});
+export type Issue = z.infer<typeof issuePage>["issues"][number];
+
+// The most a page holds, and the most pages one pull reads: a pull past
+// 10,000 changes stops there, and records the cursor it stopped at, so the
+// next pull reads on from it rather than from its latest change, which may
+// be the same second as thousands of others.
+export const PAGE_SIZE = 100;
+const MAX_PAGES = 100;
+
+// How long a pull reads before it stops at the page it is on, as at its
+// page limit: a function on Vercel is stopped at 300 seconds by default,
+// and a pull stopped there would save nothing, so the next would read the
+// same pages again. A call in flight at the budget's end may take another
+// minute, and the write a moment.
+const PULL_BUDGET_MS = 120_000;
+
+// The most issue text a pull writes at once, as JSON: GitHub allows bodies
+// of 65,536 characters, so 10,000 issues could pass the 256 MB a jsonb
+// value holds, and a write that failed there would fail every pull. A pull
+// stops at the page that passes it, as at its page limit.
+const MAX_BATCH_BYTES = 16_000_000;
+
+// A repository's name as WorkBot keeps it: GitHub reads owner and name in
+// any case, so one repository configured as Fieldstone/Tickets and then as
+// fieldstone/tickets keeps one copy, under one source and one lease.
+function nameOf({ owner, repo }: Repository): string {
+  return `${owner}/${repo}`.toLowerCase();
+}
+
+export function sourceOf(repository: Repository): string {
+  return `github:${nameOf(repository)}`;
+}
+
+// The issues carry no link, so it is built from the repository and number.
+export function linkOf({ owner, repo }: Repository, number: number): string {
+  return `https://github.com/${owner}/${repo}/issues/${number}`;
+}
+
+// Each page of the repository's issues, oldest change first, changed since
+// the given time, which GitHub counts inclusively, from a cursor when given,
+// each with the cursor of the page after it, if there is one.
+export async function* issuePages(
+  mcp: McpConnection,
+  repository: Repository,
+  options: { since?: string; after?: string; perPage?: number } = {},
+): AsyncGenerator<{ issues: Issue[]; next?: string }> {
+  let after = options.after;
+  for (;;) {
+    const text = await mcp.call("list_issues", {
+      owner: repository.owner,
+      repo: repository.repo,
+      orderBy: "UPDATED_AT",
+      direction: "ASC",
+      perPage: options.perPage ?? PAGE_SIZE,
+      ...(options.since ? { since: options.since } : {}),
+      ...(after ? { after } : {}),
+    });
+    const { issues, pageInfo } = issuePage.parse(JSON.parse(text));
+    // A page that says more come, with no cursor to reach them or the same
+    // one again, would end the pull short and record it as complete.
+    if (
+      pageInfo.hasNextPage &&
+      (!pageInfo.endCursor || pageInfo.endCursor === after)
+    ) {
+      throw new Error(
+        "GitHub said more issues come, but gave no new cursor to read them.",
+      );
+    }
+    const next = pageInfo.hasNextPage
+      ? (pageInfo.endCursor ?? undefined)
+      : undefined;
+    yield { issues, next };
+    if (!next) return;
+    after = next;
+  }
+}
+
+// Whether the server refused a cursor, as GitHub's says: "failed to list
+// issues: `<cursor>` does not appear to be a valid cursor." (measured on 29
+// Dec).
+function refusedCursor(error: unknown): boolean {
+  return (
+    error instanceof McpToolError &&
+    /does not appear to be a valid cursor/i.test(error.message)
+  );
+}
+
+// How long a pull holds its source past its last page, past a call's
+// timeout: a pull renews the lease after each page, and one that crashed
+// lets go after it.
+const LEASE_SECONDS = 5 * 60;
+
+// Another pull of the source is running, and this one skipped.
+export class PullRunning extends Error {
+  constructor(readonly source: string) {
+    super(`Another pull of ${source} is running.`);
+    this.name = "PullRunning";
+  }
+}
+
+// The pull stalled past its lease, which another pull took meanwhile, so it
+// wrote nothing.
+class LeaseLost extends Error {
+  constructor(source: string) {
+    super(
+      `The pull of ${source} stalled past its lease, which another pull took, so it wrote nothing.`,
+    );
+    this.name = "LeaseLost";
+  }
+}
+
+// Holds the source for another LEASE_SECONDS, if the pull still holds it.
+async function renew(source: string, lease: string): Promise<void> {
+  const [row] = await query(
+    `update syncs set lease_until = now() + make_interval(secs => $3)
+     where source = $1 and lease = $2
+     returning source`,
+    [source, lease, LEASE_SECONDS],
+  );
+  if (!row) throw new LeaseLost(source);
+}
+
+// How far GitHub's clock and the database's may differ: a pull reads from
+// this long before the last chain of pulls began.
+const CLOCK_MARGIN_SECONDS = 5 * 60;
+
+// Where the next pull reads from, as the source's record says. A chain of
+// pulls reads every change since its lower bound, one pull at a time, each
+// stopped at a limit leaving its cursor, the chain's lower bound and when
+// the chain began, for the next to read on. And readFrom, when the last
+// chain that ended began, less the clocks' margin, from which the next
+// chain reads.
+async function startOf(source: string): Promise<{
+  resume?: { after: string; since?: string; began?: string };
+  readFrom?: string;
+}> {
+  const [row] = await query(
+    `select resume_after as after, to_char(resume_since at time zone 'UTC',
+       'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as since,
+       to_char(chain_began at time zone 'UTC',
+       'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as began,
+       to_char(read_from at time zone 'UTC',
+       'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "readFrom"
+     from syncs where source = $1`,
+    [source],
+  );
+  if (!row) return {};
+  const { after, since, began, readFrom } = z
+    .object({
+      after: z.string().nullable(),
+      since: z.string().nullable(),
+      began: z.string().nullable(),
+      readFrom: z.string().nullable(),
+    })
+    .parse(row);
+  return {
+    resume: after
+      ? { after, since: since ?? undefined, began: began ?? undefined }
+      : undefined,
+    readFrom: readFrom ?? undefined,
+  };
+}
+
+// pulled counts the tickets the pull added or changed; complete is false
+// when it stopped at its page or time limit, for the next pull to read on.
+export type Pull = {
+  source: string;
+  since: string | null;
+  pulled: number;
+  complete: boolean;
+};
+
+// Pulls the repository's changes into the copy and records the pull, its
+// time even when nothing changed, so the page can say how old the copy is.
+export async function pullTickets(
+  mcp: McpConnection,
+  repository: Repository | undefined = githubRepository(),
+  options: {
+    perPage?: number;
+    maxPages?: number;
+    budgetMs?: number;
+    maxBytes?: number;
+  } = {},
+): Promise<Pull> {
+  if (!repository) {
+    throw new Error("No ticketing system: set GITHUB_REPO as owner/name.");
+  }
+  const source = sourceOf(repository);
+  // One pull a source at a time, so 2 never write versions of one issue
+  // that each read at a different moment: a pull claims the source's lease,
+  // which lapses after LEASE_SECONDS for a pull that crashed. The claim
+  // also gives the time the pull began, less the clocks' margin.
+  const lease = randomUUID();
+  const [claimed] = await query(
+    `insert into syncs (source, lease, lease_until)
+     values ($1, $2, now() + make_interval(secs => $3))
+     on conflict (source) do update
+       set lease = excluded.lease, lease_until = excluded.lease_until
+       where syncs.lease is null or syncs.lease_until < now()
+     returning to_char((now() - make_interval(secs => $4)) at time zone 'UTC',
+       'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as began`,
+    [source, lease, LEASE_SECONDS, CLOCK_MARGIN_SECONDS],
+  );
+  if (!claimed) throw new PullRunning(source);
+  const began = z.string().parse(claimed.began);
+  try {
+    return await pullHeld(mcp, repository, { source, lease, began }, options);
+  } catch (error) {
+    // The lease goes back, if this pull still holds it.
+    await query(
+      `update syncs set lease = null, lease_until = null
+       where source = $1 and lease = $2`,
+      [source, lease],
+    );
+    throw error;
+  }
+}
+
+// The pull itself, under its lease.
+async function pullHeld(
+  mcp: McpConnection,
+  repository: Repository,
+  { source, lease, began }: { source: string; lease: string; began: string },
+  options: {
+    perPage?: number;
+    maxPages?: number;
+    budgetMs?: number;
+    maxBytes?: number;
+  },
+): Promise<Pull> {
+  const start = await startOf(source);
+  const maxPages = options.maxPages ?? MAX_PAGES;
+  const deadline = Date.now() + (options.budgetMs ?? PULL_BUDGET_MS);
+  const maxBytes = options.maxBytes ?? MAX_BATCH_BYTES;
+  // Every page first, then one statement, so a pull refused partway, as by
+  // a token that expired between pages, leaves the copy and its record as
+  // they were.
+  // An issue changed while the pull reads can come again on a later page:
+  // its newest version is kept, as one statement can't write a row twice.
+  // The pages and the time count across a restart, so a pull reads at most
+  // maxPages, and for at most its budget. bytes counts each version read,
+  // a little over what the write holds.
+  let pages = 0;
+  const read = async (from: { since?: string; after?: string }) => {
+    const newest = new Map<number, Issue>();
+    let next: string | undefined;
+    let bytes = 0;
+    for await (const page of issuePages(mcp, repository, {
+      ...from,
+      perPage: options.perPage,
+    })) {
+      for (const issue of page.issues) {
+        bytes += Buffer.byteLength(JSON.stringify(issue));
+        const kept = newest.get(issue.number);
+        if (
+          !kept ||
+          Date.parse(kept.updated_at) <= Date.parse(issue.updated_at)
+        ) {
+          newest.set(issue.number, issue);
+        }
+      }
+      next = page.next;
+      pages += 1;
+      await renew(source, lease);
+      if (pages >= maxPages || Date.now() >= deadline || bytes >= maxBytes) {
+        break;
+      }
+    }
+    return { newest, next, since: from.since };
+  };
+  // A chain starts from when the last one began, less the clocks' margin,
+  // not from the latest stored change: an issue a pull read on an early
+  // page can change again within its second, behind the cursor, while a
+  // later page brings a newer change, and its new version is newer than
+  // the chain's start. Before any chain ended, it reads every issue.
+  let pulledPages: Awaited<ReturnType<typeof read>>;
+  // When the chain this pull belongs to began, less the margin: its own
+  // start, unless it reads on from a cursor.
+  let chainBegan = began;
+  if (start.resume) {
+    try {
+      pulledPages = await read(start.resume);
+      chainBegan = start.resume.began ?? began;
+    } catch (error) {
+      // A stored cursor the server no longer takes would stall every pull,
+      // so a pull whose first page refuses it starts the chain again, from
+      // the chain's own lower bound: a later one would skip what the chain
+      // hadn't reached. Any other failure, or one on a later page, on a
+      // cursor the server just gave, fails the pull, and the stored cursor
+      // waits for the next.
+      if (!refusedCursor(error) || pages > 0) throw error;
+      pulledPages = await read({ since: start.resume.since });
+    }
+  } else {
+    pulledPages = await read({ since: start.readFrom });
+  }
+  const { newest, next, since } = pulledPages;
+  const rows = [...newest.values()].map((issue) => ({
+    id: `${nameOf(repository)}#${issue.number}`,
+    number: issue.number,
+    title: issue.title,
+    body: issue.body,
+    state: issue.state === "OPEN" ? "open" : "closed",
+    assignee: issue.assignees[0] ?? null,
+    labels: issue.labels,
+    link: linkOf(repository, issue.number),
+    updated_at: issue.updated_at,
+  }));
+  // One statement writes the copy and the pull's record, with the lease
+  // given back, so neither lands without the other. held updates the
+  // source's row only while the pull holds its lease, rechecked as
+  // committed, and the copy changes only if it did, so a pull that outran
+  // its lease, which another has claimed since, writes nothing. A row is
+  // written when its incoming version is newer, or, as GitHub's times are
+  // to the second, as new with other fields; so the boundary's rows, which
+  // come again unchanged, write nothing, and the pull counts only what
+  // changed. A pull that ends its chain records when the chain began, for
+  // the next to read from; one stopped at a limit keeps the last chain's,
+  // and records its own chain's start beside its cursor.
+  const [written] = await query(
+    `with incoming as (
+       select * from jsonb_to_recordset($2::text::jsonb) as t(id text,
+         number int, title text, body text, state text, assignee text,
+         labels jsonb, link text, updated_at timestamptz)
+     ),
+     fresh as (
+       select incoming.* from incoming
+       left join tickets on tickets.id = incoming.id
+       where tickets.id is null
+         or tickets.updated_at < incoming.updated_at
+         or (tickets.updated_at = incoming.updated_at
+           and (tickets.title, tickets.body, tickets.state, tickets.assignee,
+             tickets.labels)
+           is distinct from (incoming.title, incoming.body, incoming.state,
+             incoming.assignee, incoming.labels))
+     ),
+     held as (
+       update syncs set pulled_at = now(),
+         pulled = (select count(*) from fresh), resume_after = $3::text,
+         resume_since = $4::timestamptz,
+         read_from = case when $3::text is null then $6::timestamptz
+           else read_from end,
+         chain_began = case when $3::text is null then null
+           else $6::timestamptz end,
+         lease = null, lease_until = null
+       where source = $1 and lease = $5
+       returning pulled
+     ),
+     changed as (
+       insert into tickets (id, source, number, title, body, state, assignee,
+         labels, link, updated_at, synced_at)
+       select fresh.id, $1, fresh.number, fresh.title, fresh.body,
+         fresh.state, fresh.assignee, fresh.labels, fresh.link,
+         fresh.updated_at, now()
+       from fresh
+       where exists (select 1 from held)
+       on conflict (id) do update set source = excluded.source,
+         number = excluded.number, title = excluded.title,
+         body = excluded.body, state = excluded.state,
+         assignee = excluded.assignee, labels = excluded.labels,
+         link = excluded.link, updated_at = excluded.updated_at,
+         synced_at = excluded.synced_at
+       returning id
+     )
+     select (select pulled from held) as pulled,
+       (select count(*) from changed)::int as changed`,
+    [
+      source,
+      JSON.stringify(rows),
+      next ?? null,
+      next ? (since ?? null) : null,
+      lease,
+      chainBegan,
+    ],
+  );
+  const { pulled } = z
+    .object({ pulled: z.number().int().nullable() })
+    .parse(written);
+  if (pulled === null) throw new LeaseLost(source);
+  return { source, since: since ?? null, pulled, complete: !next };
+}
+
+// A ticket's columns but its body, which a list leaves out.
+const SUMMARY_COLUMNS = `id, source, number, title, state, assignee, labels,
+  link, to_char(updated_at at time zone 'UTC',
+    'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "updatedAt"`;
+const COLUMNS = `body, ${SUMMARY_COLUMNS}`;
+
+function parseTicket(row: Row): Ticket {
+  return ticket.parse(row);
+}
+
+// The copy, the latest change first: one source's tickets, as the
+// configured system's, or, given none, every source's, as when no system is
+// configured and the page shows what was pulled before.
+export async function listTickets(
+  options: { source?: string; limit?: number } = {},
+): Promise<Ticket[]> {
+  const rows = await query(
+    `select ${COLUMNS} from tickets
+     where $1::text is null or source = $1
+     order by updated_at desc, id limit $2`,
+    [options.source ?? null, options.limit ?? 200],
+  );
+  return rows.map(parseTicket);
+}
+
+// The most words a search takes.
+const MAX_TERMS = 12;
+
+// The tickets whose title or body holds every word, the latest change
+// first: an exact search of the copy, with no call to the vendor, of one
+// source's tickets, or every source's given none.
+export async function findTickets(
+  words: string,
+  options: { source?: string; limit?: number } = {},
+): Promise<Ticket[]> {
+  const terms = words
+    .split(/\s+/)
+    .map((word) => word.trim())
+    .filter(Boolean);
+  if (terms.length === 0) return [];
+  // Every word must match, so a query past the limit is refused rather than
+  // searched for its first words only.
+  if (terms.length > MAX_TERMS) {
+    throw new Error(
+      `Search with at most ${MAX_TERMS} words; this has ${terms.length}.`,
+    );
+  }
+  // Each word is a parameter, its % and _ escaped, so it matches as written.
+  const patterns = terms.map(
+    (term) => `%${term.replace(/[\\%_]/g, (mark) => `\\${mark}`)}%`,
+  );
+  const source = patterns.length + 1;
+  const rows = await query(
+    `select ${COLUMNS} from tickets
+     where ($${source}::text is null or source = $${source})
+       and ${patterns
+         .map(
+           (_, index) =>
+             `(title ilike $${index + 1} or body ilike $${index + 1})`,
+         )
+         .join(" and ")}
+     order by updated_at desc, id limit $${source + 1}`,
+    [...patterns, options.source ?? null, options.limit ?? 10],
+  );
+  return rows.map(parseTicket);
+}
+
+const SYNC_COLUMNS = `source, pulled, to_char(pulled_at at time zone 'UTC',
+  'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "pulledAt",
+  resume_after is null as complete`;
+
+// A source's last pull, or undefined before its first.
+export async function lastSync(
+  source: string,
+): Promise<TicketSync | undefined> {
+  const [row] = await query(
+    `select ${SYNC_COLUMNS} from syncs
+     where source = $1 and pulled_at is not null`,
+    [source],
+  );
+  return row && ticketSync.parse(row);
+}
+
+// What /admin/tickets shows, in one statement, so the pulls it reports are
+// those of the tickets it lists, though a pull commits while it reads: the
+// newest tickets of one source, or of every source given none, without
+// their bodies, how many the copy holds of them, and the last pull of each
+// source it reads.
+export async function ticketsView(
+  options: { source?: string; limit?: number } = {},
+): Promise<{
+  tickets: TicketSummary[];
+  total: number;
+  syncs: TicketSync[];
+}> {
+  const [row] = await query(
+    `select
+       (select coalesce(jsonb_agg(t order by t.place), '[]'::jsonb)
+        from (select ${SUMMARY_COLUMNS},
+                row_number() over (order by updated_at desc, id) as place
+              from tickets where $1::text is null or source = $1
+              order by updated_at desc, id limit $2) t) as tickets,
+       (select count(*)::int from tickets
+        where $1::text is null or source = $1) as total,
+       (select coalesce(jsonb_agg(s order by s.source), '[]'::jsonb)
+        from (select ${SYNC_COLUMNS} from syncs
+              where pulled_at is not null
+                and ($1::text is null or source = $1)) s) as syncs`,
+    [options.source ?? null, options.limit ?? 200],
+  );
+  return z
+    .object({
+      tickets: z.array(ticketSummary),
+      total: z.number().int(),
+      syncs: z.array(ticketSync),
+    })
+    .parse(row);
+}
