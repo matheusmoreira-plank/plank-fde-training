@@ -557,9 +557,16 @@ export function signature(kind: FilingKind, key: string): string {
   return `${kind === "ticket" ? "Filed" : "Posted"} by ${customer.assistant} (${key}).`;
 }
 
-// Whether a text ends with that line.
-export function signedWith(text: string, line: string): boolean {
-  return text.trimEnd().split("\n").at(-1)?.trim() === line;
+// Whether a text ends with a signature line of that kind and key, whatever
+// name it gives the assistant, so a write made before a rename is found.
+export function signedWith(
+  text: string,
+  kind: FilingKind,
+  key: string,
+): boolean {
+  const last = text.trimEnd().split("\n").at(-1)?.trim() ?? "";
+  const verb = kind === "ticket" ? "Filed" : "Posted";
+  return last.startsWith(`${verb} by `) && last.endsWith(` (${key}).`);
 }
 
 // Thrown by a write that never reached the ticketing system, such as one

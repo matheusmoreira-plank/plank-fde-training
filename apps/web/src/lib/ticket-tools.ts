@@ -78,17 +78,17 @@ const MAX_COMMENT_PAGES = 50;
 // Looks back an hour before the first claim, for the clocks' skew.
 const SKEW_MS = 60 * 60_000;
 
-// The issue filed under a signature since a time, found by its last line.
+// The issue filed under a key since a time, found by its signature line.
 async function findFiled(
   mcp: McpConnection,
   repository: Repository,
-  line: string,
+  key: string,
   since: Date,
 ): Promise<Filing | undefined> {
   for await (const { issues } of issuePages(mcp, repository, {
     since: new Date(since.getTime() - SKEW_MS).toISOString(),
   })) {
-    const issue = issues.find((entry) => signedWith(entry.body, line));
+    const issue = issues.find((entry) => signedWith(entry.body, "ticket", key));
     if (issue) {
       return { number: issue.number, link: linkOf(repository, issue.number) };
     }
@@ -96,12 +96,13 @@ async function findFiled(
   return undefined;
 }
 
-// The comment posted on an issue under a signature, page by page.
+// The comment posted on an issue under a key, found by its signature line,
+// page by page.
 async function findPosted(
   mcp: McpConnection,
   repository: Repository,
   number: number,
-  line: string,
+  key: string,
 ): Promise<Filing | undefined> {
   for (let page = 1; page <= MAX_COMMENT_PAGES; page += 1) {
     const { comments } = commentPage.parse(
@@ -116,7 +117,9 @@ async function findPosted(
         }),
       ),
     );
-    const comment = comments.find((entry) => signedWith(entry.body, line));
+    const comment = comments.find((entry) =>
+      signedWith(entry.body, "comment", key),
+    );
     if (comment) return { number, link: comment.html_url };
     if (comments.length < COMMENTS_PER_PAGE) return undefined;
   }
@@ -258,7 +261,7 @@ export function ticketTools(
               return { number: numberOf(url), link: url };
             }),
           find: (since) =>
-            withMcp(connect, (mcp) => findFiled(mcp, repository, line, since)),
+            withMcp(connect, (mcp) => findFiled(mcp, repository, key, since)),
         });
       },
     }),
@@ -301,7 +304,7 @@ export function ticketTools(
           // may name differently.
           find: (_, target) =>
             withMcp(connect, (mcp) =>
-              findPosted(mcp, repository, target ?? number, line),
+              findPosted(mcp, repository, target ?? number, key),
             ),
         });
       },

@@ -261,6 +261,24 @@ describe("file_ticket", () => {
     expect(github.issues).toHaveLength(1);
   });
 
+  test("finds a lost filing signed before the assistant was renamed", async () => {
+    const { github, run, writes } = setUp();
+    await query(
+      `insert into filings (source, kind, key, created_at, claimed_at)
+       values ('github:fieldstone/tickets', 'ticket', 'REQ-88',
+         now() - interval '1 hour', now() - interval '1 hour')`,
+    );
+    github.add({
+      title: filing.title,
+      body: `${filing.body}\n\nFiled by Fieldbot (REQ-88).`,
+    });
+
+    expect(await run("file_ticket", filing)).toMatch(
+      /^Filed #1 under REQ-88, found in the ticketing system/,
+    );
+    expect(writes()).toEqual([]);
+  });
+
   test("finds a filing whose answer was lost, and makes no second", async () => {
     const { github, run } = setUp();
     github.replace("issue_write", async (args) => {
