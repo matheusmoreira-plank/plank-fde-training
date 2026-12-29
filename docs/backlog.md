@@ -1,8 +1,8 @@
 # WorkBot backlog
 
 The copy of the Linear backlog that Claude Code reads by path. The team key is
-`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-112 are the
-features of Days 3 to 27. Sizes: **S** is under an hour, **M** is 2 to 4
+`WB`. WB-1 to WB-4 record Day 1's work as done, and WB-5 to WB-117 are the
+features of Days 3 to 28. Sizes: **S** is under an hour, **M** is 2 to 4
 hours. "Screen" marks a ticket whose Figma frame belongs on the Linear issue.
 
 Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
@@ -121,6 +121,11 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-110 | Tickets synced into Postgres                 | M    |        | 27  | Done   |
 | WB-111 | Ticket tools, once per key                   | M    |        | 27  | Done   |
 | WB-112 | The 3 routes compared, and the decision      | S    |        | 27  | Done   |
+| WB-113 | One shape for tickets and contacts           | M    |        | 28  | Todo   |
+| WB-114 | A fresh copy, by 3 paths                     | M    |        | 28  | Todo   |
+| WB-115 | Rules before the model                       | M    |        | 28  | Todo   |
+| WB-116 | A cache that states its age                  | S    |        | 28  | Todo   |
+| WB-117 | The data layer written up                    | S    |        | 28  | Todo   |
 
 ## Acceptance criteria
 
@@ -1399,3 +1404,76 @@ knowledge:index` rebuilds it.
   is out of scope.
 - A decision record in `brain/architecture/decisions.md`, and the README,
   the architecture document and AGENTS.md describe the integration.
+
+### WB-113 One shape for tickets and contacts
+
+- `src/lib/unified.ts` maps 4 sources onto one ticket and one contact shape,
+  each keeping the provider's record whole in `raw`: `fromIssue` (a GitHub
+  issue as listed and as a webhook delivers it, which map equal),
+  `fromRequest` (a WorkBot request, with its team), `fromLogin` (the people
+  on issues) and `fromDocument` (an invoice's vendor, an email's sender, a
+  letter's writer; a job posting maps to nothing).
+- A ticket's id is `source#key`; schema statements appended to the end
+  re-key Day 27's rows once and add the shape's columns, and a `contacts`
+  table holds the contacts, a document's sender keyed by its email,
+  lower-cased, so a sender seen twice is one row. The upserts keep a
+  version only when it isn't older than the row's, and fill a contact's
+  missing fields from a new sighting.
+- The invoice schema gains the vendor's email and phone, nullable.
+  `find_ticket` and a new `find_contact` read the one shape.
+- Tests map the 2 issue shapes equal, a request with its team, a document
+  of each kind or none, a contact seen twice as one row, and drop a version
+  older than the row's.
+
+### WB-114 A fresh copy, by 3 paths
+
+- The pull every 15 minutes, a webhook at `POST /api/webhooks/github`, and a
+  nightly reconciliation each log how far behind they left the copy, in
+  seconds; the backfill isn't logged as a lag.
+- The webhook checks `X-Hub-Signature-256` in constant time, passes only
+  issues events for `GITHUB_REPO`, drops a deleted issue's row and replaces
+  any other through the same mapping, and answers 401, 204 or 400 for a bad
+  signature, another event or repository, and a body that isn't an issue.
+- The reconciliation reads every issue, logs each row the copy had older
+  (missed) and each it holds that GitHub no longer lists (gone), and fixes
+  them. The sync also maps every request and every contact into the shape.
+- `/admin/tickets` shows the copy's size, the median lag by webhook and by
+  pull, what the reconciliation found in the last day, with Reconcile now.
+- Tests cover each webhook answer, labels as names and as objects, and a
+  reconciliation on a fake where one issue changed behind the copy and one
+  vanished; a live test signs a copy of a real issue and reconciles the real
+  repository.
+
+### WB-115 Rules before the model
+
+- `content/rules.json` holds 6 ordered rules: a phone of 7 digits or more to
+  E.164, a company from an email's domain, 3 rules routing a ticket without
+  a team by its title's words, and an invoice over $5,000 flagged for
+  finance.
+- `src/lib/rules.ts` parses the table at load, refusing a duplicate id or a
+  team `content/customer.json` doesn't have, and `applyRules` returns the
+  record and each change, which the ticket and contact upserts store with
+  the row as its audit; a flagged invoice joins the inbox's review list.
+- `find_contact` normalizes a phone in the question, so a number typed with
+  spaces or brackets finds the contact stored as E.164.
+- Tests cover each rule alone, the routing rules' order, a routed ticket
+  left alone, the audit's entries, and the table's ids and teams.
+
+### WB-116 A cache that states its age
+
+- `src/lib/cache.ts`'s `cached(key, maxAgeMs, fetch)` keys entries by tenant
+  and key, serves a stale entry while it fetches the next, and logs each
+  read as a hit, stale or a miss, with its age.
+- `read_url` keeps a page an hour and answers "As of HH:MM UTC: ...", and
+  `/admin/tickets` shows the reads, the hit rate and the median age served.
+- Tests cover a miss, a fresh hit, a stale read that starts the refresh, the
+  new value once it lands, one tenant never reading another's, and the
+  summary's numbers.
+
+### WB-117 The data layer written up
+
+- `docs/data-layer.md` gives the shape, the 3 paths with their measured
+  lags, the rule table and the cache's numbers, each naming its run, and
+  keeps what is built apart from what isn't.
+- A decision record in `brain/architecture/decisions.md`, and the README,
+  the architecture document's data section and AGENTS.md describe the layer.
