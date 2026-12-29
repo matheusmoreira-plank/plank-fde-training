@@ -620,8 +620,12 @@ its 4 questions are answered with a count or a name.
   and renews it, and it records its result only on its own claim. A known
   limit: a process stopped between that check and the call, past 5
   minutes, can still write twice; closing it would need the ticketing
-  system to take a fencing token.
-  No tool closes, reassigns or
+  system to take a fencing token. A look takes the earliest created match,
+  the lower number in a tie, so a ticket that pastes another's signature
+  never passes for it, and runs on a connection that can't write.
+  `comment_on_ticket` refuses a pull request's number, which GitHub numbers
+  with its issues, and an issue that moved, before it asks. No tool closes,
+  reassigns or
   deletes a ticket. A known limit: a server that doesn't list a write yet,
   seconds after making it, could let a stale claim's look miss it.
 - **Generated pages from one catalog.** A page the model builds
