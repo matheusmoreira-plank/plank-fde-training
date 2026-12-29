@@ -1,6 +1,55 @@
 import { describe, expect, test } from "vitest";
+import { customer, parseCustomer } from "@/lib/customer";
 import { TEAM_LABELS } from "@/lib/request-model";
-import { SYSTEM_PROMPT } from "@/lib/system-prompt";
+import { SYSTEM_PROMPT, systemPromptFor } from "@/lib/system-prompt";
+
+describe("systemPromptFor", () => {
+  test("builds the prompt for another customer, with its names and not this one's", () => {
+    const harbor = parseCustomer({
+      ...customer,
+      company: { name: "Harbor Labs", about: "a shipping company in Oslo" },
+      assistant: "Harbor",
+      teams: [
+        { id: "ops", label: "Ops", owns: "the docks and the cranes" },
+        { id: "accounts", label: "Accounts", owns: "invoices and pay" },
+      ],
+      handles: {
+        security: "ops",
+        hr: "accounts",
+        customers: "ops",
+        research: ["ops"],
+      },
+      filing: {
+        invoice: "accounts",
+        email: {
+          complaint: "ops",
+          request: "ops",
+          question: "ops",
+          information: "ops",
+        },
+        letter: "ops",
+        job: "accounts",
+      },
+      examples: { title: "Crane 3 on the north dock won't lift", team: "ops" },
+    });
+    const prompt = systemPromptFor(harbor);
+
+    expect(prompt).toMatch(/^You are Harbor, the operations assistant/);
+    expect(prompt).toContain("Requests go to two teams: Ops and Accounts.");
+    expect(prompt).toContain(
+      "Send security incidents to Ops and HR matters to Accounts.",
+    );
+    expect(prompt).toContain("such as Accounts for pay.");
+    for (const name of ["WorkBot", ...Object.values(TEAM_LABELS)]) {
+      expect(prompt).not.toMatch(new RegExp(`\\b${name}\\b`));
+    }
+    expect(prompt.split("\n\n")).toHaveLength(4);
+  });
+
+  test("is this customer's version 1", () => {
+    expect(systemPromptFor(customer)).toBe(SYSTEM_PROMPT);
+  });
+});
 
 describe("SYSTEM_PROMPT", () => {
   test("stays under 200 words", () => {
