@@ -250,6 +250,7 @@ test("the tables resource lists each table with its columns", async () => {
         "link text",
         "created_at timestamp with time zone",
         "claimed_at timestamp with time zone",
+        "target integer",
       ],
     },
     {

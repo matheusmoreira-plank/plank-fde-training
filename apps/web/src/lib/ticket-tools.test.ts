@@ -315,6 +315,35 @@ describe("comment_on_ticket", () => {
     expect(github.issues[0].comments).toHaveLength(1);
   });
 
+  test("looks for a lost comment on the ticket the first write went to", async () => {
+    const { github, run, writes } = setUp();
+    github.add({ title: "Lights flicker" });
+    github.add({ title: "VPN drops" });
+    // A comment under REQ-93 reached #1, and its answer was lost.
+    await query(
+      `insert into filings (kind, key, target, created_at, claimed_at)
+       values ('comment', 'REQ-93', 1, now() - interval '1 hour',
+         now() - interval '1 hour')`,
+    );
+    github.issues[0].comments.push({
+      id: 7,
+      body: `An electrician comes Friday.\n\n${signature("comment", "REQ-93")}`,
+      html_url: `${LINK}/1#issuecomment-7`,
+    });
+
+    // A retry under the key names #2.
+    expect(
+      await run("comment_on_ticket", {
+        number: 2,
+        text: "An electrician comes Friday.",
+        key: "REQ-93",
+      }),
+    ).toBe(
+      `Commented on #1 under REQ-93, found in the ticketing system after a write whose answer was lost: ${LINK}/1#issuecomment-7. Nothing new was written.`,
+    );
+    expect(writes()).toEqual([]);
+  });
+
   test("posts nothing when it can't finish looking for a lost comment", async () => {
     const { github, run, writes } = setUp();
     github.add({ title: "Lights flicker" });

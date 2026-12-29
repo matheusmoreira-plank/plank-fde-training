@@ -585,13 +585,14 @@ export type OnceResult =
 // runs this long, as a call is cut off after a minute (src/lib/mcp.ts).
 export const STALE_CLAIM_MS = 5 * 60_000;
 
-const FILING_COLUMNS = `number, link,
+const FILING_COLUMNS = `number, link, target,
   to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
     as "createdAt"`;
 
 const filingRow = z.object({
   number: z.number().int().positive().nullable(),
   link: z.string().nullable(),
+  target: z.number().int().positive().nullable(),
   createdAt: z.iso.datetime(),
 });
 
@@ -643,17 +644,20 @@ async function settled(kind: FilingKind, key: string): Promise<OnceResult> {
 // ask, the person's agreement, comes before the claim, so no claim waits
 // on a person and goes stale while they read: a claim that went stale then
 // could be taken over and written by another call, and written again after
-// their yes.
+// their yes. target, the ticket a comment goes on, is kept with the claim,
+// so a later look searches where the first write went.
 export async function once(
   kind: FilingKind,
   key: string,
   steps: {
     write: () => Promise<Filing>;
-    find: (since: Date) => Promise<Filing | undefined>;
+    find: (since: Date, target: number | null) => Promise<Filing | undefined>;
     ask?: () => Promise<void>;
+    target?: number;
   },
 ): Promise<OnceResult> {
   const { write, find } = steps;
+  const target = steps.target ?? null;
   const existing = await claimOf(kind, key);
   if (existing?.number && existing.link) {
     return {
@@ -663,7 +667,7 @@ export async function once(
   }
   if (existing && !existing.stale) return { status: "in-flight" };
   if (existing) {
-    const made = await find(new Date(existing.createdAt));
+    const made = await find(new Date(existing.createdAt), existing.target);
     if (made) {
       await record(kind, key, made);
       return { status: "found", filing: made };
@@ -676,20 +680,20 @@ export async function once(
   if (existing) {
     // Takes the stale claim over, unless another call took it first.
     const [taken] = await query(
-      `update filings set claimed_at = now()
+      `update filings set claimed_at = now(), target = $4
        where kind = $1 and key = $2 and link is null
          and claimed_at < now() - make_interval(secs => $3)
        returning key`,
-      [kind, key, STALE_CLAIM_MS / 1000],
+      [kind, key, STALE_CLAIM_MS / 1000, target],
     );
     if (!taken) return settled(kind, key);
     since = new Date(existing.createdAt);
   } else {
     const [claimed] = await query(
-      `insert into filings (kind, key) values ($1, $2)
+      `insert into filings (kind, key, target) values ($1, $2, $3)
        on conflict do nothing
        returning ${FILING_COLUMNS}`,
-      [kind, key],
+      [kind, key, target],
     );
     if (!claimed) return settled(kind, key);
     since = new Date(filingRow.parse(claimed).createdAt);
@@ -706,7 +710,7 @@ export async function once(
     // The write may have been made before it failed. When find can't say,
     // or the write timed out and may still land after the look, the claim
     // stays, and turns stale for a later call to look again.
-    const made = await find(since).catch(() => null);
+    const made = await find(since, target).catch(() => null);
     if (made) {
       await record(kind, key, made);
       return { status: "found", filing: made };

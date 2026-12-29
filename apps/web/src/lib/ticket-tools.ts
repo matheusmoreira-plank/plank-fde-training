@@ -282,6 +282,7 @@ export function ticketTools(
             agreed(
               `Post this comment on #${number} in ${place} under ${key}?\n\n${body}\n`,
             ),
+          target: number,
           write: () =>
             opened(async (mcp) => {
               const { url } = written.parse(
@@ -296,9 +297,11 @@ export function ticketTools(
               );
               return { number, link: url };
             }),
-          find: () =>
+          // Where the first write under the key went, which a later call
+          // may name differently.
+          find: (_, target) =>
             withMcp(connect, (mcp) =>
-              findPosted(mcp, repository, number, line),
+              findPosted(mcp, repository, target ?? number, line),
             ),
         });
       },
