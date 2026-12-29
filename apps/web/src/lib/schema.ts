@@ -524,6 +524,9 @@ export const schema: readonly string[] = [
   // from its record, in the order the code sorts them, so the first check
   // after it finds no change where none was made.
   `do $$ begin
+    -- Under the schema's lock, so 2 starts at once take turns, and the
+    -- second finds the column the first added.
+    ${CATALOG_LOCK};
     if not exists (select 1 from information_schema.columns
                    where table_schema = current_schema()
                      and table_name = 'tickets'
