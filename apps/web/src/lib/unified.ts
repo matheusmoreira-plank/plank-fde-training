@@ -190,8 +190,11 @@ export function peopleOf(raw: unknown): { login: string; raw: unknown }[] {
 // The address in "Ana Costa <ana@example.com>", or a bare one, lower-cased.
 const ADDRESS = /<?([^\s<>@]+@[^\s<>@]+\.[^\s<>@]+)>?/;
 
+// An address longer than 254 characters, the most one can have, isn't one:
+// read from a document's free text, it would fail a contact's key.
 export function emailIn(text: string): string | null {
-  return ADDRESS.exec(text)?.[1]?.toLowerCase() ?? null;
+  const address = ADDRESS.exec(text)?.[1]?.toLowerCase();
+  return address && address.length <= 254 ? address : null;
 }
 
 // The name before an address, as in "Ana Costa <ana@example.com>", or the

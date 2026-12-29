@@ -77,6 +77,15 @@ describe("mapContacts", () => {
     expect(await mapContacts()).toBe(0);
   });
 
+  test("keys a sender by its document when its address is too long to be one", async () => {
+    const document = await filed("email", {
+      from: `Spam <${"a".repeat(400)}@x.example>`,
+    });
+
+    expect(await mapContacts()).toBe(1);
+    expect((await listContacts())[0]?.id).toBe(`${WORKBOT}#${document.id}`);
+  });
+
   test("keeps the first filed sighting's name for a sender", async () => {
     await filed("invoice", {
       vendor: "Acme Supplies Co.",

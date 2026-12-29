@@ -216,5 +216,6 @@ describe("idOf and emailIn", () => {
     );
     expect(emailIn("Ana <Ana@X.Example>")).toBe("ana@x.example");
     expect(emailIn("no address here")).toBeNull();
+    expect(emailIn(`${"a".repeat(250)}@x.example`)).toBeNull();
   });
 });
