@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { query } from "@/lib/db";
 import { githubConnect, githubEnabled, githubRepository } from "@/lib/github";
 import { withMcp } from "@/lib/mcp";
 import { ticketTools } from "@/lib/ticket-tools";
@@ -6,7 +7,8 @@ import { issuePages, signedWith } from "@/lib/tickets";
 
 // Calls GitHub's real MCP server (pnpm test:live), with GITHUB_TOKEN and
 // GITHUB_REPO from the app's env file, and calls no model. It files an issue
-// under a key of its own, files again under the same key, comments, then
+// under a key of its own, files again under the same key, comments, finds
+// both again as if their answers were lost, then
 // closes the issue through the server's own issue_write, which no product
 // tool exposes. Without a ticketing system configured, it is skipped, and
 // the live suite leaves it out unless GITHUB_LIVE_WRITES names GITHUB_REPO,
@@ -54,6 +56,30 @@ describe.skipIf(!githubEnabled())("the ticket tools, live", () => {
       console.log(commented);
       expect(commented).toMatch(
         new RegExp(`^Commented on #${number}: .*#issuecomment-\\d+$`),
+      );
+
+      // Both answers lost: the claims go stale with no result, and the
+      // same calls look in GitHub, finding the writes rather than making
+      // them again.
+      await query(
+        `update filings set number = null, link = null,
+           claimed_at = now() - interval '10 minutes'`,
+      );
+      const refiled = await run("file_ticket", filing);
+      console.log(refiled);
+      expect(refiled).toMatch(
+        new RegExp(
+          `^Filed #${number} under ${key}, found in the ticketing system`,
+        ),
+      );
+      const recommented = await run("comment_on_ticket", {
+        number,
+        text: "A comment from the live test.",
+        key,
+      });
+      console.log(recommented);
+      expect(recommented).toContain(
+        `found in the ticketing system after a write whose answer was lost: ${/https:\S+#issuecomment-\d+/.exec(commented)?.[0]}`,
       );
     } finally {
       await withMcp(githubConnect, async (mcp) => {
