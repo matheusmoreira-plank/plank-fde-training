@@ -507,6 +507,19 @@ describe("withMcp", () => {
     ).toBe("hi\n(echoed)");
     expect(close).toHaveBeenCalledOnce();
   });
+
+  test("gives back its work's result when the close fails", async () => {
+    const { client } = await linked();
+    const mcp = await connectMcp(client);
+    vi.spyOn(mcp, "close").mockRejectedValue(new Error("socket hang up"));
+
+    expect(
+      await withMcp(
+        async () => mcp,
+        (connection) => connection.call("echo", { text: "hi" }),
+      ),
+    ).toBe("hi\n(echoed)");
+  });
 });
 
 describe("the ticketing system's configuration", () => {

@@ -1,5 +1,6 @@
 import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { customer } from "@/lib/customer";
 import { query } from "@/lib/db";
 import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
 import { McpToolError } from "@/lib/mcp";
@@ -10,6 +11,9 @@ import {
   listTickets,
   PullRunning,
   pullTickets,
+  searchCopy,
+  signature,
+  signedWith,
   sourceOf,
   ticketsView,
 } from "@/lib/tickets";
@@ -586,6 +590,41 @@ describe("ticketsView", () => {
 
   test("reads an empty copy", async () => {
     expect(await ticketsView()).toEqual({ tickets: [], total: 0, syncs: [] });
+  });
+});
+
+describe("searchCopy", () => {
+  test("reads a source's matches and its last pull together", async () => {
+    await pullTickets(seeded().connection, FAKE_REPOSITORY);
+
+    const { tickets, sync } = await searchCopy("printer porto", {
+      source: SOURCE,
+    });
+
+    expect(tickets.map((entry) => entry.number)).toEqual([1]);
+    expect(sync).toMatchObject({ source: SOURCE, pulled: 3, complete: true });
+  });
+
+  test("says no pull before the first, and matches nothing without words", async () => {
+    expect(await searchCopy("  ", { source: SOURCE })).toEqual({
+      tickets: [],
+      sync: undefined,
+    });
+  });
+});
+
+describe("signature", () => {
+  test("keeps the line whole, and found, whatever the assistant's name holds", () => {
+    const name = customer.assistant;
+    customer.assistant = "Work\nBot  Desk";
+    try {
+      const line = signature("ticket", "REQ-88");
+
+      expect(line).toBe("Filed by Work Bot Desk (REQ-88).");
+      expect(signedWith(`A body.\n\n${line}`, "ticket", "REQ-88")).toBe(true);
+    } finally {
+      customer.assistant = name;
+    }
   });
 });
 

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { customer } from "@/lib/customer";
 import { query, type Row } from "@/lib/db";
 import { githubRepository, type Repository } from "@/lib/github";
 import { type McpConnection, McpToolError } from "@/lib/mcp";
@@ -34,6 +35,9 @@ const issuePage = z.object({
       state: z.enum(["OPEN", "CLOSED"]),
       assignees: z.array(z.string()).default([]),
       labels: z.array(z.string()).default([]),
+      // Read by a look for a lost filing only, so a page without it still
+      // syncs; GitHub's server sends it (checked on 29 Dec).
+      created_at: z.iso.datetime().optional(),
       updated_at: z.iso.datetime(),
     }),
   ),
@@ -452,6 +456,33 @@ export async function listTickets(
 // The most words a search takes.
 const MAX_TERMS = 12;
 
+// A search's words as patterns, each a parameter with its % and _
+// escaped, so it matches as written, and the condition, on $1 to $n, that
+// a ticket's title or body holds them all. Every word must match, so a
+// search past MAX_TERMS is refused rather than searched for its first
+// words only.
+function wordsOf(words: string): { patterns: string[]; holdsAll: string } {
+  const terms = words
+    .split(/\s+/)
+    .map((word) => word.trim())
+    .filter(Boolean);
+  if (terms.length > MAX_TERMS) {
+    throw new Error(
+      `Search with at most ${MAX_TERMS} words; this has ${terms.length}.`,
+    );
+  }
+  const patterns = terms.map(
+    (term) => `%${term.replace(/[\\%_]/g, (mark) => `\\${mark}`)}%`,
+  );
+  const holdsAll =
+    patterns
+      .map(
+        (_, index) => `(title ilike $${index + 1} or body ilike $${index + 1})`,
+      )
+      .join(" and ") || "false";
+  return { patterns, holdsAll };
+}
+
 // The tickets whose title or body holds every word, the latest change
 // first: an exact search of the copy, with no call to the vendor, of one
 // source's tickets, or every source's given none.
@@ -459,36 +490,44 @@ export async function findTickets(
   words: string,
   options: { source?: string; limit?: number } = {},
 ): Promise<Ticket[]> {
-  const terms = words
-    .split(/\s+/)
-    .map((word) => word.trim())
-    .filter(Boolean);
-  if (terms.length === 0) return [];
-  // Every word must match, so a query past the limit is refused rather than
-  // searched for its first words only.
-  if (terms.length > MAX_TERMS) {
-    throw new Error(
-      `Search with at most ${MAX_TERMS} words; this has ${terms.length}.`,
-    );
-  }
-  // Each word is a parameter, its % and _ escaped, so it matches as written.
-  const patterns = terms.map(
-    (term) => `%${term.replace(/[\\%_]/g, (mark) => `\\${mark}`)}%`,
-  );
+  const { patterns, holdsAll } = wordsOf(words);
+  if (patterns.length === 0) return [];
   const source = patterns.length + 1;
   const rows = await query(
     `select ${COLUMNS} from tickets
-     where ($${source}::text is null or source = $${source})
-       and ${patterns
-         .map(
-           (_, index) =>
-             `(title ilike $${index + 1} or body ilike $${index + 1})`,
-         )
-         .join(" and ")}
+     where ($${source}::text is null or source = $${source}) and ${holdsAll}
      order by updated_at desc, id limit $${source + 1}`,
     [...patterns, options.source ?? null, options.limit ?? 10],
   );
   return rows.map(parseTicket);
+}
+
+// A source's tickets that hold every word, as findTickets finds them, and
+// its last pull, in one statement, so the copy's age said beside the
+// tickets is that of the copy they came from, though a pull commits while
+// the search reads.
+export async function searchCopy(
+  words: string,
+  options: { source: string; limit?: number },
+): Promise<{ tickets: Ticket[]; sync?: TicketSync }> {
+  const { patterns, holdsAll } = wordsOf(words);
+  const source = patterns.length + 1;
+  const [row] = await query(
+    `select
+       (select coalesce(jsonb_agg(t order by t.place), '[]'::jsonb)
+        from (select ${COLUMNS},
+                row_number() over (order by updated_at desc, id) as place
+              from tickets where source = $${source} and ${holdsAll}
+              order by updated_at desc, id limit $${source + 1}) t) as tickets,
+       (select to_jsonb(s)
+        from (select ${SYNC_COLUMNS} from syncs
+              where source = $${source} and pulled_at is not null) s) as sync`,
+    [...patterns, options.source, options.limit ?? 10],
+  );
+  const { tickets, sync } = z
+    .object({ tickets: z.array(ticket), sync: ticketSync.nullable() })
+    .parse(row);
+  return { tickets, sync: sync ?? undefined };
 }
 
 const SYNC_COLUMNS = `source, pulled, to_char(pulled_at at time zone 'UTC',
@@ -505,6 +544,37 @@ export async function lastSync(
     [source],
   );
   return row && ticketSync.parse(row);
+}
+
+// A ticket in a source's copy signed as a filing under a key, by its
+// number, if one is: the copy keeps a ticket GitHub no longer lists, as
+// one transferred away, so a filing whose answer was lost can show here
+// when the server no longer has it. Only a ticket changed since the given
+// time counts, as a write since then was, and none of the numbers the
+// server still listed, which the look ruled on itself. Every ticket that
+// mentions the key is read, as only its signature line counts, and prose
+// may name the key too.
+export async function signedInCopy(
+  source: string,
+  key: string,
+  options: { since: Date; except: readonly number[] },
+): Promise<number | undefined> {
+  const rows = await query(
+    `select number, body from tickets
+     where source = $1 and body like $2 and updated_at >= $3::text::timestamptz
+       and number not in (
+         select value::int from jsonb_array_elements_text($4::text::jsonb))
+     order by number`,
+    [
+      source,
+      `%(${key.replace(/[\\%_]/g, (mark) => `\\${mark}`)}).%`,
+      options.since.toISOString(),
+      JSON.stringify(options.except),
+    ],
+  );
+  return rows
+    .map((row) => z.object({ number: z.number(), body: z.string() }).parse(row))
+    .find((row) => signedWith(row.body, "ticket", key))?.number;
 }
 
 // What /admin/tickets shows, in one statement, so the pulls it reports are
@@ -541,4 +611,339 @@ export async function ticketsView(
       syncs: z.array(ticketSync),
     })
     .parse(row);
+}
+
+// A write WorkBot made in a ticketing system: the ticket's number, and the
+// link to what was written, the ticket or its comment.
+export type Filing = { number: number; link: string };
+
+export type FilingKind = "ticket" | "comment";
+
+// The line every write of WorkBot's ends with, which names the assistant and
+// the key, so anyone can find the write in the ticketing system by its key,
+// and once can find a write whose result it never recorded.
+export function signature(kind: FilingKind, key: string): string {
+  // On one line, whatever the configured name holds, as the look reads a
+  // line at a time.
+  const name = customer.assistant.replace(/\s+/g, " ").trim();
+  return `${kind === "ticket" ? "Filed" : "Posted"} by ${name} (${key}).`;
+}
+
+// Whether a text holds a signature line of that kind and key, whatever name
+// it gives the assistant, so a write made before a rename is found, on any
+// line, so one a person added to since is found too.
+export function signedWith(
+  text: string,
+  kind: FilingKind,
+  key: string,
+): boolean {
+  const verb = kind === "ticket" ? "Filed" : "Posted";
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .some(
+      (line) => line.startsWith(`${verb} by `) && line.endsWith(` (${key}).`),
+    );
+}
+
+// Thrown by a write that never reached the ticketing system, such as one
+// the person declined or whose connection failed, so once gives the key
+// back without looking for it there. failed marks a failure, as a
+// connection's, which the tool reports as one, from a write that rightly
+// didn't happen, as one the person declined, which it reports as an answer.
+export class NothingWritten extends Error {
+  readonly failed: boolean;
+  constructor(
+    message: string,
+    options?: { cause?: unknown; failed?: boolean },
+  ) {
+    super(message, options);
+    this.name = "NothingWritten";
+    this.failed = options?.failed ?? false;
+  }
+}
+
+// Thrown by a write's check, just before it goes out, that finds its claim
+// taken over by another call.
+class ClaimLost extends Error {
+  constructor() {
+    super("Another call took this key's write over.");
+    this.name = "ClaimLost";
+  }
+}
+
+// Thrown by a look that stopped at its page limit: each later look starts
+// from the same claim, over a window only longer, so it would stop there
+// again, and only a person can settle the write.
+export class LookExhausted extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "LookExhausted";
+  }
+}
+
+export type OnceResult =
+  // Written now, or found in the ticketing system after a write that crashed
+  // or lost its answer.
+  | { status: "made" | "found"; filing: Filing }
+  // Written before under the same key.
+  | { status: "repeated"; filing: Filing }
+  // Another write under the key is running.
+  | { status: "in-flight" }
+  // This call's write failed in a way that leaves it unknown whether it
+  // went through, and the look after found nothing yet: the claim stays,
+  // and the same key again settles it.
+  | { status: "unknown"; reason: string }
+  // A look for the write stopped at its limit, as every later one would:
+  // the claim stays, for a person to settle.
+  | { status: "unsettled"; reason: string };
+
+// A claim with no result after this long is a write that crashed: no write
+// runs this long, as a call is cut off after a minute (src/lib/mcp.ts).
+export const STALE_CLAIM_MS = 5 * 60_000;
+
+const FILING_COLUMNS = `number, link, target,
+  to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+    as "createdAt"`;
+
+const filingRow = z.object({
+  number: z.number().int().positive().nullable(),
+  link: z.string().nullable(),
+  target: z.number().int().positive().nullable(),
+  createdAt: z.iso.datetime(),
+});
+
+// What a write is once per: its ticketing system's source, as a key filed
+// in one repository says nothing of another, its kind and its key.
+export type FilingKey = { source: string; kind: FilingKind; key: string };
+
+const IDENTITY = `source = $1 and kind = $2 and key = $3`;
+
+const identity = ({ source, kind, key }: FilingKey) => [source, kind, key];
+
+// Records a write's result on the claim the call looked at or made, by its
+// attempt, and only while it has none: a call held up while another took
+// the claim over and recorded leaves the other's result, and hears that it
+// did. Says whether it recorded, the claim was taken, or the database
+// failed.
+async function record(
+  claim: FilingKey,
+  filing: Filing,
+  attempt: string,
+): Promise<"recorded" | "taken" | "unrecorded"> {
+  try {
+    const [row] = await query(
+      `update filings set number = $4, link = $5
+       where ${IDENTITY} and link is null
+         and claimed_at = $6::text::timestamptz
+       returning key`,
+      [...identity(claim), filing.number, filing.link, attempt],
+    );
+    return row ? "recorded" : "taken";
+  } catch {
+    // The write is made whatever the database does, so the call still
+    // answers with it; the claim stays without its result, and a later
+    // call's look finds the write.
+    return "unrecorded";
+  }
+}
+
+// Gives the key back, if this call's claim still holds it: a call whose
+// claim went stale and was taken over leaves the other's claim alone.
+async function giveBack(claim: FilingKey, attempt: string) {
+  await query(
+    `delete from filings where ${IDENTITY} and link is null
+       and claimed_at = $4::text::timestamptz`,
+    [...identity(claim), attempt],
+  );
+}
+
+// The record of a key's write, if it was claimed: the write's result once
+// recorded, and whether a claim with none has gone stale. attempt names the
+// claim, the time it was made or last taken over, to the microsecond, so a
+// takeover can check it takes over the claim it looked at. It goes back as
+// $n::text::timestamptz, so the server reads the text, whatever a driver
+// does with a timestamptz parameter, as one through a JavaScript Date would
+// lose the microseconds.
+async function claimOf(claim: FilingKey) {
+  const [row] = await query(
+    `select ${FILING_COLUMNS}, claimed_at < now() - make_interval(secs => $4)
+       as stale, claimed_at::text as attempt
+     from filings where ${IDENTITY}`,
+    [...identity(claim), STALE_CLAIM_MS / 1000],
+  );
+  return (
+    row && {
+      ...filingRow.parse(row),
+      stale: row.stale === true,
+      attempt: z.string().parse(row.attempt),
+    }
+  );
+}
+
+// What a call hears when another took the key between its look and its
+// claim: the other's result, or that it is in flight.
+async function settled(claim: FilingKey): Promise<OnceResult> {
+  const found = await claimOf(claim);
+  return found?.number && found.link
+    ? { status: "repeated", filing: { number: found.number, link: found.link } }
+    : { status: "in-flight" };
+}
+
+// Makes a write once per source, kind and key, as both the model and the
+// workflow engine repeat calls. The key is claimed with an insert before
+// the write, so of 2 calls at once only one writes, and the result is
+// recorded after it; the same key again gets the recorded result, or hears
+// that the write is in flight. Twice once can't trust its own record, and
+// looks in the ticketing system first, with find, for what was made under
+// the key since the first claim: a claim with no result after
+// STALE_CLAIM_MS, a write that crashed, and a write that threw, which may
+// have reached the system before it failed. Only when find comes back empty
+// does it write.
+//
+// ask, the person's agreement, comes before the claim, so no claim waits
+// on a person and goes stale while they read: a claim that went stale then
+// could be taken over and written by another call, and written again after
+// their yes. target, the ticket a comment goes on, is kept with the claim,
+// so a later look searches where the first write went.
+export async function once(
+  claim: FilingKey,
+  steps: {
+    // held, called just before the write goes out, checks the claim is
+    // still this call's.
+    write: (held: () => Promise<void>) => Promise<Filing>;
+    find: (since: Date, target: number | null) => Promise<Filing | undefined>;
+    ask?: () => Promise<void>;
+    target?: number;
+  },
+): Promise<OnceResult> {
+  const { write, find } = steps;
+  const target = steps.target ?? null;
+  const existing = await claimOf(claim);
+  if (existing?.number && existing.link) {
+    return {
+      status: "repeated",
+      filing: { number: existing.number, link: existing.link },
+    };
+  }
+  if (existing && !existing.stale) return { status: "in-flight" };
+  if (existing) {
+    // A look that fails, or can't finish, says nothing of the write before
+    // it, which may have gone through: the claim stays, and the call hears
+    // so, as after a write whose outcome is unknown, so it calls again with
+    // the same key rather than another.
+    let made: Filing | undefined;
+    try {
+      made = await find(new Date(existing.createdAt), existing.target);
+    } catch (error) {
+      return {
+        status: error instanceof LookExhausted ? "unsettled" : "unknown",
+        reason: error instanceof Error ? error.message : String(error),
+      };
+    }
+    if (made) {
+      if ((await record(claim, made, existing.attempt)) === "taken") {
+        return settled(claim);
+      }
+      return { status: "found", filing: made };
+    }
+  }
+  // A person who declines throws NothingWritten, with nothing claimed.
+  await steps.ask?.();
+
+  let since: Date;
+  // This call's claim, by its claimed_at, as claimOf names it.
+  let attempt: string;
+  if (existing) {
+    // Takes over the stale claim it looked for, unless another call took it
+    // first: one that took it over since, wrote and crashed leaves a claim
+    // stale again, whose write this call's look came too early to find.
+    const [taken] = await query(
+      `update filings set claimed_at = clock_timestamp(), target = $5
+       where ${IDENTITY} and link is null
+         and claimed_at = $6::text::timestamptz
+         and claimed_at < now() - make_interval(secs => $4)
+       returning claimed_at::text as attempt`,
+      [...identity(claim), STALE_CLAIM_MS / 1000, target, existing.attempt],
+    );
+    if (!taken) return settled(claim);
+    since = new Date(existing.createdAt);
+    attempt = z.string().parse(taken.attempt);
+  } else {
+    const [claimed] = await query(
+      `insert into filings (source, kind, key, target, claimed_at)
+       values ($1, $2, $3, $4, clock_timestamp())
+       on conflict do nothing
+       returning ${FILING_COLUMNS}, claimed_at::text as attempt`,
+      [...identity(claim), target],
+    );
+    if (!claimed) return settled(claim);
+    since = new Date(filingRow.parse(claimed).createdAt);
+    attempt = z.string().parse(claimed.attempt);
+  }
+
+  // Checks, just before the write goes out, that the claim is still this
+  // call's, and renews it, by the clock when the statement runs, as now()
+  // is when it began, and one that waited on a lock would stamp a claim
+  // already stale: a call held up past STALE_CLAIM_MS between its
+  // claim and its write, as by a suspended process, writes nothing once
+  // another took the claim over. A process stopped between this check and
+  // the call can still write twice; closing that would need the ticketing
+  // system to take a fencing token.
+  const held = async () => {
+    // A database that fails here fails before the write goes out, so the
+    // key is given back, as for a write that never started.
+    const [renewed] = await query(
+      `update filings set claimed_at = clock_timestamp()
+       where ${IDENTITY} and link is null and claimed_at = $4::text::timestamptz
+       returning claimed_at::text as attempt`,
+      [...identity(claim), attempt],
+    ).catch((cause: unknown) => {
+      throw new NothingWritten(
+        `WorkBot couldn't check its claim before writing: ${cause instanceof Error ? cause.message : String(cause)}`,
+        { cause, failed: true },
+      );
+    });
+    if (!renewed) throw new ClaimLost();
+    attempt = z.string().parse(renewed.attempt);
+  };
+
+  let filing: Filing;
+  try {
+    filing = await write(held);
+  } catch (error) {
+    // Another call took the claim over before this write went out: this
+    // one wrote nothing, and hears the other's result.
+    if (error instanceof ClaimLost) return settled(claim);
+    if (error instanceof NothingWritten) {
+      await giveBack(claim, attempt);
+      throw error;
+    }
+    // The write may have been made before it failed, and the server may
+    // have it and not list it yet: after a timeout, a dropped connection,
+    // or a tool error, which GitHub's server also returns for an upstream
+    // timeout. So the claim stays, and turns stale for a later call to look
+    // again; only a write that never started gives its key back, above.
+    let exhausted: LookExhausted | undefined;
+    const made = await find(since, target).catch((look: unknown) => {
+      if (look instanceof LookExhausted) exhausted = look;
+      return undefined;
+    });
+    if (made) {
+      if ((await record(claim, made, attempt)) === "taken") {
+        return settled(claim);
+      }
+      return { status: "found", filing: made };
+    }
+    // An answer, not a failure: a call told only that it failed could try
+    // again under another key, and write twice.
+    const reason = error instanceof Error ? error.message : String(error);
+    return exhausted
+      ? { status: "unsettled", reason: `${reason}; ${exhausted.message}` }
+      : { status: "unknown", reason };
+  }
+  // A call held up while another took its claim over and recorded hears
+  // the recorded result, the one the key returns from now on.
+  if ((await record(claim, filing, attempt)) === "taken") return settled(claim);
+  return { status: "made", filing };
 }

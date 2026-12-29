@@ -119,7 +119,7 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-108 | The decision record and the principles       | S    |        | 26  | Done   |
 | WB-109 | A route per system, and an MCP client        | S    |        | 27  | Done   |
 | WB-110 | Tickets synced into Postgres                 | M    |        | 27  | Done   |
-| WB-111 | Ticket tools, once per key                   | M    |        | 27  | Todo   |
+| WB-111 | Ticket tools, once per key                   | M    |        | 27  | Done   |
 | WB-112 | The 3 routes compared, and the decision      | S    |        | 27  | Todo   |
 
 ## Acceptance criteria
@@ -1380,10 +1380,11 @@ knowledge:index` rebuilds it.
   server, each write ending with a line that names WorkBot and the key. The
   terminal chat gets them when a repository is configured, and the eval
   workflow watches `src/lib/github.ts`.
-- `once(kind, key, write, find)` claims the key before the write and records
-  its result after, so a repeated key returns the first result or says it is
-  in flight; a stale claim or a write that threw first looks in the
-  ticketing system for the signature line before writing again.
+- `once({ source, kind, key }, { ask, write, find, target })` asks the person, claims
+  the key before the write and records its result after, so a repeated key
+  returns the first result or says it is in flight; a stale claim or a
+  write that threw first looks in the ticketing system for the signature
+  line before writing again.
 - Tests cover a dry run, a filing once per key, 2 filings at once under one
   key, a failed write, a claim in flight and then stale, a crashed filing
   found rather than made again, and a comment once per key. A live test

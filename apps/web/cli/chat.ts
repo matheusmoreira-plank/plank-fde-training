@@ -17,6 +17,7 @@ import { type Entry, investigate } from "../src/lib/investigate";
 import { research } from "../src/lib/research";
 import { Session } from "../src/lib/session";
 import { SYSTEM_PROMPT } from "../src/lib/system-prompt";
+import { oneAtATime, visible } from "../src/lib/ticket-tools";
 import { type ToolCall } from "../src/lib/tool";
 import { employeeTools } from "../src/lib/tools";
 import { TENANTS } from "../src/lib/trace-model";
@@ -92,7 +93,10 @@ const session = new Session({
     maxTokens,
     effort: flags.effort,
     temperature,
-    tools: employeeTools(),
+    // The ticket tools' writes ask here first (confirmWrite, below).
+    tools: employeeTools(undefined, {
+      confirm: (question) => confirmWrite(question),
+    }),
   },
   // Each billed request lands in the traces under terminal, beside the web
   // chat's, and /admin/traces shows it.
@@ -106,6 +110,25 @@ const session = new Session({
 // The prompts are for a person at a terminal. Piped input gets the replies
 // and the command output only.
 const interactive = Boolean(process.stdin.isTTY);
+
+// Asks the person before a write outside WorkBot, such as a ticket, on the
+// chat's own input: readline hands the answer to the question rather than
+// to the chat, so a "y" is never read as a message. Only at a terminal, in
+// and out: piped input shows no question, so a "y" in it would approve a
+// write no one saw, and nothing is written. Until the chat starts, nothing is
+// written either.
+let confirmWrite: (question: string) => Promise<boolean> = async () => false;
+
+// While a write's question waits, the tools that run beside it in the same
+// turn hold their lines here, printed after the answer, so the cursor stays
+// on the question and the person answers the write it shows.
+let asking = false;
+const held: string[] = [];
+
+// Whether the last thing the chat wrote ended a line: readline clears the
+// line it draws a question on, so a reply streamed up to a write's
+// question, without a line break, would vanish under it.
+let lineEnded = true;
 
 function formatPrice(price: Price | undefined): string {
   if (!price) return "no published price";
@@ -235,11 +258,22 @@ const MAX_INPUT_SHOWN = 160;
 
 // Each tool call gets its own line, with its input, and with the error when
 // it failed.
+// The tools that write outside WorkBot: their result is the person's to
+// keep whatever the model does next, as a model call that fails after them
+// ends the turn without a reply, and it holds the link, or the key to call
+// again with.
+const WRITE_TOOLS = new Set(["file_ticket", "comment_on_ticket"]);
+
 function describeCall(call: ToolCall): string {
   const input = JSON.stringify(call.input);
-  return dim(
+  const line = dim(
     `${call.failed ? "✗" : "→"} ${call.name} ${input.length > MAX_INPUT_SHOWN ? `${input.slice(0, MAX_INPUT_SHOWN)}…` : input}${call.failed ? `: ${call.result}` : ""}`,
   );
+  // With its control characters written out, as a dry run's holds the
+  // model's text, which could move the cursor or hide a line.
+  return !call.failed && WRITE_TOOLS.has(call.name)
+    ? `${line}\n${dim(`  ${visible(call.result)}`)}`
+    : line;
 }
 
 // Runs the research chain: each step on its own line, then the answer as it
@@ -252,7 +286,10 @@ async function runResearch(question: string): Promise<void> {
   let atLineStart = true;
   const write = (chunk: string) => {
     process.stdout.write(chunk);
-    if (chunk) atLineStart = chunk.endsWith("\n");
+    if (chunk) {
+      atLineStart = chunk.endsWith("\n");
+      lineEnded = atLineStart;
+    }
   };
   try {
     const { answer } = await research(question, session.provider, {
@@ -351,19 +388,27 @@ async function runInvestigation(question: string): Promise<void> {
 }
 
 async function ask(text: string): Promise<void> {
-  if (interactive) process.stdout.write("\nworkbot › ");
+  if (interactive) {
+    process.stdout.write("\nworkbot › ");
+    lineEnded = false;
+  }
   // Whether the last thing written ended a line, so a tool call's line
   // never starts in the middle of the reply.
   let atLineStart = !interactive;
   const write = (chunk: string) => {
     process.stdout.write(chunk);
-    if (chunk) atLineStart = chunk.endsWith("\n");
+    if (chunk) {
+      atLineStart = chunk.endsWith("\n");
+      lineEnded = atLineStart;
+    }
   };
   try {
     await session.send(text, {
       text: write,
-      tool: (call) =>
-        write(`${atLineStart ? "" : "\n"}${describeCall(call)}\n`),
+      tool: (call) => {
+        if (asking) held.push(`${describeCall(call)}\n`);
+        else write(`${atLineStart ? "" : "\n"}${describeCall(call)}\n`);
+      },
     });
     write("\n");
   } catch (error) {
@@ -388,8 +433,52 @@ async function chat(): Promise<void> {
     terminal: interactive,
   });
   lines.setPrompt("you › ");
+  // The question, with the text it would publish, goes to the output, so
+  // it is asked only when that is a terminal too: an output sent to a file
+  // would ask for a yes to a text no one saw.
+  if (interactive && process.stdout.isTTY) {
+    confirmWrite = oneAtATime(async (question) => {
+      // Text typed while the model worked stays in readline's line, which
+      // the question would take as its answer, so a "y" typed before the
+      // question showed would approve it: the line is cleared first, with
+      // Ctrl-E and Ctrl-U, so only an answer typed after counts. Only when
+      // there is text, as the clearing redraws the prompt.
+      if (lines.line) {
+        lines.write(null, { ctrl: true, name: "e" });
+        lines.write(null, { ctrl: true, name: "u" });
+      }
+      if (!lineEnded) {
+        process.stdout.write("\n");
+        lineEnded = true;
+      }
+      asking = true;
+      // Ctrl-D closes the input without answering the question, which would
+      // wait for ever: closing is a no.
+      const closed = new AbortController();
+      const abort = () => closed.abort();
+      lines.once("close", abort);
+      try {
+        const answer = await lines.question(`\n${question} [y/N] `, {
+          signal: closed.signal,
+        });
+        return /^y(es)?$/i.test(answer.trim());
+      } catch {
+        return false;
+      } finally {
+        lines.off("close", abort);
+        asking = false;
+        for (const line of held.splice(0)) process.stdout.write(line);
+      }
+    });
+  }
+  // Input closed during a turn, as by Ctrl-D at a write's question, ends
+  // the chat once the turn does, with no prompt drawn on a closed input.
+  let open = true;
+  lines.once("close", () => {
+    open = false;
+  });
   const prompt = () => {
-    if (!interactive) return;
+    if (!interactive || !open) return;
     process.stdout.write("\n");
     lines.prompt();
   };

@@ -331,6 +331,8 @@ export async function withMcp<T>(
   try {
     return await fn(mcp);
   } finally {
-    await mcp.close();
+    // A close that fails says nothing of the work, whose result, or error,
+    // stays the caller's: a write that went through stays a write.
+    await mcp.close().catch(() => {});
   }
 }

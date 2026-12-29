@@ -12,8 +12,14 @@ export type FakeIssue = {
   state: "OPEN" | "CLOSED";
   labels: string[];
   assignees: string[];
+  created_at: string;
   updated_at: string;
-  comments: { id: number; body: string; html_url: string }[];
+  comments: {
+    id: number;
+    body: string;
+    html_url: string;
+    created_at: string;
+  }[];
 };
 
 export const FAKE_REPOSITORY = { owner: "fieldstone", repo: "tickets" };
@@ -67,7 +73,9 @@ export function fakeGithub(options: { pageSize?: number } = {}) {
       comments: [],
       ...fields,
       updated_at: tick(),
+      created_at: "",
     };
+    issue.created_at = fields.created_at ?? issue.updated_at;
     issues.push(issue);
     return issue;
   };
@@ -92,7 +100,7 @@ export function fakeGithub(options: { pageSize?: number } = {}) {
           ...issue,
           // GitHub's server leaves labels out when there are none.
           ...(labels.length > 0 ? { labels } : {}),
-          created_at: issue.updated_at,
+          created_at: issue.created_at,
           user: { login: "fieldstone-bot" },
           comments: comments.length,
         })),
@@ -122,19 +130,32 @@ export function fakeGithub(options: { pageSize?: number } = {}) {
       const issue = find(args.issue_number);
       const id = (commentId += 1);
       const html_url = `${ISSUES}/${issue.number}#issuecomment-${id}`;
-      issue.comments.push({ id, body: String(args.body), html_url });
       issue.updated_at = tick();
+      issue.comments.push({
+        id,
+        body: String(args.body),
+        html_url,
+        created_at: issue.updated_at,
+      });
       return { id: String(id), url: html_url };
     },
     issue_read(args) {
       const issue = find(args.issue_number);
+      // As GitHub's server answers WorkBot's connection: the issue itself,
+      // its comments counted and left out when there are none, and a bare
+      // list of comments.
+      if (args.method === "get") {
+        const { comments, ...rest } = issue;
+        return {
+          ...rest,
+          ...(comments.length > 0 ? { comments: comments.length } : {}),
+          html_url: `${ISSUES}/${issue.number}`,
+        };
+      }
       if (args.method !== "get_comments") return issue;
       const perPage = Number(args.perPage ?? 30);
       const page = Number(args.page ?? 1);
-      return {
-        comments: issue.comments.slice((page - 1) * perPage, page * perPage),
-        method: "get_comments",
-      };
+      return issue.comments.slice((page - 1) * perPage, page * perPage);
     },
   };
 

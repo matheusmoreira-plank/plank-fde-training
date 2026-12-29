@@ -23,7 +23,10 @@ Run from the repo root (pnpm workspace, pnpm only):
   scraper's test reads 2 pages of Hacker News, 30 seconds apart, as its
   robots.txt asks, and the browser's tests drive the Chrome installed on the
   machine (`playwright-core` brings no browser of its own). The video test
-  draws its scenes in that Chrome too, and stitches them with ffmpeg
+  draws its scenes in that Chrome too, and stitches them with ffmpeg. The
+  ticket tools' test files an issue in `GITHUB_REPO`, comments on it and
+  closes it, so it runs only when `GITHUB_LIVE_WRITES` names that same
+  repository, as one kept for tests
 - `pnpm dev`: start the web app at http://localhost:3000
 - `pnpm dev:site`: start the public site (`apps/site`) at http://localhost:3001
 - `pnpm inngest`: start Inngest's dev server, the workflow engine, at
@@ -591,7 +594,45 @@ its 4 questions are answered with a count or a name.
   was: `/admin/tickets` shows the copy, when it was last pulled, whether
   more remain, and Sync
   now. The tests run on a fake GitHub (`src/lib/fixtures/fake-github.ts`)
-  that answers in the server's shapes.
+  that answers in the server's shapes. The model sees 3 tools for the
+  ticketing system, not the server's 10 (`src/lib/ticket-tools.ts`, in
+  `employeeTools` when one is configured): `find_ticket` reads the copy, and
+  `file_ticket` and `comment_on_ticket` write through the server. Each write
+  takes an idempotency key, such as a request's id, can run as a dry run,
+  asks the person first through `confirm`, with the text it would publish
+  (the terminal chat asks y/N, one question at a time, and only at a
+  terminal; with no one to ask nothing is written), and ends with a line that names
+  the assistant and the key, such as "Filed by WorkBot (REQ-88).", so the
+  write can be found in the ticketing system by its key. `once` in
+  `src/lib/tickets.ts` asks the person, then claims the key in `filings`,
+  per repository, before the write, so no claim waits on a person, and
+  records the result after it, so the same key returns the first write or
+  says it is in flight, and the model calls again later. A claim with no
+  result after 5 minutes first looks in the ticketing system for a line of
+  that kind and key, whatever name it gives the assistant, since the first
+  claim, less an hour, on the ticket the first comment went to, kept with
+  its claim, and writes only when nothing is there, or fails when the look
+  can't finish; a takeover names the claim it looked at, so 2 calls never
+  take one over on the same look. A write that threw looks at once. Only a
+  write that never started (`NothingWritten`) gives its key back, and only
+  its own claim; any other failure keeps it, as the write may still land.
+  Just before the call to GitHub, a write checks its claim is still its own
+  and renews it, and it records its result only on its own claim. A known
+  limit: a process stopped between that check and the call, past 5
+  minutes, can still write twice; closing it would need the ticketing
+  system to take a fencing token. A look takes the earliest created match,
+  the lower number in a tie, so a ticket that pastes another's signature
+  never passes for it, and runs on a connection that can't write. A known
+  limit: a signature pasted elsewhere can pass for the write, as an issue
+  created in the hour before a claim, then edited to hold that claim's
+  signed text, or a dry run's preview pasted into an issue when the real
+  write then never lands; closing it would need a marker per claim, kept in
+  `filings`, printed in the signature and in no preview.
+  `comment_on_ticket` refuses a pull request's number, which GitHub numbers
+  with its issues, and an issue that moved, before it asks. No tool closes,
+  reassigns or
+  deletes a ticket. A known limit: a server that doesn't list a write yet,
+  seconds after making it, could let a stale claim's look miss it.
 - **Generated pages from one catalog.** A page the model builds
   (`/dashboards`) uses only the components in `src/lib/catalog.ts`, drawn by
   the registry in `src/components/organisms/generated-ui.tsx`. Add a component
