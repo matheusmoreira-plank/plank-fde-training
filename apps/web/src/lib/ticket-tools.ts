@@ -72,6 +72,11 @@ function numberOf(link: string): number {
 // number is an issue's or a pull request's.
 const issueAnswer = z.object({ issue: z.object({ html_url: z.url() }) });
 
+// An issue's count of comments, as issue_read's get returns it.
+const commentCount = z.object({
+  issue: z.object({ comments: z.number().int().nonnegative() }),
+});
+
 // The pages of an issue's comments, as GitHub's server returns them.
 const commentPage = z.object({
   comments: z.array(
@@ -149,6 +154,22 @@ async function findPosted(
   since: Date,
 ): Promise<Filing | undefined> {
   const from = since.getTime() - SKEW_MS;
+  // Pages go by number, so a comment deleted while the look reads moves the
+  // rest back a place, and one could pass between pages unread: a look over
+  // more than a page that found nothing reads the count again, and fails
+  // if it moved.
+  const count = async () =>
+    commentCount.parse(
+      JSON.parse(
+        await mcp.call("issue_read", {
+          method: "get",
+          owner: repository.owner,
+          repo: repository.repo,
+          issue_number: number,
+        }),
+      ),
+    ).issue.comments;
+  const before = await count();
   for (let page = 1; page <= MAX_COMMENT_PAGES; page += 1) {
     const { comments } = commentPage.parse(
       JSON.parse(
@@ -168,7 +189,14 @@ async function findPosted(
         signedWith(entry.body, "comment", key),
     );
     if (comment) return { number, link: comment.html_url };
-    if (comments.length < COMMENTS_PER_PAGE) return undefined;
+    if (comments.length < COMMENTS_PER_PAGE) {
+      if (page > 1 && (await count()) !== before) {
+        throw new Error(
+          `#${number}'s comments changed while WorkBot looked for its own, so it posts nothing.`,
+        );
+      }
+      return undefined;
+    }
   }
   // Past the last page read, the comment may still be there: not finding it
   // would post it again, so the look fails, and the claim stays.

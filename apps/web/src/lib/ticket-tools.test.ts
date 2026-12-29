@@ -675,6 +675,45 @@ describe("comment_on_ticket", () => {
     expect(writes()).toHaveLength(1);
   });
 
+  test("posts nothing when a comment is deleted while it looks", async () => {
+    const { github, run, writes } = setUp();
+    github.add({ title: "Lights flicker" });
+    await query(
+      `insert into filings (source, kind, key, target, created_at, claimed_at)
+       values ('github:fieldstone/tickets', 'comment', 'REQ-100', 1,
+         now() - interval '10 minutes', now() - interval '10 minutes')`,
+    );
+    const now = new Date().toISOString();
+    const comments = Array.from({ length: 150 }, (_, index) => ({
+      id: index + 1,
+      body:
+        index === 100
+          ? `An electrician comes Friday.\n\n${signature("comment", "REQ-100")}`
+          : "Someone else's comment.",
+      html_url: `${LINK}/1#issuecomment-${index + 1}`,
+      created_at: now,
+    }));
+    github.issues[0].comments.push(...comments);
+    github.replace("issue_read", (args) => {
+      const answer = github.original.issue_read(args);
+      // Once page 1 is read, an earlier comment is deleted, so the signed
+      // one moves onto page 1, and page 2 starts after it.
+      if (args.method === "get_comments" && args.page === 1) {
+        github.issues[0].comments.splice(0, 1);
+      }
+      return answer;
+    });
+
+    await expect(
+      run("comment_on_ticket", {
+        number: 1,
+        text: "An electrician comes Friday.",
+        key: "REQ-100",
+      }),
+    ).rejects.toThrow("comments changed while WorkBot looked");
+    expect(writes()).toEqual([]);
+  });
+
   test("posts nothing when it can't finish looking for a lost comment", async () => {
     const { github, run, writes } = setUp();
     github.add({ title: "Lights flicker" });
@@ -684,14 +723,18 @@ describe("comment_on_ticket", () => {
        values ('github:fieldstone/tickets', 'comment', 'REQ-92', now() - interval '1 hour',
          now() - interval '1 hour')`,
     );
-    github.replace("issue_read", () => ({
-      comments: Array.from({ length: 100 }, (_, index) => ({
-        id: index,
-        body: "Someone else's comment.",
-        html_url: `${LINK}/1#issuecomment-${index}`,
-        created_at: new Date().toISOString(),
-      })),
-    }));
+    github.replace("issue_read", (args) =>
+      args.method === "get"
+        ? github.original.issue_read(args)
+        : {
+            comments: Array.from({ length: 100 }, (_, index) => ({
+              id: index,
+              body: "Someone else's comment.",
+              html_url: `${LINK}/1#issuecomment-${index}`,
+              created_at: new Date().toISOString(),
+            })),
+          },
+    );
 
     await expect(
       run("comment_on_ticket", {

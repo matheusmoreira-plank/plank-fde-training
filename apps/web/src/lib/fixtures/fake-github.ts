@@ -143,7 +143,12 @@ export function fakeGithub(options: { pageSize?: number } = {}) {
       const issue = find(args.issue_number);
       if (args.method === "get") {
         return {
-          issue: { ...issue, html_url: `${ISSUES}/${issue.number}` },
+          // A count of comments, as GitHub's server gives.
+          issue: {
+            ...issue,
+            comments: issue.comments.length,
+            html_url: `${ISSUES}/${issue.number}`,
+          },
           method: "get",
         };
       }
