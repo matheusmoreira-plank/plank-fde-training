@@ -1,7 +1,7 @@
 import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { refresh } from "next/cache";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { syncNow } from "@/app/admin/tickets/actions";
+import { reconcileNow, syncNow } from "@/app/admin/tickets/actions";
 import { query } from "@/lib/db";
 import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
 import { githubConnect, githubEnabled } from "@/lib/github";
@@ -152,5 +152,54 @@ describe("syncNow", () => {
     expect((await syncNow()).error).toBe(
       "The requests are up to date, but WorkBot couldn't pull the issues: fetch failed",
     );
+  });
+});
+
+describe("reconcileNow", () => {
+  test("fixes the copy on a read-only connection, says what it found, and refreshes", async () => {
+    const github = fakeGithub();
+    github.add({ title: "Label printer jams" });
+    github.add({ title: "Lights flicker" });
+    vi.mocked(githubConnect).mockResolvedValue(github.connection);
+    await syncNow();
+    vi.mocked(refresh).mockReset();
+    github.edit(1, { title: "Label printer fixed" });
+    github.remove(2);
+
+    expect(await reconcileNow()).toEqual({
+      done: "Read 1 issue: 1 missed and 1 gone, now fixed.",
+    });
+    expect(githubConnect).toHaveBeenLastCalledWith({ readOnly: true });
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(
+      (await listTickets({ sources: [sourceOf(FAKE_REPOSITORY)] })).map(
+        (ticket) => ticket.title,
+      ),
+    ).toEqual(["Label printer fixed"]);
+  });
+
+  test("says when no ticketing system is configured", async () => {
+    vi.mocked(githubEnabled).mockReturnValue(false);
+
+    expect((await reconcileNow()).error).toBe(
+      "No ticketing system is configured: set GITHUB_TOKEN, and GITHUB_REPO as owner/name.",
+    );
+  });
+
+  test("says when a pull is running, and when the token is refused", async () => {
+    vi.mocked(githubConnect).mockResolvedValue(fakeGithub().connection);
+    await held();
+    expect((await reconcileNow()).error).toBe(
+      "A pull is running, by the schedule or another person: reconcile again in a minute.",
+    );
+
+    vi.mocked(githubConnect).mockRejectedValue(
+      new StreamableHTTPError(401, "Bad credentials"),
+    );
+    await query("delete from syncs");
+    expect((await reconcileNow()).error).toBe(
+      "GitHub refused the token, which may have expired: the copy stays as it was until GITHUB_TOKEN is replaced.",
+    );
+    expect(refresh).not.toHaveBeenCalled();
   });
 });
