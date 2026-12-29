@@ -307,6 +307,11 @@ export const schema: readonly string[] = [
   `create or replace trigger tickets_keyed before insert on tickets
     for each row execute function tickets_keyed()`,
   `alter table tickets alter column key set not null`,
+  // Whether a source's copy was read in full since Day 28, so its rows
+  // stored before, with no record, were given one where GitHub still lists
+  // them (src/lib/tickets.ts).
+  `alter table syncs add column if not exists filled boolean not null
+    default false`,
   // The people and companies WorkBot can reach, in one shape: a document's
   // sender, keyed by its email when it has one, so one seen twice is one
   // row, and a person on an issue, keyed by their login.

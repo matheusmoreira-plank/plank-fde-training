@@ -172,7 +172,7 @@ async function startOf(source: string): Promise<{
        'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as began,
        to_char(read_from at time zone 'UTC',
        'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "readFrom",
-       exists (select 1 from tickets
+       not filled and exists (select 1 from tickets
                where tickets.source = $1 and raw = '{}'::jsonb) as unfilled
      from syncs where source = $1`,
     [source],
@@ -193,7 +193,9 @@ async function startOf(source: string): Promise<{
       : undefined,
     // Rows stored before Day 28 have no record of their source, and an
     // issue that hasn't changed since wouldn't come again, so a chain
-    // starts from the beginning until every row has one.
+    // starts from the beginning, once: one that read every issue fills the
+    // source when it ends, as a row of an issue GitHub no longer lists keeps
+    // its empty record.
     readFrom: unfilled ? undefined : (readFrom ?? undefined),
   };
 }
@@ -482,6 +484,7 @@ async function pullHeld(
            else read_from end,
          chain_began = case when $3::text is null then null
            else $6::timestamptz end,
+         filled = filled or ($3::text is null and $7::text is null),
          lease = null, lease_until = null
        where source = $1 and lease = $5
        returning pulled
@@ -503,6 +506,9 @@ async function pullHeld(
       next ? (since ?? null) : null,
       lease,
       chainBegan,
+      // The chain's lower bound: none for one that read every issue, which
+      // fills the source once it ends.
+      since ?? null,
     ],
   );
   const { pulled } = z

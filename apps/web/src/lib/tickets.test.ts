@@ -552,8 +552,10 @@ describe("pullTickets", () => {
   test("reads every issue again while a row has no record of its source", async () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);
-    // A row stored before Day 28, with no record.
+    // A row stored before Day 28, with no record, in a source not yet read
+    // in full since.
     await query(`update tickets set raw = '{}'::jsonb where key = '1'`);
+    await query(`update syncs set filled = false`);
     github.calls.length = 0;
 
     await pullTickets(github.connection, FAKE_REPOSITORY);
@@ -564,6 +566,28 @@ describe("pullTickets", () => {
     );
     expect(row?.title).toBe("Label printer in the Porto warehouse jams");
     // Filled, the next pull reads from the last one's start again.
+    github.calls.length = 0;
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    expect(listCalls(github)[0]?.args).toHaveProperty("since");
+  });
+
+  test("reads in full once, though a row of an issue gone keeps no record", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // A row stored before Day 28 of an issue GitHub no longer lists.
+    await query(
+      `insert into tickets (id, source, key, number, title, state, link,
+         updated_at)
+       values ($1, $2, '99', 99, 'Gone', 'open',
+         'https://github.com/fieldstone/tickets/issues/99', now())`,
+      [`${SOURCE}#99`, SOURCE],
+    );
+    await query(`update syncs set filled = false`);
+    github.calls.length = 0;
+
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    expect(listCalls(github)[0]?.args).not.toHaveProperty("since");
+
     github.calls.length = 0;
     await pullTickets(github.connection, FAKE_REPOSITORY);
     expect(listCalls(github)[0]?.args).toHaveProperty("since");
