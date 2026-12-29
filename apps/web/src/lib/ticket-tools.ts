@@ -155,9 +155,10 @@ async function findPosted(
 ): Promise<Filing | undefined> {
   const from = since.getTime() - SKEW_MS;
   // Pages go by number, so a comment deleted while the look reads moves the
-  // rest back a place, and one could pass between pages unread: a look over
-  // more than a page that found nothing reads the count again, and fails
-  // if it moved.
+  // rest back a place, and one could pass between pages unread; and a page
+  // can come back shorter than the count says. So a look that found nothing
+  // reads the count again, and fails unless it held still and the look saw
+  // that many comments.
   const count = async () =>
     commentCount.parse(
       JSON.parse(
@@ -170,6 +171,7 @@ async function findPosted(
       ),
     ).issue.comments;
   const before = await count();
+  let seen = 0;
   for (let page = 1; page <= MAX_COMMENT_PAGES; page += 1) {
     const { comments } = commentPage.parse(
       JSON.parse(
@@ -189,10 +191,12 @@ async function findPosted(
         signedWith(entry.body, "comment", key),
     );
     if (comment) return { number, link: comment.html_url };
+    seen += comments.length;
     if (comments.length < COMMENTS_PER_PAGE) {
-      if (page > 1 && (await count()) !== before) {
+      const after = await count();
+      if (after !== before || seen !== after) {
         throw new Error(
-          `#${number}'s comments changed while WorkBot looked for its own, so it posts nothing.`,
+          `#${number}'s comments changed while WorkBot looked for its own, or came back fewer than counted, so it posts nothing.`,
         );
       }
       return undefined;

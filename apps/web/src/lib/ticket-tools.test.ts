@@ -739,6 +739,41 @@ describe("comment_on_ticket", () => {
     expect(writes()).toEqual([]);
   });
 
+  test("posts nothing when the pages hold fewer comments than counted", async () => {
+    const { github, run, writes } = setUp();
+    github.add({ title: "Lights flicker" });
+    await query(
+      `insert into filings (source, kind, key, target, created_at, claimed_at)
+       values ('github:fieldstone/tickets', 'comment', 'REQ-101', 1,
+         now() - interval '10 minutes', now() - interval '10 minutes')`,
+    );
+    // The issue counts 120 comments, and its first page brings 30.
+    github.replace("issue_read", (args) =>
+      args.method === "get"
+        ? {
+            issue: { number: 1, comments: 120, html_url: `${LINK}/1` },
+            method: "get",
+          }
+        : {
+            comments: Array.from({ length: 30 }, (_, index) => ({
+              id: index,
+              body: "Someone else's comment.",
+              html_url: `${LINK}/1#issuecomment-${index}`,
+              created_at: new Date().toISOString(),
+            })),
+          },
+    );
+
+    await expect(
+      run("comment_on_ticket", {
+        number: 1,
+        text: "An electrician comes Friday.",
+        key: "REQ-101",
+      }),
+    ).rejects.toThrow("came back fewer than counted");
+    expect(writes()).toEqual([]);
+  });
+
   test("posts nothing when it can't finish looking for a lost comment", async () => {
     const { github, run, writes } = setUp();
     github.add({ title: "Lights flicker" });
