@@ -77,6 +77,23 @@ describe("mapContacts", () => {
     expect(await mapContacts()).toBe(0);
   });
 
+  test("keeps the first filed sighting's name for a sender", async () => {
+    await filed("invoice", {
+      vendor: "Acme Supplies Co.",
+      vendorEmail: "billing@acme.example",
+      vendorPhone: null,
+    });
+    await filed("invoice", {
+      vendor: "ACME Corp",
+      vendorEmail: "billing@acme.example",
+      vendorPhone: null,
+    });
+
+    await mapContacts();
+
+    expect((await listContacts())[0]?.name).toBe("Acme Supplies Co.");
+  });
+
   test("maps the people on the issues in the copy", async () => {
     const github = fakeGithub();
     github.add({ title: "Lights flicker", assignees: ["Rita"] });

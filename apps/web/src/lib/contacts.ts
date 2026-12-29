@@ -87,7 +87,11 @@ export async function upsertContacts(
 // and its assignees. A document whose record doesn't parse names no one,
 // and is passed over. Gives the count it wrote.
 export async function mapContacts(): Promise<number> {
-  const documents = await query(`select id, type, data from documents`);
+  // Oldest first, as the first sighting of a sender keeps its name and
+  // fields, and a later one only fills what it lacks.
+  const documents = await query(
+    `select id, type, data from documents order by created_at, seq`,
+  );
   const senders = documents.flatMap((row) => {
     try {
       const sender = fromDocument(
@@ -105,7 +109,8 @@ export async function mapContacts(): Promise<number> {
     }
   });
   const issues = await query(
-    `select source, raw from tickets where source like 'github:%'`,
+    `select source, raw from tickets where source like 'github:%'
+     order by updated_at, id`,
   );
   const people = issues.flatMap((row) => {
     const { source, raw } = z
