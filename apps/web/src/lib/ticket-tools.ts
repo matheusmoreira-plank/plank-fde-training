@@ -80,18 +80,30 @@ function numberOf(link: string): number {
   return number;
 }
 
-// An issue as issue_read's get returns it: its link says whether the
-// number is an issue's or a pull request's.
-const issueAnswer = z.object({ issue: z.object({ html_url: z.url() }) });
+// issue_read's answers, which GitHub's remote server gives in 2 shapes: on
+// WorkBot's connection, the issue itself and a bare list of comments, and
+// on the server Claude Code's sessions reach, each wrapped, as { issue }
+// and { comments } (both checked on 29 Dec). Each is read either way.
+// get: the issue's link, which says whether the number is an issue's or a
+// pull request's, and its count of comments, left out when there are none.
+const issueAnswer = z.preprocess(
+  (answer) =>
+    answer && typeof answer === "object" && "issue" in answer
+      ? answer.issue
+      : answer,
+  z.object({
+    html_url: z.url(),
+    comments: z.number().int().nonnegative().default(0),
+  }),
+);
 
-// An issue's count of comments, as issue_read's get returns it.
-const commentCount = z.object({
-  issue: z.object({ comments: z.number().int().nonnegative() }),
-});
-
-// The pages of an issue's comments, as GitHub's server returns them.
-const commentPage = z.object({
-  comments: z.array(
+// get_comments: a page of an issue's comments.
+const commentPage = z.preprocess(
+  (answer) =>
+    answer && typeof answer === "object" && "comments" in answer
+      ? answer.comments
+      : answer,
+  z.array(
     z.object({
       id: z.number().int(),
       body: z.string(),
@@ -99,7 +111,7 @@ const commentPage = z.object({
       created_at: z.iso.datetime(),
     }),
   ),
-});
+);
 const COMMENTS_PER_PAGE = 100;
 const MAX_COMMENT_PAGES = 50;
 
@@ -186,7 +198,7 @@ async function findPosted(
   since: Date,
 ): Promise<Filing | undefined> {
   const from = since.getTime() - SKEW_MS;
-  const { issue } = commentCount.parse(
+  const issue = issueAnswer.parse(
     JSON.parse(
       await mcp.call("issue_read", {
         method: "get",
@@ -204,7 +216,7 @@ async function findPosted(
         `WorkBot couldn't finish looking for its comment on #${number}, which has over ${COMMENTS_PER_PAGE * MAX_COMMENT_PAGES} comments since the claim, so it posts nothing.`,
       );
     }
-    const { comments } = commentPage.parse(
+    const comments = commentPage.parse(
       JSON.parse(
         await mcp.call("issue_read", {
           method: "get_comments",
@@ -301,7 +313,7 @@ export function ticketTools(
         repo: repository.repo,
         issue_number: number,
       });
-    const { issue } = issueAnswer.parse(
+    const issue = issueAnswer.parse(
       JSON.parse(await (on ? get(on) : withMcp(read, get))),
     );
     if (new URL(issue.html_url).pathname.split("/").at(-2) !== "issues") {

@@ -141,24 +141,21 @@ export function fakeGithub(options: { pageSize?: number } = {}) {
     },
     issue_read(args) {
       const issue = find(args.issue_number);
+      // As GitHub's server answers WorkBot's connection: the issue itself,
+      // its comments counted and left out when there are none, and a bare
+      // list of comments.
       if (args.method === "get") {
+        const { comments, ...rest } = issue;
         return {
-          // A count of comments, as GitHub's server gives.
-          issue: {
-            ...issue,
-            comments: issue.comments.length,
-            html_url: `${ISSUES}/${issue.number}`,
-          },
-          method: "get",
+          ...rest,
+          ...(comments.length > 0 ? { comments: comments.length } : {}),
+          html_url: `${ISSUES}/${issue.number}`,
         };
       }
       if (args.method !== "get_comments") return issue;
       const perPage = Number(args.perPage ?? 30);
       const page = Number(args.page ?? 1);
-      return {
-        comments: issue.comments.slice((page - 1) * perPage, page * perPage),
-        method: "get_comments",
-      };
+      return issue.comments.slice((page - 1) * perPage, page * perPage);
     },
   };
 
