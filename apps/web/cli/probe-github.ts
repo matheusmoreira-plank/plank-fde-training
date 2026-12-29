@@ -2,14 +2,18 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { config } from "../src/lib/config";
 import { GITHUB_MCP_URL, githubRepository } from "../src/lib/github";
-import { unauthorized } from "../src/lib/mcp";
+import { closeClient, unauthorized } from "../src/lib/mcp";
 
 // `pnpm github:probe`: GitHub's MCP server as the SDK sees it, before any
 // product code. It connects with GITHUB_TOKEN, lists the issues toolset's
 // tools, reads one page of GITHUB_REPO's issues, then connects with a bad
 // token and prints the error, each step timed.
 
-async function connect(token: string): Promise<Client> {
+// A connection, and its close, which ends the server's session as the
+// shared client's does (closeClient in src/lib/mcp.ts).
+async function connect(
+  token: string,
+): Promise<{ client: Client; close: () => Promise<void> }> {
   const client = new Client({ name: "workbot-probe", version: "1.0.0" });
   const transport = new StreamableHTTPClientTransport(new URL(GITHUB_MCP_URL), {
     requestInit: {
@@ -20,7 +24,7 @@ async function connect(token: string): Promise<Client> {
     },
   });
   await client.connect(transport);
-  return client;
+  return { client, close: () => closeClient(client, transport) };
 }
 
 // Times a step whether it answers or fails, as the bad token's does.
@@ -41,7 +45,7 @@ async function main(): Promise<void> {
     throw new Error("Set GITHUB_TOKEN and GITHUB_REPO (owner/name) first.");
   }
   const token = config.githubToken;
-  const client = await timed("Connect", () => connect(token));
+  const { client, close } = await timed("Connect", () => connect(token));
   try {
     // Every page of the list, which a server may split.
     const tools = await timed("List the tools", async () => {
@@ -83,13 +87,13 @@ async function main(): Promise<void> {
       console.log(`  #${issue.number} ${issue.state} ${issue.title}`);
     }
   } finally {
-    await client.close();
+    await close();
   }
 
   // Only the server's refusal, a 401, is the answer this step expects: an
   // outage or a timeout says nothing about the token, and a bad token that
   // connects means the server never checked it.
-  let accepted: Client;
+  let accepted: { close: () => Promise<void> };
   try {
     accepted = await timed("Connect with a bad token", () =>
       connect("github_pat_bad"),
