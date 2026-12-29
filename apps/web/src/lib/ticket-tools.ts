@@ -248,8 +248,9 @@ export function ticketTools(
             agreed(
               `File this ticket in ${place} under ${key}?\n\n${title}\n\n${text}\n`,
             ),
-          write: () =>
+          write: (held) =>
             opened(async (mcp) => {
+              await held();
               const { url } = written.parse(
                 JSON.parse(
                   await mcp.call("issue_write", {
@@ -289,8 +290,9 @@ export function ticketTools(
               `Post this comment on #${number} in ${place} under ${key}?\n\n${body}\n`,
             ),
           target: number,
-          write: () =>
+          write: (held) =>
             opened(async (mcp) => {
+              await held();
               const { url } = written.parse(
                 JSON.parse(
                   await mcp.call("add_issue_comment", {

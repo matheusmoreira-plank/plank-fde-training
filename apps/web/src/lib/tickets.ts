@@ -611,12 +611,15 @@ const IDENTITY = `source = $1 and kind = $2 and key = $3`;
 
 const identity = ({ source, kind, key }: FilingKey) => [source, kind, key];
 
-async function record(claim: FilingKey, filing: Filing) {
-  await query(`update filings set number = $4, link = $5 where ${IDENTITY}`, [
-    ...identity(claim),
-    filing.number,
-    filing.link,
-  ]);
+// Records a write's result: one found in the ticketing system whatever the
+// claim, and one this call made only on its own claim, so a call held up
+// while another took its claim over and wrote leaves the other's result.
+async function record(claim: FilingKey, filing: Filing, attempt?: string) {
+  await query(
+    `update filings set number = $4, link = $5
+     where ${IDENTITY} and ($6::text is null or claimed_at = $6::timestamptz)`,
+    [...identity(claim), filing.number, filing.link, attempt ?? null],
+  );
 }
 
 // Gives the key back, if this call's claim still holds it: a call whose
@@ -677,7 +680,9 @@ async function settled(claim: FilingKey): Promise<OnceResult> {
 export async function once(
   claim: FilingKey,
   steps: {
-    write: () => Promise<Filing>;
+    // held, called just before the write goes out, checks the claim is
+    // still this call's.
+    write: (held: () => Promise<void>) => Promise<Filing>;
     find: (since: Date, target: number | null) => Promise<Filing | undefined>;
     ask?: () => Promise<void>;
     target?: number;
@@ -734,9 +739,30 @@ export async function once(
     attempt = z.string().parse(claimed.attempt);
   }
 
+  // Checks, just before the write goes out, that the claim is still this
+  // call's, and renews it: a call held up past STALE_CLAIM_MS between its
+  // claim and its write, as by a suspended process, writes nothing once
+  // another took the claim over. A process stopped between this check and
+  // the call can still write twice; closing that would need the ticketing
+  // system to take a fencing token.
+  const held = async () => {
+    const [renewed] = await query(
+      `update filings set claimed_at = now()
+       where ${IDENTITY} and link is null and claimed_at = $4::timestamptz
+       returning claimed_at::text as attempt`,
+      [...identity(claim), attempt],
+    );
+    if (!renewed) {
+      throw new NothingWritten(
+        "Another call took this key's write over, so this one wrote nothing.",
+      );
+    }
+    attempt = z.string().parse(renewed.attempt);
+  };
+
   let filing: Filing;
   try {
-    filing = await write();
+    filing = await write(held);
   } catch (error) {
     if (error instanceof NothingWritten) {
       await giveBack(claim, attempt);
@@ -754,6 +780,6 @@ export async function once(
     }
     throw error;
   }
-  await record(claim, filing);
+  await record(claim, filing, attempt);
   return { status: "made", filing };
 }
