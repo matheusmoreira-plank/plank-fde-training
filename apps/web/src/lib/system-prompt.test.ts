@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, test } from "vitest";
 import { customer, parseCustomer } from "@/lib/customer";
 import { TEAM_LABELS } from "@/lib/request-model";
@@ -46,8 +47,17 @@ describe("systemPromptFor", () => {
     expect(prompt.split("\n\n")).toHaveLength(4);
   });
 
-  test("is this customer's version 1", () => {
-    expect(systemPromptFor(customer)).toBe(SYSTEM_PROMPT);
+  test("is this customer's text, as it was before the configuration held it", () => {
+    // The text for this customer, pinned by its hash, which the file's text
+    // had at 4ff14cf, before systemPromptFor built it. Building it from the
+    // configuration changed nothing, so the prompts table's version 1 and
+    // the scoreboard stand. A change to the prompt changes the hash on
+    // purpose, and reaches production only as a new version on
+    // /admin/prompts.
+    expect(
+      createHash("sha256").update(systemPromptFor(customer)).digest("hex"),
+    ).toBe("5c570685e9844399f85cf085b4f49bafda6b5db4b32baaf37fd040359e1c734f");
+    expect(SYSTEM_PROMPT).toBe(systemPromptFor(customer));
   });
 });
 
