@@ -623,9 +623,11 @@ its 4 questions are answered with a count or a name.
   system to take a fencing token. A look takes the earliest created match,
   the lower number in a tie, so a ticket that pastes another's signature
   never passes for it, and runs on a connection that can't write. A known
-  limit: an issue created in the hour before a claim, then edited to hold
-  that claim's signed text, comes first and passes for it; closing it would
-  need a marker per claim, kept in `filings` and printed in the signature.
+  limit: a signature pasted elsewhere can pass for the write, as an issue
+  created in the hour before a claim, then edited to hold that claim's
+  signed text, or a dry run's preview pasted into an issue when the real
+  write then never lands; closing it would need a marker per claim, kept in
+  `filings`, printed in the signature and in no preview.
   `comment_on_ticket` refuses a pull request's number, which GitHub numbers
   with its issues, and an issue that moved, before it asks. No tool closes,
   reassigns or
