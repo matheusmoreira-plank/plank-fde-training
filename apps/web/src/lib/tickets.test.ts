@@ -876,7 +876,7 @@ describe("mapRequests and upsertTickets", () => {
     );
   });
 
-  test("keeps a request's record when its status is set again unchanged", async () => {
+  test("keeps a request's version for its own status, and its record for a newer one", async () => {
     await query("delete from requests");
     const filed = await createRequest({
       title: "Badge reader",
@@ -887,8 +887,13 @@ describe("mapRequests and upsertTickets", () => {
     if (!filed.ok) throw new Error("No request");
     await mapRequests();
 
-    // A newer version with the same record.
+    // The status it has is no change, and keeps its version.
     await updateRequestStatus(filed.request.id, "open");
+    expect(await mapRequests()).toBe(0);
+    // A newer version with the same record, as a writer may make.
+    await query(
+      `update requests set updated_at = updated_at + interval '1 second'`,
+    );
     expect(await mapRequests()).toBe(1);
 
     const [row] = await query(`select raw->>'id' as id from tickets`);
