@@ -641,9 +641,9 @@ its 4 questions are answered with a count or a name.
   shows the copy's size, the median lag by webhook and by pull over the
   day, and the day's last reconciliation (`copyFreshness`). WorkBot has no
   public address for real deliveries: the receiver is tested with signed
-  copies, a real issue's in the live suite. A known limit: a delivery of
-  an edit that arrives after the issue's deletion writes its row again,
-  until the next reconciliation drops it. The model sees 3 tools for the
+  copies, a real issue's in the live suite. A dropped issue keeps a tombstone (`ticket_tombstones`),
+  which every write checks, so neither a pull that read it before the
+  deletion landed nor a late delivery of an edit writes it again. The model sees 3 tools for the
   ticketing system, not the server's 10 (`src/lib/ticket-tools.ts`, in
   `employeeTools` when one is configured): `find_ticket` reads the copy, and
   `file_ticket` and `comment_on_ticket` write through the server. Each write

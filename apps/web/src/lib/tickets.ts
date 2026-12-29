@@ -303,6 +303,11 @@ const NEWER = `tickets.updated_at < excluded.updated_at
   or (tickets.updated_at = excluded.updated_at
     and ${CHANGED_AT_SAME_TIME})`;
 
+// An incoming row of an issue that was dropped as deleted or moved, which
+// no write brings back (ticket_tombstones).
+const NOT_DROPPED = `not exists (select 1 from ticket_tombstones
+  where ticket_tombstones.id = incoming.id)`;
+
 // A version's time to the microsecond, as Postgres keeps it and a
 // request's version gives it: Date.parse reads to the millisecond, and the
 // digits past it are added.
@@ -343,6 +348,7 @@ export async function upsertTickets(
      changed as (
        insert into tickets (${INSERTED})
        select ${INSERTED_FROM("incoming")} from incoming
+       where ${NOT_DROPPED}
        on conflict (id) do update set ${OVERWRITTEN}
        where ${NEWER}
        returning source, key, updated_at
@@ -590,7 +596,7 @@ async function pullHeld(
        insert into tickets (${INSERTED})
        select ${INSERTED_FROM("incoming")}
        from incoming
-       where exists (select 1 from leased)
+       where exists (select 1 from leased) and ${NOT_DROPPED}
        on conflict (id) do update set ${OVERWRITTEN}
        where ${NEWER}
        returning id, key, updated_at
@@ -886,7 +892,7 @@ async function writeListed(
      changed as (
        insert into tickets (${INSERTED})
        select ${INSERTED_FROM("incoming")} from incoming
-       where exists (select 1 from leased)
+       where exists (select 1 from leased) and ${NOT_DROPPED}
        on conflict (id) do update set ${OVERWRITTEN}
        where ${NEWER}
        returning id
@@ -956,6 +962,11 @@ async function finish(
        insert into ticket_log (source, key, path, kind, chain)
        select $1, key, 'reconcile', 'gone', $6 from dropped
      ),
+     buried as (
+       insert into ticket_tombstones (id)
+       select $1 || '#' || key from dropped
+       on conflict (id) do nothing
+     ),
      counts as (
        select
          (select count(*) from tickets
@@ -1005,8 +1016,9 @@ async function finish(
   };
 }
 
-// Drops an issue's row, as a delivery says GitHub deleted it, and logs it
-// gone. Gives whether the copy held it.
+// Drops an issue's row, as a delivery says GitHub deleted it, logs it
+// gone, and keeps its tombstone, so no pull or later delivery that read it
+// before writes it again. Gives whether the copy held it.
 export async function dropTicket(
   source: string,
   key: string,
@@ -1018,6 +1030,12 @@ export async function dropTicket(
      logged as (
        insert into ticket_log (source, key, path, kind)
        select source, key, 'webhook', 'gone' from gone
+     ),
+     -- Kept even when the copy has no row yet, as a pull reading the issue
+     -- may write it after.
+     buried as (
+       insert into ticket_tombstones (id) values ($1)
+       on conflict (id) do nothing
      )
      select count(*)::int as dropped from gone`,
     [idOf({ source, key })],

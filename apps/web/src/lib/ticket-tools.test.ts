@@ -34,6 +34,7 @@ beforeEach(async () => {
   failRecording.on = false;
   failRecording.renewal = false;
   await query("delete from tickets");
+  await query("delete from ticket_tombstones");
   await query("delete from syncs");
   await query("delete from filings");
 });

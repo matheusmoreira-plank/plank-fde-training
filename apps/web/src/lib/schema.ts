@@ -490,4 +490,12 @@ export const schema: readonly string[] = [
   `alter table syncs add column if not exists reconcile_began timestamptz`,
   `alter table syncs add column if not exists reconcile_chain text`,
   `alter table tickets add column if not exists seen_by text`,
+  // An issue GitHub deleted, or moved to another repository, which no
+  // write brings back: GitHub never gives its number to another issue, so
+  // a pull or a delivery that read it before the deletion landed writes
+  // nothing.
+  `create table if not exists ticket_tombstones (
+    id text primary key,
+    dropped_at timestamptz not null default now()
+  )`,
 ];

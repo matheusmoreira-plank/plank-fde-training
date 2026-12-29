@@ -128,6 +128,7 @@ test("schema returns the columns and constraints of each table", async () => {
     "requests",
     "syncs",
     "ticket_log",
+    "ticket_tombstones",
     "tickets",
     "traces",
   ]);
@@ -198,7 +199,7 @@ describe("describe-table", () => {
 
     expect(result.isError).toBe(true);
     expect(result.text).toContain(
-      "Tables: chunks, contacts, documents, filings, inbox, memories, notes, notifications, prompts, reconciliations, recordings, reports, requests, syncs, ticket_log, tickets, traces.",
+      "Tables: chunks, contacts, documents, filings, inbox, memories, notes, notifications, prompts, reconciliations, recordings, reports, requests, syncs, ticket_log, ticket_tombstones, tickets, traces.",
     );
     expect(await query("select count(*)::int as count from requests")).toEqual([
       { count: 3 },
@@ -426,6 +427,10 @@ test("the tables resource lists each table with its columns", async () => {
         "logged_at timestamp with time zone",
         "chain text",
       ],
+    },
+    {
+      name: "ticket_tombstones",
+      columns: ["id text", "dropped_at timestamp with time zone"],
     },
     {
       name: "tickets",

@@ -23,6 +23,7 @@ vi.mock("@/lib/github", async (importOriginal) => ({
 
 beforeEach(async () => {
   await query("delete from tickets");
+  await query("delete from ticket_tombstones");
   await query("delete from ticket_log");
 });
 

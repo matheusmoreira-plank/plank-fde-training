@@ -30,6 +30,7 @@ vi.mock("@/lib/tickets", async (importOriginal) => {
 
 beforeEach(async () => {
   await query("delete from tickets");
+  await query("delete from ticket_tombstones");
   await query("delete from syncs");
   await query("delete from ticket_log");
   await query("delete from reconciliations");

@@ -32,6 +32,7 @@ const SOURCE = sourceOf(FAKE_REPOSITORY);
 
 beforeEach(async () => {
   await query("delete from tickets");
+  await query("delete from ticket_tombstones");
   await query("delete from syncs");
   await query("delete from ticket_log");
   await query("delete from reconciliations");
@@ -1338,6 +1339,54 @@ describe("the lag log", () => {
     expect(await logged()).toEqual([
       expect.objectContaining({ key: "2", path: "webhook", kind: "change" }),
     ]);
+  });
+
+  test("writes no issue back once a delivery dropped it", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.close(2);
+    // A pull reads #2's new version, and its deletion lands before the
+    // pull writes.
+    const release = gated(github);
+    const pull = pullTickets(github.connection, FAKE_REPOSITORY);
+    await vi.waitFor(() => expect(listCalls(github)).toHaveLength(2));
+    await dropTicket(SOURCE, "2");
+    release();
+    await pull;
+
+    expect((await listTickets()).map((entry) => entry.key).sort()).toEqual([
+      "1",
+      "3",
+    ]);
+    // Nor does a late delivery of an edit, nor a reconciliation's write.
+    const late = {
+      source: SOURCE,
+      key: "2",
+      title: "Edited before the deletion",
+      body: "",
+      state: "open" as const,
+      assignee: null,
+      labels: [],
+      team: null,
+      link: linkOf(FAKE_REPOSITORY, 2),
+      updatedAt: new Date(Date.now() + 60_000).toISOString(),
+      raw: { number: 2 },
+    };
+    expect(await upsertTickets([late], { path: "webhook" })).toBe(0);
+    await reconcileTickets(github.connection, FAKE_REPOSITORY);
+    expect((await listTickets()).map((entry) => entry.key)).not.toContain("2");
+  });
+
+  test("keeps a delivered deletion though the copy has no row yet", async () => {
+    expect(await dropTicket(SOURCE, "5")).toBe(false);
+
+    const github = fakeGithub();
+    for (let index = 1; index <= 5; index += 1) {
+      github.add({ title: `Ticket ${index}` });
+    }
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    expect((await listTickets()).map((entry) => entry.key)).not.toContain("5");
   });
 
   test("drops a deleted issue's row and logs it gone", async () => {
