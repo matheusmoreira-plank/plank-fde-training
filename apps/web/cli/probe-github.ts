@@ -38,31 +38,39 @@ async function main(): Promise<void> {
   }
   const token = config.githubToken;
   const client = await timed("Connect", () => connect(token));
-  const { tools } = await timed("List the tools", () => client.listTools());
-  console.log(
-    `${tools.length} tools: ${tools.map((tool) => tool.name).join(", ")}`,
-  );
-  const page = await timed("Read a page of 100 issues", () =>
-    client.callTool({
-      name: "list_issues",
-      arguments: {
-        ...repository,
-        perPage: 100,
-        orderBy: "UPDATED_AT",
-        direction: "ASC",
-      },
-    }),
-  );
-  const [first] = page.content as { type: string; text: string }[];
-  const parsed = JSON.parse(first.text) as {
-    issues: { number: number; state: string; title: string }[];
-    totalCount: number;
-  };
-  console.log(`${parsed.issues.length} of ${parsed.totalCount} issues:`);
-  for (const issue of parsed.issues) {
-    console.log(`  #${issue.number} ${issue.state} ${issue.title}`);
+  try {
+    const { tools } = await timed("List the tools", () => client.listTools());
+    console.log(
+      `${tools.length} tools: ${tools.map((tool) => tool.name).join(", ")}`,
+    );
+    const page = await timed("Read a page of 100 issues", () =>
+      client.callTool({
+        name: "list_issues",
+        arguments: {
+          ...repository,
+          perPage: 100,
+          orderBy: "UPDATED_AT",
+          direction: "ASC",
+        },
+      }),
+    );
+    const text = (page.content as { type: string; text?: string }[])
+      .flatMap((part) => (part.type === "text" && part.text ? [part.text] : []))
+      .join("\n");
+    // A token can connect and still not reach the repository: the server
+    // then answers with a message, not a page.
+    if (page.isError) throw new Error(`list_issues failed: ${text}`);
+    const parsed = JSON.parse(text) as {
+      issues: { number: number; state: string; title: string }[];
+      totalCount: number;
+    };
+    console.log(`${parsed.issues.length} of ${parsed.totalCount} issues:`);
+    for (const issue of parsed.issues) {
+      console.log(`  #${issue.number} ${issue.state} ${issue.title}`);
+    }
+  } finally {
+    await client.close();
   }
-  await client.close();
 
   try {
     await timed("Connect with a bad token", () => connect("github_pat_bad"));
