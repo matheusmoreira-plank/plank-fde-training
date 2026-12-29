@@ -10,67 +10,96 @@ import {
   teamList,
 } from "@/lib/customer";
 
-// The file as it is, so each test changes one thing in a copy.
-function file(): Customer {
-  return JSON.parse(
-    readFileSync(path.join(process.cwd(), "content", "customer.json"), "utf8"),
-  );
+// A customer that isn't the deployed one, so the checks hold whatever
+// content/customer.json says. Each test changes one thing in a copy.
+function harbor(): Customer {
+  return {
+    company: { name: "Harbor Labs", about: "a shipping company in Oslo" },
+    assistant: "Harbor",
+    teams: [
+      { id: "docks", label: "Docks", owns: "the cranes and the berths" },
+      { id: "accounts", label: "Accounts", owns: "invoices and pay" },
+      { id: "help", label: "Help desk", owns: "laptops and accounts" },
+    ],
+    handles: {
+      security: "help",
+      hr: "accounts",
+      customers: "docks",
+      research: ["docks", "accounts"],
+    },
+    filing: {
+      invoice: "accounts",
+      email: {
+        complaint: "docks",
+        request: "docks",
+        question: "help",
+        information: "docks",
+      },
+      letter: "docks",
+      job: "accounts",
+    },
+    examples: { title: "Crane 3 on the north berth won't lift", team: "docks" },
+    customerSections: ["faq"],
+  };
 }
 
 describe("parseCustomer", () => {
   test("parses content/customer.json, the customer the code reads", () => {
-    expect(parseCustomer(file())).toEqual(customer);
-    expect(customer.teams.map((team) => team.id)).toEqual([
-      "operations",
-      "finance",
-      "support",
-      "people",
-      "it",
-    ]);
+    const deployed = JSON.parse(
+      readFileSync(
+        path.join(process.cwd(), "content", "customer.json"),
+        "utf8",
+      ),
+    );
+    expect(parseCustomer(deployed)).toEqual(customer);
+  });
+
+  test("takes a customer whose rules all name its teams", () => {
+    expect(parseCustomer(harbor())).toEqual(harbor());
   });
 
   test("refuses a filing rule that names no team", () => {
-    const wrong = file();
+    const wrong = harbor();
     wrong.filing.letter = "legal";
     expect(() => parseCustomer(wrong)).toThrow(
-      /"legal" names no team; the teams are operations, finance, support, people, it\.[\s\S]*filing\.letter/,
+      /"legal" names no team; the teams are docks, accounts, help\.[\s\S]*filing\.letter/,
     );
   });
 
   test("refuses an email intent that names no team, or has no rule", () => {
-    const wrong = file();
+    const wrong = harbor();
     wrong.filing.email.question = "helpdesk";
     expect(() => parseCustomer(wrong)).toThrow(/filing\.email\.question/);
 
-    const missing: { filing: { email: Record<string, string> } } = file();
+    const missing: { filing: { email: Record<string, string> } } = harbor();
     delete missing.filing.email.question;
     expect(() => parseCustomer(missing)).toThrow(/filing\.email\.question/);
   });
 
   test("refuses a team named twice", () => {
-    const wrong = file();
-    wrong.teams.push({ ...wrong.teams[1], label: "Finance again" });
+    const wrong = harbor();
+    wrong.teams.push({ ...wrong.teams[1], label: "Accounts again" });
     expect(() => parseCustomer(wrong)).toThrow(
-      /The team "finance" is named twice\.[\s\S]*teams\[5\]\.id/,
+      /The team "accounts" is named twice\.[\s\S]*teams\[3\]\.id/,
     );
   });
 
   test("refuses a team id that isn't lowercase letters a to z", () => {
-    for (const id of ["Ops", "it-help", "team2", ""]) {
-      const wrong = file();
+    for (const id of ["Docks", "help-desk", "team2", ""]) {
+      const wrong = harbor();
       wrong.teams[0].id = id;
       expect(() => parseCustomer(wrong)).toThrow(/content\/customer\.json/);
     }
   });
 
   test("refuses a team for what's handed on that isn't one of the teams", () => {
-    const wrong = file();
-    wrong.handles.research = ["operations", "sales"];
+    const wrong = harbor();
+    wrong.handles.research = ["docks", "sales"];
     expect(() => parseCustomer(wrong)).toThrow(/handles\.research\[1\]/);
   });
 
   test("refuses a customer section the knowledge base doesn't have", () => {
-    const wrong: { customerSections: string[] } = file();
+    const wrong: { customerSections: string[] } = harbor();
     wrong.customerSections = ["faq", "pricing"];
     expect(() => parseCustomer(wrong)).toThrow(/customerSections\[1\]/);
   });
@@ -79,19 +108,17 @@ describe("parseCustomer", () => {
 describe("the prompts' phrases", () => {
   test("phrase joins words as a sentence does", () => {
     expect(phrase([])).toBe("");
-    expect(phrase(["IT"])).toBe("IT");
-    expect(phrase(["Operations", "Support"])).toBe("Operations and Support");
+    expect(phrase(["Docks"])).toBe("Docks");
+    expect(phrase(["Docks", "Accounts"])).toBe("Docks and Accounts");
     expect(phrase(["a", "b", "c"])).toBe("a, b and c");
   });
 
-  test("teamList names the teams by label, in order", () => {
-    expect(teamList(customer)).toBe(
-      "Operations, Finance, Support, People and IT",
-    );
+  test("teamList names the teams by label, in the file's order", () => {
+    expect(teamList(harbor())).toBe("Docks, Accounts and Help desk");
   });
 
   test("teamLabel gives a team's label, or the id of one the file doesn't have", () => {
-    expect(teamLabel(customer, "it")).toBe("IT");
-    expect(teamLabel(customer, "legal")).toBe("legal");
+    expect(teamLabel(harbor(), "help")).toBe("Help desk");
+    expect(teamLabel(harbor(), "legal")).toBe("legal");
   });
 });
