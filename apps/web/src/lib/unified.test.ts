@@ -196,6 +196,18 @@ describe("fromDocument", () => {
     }
   });
 
+  test("leaves a comment, a former address in it too, out of the name", () => {
+    expect(
+      fromDocument({
+        id,
+        type: "email",
+        data: {
+          from: "Ana 📦 Costa (formerly ana@old.example) <ana@new.example>",
+        },
+      }),
+    ).toMatchObject({ key: "ana@new.example", name: "Ana 📦 Costa" });
+  });
+
   test("maps an email's sender, by the name before the address", () => {
     const data = { from: '"Ana Costa" <ana@brightline-retail.example>' };
 

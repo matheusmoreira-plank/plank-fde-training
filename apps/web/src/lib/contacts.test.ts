@@ -103,6 +103,20 @@ describe("mapContacts", () => {
     ]);
   });
 
+  test("finds no one by a former address in a sender's comment", async () => {
+    await filed("email", {
+      from: "Ana Costa (formerly ana@old.example) <ana@new.example>",
+    });
+    await mapContacts();
+
+    expect(await findContact.run({ words: "ana@old.example" })).toBe(
+      'No contact holds every word of "ana@old.example".',
+    );
+    expect(await findContact.run({ words: "ana costa" })).toBe(
+      "Ana Costa, <ana@new.example>",
+    );
+  });
+
   test("keeps 2 senders apart when one's address ends as the other's", async () => {
     await filed("email", { from: "Desk <sales&support@acme.example>" });
     await filed("email", { from: "Support <support@acme.example>" });
