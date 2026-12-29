@@ -308,6 +308,9 @@ describe("idOf and emailIn", () => {
     expect(emailIn("Ana (formerly <ana@old.example>) <ana@new.example>")).toBe(
       "ana@new.example",
     );
+    expect(emailIn("(formerly ana@old.example) ana@new.example")).toBe(
+      "ana@new.example",
+    );
     expect(
       emailIn("Ana (was <ana@old.example> (until May)) <ana@new.example>"),
     ).toBe("ana@new.example");

@@ -242,15 +242,17 @@ function outsideNames(text: string): string {
 // mailbox is looked for outside a quoted display name and a comment, which
 // can hold one of their own, as in "Sales <sales@old.example>"
 // <billing@new.example> or Ana (formerly <ana@old.example>)
-// <ana@new.example>; an address written in parentheses alone is still
-// read, as the rest of the text is.
+// <ana@new.example>, and so is a bare one, as in (formerly
+// old@example.com) new@example.com; an address written in parentheses or
+// quotes alone is still read, from the whole text.
 function addressIn(
   text: string,
 ): { address: string; start: number; end: number } | undefined {
   const unquoted = outsideNames(text);
   const angled = ANGLED.exec(unquoted);
   if (!angled && MARKED.test(unquoted)) return undefined;
-  const match = angled ?? ADDRESS.exec(text);
+  // An address outside the names and comments first, then one within.
+  const match = angled ?? ADDRESS.exec(unquoted) ?? ADDRESS.exec(text);
   const address =
     match?.groups?.angled ?? match?.groups?.quoted ?? match?.groups?.bare;
   return match && address
