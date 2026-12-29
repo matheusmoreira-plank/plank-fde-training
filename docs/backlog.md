@@ -113,7 +113,7 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-102 | How far to trust the judge                   | M    |        | 25  | Done   |
 | WB-103 | The gate and the scoreboard                  | M    |        | 25  | Done   |
 | WB-104 | The fleet's eval tasks, and the gate's proof | M    |        | 25  | Done   |
-| WB-105 | Draw and score WorkBot                       | S    |        | 26  | Todo   |
+| WB-105 | Draw and score WorkBot                       | S    |        | 26  | Done   |
 | WB-106 | The customer in configuration                | M    |        | 26  | Todo   |
 | WB-107 | One agent against several, measured          | M    |        | 26  | Todo   |
 | WB-108 | The decision record and the principles       | S    |        | 26  | Todo   |
