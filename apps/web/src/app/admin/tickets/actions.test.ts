@@ -47,6 +47,19 @@ describe("syncNow", () => {
     expect(await listTickets()).toHaveLength(1);
   });
 
+  test("says when more changes remain for the next pull", async () => {
+    // A page of one issue, so 101 issues take one page past the limit.
+    const github = fakeGithub({ pageSize: 1 });
+    for (let index = 1; index <= 101; index += 1) {
+      github.add({ title: `Ticket ${index}` });
+    }
+    vi.mocked(githubConnect).mockResolvedValue(github.connection);
+
+    expect((await syncNow()).done).toBe(
+      "Pulled 100 changes from the ticketing system. More remain, and the next pull reads on from where this one stopped.",
+    );
+  });
+
   test("says when no ticketing system is configured", async () => {
     vi.mocked(githubEnabled).mockReturnValue(false);
 

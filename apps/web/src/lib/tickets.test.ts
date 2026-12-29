@@ -234,7 +234,9 @@ describe("pullTickets", () => {
 
     expect(await pull()).toMatchObject({ pulled: 2, complete: false });
     expect(await pull()).toMatchObject({ pulled: 2, complete: false });
+    expect(await lastSync(SOURCE)).toMatchObject({ complete: false });
     expect(await pull()).toMatchObject({ pulled: 1, complete: true });
+    expect(await lastSync(SOURCE)).toMatchObject({ complete: true });
     expect(await listTickets()).toHaveLength(5);
   });
 

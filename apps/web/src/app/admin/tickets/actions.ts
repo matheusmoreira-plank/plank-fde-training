@@ -4,7 +4,7 @@ import { refresh } from "next/cache";
 import type { ActionButtonState } from "@/components/molecules/action-button";
 import { githubConnect, githubEnabled } from "@/lib/github";
 import { unauthorized, withMcp } from "@/lib/mcp";
-import { PullRunning, pullTickets } from "@/lib/tickets";
+import { type Pull, PullRunning, pullTickets } from "@/lib/tickets";
 
 // Pulls the ticketing system's changes into the copy now, on a read-only
 // connection, as the sync does every 15 minutes, then refreshes the page.
@@ -17,12 +17,12 @@ export async function syncNow(): Promise<ActionButtonState> {
         "No ticketing system is configured: set GITHUB_TOKEN, and GITHUB_REPO as owner/name.",
     };
   }
-  let pulled: number;
+  let pull: Pull;
   try {
-    ({ pulled } = await withMcp(
+    pull = await withMcp(
       () => githubConnect({ readOnly: true }),
       (mcp) => pullTickets(mcp),
-    ));
+    );
   } catch (cause) {
     if (cause instanceof PullRunning) {
       return {
@@ -37,8 +37,13 @@ export async function syncNow(): Promise<ActionButtonState> {
     };
   }
   refresh();
+  const { pulled, complete } = pull;
+  // A pull stops at its page limit, and the next reads on.
+  const rest = complete
+    ? ""
+    : " More remain, and the next pull reads on from where this one stopped.";
   return {
-    done: `Pulled ${pulled} ${pulled === 1 ? "change" : "changes"} from the ticketing system.`,
+    done: `Pulled ${pulled} ${pulled === 1 ? "change" : "changes"} from the ticketing system.${rest}`,
     at: Date.now(),
   };
 }

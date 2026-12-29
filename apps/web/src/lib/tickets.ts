@@ -403,7 +403,8 @@ export async function lastSync(
 ): Promise<TicketSync | undefined> {
   const [row] = await query(
     `select source, pulled, to_char(pulled_at at time zone 'UTC',
-       'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "pulledAt"
+       'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "pulledAt",
+       resume_after is null as complete
      from syncs where source = $1 and pulled_at is not null`,
     [source],
   );
