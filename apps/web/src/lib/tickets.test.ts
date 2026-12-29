@@ -638,32 +638,42 @@ describe("pullTickets", () => {
     expect(listCalls(github)[0]?.args).not.toHaveProperty("since");
   });
 
-  test("re-keys Day 27's rows by their source and key, once", async () => {
-    // A row as Day 27 stored it, keyed by its number under the repository,
-    // with no key.
-    // The trigger that keys such a row on insert is off, as the row is
-    // older than it.
+  test("re-keys Day 27's rows by their source and key, once, and keys its next ones", async () => {
+    // The database as Day 27 left it, before the trigger that keys a row on
+    // insert, with a row as Day 27 stored it: keyed by its number under the
+    // repository, with no key.
     await query(`alter table tickets alter column key drop not null`);
-    await query(`alter table tickets disable trigger tickets_keyed`);
-    await query(
-      `insert into tickets (id, source, number, title, state, link,
-         updated_at)
-       values ('fieldstone/tickets#7', $1, 7, 'Lights flicker', 'open',
-         'https://github.com/fieldstone/tickets/issues/7', now())`,
-      [SOURCE],
-    );
-    await query(`alter table tickets enable trigger tickets_keyed`);
+    await query(`drop trigger tickets_keyed on tickets`);
+    const day27 = (number: number) =>
+      query(
+        `insert into tickets (id, source, number, title, state, link,
+           updated_at)
+         values ($1, $2, $3, 'Lights flicker', 'open', $4, now())`,
+        [
+          `fieldstone/tickets#${number}`,
+          SOURCE,
+          number,
+          linkOf(FAKE_REPOSITORY, number),
+        ],
+      );
+    await day27(7);
     const rekey = schema.find((statement) => statement.startsWith("do $$"));
     if (!rekey) throw new Error("No re-keying block in the schema");
 
     await query(rekey);
     // A second run finds every row keyed, and changes nothing.
     await query(rekey);
+    // Day 27's pull writes on after the block, and its row is keyed too.
+    await day27(8);
     await query(`alter table tickets alter column key set not null`);
 
-    expect(await listTickets()).toEqual([
-      expect.objectContaining({ id: `${SOURCE}#7`, key: "7" }),
-    ]);
+    expect((await listTickets()).map(({ id, key }) => ({ id, key }))).toEqual(
+      expect.arrayContaining([
+        { id: `${SOURCE}#7`, key: "7" },
+        { id: `${SOURCE}#8`, key: "8" },
+      ]),
+    );
+    expect(await listTickets()).toHaveLength(2);
   });
 
   test("keys a row Day 27's pull writes, and lands its upsert on the issue's row", async () => {

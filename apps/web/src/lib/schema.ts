@@ -276,20 +276,6 @@ export const schema: readonly string[] = [
     default '{}'::jsonb`,
   `alter table tickets add column if not exists applied jsonb not null
     default '[]'::jsonb`,
-  // Day 27's rows, keyed by an issue's number under the repository's name,
-  // are keyed by their source and key, once: a row with no key yet takes
-  // its number. The number column stays, nullable and unread, as previews
-  // share production's database, whose deployed code still reads it until
-  // this merges; a later statement drops it.
-  `do $$ begin
-    if exists (select 1 from information_schema.columns
-               where table_schema = current_schema()
-                 and table_name = 'tickets' and column_name = 'number') then
-      update tickets set key = number::text, id = source || '#' || number
-        where key is null;
-      alter table tickets alter column number drop not null;
-    end if;
-  end $$`,
   // Day 27's pull, deployed while this is reviewed on a preview that shares
   // production's database, writes rows with a number and no key: this
   // trigger gives such a row the key and id its number makes, before the
@@ -314,8 +300,25 @@ export const schema: readonly string[] = [
     end if;
     return new;
   end $$`,
-  `create or replace trigger tickets_keyed before insert or update
-    on tickets for each row execute function tickets_keyed()`,
+  // Day 27's rows, keyed by an issue's number under the repository's name,
+  // are keyed by their source and key, once: a row with no key yet takes
+  // its number. The trigger goes on in the same statement, under a lock
+  // that holds off every other writer, so no row Day 27's pull writes
+  // between the two goes unkeyed. The number column stays, nullable and
+  // unread, as previews share production's database, whose deployed code
+  // still reads it until this merges; a later statement drops it.
+  `do $$ begin
+    if exists (select 1 from information_schema.columns
+               where table_schema = current_schema()
+                 and table_name = 'tickets' and column_name = 'number') then
+      lock table tickets in access exclusive mode;
+      create or replace trigger tickets_keyed before insert or update
+        on tickets for each row execute function tickets_keyed();
+      update tickets set key = number::text, id = source || '#' || number
+        where key is null;
+      alter table tickets alter column number drop not null;
+    end if;
+  end $$`,
   `alter table tickets alter column key set not null`,
   // Whether a source's chain of pulls, stopped at a limit, reads every
   // issue, as one that gives each row its source's record does
