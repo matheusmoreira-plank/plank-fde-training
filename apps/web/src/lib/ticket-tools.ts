@@ -240,6 +240,15 @@ export function ticketTools(
         `#${number} in ${place} is a pull request, not a ticket, so nothing was posted.`,
       );
     }
+    // A transferred issue answers with its new place: the comment would go
+    // there, not to the ticket the person is asked about.
+    if (
+      issue.html_url.toLowerCase() !== linkOf(repository, number).toLowerCase()
+    ) {
+      throw new NothingWritten(
+        `#${number} in ${place} has moved to ${issue.html_url}, so nothing was posted.`,
+      );
+    }
   };
   // A connection that fails to open reaches nothing, so its write never
   // started.

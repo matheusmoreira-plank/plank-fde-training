@@ -752,6 +752,35 @@ describe("comment_on_ticket", () => {
     expect(writes()).toEqual([]);
   });
 
+  test("posts nothing on an issue that moved to another repository", async () => {
+    const confirm = vi.fn<Confirm>(async () => true);
+    const { github, run, writes } = setUp({ confirm });
+    github.add({ title: "Lights flicker" });
+    github.replace("issue_read", (args) =>
+      args.method === "get"
+        ? {
+            issue: {
+              number: 12,
+              html_url: "https://github.com/fieldstone/facilities/issues/12",
+            },
+            method: "get",
+          }
+        : github.original.issue_read(args),
+    );
+
+    expect(
+      await run("comment_on_ticket", {
+        number: 1,
+        text: "An electrician comes Friday.",
+        key: "REQ-97",
+      }),
+    ).toBe(
+      "#1 in fieldstone/tickets has moved to https://github.com/fieldstone/facilities/issues/12, so nothing was posted.",
+    );
+    expect(confirm).not.toHaveBeenCalled();
+    expect(writes()).toEqual([]);
+  });
+
   test("posts nothing on a dry run", async () => {
     const { run, writes } = setUp();
 
