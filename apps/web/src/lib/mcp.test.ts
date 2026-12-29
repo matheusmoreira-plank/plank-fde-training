@@ -86,7 +86,12 @@ describe("connectMcp", () => {
 // sessions that end. A stalled one never answers the request that ends a
 // session.
 async function listening(
-  options: { stalled?: boolean; failStart?: boolean } = {},
+  options: {
+    stalled?: boolean;
+    failStart?: boolean;
+    stallStart?: boolean;
+    requireVersion?: boolean;
+  } = {},
 ) {
   const ended: string[] = [];
   const tokens: (string | undefined)[] = [];
@@ -106,6 +111,15 @@ async function listening(
   const http = createServer(async (request, response) => {
     tokens.push(request.headers.authorization);
     if (options.stalled && request.method === "DELETE") return;
+    // A server that holds to the protocol version the start agreed.
+    if (
+      options.requireVersion &&
+      request.method === "DELETE" &&
+      !request.headers["mcp-protocol-version"]
+    ) {
+      response.writeHead(400).end("Missing MCP-Protocol-Version");
+      return;
+    }
     if (request.method !== "POST") {
       return void transport.handleRequest(request, response);
     }
@@ -118,9 +132,12 @@ async function listening(
       body && typeof body === "object" && "method" in body
         ? body.method
         : undefined;
-    if (options.failStart && method === "notifications/initialized") {
-      response.writeHead(500).end("Internal error");
-      return;
+    if (method === "notifications/initialized") {
+      if (options.failStart) {
+        response.writeHead(500).end("Internal error");
+        return;
+      }
+      if (options.stallStart) return;
     }
     void transport.handleRequest(request, response, body);
   });
@@ -157,8 +174,8 @@ describe("remote", () => {
     }
   });
 
-  test("ends the session of a connection that failed to start", async () => {
-    const served = await listening({ failStart: true });
+  test("ends the session of a connection that failed to start, with the agreed version", async () => {
+    const served = await listening({ failStart: true, requireVersion: true });
     try {
       await expect(connectMcp(remote(served.url, "token-1"))).rejects.toThrow();
 

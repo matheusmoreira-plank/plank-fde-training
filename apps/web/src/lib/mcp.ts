@@ -86,17 +86,21 @@ const remotes = new WeakMap<
   { url: URL; headers: Record<string, string> }
 >();
 
-// Ends a session with a request of its own, within SESSION_END_MS.
+// Ends a session with a request of its own, within SESSION_END_MS, with
+// the protocol version the start agreed, as the SDK's own request sends.
 async function endSession(transport: Transport): Promise<void> {
   const target = remotes.get(transport);
-  const id =
-    transport instanceof StreamableHTTPClientTransport
-      ? transport.sessionId
-      : undefined;
-  if (!target || !id) return;
+  if (!target || !(transport instanceof StreamableHTTPClientTransport)) return;
+  const id = transport.sessionId;
+  if (!id) return;
+  const version = transport.protocolVersion;
   await fetch(target.url, {
     method: "DELETE",
-    headers: { ...target.headers, "mcp-session-id": id },
+    headers: {
+      ...target.headers,
+      "mcp-session-id": id,
+      ...(version ? { "mcp-protocol-version": version } : {}),
+    },
     signal: AbortSignal.timeout(SESSION_END_MS),
   }).catch(() => {});
 }
