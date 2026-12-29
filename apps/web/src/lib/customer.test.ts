@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, test } from "vitest";
 import {
   type Customer,
@@ -11,7 +12,9 @@ import {
 
 // The file as it is, so each test changes one thing in a copy.
 function file(): Customer {
-  return JSON.parse(readFileSync("content/customer.json", "utf8"));
+  return JSON.parse(
+    readFileSync(path.join(process.cwd(), "content", "customer.json"), "utf8"),
+  );
 }
 
 describe("parseCustomer", () => {
