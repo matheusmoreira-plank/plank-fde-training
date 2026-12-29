@@ -5,7 +5,7 @@ import { syncNow } from "@/app/admin/tickets/actions";
 import { query } from "@/lib/db";
 import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
 import { githubConnect, githubEnabled } from "@/lib/github";
-import { listTickets } from "@/lib/tickets";
+import { listTickets, sourceOf } from "@/lib/tickets";
 
 vi.mock("next/cache", () => ({ refresh: vi.fn() }));
 vi.mock("@/lib/github", async (importOriginal) => ({
@@ -22,6 +22,15 @@ beforeEach(async () => {
   vi.mocked(githubEnabled).mockReturnValue(true);
   vi.mocked(githubConnect).mockReset();
 });
+
+// Another pull holds the source.
+async function held() {
+  await query(
+    `insert into syncs (source, lease, lease_until)
+     values ($1, 'another', now() + interval '1 minute')`,
+    [sourceOf(FAKE_REPOSITORY)],
+  );
+}
 
 describe("syncNow", () => {
   test("pulls the changes on a read-only connection, then refreshes the page", async () => {
@@ -57,6 +66,18 @@ describe("syncNow", () => {
       "GitHub refused the token, which may have expired: the copy stays as it was until GITHUB_TOKEN is replaced.",
     );
     expect(refresh).not.toHaveBeenCalled();
+  });
+
+  test("says when another pull is running, and changes nothing", async () => {
+    const github = fakeGithub();
+    github.add({ title: "Label printer jams" });
+    vi.mocked(githubConnect).mockResolvedValue(github.connection);
+    await held();
+
+    expect((await syncNow()).error).toBe(
+      "A pull is already running, by the schedule or another person: its changes show when it ends.",
+    );
+    expect(await listTickets()).toEqual([]);
   });
 
   test("says what else failed", async () => {

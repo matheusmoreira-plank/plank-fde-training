@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { query, type Row } from "@/lib/db";
 import { githubRepository, type Repository } from "@/lib/github";
@@ -112,6 +113,41 @@ async function latestChange(source: string): Promise<string | undefined> {
   );
 }
 
+// How long a pull holds its source past its last page, past a call's
+// timeout: a pull renews the lease after each page, and one that crashed
+// lets go after it.
+const LEASE_SECONDS = 5 * 60;
+
+// Another pull of the source is running, and this one skipped.
+export class PullRunning extends Error {
+  constructor(readonly source: string) {
+    super(`Another pull of ${source} is running.`);
+    this.name = "PullRunning";
+  }
+}
+
+// The pull stalled past its lease, which another pull took meanwhile, so it
+// wrote nothing.
+class LeaseLost extends Error {
+  constructor(source: string) {
+    super(
+      `The pull of ${source} stalled past its lease, which another pull took, so it wrote nothing.`,
+    );
+    this.name = "LeaseLost";
+  }
+}
+
+// Holds the source for another LEASE_SECONDS, if the pull still holds it.
+async function renew(source: string, lease: string): Promise<void> {
+  const [row] = await query(
+    `update syncs set lease_until = now() + make_interval(secs => $3)
+     where source = $1 and lease = $2
+     returning source`,
+    [source, lease, LEASE_SECONDS],
+  );
+  if (!row) throw new LeaseLost(source);
+}
+
 // Where a pull that stopped at its page limit left off, if one did.
 async function resumePoint(
   source: string,
@@ -149,11 +185,41 @@ export async function pullTickets(
     throw new Error("No ticketing system: set GITHUB_REPO as owner/name.");
   }
   const source = sourceOf(repository);
-  // When the pull began, by the database's clock: a row another pull wrote
-  // since then holds a version this one may have read too late.
-  const started = z
-    .string()
-    .parse((await query(`select now()::text as now`))[0]?.now);
+  // One pull a source at a time, so 2 never write versions of one issue
+  // that each read at a different moment: a pull claims the source's lease,
+  // which lapses after LEASE_SECONDS for a pull that crashed.
+  const lease = randomUUID();
+  const [claimed] = await query(
+    `insert into syncs (source, lease, lease_until)
+     values ($1, $2, now() + make_interval(secs => $3))
+     on conflict (source) do update
+       set lease = excluded.lease, lease_until = excluded.lease_until
+       where syncs.lease is null or syncs.lease_until < now()
+     returning lease`,
+    [source, lease, LEASE_SECONDS],
+  );
+  if (!claimed) throw new PullRunning(source);
+  try {
+    return await pullHeld(mcp, repository, source, lease, options);
+  } catch (error) {
+    // The lease goes back, if this pull still holds it.
+    await query(
+      `update syncs set lease = null, lease_until = null
+       where source = $1 and lease = $2`,
+      [source, lease],
+    );
+    throw error;
+  }
+}
+
+// The pull itself, under its lease.
+async function pullHeld(
+  mcp: McpConnection,
+  repository: Repository,
+  source: string,
+  lease: string,
+  options: { perPage?: number; maxPages?: number },
+): Promise<Pull> {
   const resume = await resumePoint(source);
   const maxPages = options.maxPages ?? MAX_PAGES;
   // Every page first, then one statement, so a pull refused partway, as by
@@ -180,6 +246,7 @@ export async function pullTickets(
       }
       next = page.next;
       pages += 1;
+      await renew(source, lease);
       if (pages >= maxPages) break;
     }
     return { newest, next, since: start.since };
@@ -209,16 +276,20 @@ export async function pullTickets(
     link: linkOf(repository, issue.number),
     updated_at: issue.updated_at,
   }));
-  // Every field but the id is overwritten, as excluded names the incoming
-  // row, unless the row holds a change as new or newer, as when an
-  // overlapping pull, the cron's and Sync now's, read the issue before the
-  // other stored its closure. GitHub's times are to the second, so a change
-  // in the same second as the stored version is taken when its fields
-  // differ, unless another pull wrote the row after this one began. So the inclusive boundary's row, which comes again unchanged,
-  // writes nothing, and the pull, recorded in the same statement, counts
-  // only what changed.
-  const [recorded] = await query(
-    `with changed as (
+  // The copy changes only while the pull holds its lease: held locks the
+  // source's row and reads its lease as committed, so a pull that outran
+  // its lease, which another has claimed since, writes nothing. Every field
+  // but the id is overwritten, as excluded names the incoming row, when the
+  // incoming version is newer, or, as GitHub's times are to the second, as
+  // new with other fields. So the inclusive boundary's row, which comes
+  // again unchanged, writes nothing, and the pull counts only what changed.
+  const [written] = await query(
+    `with held as (
+       update syncs set lease_until = lease_until
+       where source = $1 and lease = $3
+       returning source
+     ),
+     changed as (
        insert into tickets (id, source, number, title, body, state, assignee,
          labels, link, updated_at, synced_at)
        select t.id, $1, t.number, t.title, t.body, t.state, t.assignee,
@@ -226,6 +297,7 @@ export async function pullTickets(
        from jsonb_to_recordset($2::text::jsonb) as t(id text, number int,
          title text, body text, state text, assignee text, labels jsonb,
          link text, updated_at timestamptz)
+       where exists (select 1 from held)
        on conflict (id) do update set source = excluded.source,
          number = excluded.number, title = excluded.title,
          body = excluded.body, state = excluded.state,
@@ -234,30 +306,29 @@ export async function pullTickets(
          synced_at = excluded.synced_at
        where tickets.updated_at < excluded.updated_at
          or (tickets.updated_at = excluded.updated_at
-           and tickets.synced_at <= $5::timestamptz
            and (tickets.title, tickets.body, tickets.state, tickets.assignee,
              tickets.labels)
            is distinct from (excluded.title, excluded.body, excluded.state,
              excluded.assignee, excluded.labels))
        returning id
      )
-     insert into syncs (source, pulled_at, pulled, resume_after,
-       resume_since)
-     select $1, now(), count(*)::int, $3::text, $4::timestamptz from changed
-     on conflict (source) do update
-       set pulled_at = excluded.pulled_at, pulled = excluded.pulled,
-         resume_after = excluded.resume_after,
-         resume_since = excluded.resume_since
-     returning pulled`,
-    [
-      source,
-      JSON.stringify(rows),
-      next ?? null,
-      next ? (since ?? null) : null,
-      started,
-    ],
+     select (select count(*) from held)::int as held,
+       (select count(*) from changed)::int as changed`,
+    [source, JSON.stringify(rows), lease],
   );
-  const pulled = z.number().int().parse(recorded?.pulled);
+  const { held, changed: pulled } = z
+    .object({ held: z.number().int(), changed: z.number().int() })
+    .parse(written);
+  if (held === 0) throw new LeaseLost(source);
+  // Then the pull's record, with the lease given back. A pull that stops
+  // between the 2 leaves the copy written and the record as it was, so the
+  // next pull, once the lease lapses, reads those changes again.
+  await query(
+    `update syncs set pulled_at = now(), pulled = $2, resume_after = $3::text,
+       resume_since = $4::timestamptz, lease = null, lease_until = null
+     where source = $1 and lease = $5`,
+    [source, pulled, next ?? null, next ? (since ?? null) : null, lease],
+  );
   return { source, since: since ?? null, pulled, complete: !next };
 }
 
@@ -333,7 +404,7 @@ export async function lastSync(
   const [row] = await query(
     `select source, pulled, to_char(pulled_at at time zone 'UTC',
        'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "pulledAt"
-     from syncs where source = $1`,
+     from syncs where source = $1 and pulled_at is not null`,
     [source],
   );
   return row && ticketSync.parse(row);

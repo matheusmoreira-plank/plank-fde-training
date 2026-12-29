@@ -223,15 +223,19 @@ export const schema: readonly string[] = [
   )`,
   `create index if not exists tickets_source_newest
     on tickets (source, updated_at desc)`,
-  // Each source's last pull: when it ran, how many tickets it added or
-  // changed, and, for a pull that stopped at its page limit, the cursor and
-  // the time it read from, for the next pull to read on.
+  // Each source's pulls: when the last one ended, null before the first,
+  // how many tickets it added or changed, and, for one that stopped at its
+  // page limit, the cursor and the time it read from, for the next pull to
+  // read on. lease is the running pull's id, so one pull runs at a time, and
+  // lease_until when its claim lapses.
   `create table if not exists syncs (
     source text primary key check (length(source) between 1 and 300),
-    pulled_at timestamptz not null,
-    pulled integer not null check (pulled >= 0),
+    pulled_at timestamptz,
+    pulled integer not null default 0 check (pulled >= 0),
     resume_after text,
-    resume_since timestamptz
+    resume_since timestamptz,
+    lease text,
+    lease_until timestamptz
   )`,
   // The writes WorkBot made in a ticketing system, once per kind and key
   // (once in src/lib/tickets.ts): a row claims the key before the write, and

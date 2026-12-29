@@ -4,7 +4,7 @@ import { refresh } from "next/cache";
 import type { ActionButtonState } from "@/components/molecules/action-button";
 import { githubConnect, githubEnabled } from "@/lib/github";
 import { unauthorized, withMcp } from "@/lib/mcp";
-import { pullTickets } from "@/lib/tickets";
+import { PullRunning, pullTickets } from "@/lib/tickets";
 
 // Pulls the ticketing system's changes into the copy now, on a read-only
 // connection, as the sync does every 15 minutes, then refreshes the page.
@@ -24,6 +24,12 @@ export async function syncNow(): Promise<ActionButtonState> {
       (mcp) => pullTickets(mcp),
     ));
   } catch (cause) {
+    if (cause instanceof PullRunning) {
+      return {
+        error:
+          "A pull is already running, by the schedule or another person: its changes show when it ends.",
+      };
+    }
     return {
       error: unauthorized(cause)
         ? "GitHub refused the token, which may have expired: the copy stays as it was until GITHUB_TOKEN is replaced."

@@ -8,6 +8,7 @@ import {
   lastSync,
   linkOf,
   listTickets,
+  PullRunning,
   pullTickets,
   sourceOf,
 } from "@/lib/tickets";
@@ -35,6 +36,20 @@ function seeded() {
 
 const listCalls = (github: ReturnType<typeof fakeGithub>) =>
   github.calls.filter((call) => call.name === "list_issues");
+
+// A pull whose first page waits until the test lets it go.
+function gated(github: ReturnType<typeof fakeGithub>) {
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  github.replace("list_issues", async (args) => {
+    const page = github.original.list_issues(args);
+    await gate;
+    return page;
+  });
+  return release;
+}
 
 describe("pullTickets", () => {
   test("backfills every issue over the pages, with no since", async () => {
@@ -98,32 +113,78 @@ describe("pullTickets", () => {
     expect(tickets[0].number).toBe(2);
   });
 
-  test("keeps a newer change than the one a slower pull brings", async () => {
+  test("skips a pull while another of the source runs, and the next takes its changes", async () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);
-    // A slow pull reads #3, the newest, as it is now, open, and waits.
+    // A slow pull reads #3 as it is now, open, and waits.
     const slow = fakeGithub({ pageSize: 2 });
     for (const issue of github.issues) slow.issues.push({ ...issue });
-    let release = () => {};
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    slow.replace("list_issues", async (args) => {
-      const page = slow.original.list_issues(args);
-      await gate;
-      return page;
-    });
+    const release = gated(slow);
     const slowPull = pullTickets(slow.connection, FAKE_REPOSITORY);
     await vi.waitFor(() => expect(slow.calls).toHaveLength(1));
 
-    // Meanwhile #3 closes, and another pull stores the closure.
-    github.close(3);
-    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // Meanwhile #3 closes within the same second, and a second pull skips.
+    github.issues[2].state = "CLOSED";
+    await expect(
+      pullTickets(github.connection, FAKE_REPOSITORY),
+    ).rejects.toBeInstanceOf(PullRunning);
     release();
     await slowPull;
 
+    // The slow pull wrote #3 open; the next pull reads the closure.
+    await pullTickets(github.connection, FAKE_REPOSITORY);
     const tickets = await listTickets();
     expect(tickets.find((entry) => entry.number === 3)?.state).toBe("closed");
+  });
+
+  test("writes nothing once another pull took its lapsed lease", async () => {
+    const github = seeded();
+    const release = gated(github);
+    const slowPull = pullTickets(github.connection, FAKE_REPOSITORY);
+    await vi.waitFor(() => expect(github.calls).toHaveLength(1));
+    // The slow pull's lease lapses, and another pull takes the source.
+    await query(
+      `update syncs set lease = 'another', lease_until = now() + interval '1 minute'
+       where source = $1`,
+      [SOURCE],
+    );
+    release();
+
+    await expect(slowPull).rejects.toThrow("stalled past its lease");
+    expect(await listTickets()).toEqual([]);
+  });
+
+  test("takes the source of a pull whose lease lapsed", async () => {
+    const github = seeded();
+    // A pull that crashed holds a lease that ended.
+    await query(
+      `insert into syncs (source, lease, lease_until)
+       values ($1, 'crashed', now() - interval '1 second')`,
+      [SOURCE],
+    );
+
+    expect(await pullTickets(github.connection, FAKE_REPOSITORY)).toMatchObject(
+      { pulled: 3, complete: true },
+    );
+    const [row] = await query(`select lease from syncs where source = $1`, [
+      SOURCE,
+    ]);
+    expect(row?.lease).toBeNull();
+  });
+
+  test("gives its lease back when it fails", async () => {
+    const github = seeded();
+    github.replace("list_issues", () => {
+      throw new StreamableHTTPError(401, "Bad credentials");
+    });
+    await expect(
+      pullTickets(github.connection, FAKE_REPOSITORY),
+    ).rejects.toThrow("Bad credentials");
+
+    const healthy = seeded();
+    expect(
+      await pullTickets(healthy.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ pulled: 3 });
   });
 
   test("keeps an issue's newest version when it comes on 2 pages", async () => {
@@ -154,33 +215,6 @@ describe("pullTickets", () => {
     const pull = await pullTickets(github.connection, FAKE_REPOSITORY);
 
     expect(pull.pulled).toBe(1);
-    const tickets = await listTickets();
-    expect(tickets.find((entry) => entry.number === 3)?.state).toBe("closed");
-  });
-
-  test("keeps a same-second change another pull stored while this one read", async () => {
-    const github = seeded();
-    await pullTickets(github.connection, FAKE_REPOSITORY);
-    const slow = fakeGithub({ pageSize: 2 });
-    for (const issue of github.issues) slow.issues.push({ ...issue });
-    let release = () => {};
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    slow.replace("list_issues", async (args) => {
-      const page = slow.original.list_issues(args);
-      await gate;
-      return page;
-    });
-    const slowPull = pullTickets(slow.connection, FAKE_REPOSITORY);
-    await vi.waitFor(() => expect(slow.calls).toHaveLength(1));
-
-    // #3 closes within the same second, and another pull stores it.
-    github.issues[2].state = "CLOSED";
-    await pullTickets(github.connection, FAKE_REPOSITORY);
-    release();
-    await slowPull;
-
     const tickets = await listTickets();
     expect(tickets.find((entry) => entry.number === 3)?.state).toBe("closed");
   });

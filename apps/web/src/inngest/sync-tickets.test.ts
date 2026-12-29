@@ -4,7 +4,7 @@ import { syncTickets } from "@/inngest/sync-tickets";
 import { query } from "@/lib/db";
 import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
 import { githubConnect, githubEnabled } from "@/lib/github";
-import { listTickets } from "@/lib/tickets";
+import { listTickets, sourceOf } from "@/lib/tickets";
 
 // The sync on @inngest/test's engine, against the fake GitHub: the tests have
 // no ticketing system configured, so each one says whether it has one.
@@ -23,6 +23,15 @@ beforeEach(async () => {
 });
 
 const run = () => new InngestTestEngine({ function: syncTickets }).execute();
+
+// Another pull holds the source.
+async function held() {
+  await query(
+    `insert into syncs (source, lease, lease_until)
+     values ($1, 'another', now() + interval '1 minute')`,
+    [sourceOf(FAKE_REPOSITORY)],
+  );
+}
 
 describe("syncTickets", () => {
   test("does nothing without a ticketing system", async () => {
@@ -50,5 +59,20 @@ describe("syncTickets", () => {
       "Lights flicker",
       "Label printer jams",
     ]);
+  });
+
+  test("leaves the source to a pull already running", async () => {
+    const github = fakeGithub();
+    github.add({ title: "Label printer jams" });
+    vi.mocked(githubEnabled).mockReturnValue(true);
+    vi.mocked(githubConnect).mockResolvedValue(github.connection);
+    await held();
+
+    const { result } = await run();
+
+    expect(result).toEqual({
+      skipped: `Another pull of ${sourceOf(FAKE_REPOSITORY)} is running.`,
+    });
+    expect(await listTickets()).toEqual([]);
   });
 });
