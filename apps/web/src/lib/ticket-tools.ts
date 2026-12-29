@@ -236,7 +236,11 @@ export function ticketTools(
           "ticket",
           key,
           async () => {
-            await agreed(`File "${title}" in ${place} under ${key}?`);
+            // The question holds what would be published, as the model
+            // wrote it, so the person approves the text, not a summary.
+            await agreed(
+              `File this ticket in ${place} under ${key}?\n\n${title}\n\n${text}\n`,
+            );
             return opened(async (mcp) => {
               const { url } = written.parse(
                 JSON.parse(
@@ -276,7 +280,9 @@ export function ticketTools(
           "comment",
           key,
           async () => {
-            await agreed(`Comment on #${number} in ${place} under ${key}?`);
+            await agreed(
+              `Post this comment on #${number} in ${place} under ${key}?\n\n${body}\n`,
+            );
             return opened(async (mcp) => {
               const { url } = written.parse(
                 JSON.parse(

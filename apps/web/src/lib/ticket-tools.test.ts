@@ -154,7 +154,7 @@ describe("file_ticket", () => {
       "The person didn't agree, so nothing was written.",
     );
     expect(confirm).toHaveBeenCalledWith(
-      `File "${filing.title}" in fieldstone/tickets under REQ-88?`,
+      `File this ticket in fieldstone/tickets under REQ-88?\n\n${filing.title}\n\n${filing.body}\n\n${signature("ticket", "REQ-88")}\n`,
     );
     expect(writes()).toEqual([]);
     const [{ count }] = await query(
@@ -250,6 +250,22 @@ describe("comment_on_ticket", () => {
     expect(github.issues[0].comments).toHaveLength(1);
     expect(github.issues[0].comments[0].body.split("\n").at(-1)).toBe(
       "Posted by WorkBot (REQ-90).",
+    );
+  });
+
+  test("asks with the comment's text before it posts", async () => {
+    const confirm = vi.fn<Confirm>(async () => true);
+    const { github, run } = setUp({ confirm });
+    github.add({ title: "Lights flicker" });
+
+    await run("comment_on_ticket", {
+      number: 1,
+      text: "An electrician comes Friday.",
+      key: "REQ-91",
+    });
+
+    expect(confirm).toHaveBeenCalledWith(
+      `Post this comment on #1 in fieldstone/tickets under REQ-91?\n\nAn electrician comes Friday.\n\n${signature("comment", "REQ-91")}\n`,
     );
   });
 
