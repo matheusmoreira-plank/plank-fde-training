@@ -273,6 +273,14 @@ const NEWER = `tickets.updated_at < excluded.updated_at
   or (tickets.updated_at = excluded.updated_at
     and ${CHANGED_AT_SAME_TIME})`;
 
+// A version's time to the microsecond, as Postgres keeps it and a
+// request's version gives it: Date.parse reads to the millisecond, and the
+// digits past it are added.
+function microsOf(time: string): number {
+  const fraction = /\.(\d+)/.exec(time)?.[1] ?? "";
+  return Date.parse(time) * 1000 + Number(fraction.padEnd(6, "0").slice(3, 6));
+}
+
 // Writes tickets of any source outside a pull, as the requests WorkBot
 // filed, each kept only when its version isn't older than the row's, and,
 // at the same time, only when it changes something; so the same version
@@ -288,7 +296,7 @@ export async function upsertTickets(
   const newest = new Map<string, UnifiedTicket>();
   for (const ticket of tickets) {
     const kept = newest.get(idOf(ticket));
-    if (!kept || Date.parse(kept.updatedAt) <= Date.parse(ticket.updatedAt)) {
+    if (!kept || microsOf(kept.updatedAt) <= microsOf(ticket.updatedAt)) {
       newest.set(idOf(ticket), ticket);
     }
   }

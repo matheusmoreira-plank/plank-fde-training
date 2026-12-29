@@ -956,6 +956,14 @@ describe("mapRequests and upsertTickets", () => {
     await query("delete from tickets");
     expect(await upsertTickets([newer, ticket])).toBe(1);
     expect((await listTickets())[0]?.state).toBe("closed");
+
+    // And a microsecond apart, as a request's versions can be.
+    await query("delete from tickets");
+    await upsertTickets([
+      { ...newer, updatedAt: "2026-12-29T11:00:00.123456Z" },
+      { ...ticket, updatedAt: "2026-12-29T11:00:00.123455Z" },
+    ]);
+    expect((await listTickets())[0]?.state).toBe("closed");
   });
 
   test("drops a version older than the row's", async () => {
