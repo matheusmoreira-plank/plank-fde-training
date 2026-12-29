@@ -22,13 +22,16 @@ async function connect(token: string): Promise<Client> {
   return client;
 }
 
+// Times a step whether it answers or fails, as the bad token's does.
 async function timed<T>(label: string, work: () => Promise<T>): Promise<T> {
   const started = performance.now();
-  const result = await work();
-  console.log(
-    `${label}: ${((performance.now() - started) / 1000).toFixed(1)} s`,
-  );
-  return result;
+  try {
+    return await work();
+  } finally {
+    console.log(
+      `${label}: ${((performance.now() - started) / 1000).toFixed(1)} s`,
+    );
+  }
 }
 
 async function main(): Promise<void> {
