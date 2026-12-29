@@ -163,11 +163,13 @@ describe("research", () => {
     const record = recorder();
     const { answer } = await research("Refund limit?", provider, record.on);
     expect(answer).toContain("$500 [1]");
+    // The research route puts Haiku first too (Day 26), so it reads and
+    // writes.
     expect(calls.map((call) => [call.step, call.model])).toEqual([
       ["plan", "claude-haiku-5-5"],
       ["plan", "claude-opus-5-5"],
-      ["extract", "claude-opus-5-5"],
-      ["write", "claude-opus-5-5"],
+      ["extract", "claude-haiku-5-5"],
+      ["write", "claude-haiku-5-5"],
     ]);
     expect(openai.asked).toEqual(["gpt-6-luna"]);
     expect(record.failed.map((entry) => entry.model)).toEqual([
@@ -191,8 +193,8 @@ describe("research", () => {
     expect(calls.map((call) => [call.step, call.model])).toEqual([
       ["plan", "claude-haiku-5-5"],
       ["plan", "claude-opus-5-5"],
-      ["extract", "claude-opus-5-5"],
-      ["write", "claude-opus-5-5"],
+      ["extract", "claude-haiku-5-5"],
+      ["write", "claude-haiku-5-5"],
     ]);
     expect(openai.asked).toEqual([]);
   });
@@ -223,20 +225,22 @@ describe("research", () => {
     });
     const record = recorder();
     await research("Refund limit?", provider, record.on);
-    // Haiku was never called: its failure is reported, and Opus planned.
+    // Haiku was never called: its failure is reported at each step, as the
+    // plan's route and the research route both put it first, and Opus
+    // answered each.
     expect(calls.map((call) => [call.step, call.model])).toEqual([
       ["plan", "claude-opus-5-5"],
       ["extract", "claude-opus-5-5"],
       ["write", "claude-opus-5-5"],
     ]);
-    expect(record.failed).toEqual([
-      {
+    expect(record.failed).toEqual(
+      Array.from({ length: 3 }, () => ({
         model: "claude-haiku-5-5",
         error: expect.objectContaining({
           message: "Simulated outage of claude-haiku-5-5",
         }),
-      },
-    ]);
+      })),
+    );
     vi.unstubAllEnvs();
   });
 

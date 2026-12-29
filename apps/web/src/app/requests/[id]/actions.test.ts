@@ -43,7 +43,7 @@ vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 vi.mock("@/lib/routing", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/routing")>()),
   modelFor: vi.fn((task: string) =>
-    task === "research" ? "large-model" : "small-model",
+    task === "research" ? "research-model" : "small-model",
   ),
 }));
 vi.mock("@/lib/investigate", () => ({ investigate: vi.fn() }));
@@ -75,7 +75,6 @@ beforeEach(async () => {
     report: `Yes: up to $500, any support agent. [${source}]`,
     findings: [{ text: "Any support agent can approve up to $500.", source }],
     log: [],
-    cost: { analyst: 0.01, knowledge: 0.002, web: 0 },
     total: 0.012,
     stopped: "answered",
   });
@@ -116,7 +115,7 @@ describe("setStatus", () => {
 });
 
 describe("investigateRequest", () => {
-  test("runs the analyst on the request, saves its report, then refreshes the page", async () => {
+  test("runs the research analyst on the request, saves its report, then refreshes the page", async () => {
     const created = await createRequest({
       title: "Refund of $250",
       details: "Can I approve it alone?",
@@ -135,8 +134,8 @@ describe("investigateRequest", () => {
     // seconds to save the report.
     expect(investigate).toHaveBeenCalledExactlyOnceWith(
       "Refund of $250\n\nCan I approve it alone?",
-      { analyst: "large-model", specialist: "small-model" },
-      { sections: ["faq", "policies"], limits: { analyst: { seconds: 270 } } },
+      "research-model",
+      { sections: ["faq", "policies"], limits: { seconds: 270 } },
     );
     expect(refresh).toHaveBeenCalledOnce();
     expect(await atRefresh).toMatchObject({

@@ -11,9 +11,9 @@ import {
   type ProviderName,
   type Usage,
 } from "../src/lib/providers";
-import { aiModel, modelFor } from "../src/lib/routing";
+import { aiModel } from "../src/lib/routing";
 import { closeDatabase } from "../src/lib/db";
-import { AGENTS, type Entry, investigate } from "../src/lib/investigate";
+import { type Entry, investigate } from "../src/lib/investigate";
 import { research } from "../src/lib/research";
 import { Session } from "../src/lib/session";
 import { SYSTEM_PROMPT } from "../src/lib/system-prompt";
@@ -294,14 +294,12 @@ function oneLine(text: string, limit: number): string {
 }
 
 const MAX_THOUGHT_SHOWN = 200;
-const AGENT_WIDTH = Math.max(...AGENTS.map((agent) => agent.length));
 
-// One line per entry of the analyst's log: the clock and the agent, then ·
-// for a thought, ⚙ for a tool call, with ✗ and the error when it failed, or
-// ✓ for a finish, with its steps and dollars.
+// One line per entry of the analyst's log: the clock, then · for a thought,
+// ⚙ for a tool call, with ✗ and the error when it failed, or ✓ for the
+// finish, with its steps and dollars.
 function describeEntry(entry: Entry): string {
-  const clock = new Date(entry.at).toLocaleTimeString("en-GB");
-  const who = `${clock} ${entry.agent.padEnd(AGENT_WIDTH)}`;
+  const who = new Date(entry.at).toLocaleTimeString("en-GB");
   switch (entry.kind) {
     case "thought":
       return `${who} · ${oneLine(entry.text, MAX_THOUGHT_SHOWN)}`;
@@ -312,38 +310,30 @@ function describeEntry(entry: Entry): string {
   }
 }
 
-// Runs the research analyst on the session's model, with its specialists on
-// the provider's small model: each entry of its log on its own line as it
-// happens, then the report, what the run used, and its cost by agent and in
-// all. Its model calls count in /cost, and the report joins the
+// Runs the research analyst on the session's model: each entry of its log on
+// its own line as it happens, then the report, what the run used and what it
+// cost. Its model calls count in /cost, and the report joins the
 // conversation, so the next turn can follow up.
 async function runInvestigation(question: string): Promise<void> {
   const spent: Usage[] = [];
   let dollars = 0;
   try {
-    // The analyst runs on the model the session is on, as /model chose, and
-    // the specialists on the read task's route. Both trace their calls, so
-    // the session counts them in /cost only.
-    const { report, stopped, findings, cost, total } = await withTrace(
+    // The analyst runs on the model the session is on, as /model chose, the
+    // browser agent's calls included. They are traced, so the session counts
+    // them in /cost only.
+    const { report, stopped, findings, total } = await withTrace(
       { tenant: TENANTS.terminal, name: "investigate" },
       () =>
-        investigate(
-          question,
-          {
-            analyst: aiModel(session.provider.name, session.model),
-            specialist: modelFor("read"),
-          },
-          {
-            on: {
-              log: (entry) => console.log(dim(describeEntry(entry))),
-              spend: (usage, model) => {
-                session.record([usage], model, { traced: true });
-                spent.push(usage);
-                dollars += costOf(model, usage);
-              },
+        investigate(question, aiModel(session.provider.name, session.model), {
+          on: {
+            log: (entry) => console.log(dim(describeEntry(entry))),
+            spend: (usage, model) => {
+              session.record([usage], model, { traced: true });
+              spent.push(usage);
+              dollars += costOf(model, usage);
             },
           },
-        ),
+        }),
     );
     console.log(`\n${report}`);
     session.remember(question, report);
@@ -352,11 +342,7 @@ async function runInvestigation(question: string): Promise<void> {
         `\nInvestigation: ${findings.length} ${findings.length === 1 ? "finding" : "findings"}, ended ${stopped === "answered" ? "with the report" : `by the ${stopped} limit`}; ${describeUsage(spent, dollars)}.`,
       ),
     );
-    console.log(
-      dim(
-        `Cost: ${AGENTS.map((agent) => `${agent} ${formatDollars(cost[agent])}`).join(", ")}; ${formatDollars(total)} in all.`,
-      ),
-    );
+    console.log(dim(`Cost: ${formatDollars(total)}.`));
   } catch (error) {
     console.error(`Error: ${errorMessage(error)}`);
     if (spent.length > 0)

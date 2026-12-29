@@ -4,15 +4,14 @@ import { costOf } from "../src/lib/providers";
 import { customer } from "../src/lib/customer";
 import { closeDatabase } from "../src/lib/db";
 import { voyageEmbedder } from "../src/lib/embeddings";
-import { type Agent, investigate } from "../src/lib/investigate";
+import { investigate } from "../src/lib/investigate";
 import { find, getDocument, chunksOf } from "../src/lib/knowledge";
 
 // `pnpm compare:retrieval`: answers 10 questions over the knowledge base
 // twice, both on the small model, so the comparison measures retrieval, not
 // model size. Top-5 pastes the 5 best chunks into one call; the research
-// analyst asks its knowledge specialist, which explores with find, ls, cat
-// and grep. Each answer comes with its tokens, and each row ends with what
-// both answers cost.
+// analyst explores with find, ls, cat and grep. Each answer comes with its
+// tokens, and each row ends with what both answers cost.
 
 // Anthropic's small model, whatever the routing table says, so both runs use
 // it.
@@ -77,30 +76,23 @@ async function topFive(question: string): Promise<Answer> {
 
 async function agent(question: string): Promise<Answer> {
   let tokens = 0;
-  const { report, log, total } = await investigate(
-    question,
-    { analyst: small(), specialist: small() },
-    {
-      // The knowledge base alone, as top-5 has.
-      web: false,
-      on: {
-        spend: (usage) => {
-          tokens += usage.inputTokens + usage.outputTokens;
-        },
+  const { report, log, total } = await investigate(question, small(), {
+    // The knowledge base alone, as top-5 has.
+    web: false,
+    on: {
+      spend: (usage) => {
+        tokens += usage.inputTokens + usage.outputTokens;
       },
     },
-  );
-  const calls = (agent: Agent) =>
-    log
-      .flatMap((entry) =>
-        entry.kind === "tool" && entry.agent === agent ? [entry.name] : [],
-      )
-      .join(", ");
+  });
+  const calls = log
+    .flatMap((entry) => (entry.kind === "tool" ? [entry.name] : []))
+    .join(", ");
   return {
     text: report.trim(),
     tokens,
     dollars: total,
-    detail: `analyst: ${calls("analyst")}; knowledge: ${calls("knowledge")}`,
+    detail: calls,
   };
 }
 
