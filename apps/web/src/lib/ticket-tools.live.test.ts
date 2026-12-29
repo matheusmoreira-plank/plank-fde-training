@@ -28,15 +28,17 @@ describe.skipIf(!githubEnabled())("the ticket tools, live", () => {
 
     const filed = await run("file_ticket", filing);
     console.log(filed);
-    const match = /^Filed #(\d+): (https:\/\/github\.com\/\S+)$/.exec(filed);
-    expect(match).not.toBeNull();
-    const number = Number(match?.[1]);
-
-    // Whatever fails from here, the issue closes, so a failed run leaves no
+    // The number, from a filing made or found after a lost answer, so the
+    // issue closes whatever fails from here, and a failed run leaves no
     // open test ticket.
+    const number = Number(/^Filed #(\d+)/.exec(filed)?.[1]);
+    expect(number).toBeGreaterThan(0);
+
     try {
+      const match = /^Filed #\d+: (https:\/\/github\.com\/\S+)$/.exec(filed);
+      expect(match).not.toBeNull();
       expect(await run("file_ticket", filing)).toBe(
-        `Already done under ${key}: #${number}, ${match?.[2]}. Nothing new was written.`,
+        `Already done under ${key}: #${number}, ${match?.[1]}. Nothing new was written.`,
       );
       const commented = await run("comment_on_ticket", {
         number,
