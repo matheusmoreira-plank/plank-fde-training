@@ -1585,6 +1585,25 @@ describe("reconcileTickets", () => {
     ).toMatchObject({ listed: 3, gone: 0, complete: true });
   });
 
+  test("drops an issue GitHub answers as gone, as it does a deleted one", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.remove(3);
+    github.replace("issue_read", (args) => {
+      if (args.issue_number === 3) {
+        throw new McpToolError(
+          "issue_read",
+          "failed to get issue: GET https://api.github.com/repos/fieldstone/tickets/issues/3: 410 Gone []",
+        );
+      }
+      return github.original.issue_read(args);
+    });
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ gone: 1, complete: true });
+  });
+
   test("drops an issue moved to another repository", async () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);

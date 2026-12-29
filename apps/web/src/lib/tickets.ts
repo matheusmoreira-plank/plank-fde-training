@@ -703,8 +703,9 @@ export async function reconcileTickets(
 // How GitHub's server says the repository holds no such issue: the
 // response's status after the address it read, as in "failed to get
 // issue: GET https://api.github.com/repos/o/r/issues/3: 404 Not Found []"
-// (measured on 29 Dec), so a 503 for issue 404 isn't read as one.
-export const MISSING = /\/issues\/\d+: 404 Not Found\b/;
+// (measured on 29 Dec), or 410 Gone, GitHub's answer for an issue
+// deleted; so a 503 for issue 404 isn't read as one.
+export const MISSING = /\/issues\/\d+: (404 Not Found|410 Gone)\b/;
 
 // The issue as GitHub has it now, asked for alone, or undefined when the
 // repository no longer has it: deleted, which GitHub's server answers with
