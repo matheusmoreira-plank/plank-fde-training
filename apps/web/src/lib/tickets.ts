@@ -276,27 +276,47 @@ async function pullHeld(
     link: linkOf(repository, issue.number),
     updated_at: issue.updated_at,
   }));
-  // The copy changes only while the pull holds its lease: held locks the
-  // source's row and reads its lease as committed, so a pull that outran
-  // its lease, which another has claimed since, writes nothing. Every field
-  // but the id is overwritten, as excluded names the incoming row, when the
-  // incoming version is newer, or, as GitHub's times are to the second, as
-  // new with other fields. So the inclusive boundary's row, which comes
-  // again unchanged, writes nothing, and the pull counts only what changed.
+  // One statement writes the copy and the pull's record, with the lease
+  // given back, so neither lands without the other. held updates the
+  // source's row only while the pull holds its lease, rechecked as
+  // committed, and the copy changes only if it did, so a pull that outran
+  // its lease, which another has claimed since, writes nothing. A row is
+  // written when its incoming version is newer, or, as GitHub's times are
+  // to the second, as new with other fields; so the boundary's rows, which
+  // come again unchanged, write nothing, and the pull counts only what
+  // changed.
   const [written] = await query(
-    `with held as (
-       update syncs set lease_until = lease_until
-       where source = $1 and lease = $3
-       returning source
+    `with incoming as (
+       select * from jsonb_to_recordset($2::text::jsonb) as t(id text,
+         number int, title text, body text, state text, assignee text,
+         labels jsonb, link text, updated_at timestamptz)
+     ),
+     fresh as (
+       select incoming.* from incoming
+       left join tickets on tickets.id = incoming.id
+       where tickets.id is null
+         or tickets.updated_at < incoming.updated_at
+         or (tickets.updated_at = incoming.updated_at
+           and (tickets.title, tickets.body, tickets.state, tickets.assignee,
+             tickets.labels)
+           is distinct from (incoming.title, incoming.body, incoming.state,
+             incoming.assignee, incoming.labels))
+     ),
+     held as (
+       update syncs set pulled_at = now(),
+         pulled = (select count(*) from fresh), resume_after = $3::text,
+         resume_since = $4::timestamptz,
+         lease = null, lease_until = null
+       where source = $1 and lease = $5
+       returning pulled
      ),
      changed as (
        insert into tickets (id, source, number, title, body, state, assignee,
          labels, link, updated_at, synced_at)
-       select t.id, $1, t.number, t.title, t.body, t.state, t.assignee,
-         t.labels, t.link, t.updated_at, now()
-       from jsonb_to_recordset($2::text::jsonb) as t(id text, number int,
-         title text, body text, state text, assignee text, labels jsonb,
-         link text, updated_at timestamptz)
+       select fresh.id, $1, fresh.number, fresh.title, fresh.body,
+         fresh.state, fresh.assignee, fresh.labels, fresh.link,
+         fresh.updated_at, now()
+       from fresh
        where exists (select 1 from held)
        on conflict (id) do update set source = excluded.source,
          number = excluded.number, title = excluded.title,
@@ -304,31 +324,22 @@ async function pullHeld(
          assignee = excluded.assignee, labels = excluded.labels,
          link = excluded.link, updated_at = excluded.updated_at,
          synced_at = excluded.synced_at
-       where tickets.updated_at < excluded.updated_at
-         or (tickets.updated_at = excluded.updated_at
-           and (tickets.title, tickets.body, tickets.state, tickets.assignee,
-             tickets.labels)
-           is distinct from (excluded.title, excluded.body, excluded.state,
-             excluded.assignee, excluded.labels))
        returning id
      )
-     select (select count(*) from held)::int as held,
+     select (select pulled from held) as pulled,
        (select count(*) from changed)::int as changed`,
-    [source, JSON.stringify(rows), lease],
+    [
+      source,
+      JSON.stringify(rows),
+      next ?? null,
+      next ? (since ?? null) : null,
+      lease,
+    ],
   );
-  const { held, changed: pulled } = z
-    .object({ held: z.number().int(), changed: z.number().int() })
+  const { pulled } = z
+    .object({ pulled: z.number().int().nullable() })
     .parse(written);
-  if (held === 0) throw new LeaseLost(source);
-  // Then the pull's record, with the lease given back. A pull that stops
-  // between the 2 leaves the copy written and the record as it was, so the
-  // next pull, once the lease lapses, reads those changes again.
-  await query(
-    `update syncs set pulled_at = now(), pulled = $2, resume_after = $3::text,
-       resume_since = $4::timestamptz, lease = null, lease_until = null
-     where source = $1 and lease = $5`,
-    [source, pulled, next ?? null, next ? (since ?? null) : null, lease],
-  );
+  if (pulled === null) throw new LeaseLost(source);
   return { source, since: since ?? null, pulled, complete: !next };
 }
 
