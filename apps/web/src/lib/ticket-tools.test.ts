@@ -191,6 +191,41 @@ describe("file_ticket", () => {
     expect(slow.writes()).toHaveLength(1);
   });
 
+  test("takes over only the stale claim it looked for", async () => {
+    // A stale claim, whose look finds nothing.
+    await query(
+      `insert into filings (kind, key, created_at, claimed_at)
+       values ('ticket', 'REQ-88', now() - interval '1 hour',
+         now() - interval '1 hour')`,
+    );
+    let agree: (agreed: boolean) => void = () => {};
+    const confirm = vi.fn<Confirm>(
+      () =>
+        new Promise<boolean>((resolve) => {
+          agree = resolve;
+        }),
+    );
+    const { github, run, writes } = setUp({ confirm });
+    const asking = run("file_ticket", filing);
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalled());
+
+    // While the person reads, another call takes the claim over, files and
+    // crashes before recording, and its claim goes stale in turn.
+    github.add({
+      title: filing.title,
+      body: `${filing.body}\n\n${signature("ticket", "REQ-88")}`,
+    });
+    await query(
+      `update filings set claimed_at = now() - interval '10 minutes'
+       where key = 'REQ-88'`,
+    );
+    agree(true);
+
+    expect(await asking).toMatch(/still running/);
+    expect(writes()).toEqual([]);
+    expect(github.issues).toHaveLength(1);
+  });
+
   test("says a claim is in flight, and takes it over once stale", async () => {
     const { github, run } = setUp();
     await query(`insert into filings (kind, key) values ('ticket', 'REQ-88')`);

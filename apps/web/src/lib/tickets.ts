@@ -612,14 +612,22 @@ async function giveBack(kind: FilingKind, key: string) {
 
 // The record of a key's write, if it was claimed: the write's result once
 // recorded, and whether a claim with none has gone stale.
+// attempt names the claim, the time it was made or last taken over, to the
+// microsecond, so a takeover can check it takes over the claim it looked at.
 async function claimOf(kind: FilingKind, key: string) {
   const [row] = await query(
     `select ${FILING_COLUMNS}, claimed_at < now() - make_interval(secs => $3)
-       as stale
+       as stale, claimed_at::text as attempt
      from filings where kind = $1 and key = $2`,
     [kind, key, STALE_CLAIM_MS / 1000],
   );
-  return row && { ...filingRow.parse(row), stale: row.stale === true };
+  return (
+    row && {
+      ...filingRow.parse(row),
+      stale: row.stale === true,
+      attempt: z.string().parse(row.attempt),
+    }
+  );
 }
 
 // What a call hears when another took the key between its look and its
@@ -678,13 +686,16 @@ export async function once(
 
   let since: Date;
   if (existing) {
-    // Takes the stale claim over, unless another call took it first.
+    // Takes over the stale claim it looked for, unless another call took it
+    // first: one that took it over since, wrote and crashed leaves a claim
+    // stale again, whose write this call's look came too early to find.
     const [taken] = await query(
       `update filings set claimed_at = now(), target = $4
        where kind = $1 and key = $2 and link is null
+         and claimed_at = $5::timestamptz
          and claimed_at < now() - make_interval(secs => $3)
        returning key`,
-      [kind, key, STALE_CLAIM_MS / 1000, target],
+      [kind, key, STALE_CLAIM_MS / 1000, target, existing.attempt],
     );
     if (!taken) return settled(kind, key);
     since = new Date(existing.createdAt);
