@@ -1,8 +1,9 @@
 # WorkBot's architecture
 
-WorkBot as built after Day 19 (`840f0e2`), for the engineer who changes it
-next. It is one Next.js app on Vercel, one Postgres database, a workflow
-engine for the work that waits, and Claude models: Opus 5.5 and Haiku 5.5 on
+WorkBot as built after Day 25 (`ebcb896`), for the engineer who changes it
+next, with the audit against the architecture principles at the end. It is
+one Next.js app on Vercel, one Postgres database, a workflow engine for the
+work that waits, and Claude models routed per task: Opus 5.5 and Haiku 5.5 on
 the app's paths, and Sonnet in the terminal's reply pipeline. Four files back the
 claims below, so read them beside it: the step limits in
 `apps/web/src/lib/agent.ts`, the tables in `apps/web/src/lib/schema.ts`, the
@@ -16,43 +17,64 @@ flowchart TB
   subgraph entry["Entry points"]
     web["Browser: /chat, /voice, /dashboards,<br/>/requests, /policies, /admin"]
     api["API clients: /api/intake,<br/>/api/documents, /api/requests"]
-    term["Terminal: pnpm chat, explain,<br/>eval, scrape, browse, extract, video"]
+    term["Terminal: pnpm chat, explain, eval,<br/>routes, scrape, browse, extract, video"]
   end
   subgraph app["WorkBot (Next.js 16 on Vercel)"]
     routes["Route handlers and Server Actions"]
     lib["src/lib: chat, agents, extraction,<br/>prompts, tracing, rate limit"]
-    kb[("Knowledge base:<br/>content/knowledge/*.md")]
+    subgraph conf["Configuration the code reads"]
+      direction TB
+      routing["Routes per task:<br/>src/lib/routing.ts, ROUTES"]
+      kb[("Knowledge base:<br/>content/knowledge/*.md")]
+      cases[("Eval cases:<br/>content/eval")]
+      catalog["Page catalog:<br/>src/lib/catalog.ts"]
+    end
   end
+  site["Public site (apps/site):<br/>static, built in CI, not deployed"]
   engine["Inngest Cloud:<br/>document approval, reminders, watch"]
-  db[("Postgres + pgvector (Neon)")]
-  subgraph models["Models (Anthropic)"]
+  db[("Postgres + pgvector (Neon):<br/>rows, JSONB records, prompt versions")]
+  subgraph models["Models, routed per task"]
     direction TB
-    small["Claude Haiku 5.5:<br/>chat, side tasks, extraction"]
+    small["Claude Haiku 5.5:<br/>chat, triage, extraction, reading"]
     large["Claude Opus 5.5:<br/>analyst, pages, judge;<br/>behind the small one"]
+    openai["OpenAI: each chain's last route,<br/>no key yet"]
   end
   subgraph outside["Outside services"]
     direction TB
     posthog["PostHog: funnel events"]
     webpages["Public web: read_url, browse_site"]
-    optional["Optional, no key on Vercel:<br/>Brave Search, Voyage, OpenAI"]
+    optional["Optional, no key on Vercel:<br/>Brave Search, Voyage"]
   end
+  subgraph dev["Coding CLIs: Claude Code, Codex, OpenCode"]
+    mcp["MCP servers: Linear, GitHub, Figma;<br/>database (read-only), posthog"]
+  end
+  ci["GitHub Actions:<br/>pnpm check, the eval gate"]
   web --> routes
   api --> routes
   term --> lib
   routes --> lib
   routes -- "events" --> engine
   engine -- "runs steps on /api/inngest" --> routes
-  lib --> kb
+  lib --> conf
   lib --> db
   lib --> models
   lib --> outside
+  mcp -- "reads" --> db
+  mcp -- "reads events" --> posthog
+  ci -- "smoke subset per PR" --> models
+  ci -- "builds" --> site
 ```
 
 The terminal programs import the same `src/lib` and talk to the models and
 the database directly; `pnpm explain` and the Claude Agent SDK's runs in
 `pnpm frameworks` run on the Claude Agent SDK, signed in as Claude Code on
-the machine. The public site (`apps/site`) is
-static and calls nothing.
+the machine. The public site (`apps/site`) is static and calls nothing: CI
+builds it in every `pnpm check`, and no Vercel project deploys it. The MCP
+servers run beside the coding CLIs on a developer's machine, never with the
+app: Linear, GitHub and Figma are remote, and `database` and `posthog` run
+from `apps/web/mcp/` with their keys from the app's local env file. The
+configuration the code reads also includes the prompt versions, kept in
+Postgres's `prompts` table.
 
 ## The agents
 
