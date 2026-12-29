@@ -324,20 +324,16 @@ async function runInvestigation(question: string): Promise<void> {
     const { report, stopped, findings, total } = await withTrace(
       { tenant: TENANTS.terminal, name: "investigate" },
       () =>
-        investigate(
-          question,
-          aiModel(session.provider.name, session.model),
-          {
-            on: {
-              log: (entry) => console.log(dim(describeEntry(entry))),
-              spend: (usage, model) => {
-                session.record([usage], model, { traced: true });
-                spent.push(usage);
-                dollars += costOf(model, usage);
-              },
+        investigate(question, aiModel(session.provider.name, session.model), {
+          on: {
+            log: (entry) => console.log(dim(describeEntry(entry))),
+            spend: (usage, model) => {
+              session.record([usage], model, { traced: true });
+              spent.push(usage);
+              dollars += costOf(model, usage);
             },
           },
-        ),
+        }),
     );
     console.log(`\n${report}`);
     session.remember(question, report);

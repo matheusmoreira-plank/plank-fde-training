@@ -58,14 +58,10 @@ export async function investigateRequest(id: string): Promise<void> {
   const result = await withTrace(
     { tenant: TENANTS.admin, name: "requests/investigate" },
     () =>
-      investigate(
-        question,
-        modelFor("research"),
-        {
-          sections: customerSections,
-          limits: { seconds: INVESTIGATION_SECONDS },
-        },
-      ),
+      investigate(question, modelFor("research"), {
+        sections: customerSections,
+        limits: { seconds: INVESTIGATION_SECONDS },
+      }),
   );
   await saveReport({
     requestId: request.id,

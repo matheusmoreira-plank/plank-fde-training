@@ -76,19 +76,15 @@ async function topFive(question: string): Promise<Answer> {
 
 async function agent(question: string): Promise<Answer> {
   let tokens = 0;
-  const { report, log, total } = await investigate(
-    question,
-    small(),
-    {
-      // The knowledge base alone, as top-5 has.
-      web: false,
-      on: {
-        spend: (usage) => {
-          tokens += usage.inputTokens + usage.outputTokens;
-        },
+  const { report, log, total } = await investigate(question, small(), {
+    // The knowledge base alone, as top-5 has.
+    web: false,
+    on: {
+      spend: (usage) => {
+        tokens += usage.inputTokens + usage.outputTokens;
       },
     },
-  );
+  });
   const calls = log
     .flatMap((entry) => (entry.kind === "tool" ? [entry.name] : []))
     .join(", ");
