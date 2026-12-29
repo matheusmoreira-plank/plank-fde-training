@@ -125,6 +125,18 @@ describe("mapContacts", () => {
     );
   });
 
+  test("passes over a document whose record isn't one, and maps the rest", async () => {
+    const broken = await filed("email", { from: "Ana <ana@x.example>" });
+    // A record stored as a JSON string, as the column allows.
+    await query(`update documents set data = '"text"'::jsonb where id = $1`, [
+      broken.id,
+    ]);
+    await filed("email", { from: "Rui <rui@x.example>" });
+
+    expect(await mapContacts({ batch: 1 })).toBe(1);
+    expect((await listContacts()).map((entry) => entry.name)).toEqual(["Rui"]);
+  });
+
   test("keys a sender by its document when its address is too long to be one", async () => {
     const document = await filed("email", {
       from: `Spam <${"a".repeat(400)}@x.example>`,

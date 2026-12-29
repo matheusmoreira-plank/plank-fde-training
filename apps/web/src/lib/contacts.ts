@@ -116,11 +116,13 @@ export async function mapSenders(
        order by seq limit $2`,
       [after, batch],
     );
+    // The cursor moves past every row, and a row whose record doesn't
+    // parse, its kind or its data, as a string stored as jsonb, is passed
+    // over, so one such row never stops the mapping.
     const senders = rows.flatMap((row) => {
-      const document = documentRow.parse(row);
-      after = document.seq;
+      after = z.object({ seq: z.coerce.number().int() }).parse(row).seq;
       try {
-        const sender = fromDocument(document);
+        const sender = fromDocument(documentRow.parse(row));
         return sender ? [sender] : [];
       } catch {
         return [];
