@@ -1,8 +1,9 @@
 # WorkBot's architecture
 
-WorkBot as built after Day 19 (`840f0e2`), for the engineer who changes it
-next. It is one Next.js app on Vercel, one Postgres database, a workflow
-engine for the work that waits, and Claude models: Opus 5.5 and Haiku 5.5 on
+WorkBot as built after Day 25 (`ebcb896`), for the engineer who changes it
+next, with the audit against the architecture principles at the end. It is
+one Next.js app on Vercel, one Postgres database, a workflow engine for the
+work that waits, and Claude models routed per task: Opus 5.5 and Haiku 5.5 on
 the app's paths, and Sonnet in the terminal's reply pipeline. Four files back the
 claims below, so read them beside it: the step limits in
 `apps/web/src/lib/agent.ts`, the tables in `apps/web/src/lib/schema.ts`, the
@@ -14,45 +15,76 @@ tools in `apps/web/src/lib/tools.ts` and the prices in
 ```mermaid
 flowchart TB
   subgraph entry["Entry points"]
-    web["Browser: /chat, /voice, /dashboards,<br/>/requests, /policies, /admin"]
+    subgraph browser["Browser"]
+      direction TB
+      web["Pages: /chat, /voice, /dashboards,<br/>/requests, /policies, /admin"]
+      local[("localStorage:<br/>chat conversations")]
+      speech["Web Speech API: recognition<br/>and synthesis, for /voice"]
+    end
     api["API clients: /api/intake,<br/>/api/documents, /api/requests"]
-    term["Terminal: pnpm chat, explain,<br/>eval, scrape, browse, extract, video"]
+    term["Terminal: pnpm chat, explain, eval,<br/>routes, scrape, browse, extract, video"]
   end
   subgraph app["WorkBot (Next.js 16 on Vercel)"]
     routes["Route handlers and Server Actions"]
     lib["src/lib: chat, agents, extraction,<br/>prompts, tracing, rate limit"]
-    kb[("Knowledge base:<br/>content/knowledge/*.md")]
+    subgraph conf["Configuration the code reads"]
+      direction TB
+      routing["Routes per task:<br/>src/lib/routing.ts, ROUTES"]
+      kb[("Knowledge base:<br/>content/knowledge/*.md")]
+      cases[("Eval cases:<br/>content/eval/*.json")]
+      catalog["Page catalog:<br/>src/lib/catalog.ts"]
+    end
   end
+  scores[("Scoreboard:<br/>content/eval/scoreboard.jsonl")]
+  site["Public site (apps/site):<br/>static, built in CI, not deployed"]
   engine["Inngest Cloud:<br/>document approval, reminders, watch"]
-  db[("Postgres + pgvector (Neon)")]
-  subgraph models["Models (Anthropic)"]
+  db[("Postgres + pgvector (Neon):<br/>rows, JSONB records, prompt versions")]
+  subgraph models["Models, routed per task"]
     direction TB
-    small["Claude Haiku 5.5:<br/>chat, side tasks, extraction"]
+    small["Claude Haiku 5.5:<br/>chat, triage, extraction, reading"]
     large["Claude Opus 5.5:<br/>analyst, pages, judge;<br/>behind the small one"]
+    openai["OpenAI: each chain's last route,<br/>left out with no key"]
   end
   subgraph outside["Outside services"]
     direction TB
     posthog["PostHog: funnel events"]
     webpages["Public web: read_url, browse_site"]
-    optional["Optional, no key on Vercel:<br/>Brave Search, Voyage, OpenAI"]
+    optional["Optional, no key on Vercel:<br/>Brave Search, Voyage"]
   end
+  subgraph dev["Coding CLIs: Claude Code, Codex, OpenCode"]
+    mcp["MCP servers: Linear, GitHub, Figma;<br/>database (read-only), posthog"]
+  end
+  ci["GitHub Actions:<br/>pnpm check, the eval gate"]
   web --> routes
+  web -- "keeps" --> local
+  web -- "listens and speaks" --> speech
   api --> routes
   term --> lib
   routes --> lib
   routes -- "events" --> engine
   engine -- "runs steps on /api/inngest" --> routes
-  lib --> kb
+  lib --> conf
   lib --> db
   lib --> models
   lib --> outside
+  mcp -- "reads" --> db
+  mcp -- "reads events" --> posthog
+  ci -- "smoke subset per PR" --> models
+  ci -- "builds" --> site
+  ci -- "commits each nightly run" --> scores
+  routes -- "/admin/evals reads at build" --> scores
 ```
 
 The terminal programs import the same `src/lib` and talk to the models and
 the database directly; `pnpm explain` and the Claude Agent SDK's runs in
 `pnpm frameworks` run on the Claude Agent SDK, signed in as Claude Code on
-the machine. The public site (`apps/site`) is
-static and calls nothing.
+the machine. The public site (`apps/site`) is static and calls nothing: CI
+builds it in every `pnpm check`, and no Vercel project deploys it. The MCP
+servers run beside the coding CLIs on a developer's machine, never with the
+app: Linear, GitHub and Figma are remote, and `database` and `posthog` run
+from `apps/web/mcp/` with their keys from the app's local env file. The
+configuration the code reads also includes the prompt versions, kept in
+Postgres's `prompts` table.
 
 ## The agents
 
@@ -255,3 +287,111 @@ part:
 6. Sign-in, so `/admin` and the request pages stop being open to anyone with
    the address.
 7. A staging database of its own for the previews.
+
+## The audit
+
+On 29 Dec 2026, at `ebcb896`, WorkBot was scored against 7 principles for a
+small team whose agents write most of the code. Such a team is limited by how
+much structure it can hold in its head and change quickly, and each layer,
+service and schema is one more place a change has to go. Each row says what
+WorkBot does and what that costs today, counted from the code, with
+"nothing" where it costs nothing.
+
+| Principle                                                                                              | What WorkBot does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | What it costs today                                                                                                                                                                                                                                                                                                                                                          |
+| ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **One deployable with modules**, and a network boundary only where scaling or isolation forces one     | One Next.js app on one Vercel project. Inngest Cloud runs the 4 workflows by calling the app's `/api/inngest`, so they deploy with it. The public site is a second Next.js app, which CI builds and nothing deploys. The 5 MCP servers run beside the coding CLIs, not with the app                                                                                                                                                                                                                                                                                                  | 1 deploy unit. The site: 9 files around 111 lines of page, and about 4 s of every `pnpm check`. An Inngest outage drops new uploads and stops the crons                                                                                                                                                                                                                      |
+| **Postgres, with JSONB where the shape is flexible**, and no document database                         | 11 tables in one Postgres. 9 JSONB columns hold what the model shapes: a report's findings, a recording's scenes, and a document's record, confidence and review, in `documents` and again in `inbox`, which also keeps its corrections                                                                                                                                                                                                                                                                                                                                              | Nothing in stores or query languages. `db.ts` has no transactions, so writes that belong together are one statement, with data-modifying CTEs                                                                                                                                                                                                                                |
+| **Tools to find and read before a retrieval pipeline**, with embeddings one tool among several         | The chat and the agents use `find`, `ls`, `cat` and `grep` over the 52 Markdown documents. `find` ranks by pgvector embeddings only with a Voyage key                                                                                                                                                                                                                                                                                                                                                                                                                                | No environment has a Voyage key, so `find` searches the `chunks` table by words everywhere, and its embeddings (`src/lib/embeddings.ts`, the `embedding` column) are kept for later. The schema still needs pgvector, for the extension and that column, so a Postgres without it doesn't open. Day 13 measured the tools at 10 of 10 questions, against top-5 retrieval's 8 |
+| **Thin routes, plain functions and typed queries**, with no controller, service and repository layers  | A table read is a page or route, a function in `src/lib` and `query` in `db.ts`, its rows parsed by Zod: `/requests` calls `listRequests`, which runs one `select`                                                                                                                                                                                                                                                                                                                                                                                                                   | Nothing in layers. 3 modules insert a request with their own column list (`requests.ts`, `inbox.ts`, `document-store.ts`), and a required field would change all 3                                                                                                                                                                                                           |
+| **One agent with good tools, or a small fixed pipeline**, and a second agent only when an eval says so | The chat is one agent with tools, and the rest are fixed pipelines: intake is one call, a voice call one per question, at most 2, then intake's, and a document a workflow that classifies it, then extracts its record, in up to 3 attempts. 2 designs delegate with no eval of the delegation: the research analyst has a knowledge and a web specialist (Day 15), and asks the knowledge one first and the web one only for what the documents don't cover or a site the question names, and the reply pipeline's orchestrator runs a researcher, a writer and an editor (Day 12) | The analyst: 3 prompts and 2 nested loops in 365 lines, a log with a column for the agent, and its cost split by agent. The 2 reports in the local database, from 22 Dec, cost $0.038 a question on average, and no table records the seconds. The reply pipeline: 4 prompts, billed to Claude Code's sign-in and untraced                                                   |
+| **What varies by customer, route or version is configuration** the code reads, never a fork            | The routes (`src/lib/routing.ts` and `ROUTES`), the prompt versions (`prompts`), the knowledge base and the eval cases (`content/`), and the generated pages' catalog are configuration. The customer is code                                                                                                                                                                                                                                                                                                                                                                        | A second customer edits the 11 files below that name the company or its teams, and 1 more for the sections a customer may read. The database's check on a request's team lists the 5 teams, so another team also needs a schema statement                                                                                                                                    |
+| **Boring technology**: Postgres, a queue, object storage and a serverless runtime                      | Postgres on Neon, Inngest for the queue and the crons, and Vercel's functions. There is no object storage: the inbox keeps each upload's bytes in Postgres, and a recording keeps only what the model saw in it                                                                                                                                                                                                                                                                                                                                                                      | Nothing today: 18 uploads take 1 MB in the local database. At volume the uploads grow the database, and a batch takes at most 4 MB on Vercel                                                                                                                                                                                                                                 |
+
+**A new customer** changes 11 files outside the tests and fixtures, each of
+which names the company or its teams:
+
+1. `src/lib/request-model.ts`: the 5 team ids and their labels.
+2. `src/lib/schema.ts`: the check on a request's team.
+3. `src/lib/intake.ts`: what each team owns, and an example title set in "the
+   Porto warehouse".
+4. `src/lib/system-prompt.ts`: the 5 teams, IT for security incidents and
+   People for HR matters and pay.
+5. `src/lib/generate.ts`: the 5 teams' labels, for the page builder.
+6. `src/lib/documents.ts`: an invoice filed to finance, an email to support
+   or operations, and a letter or a job posting to operations.
+7. `src/lib/explainer.ts`: the support team, in the reply pipeline's 4
+   prompts.
+8. `src/lib/investigate.ts`: the operations and support teams, in the
+   analyst's prompt.
+9. `src/lib/frameworks/researcher.ts`: the same teams, in Day 23's research
+   agent.
+10. `src/lib/memory.ts`: "the finance team", in the memory extractor's
+    example.
+11. `cli/eval-generate.ts`: "Fieldstone Supply, a software company with
+    offices in Lisbon and Porto".
+
+Beside them, `src/lib/knowledge-tools.ts` names the 2 sections a customer
+may read, and 8 files' prompts call the assistant WorkBot. The knowledge
+base's 5 sections are WorkBot's own layout, which
+`content/knowledge/AGENTS.md` describes and the policy pages read, and a
+customer's documents fill them.
+
+**A new request field**, optional, filed from the form and by triage, stored,
+and shown on the request's page and in the list, touches 9 files:
+`src/lib/schema.ts` (a statement), `src/lib/request-model.ts`,
+`src/lib/requests.ts` (its columns and insert), `src/lib/intake.ts` (the
+triage field), `src/app/requests/actions.ts` (the form's values), the form,
+the detail and the table (`request-form.tsx`, `request-detail.tsx`,
+`requests-table.tsx`) and a test. A required field touches 16, as every path
+that files a request has to give it: add `documents.ts`, `inbox.ts`,
+`document-store.ts`, and for the generated pages' form, `catalog.ts`,
+`file-request.ts`, `generated-ui.tsx`, whose `submit_request` copies the 4
+fields, and `generate.ts`, whose instructions name them. No field was added, so these counts stand in for the time
+to add one.
+
+**The public site** is 111 lines of page in 3 files (`page.tsx`,
+`layout.tsx` and `globals.css`), with 9 files around them: its
+`package.json`, its Next.js, TypeScript and ESLint configurations,
+`.gitignore`, the README, `AGENTS.md`, `CLAUDE.md` and the favicon.
+
+**The 4 questions:**
+
+1. **How many places does adding a field touch?** 9 files, or 16 for a
+   required field.
+2. **What happens when a provider is down?** A call that fails for a passing
+   reason goes to the other size. OpenAI's model, last in each chain, is left
+   out without its key, which no environment has, so the chain ends after the
+   second Anthropic model. An Anthropic outage stops the chat, the documents'
+   extraction, triage and every agent, and the chat says so in one sentence,
+   as rehearsed with `OUTAGE` on Day 24.
+3. **Can one engineer run the whole thing locally?** Yes: `pnpm dev` and
+   `pnpm inngest`, on Homebrew's Postgres or the embedded one, with the model
+   key in the app's local env file. The reply pipeline and the Claude Agent
+   SDK's comparison also need Claude Code signed in, and the browser tools
+   need Chrome.
+4. **Can an agent regenerate this part from configuration?** The routes, the
+   prompt versions, the knowledge base, the eval cases and the page catalog,
+   yes. The customer, no: it is 11 files of code. Nor the analyst's design,
+   whose 3 prompts and 2 loops are code.
+
+**The 2 migrations,** picked by cost:
+
+1. **The customer, into configuration.** The largest count in the table, 11
+   files, and every new customer pays it again, as a fork. This week connects
+   WorkBot to a customer's own systems.
+2. **The analyst's delegation, measured against one agent.** The one cost
+   paid again on every question, in dollars and seconds, through 3 prompts
+   and 2 loops that no eval asked for.
+
+Not chosen:
+
+- **The request field's 9 files** are the price of a typed column, and no
+  field has been asked for.
+- **The reply pipeline's subagents** run only in the terminal, on Claude
+  Code's sign-in, and are the next delegation to measure.
+- **The site's 9 files** stay, as a public page with no database is a
+  different thing from the app: folding it in would take 2 root layouts and
+  a domain decision, to save them.
+- **The unused embeddings** cost a module and a database extension. `find`
+  falls back to words without them, and Neon, Homebrew's `pgvector` and
+  PGlite's extension all give the database the extension it needs to open.
