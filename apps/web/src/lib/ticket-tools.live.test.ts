@@ -14,9 +14,12 @@ import { issuePages, signedWith } from "@/lib/tickets";
 // the live suite leaves it out unless GITHUB_LIVE_WRITES names GITHUB_REPO,
 // as a repository kept for tests (vitest.live.config.mts).
 
-const run = (name: string, input: object) => {
+// approve answers the tools' questions: the looks after a lost answer run
+// with every question declined, so one that misses its write can't make a
+// second one, which the cleanup wouldn't close.
+const run = (name: string, input: object, approve = true) => {
   const tool = ticketTools(githubConnect, {
-    confirm: async () => true,
+    confirm: async () => approve,
     read: () => githubConnect({ readOnly: true }),
   }).find((entry) => entry.name === name);
   if (!tool) throw new Error(`No tool ${name}`);
@@ -65,18 +68,18 @@ describe.skipIf(!githubEnabled())("the ticket tools, live", () => {
         `update filings set number = null, link = null,
            claimed_at = now() - interval '10 minutes'`,
       );
-      const refiled = await run("file_ticket", filing);
+      const refiled = await run("file_ticket", filing, false);
       console.log(refiled);
       expect(refiled).toMatch(
         new RegExp(
           `^Filed #${number} under ${key}, found in the ticketing system`,
         ),
       );
-      const recommented = await run("comment_on_ticket", {
-        number,
-        text: "A comment from the live test.",
-        key,
-      });
+      const recommented = await run(
+        "comment_on_ticket",
+        { number, text: "A comment from the live test.", key },
+        false,
+      );
       console.log(recommented);
       expect(recommented).toContain(
         `found in the ticketing system after a write whose answer was lost: ${/https:\S+#issuecomment-\d+/.exec(commented)?.[0]}`,
