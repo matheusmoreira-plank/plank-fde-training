@@ -542,7 +542,11 @@ its 4 questions are answered with a count or a name.
   `src/lib/alerts.ts`): over 10% of the last hour's calls failing, across at
   least 10, or a day's spend over `ALERT_DAILY_DOLLARS` (5 by default), and
   each alert is an `alert-<n>` step that writes to the outbox for `ops`, keyed
-  by its hour or day so it goes once. On Vercel the functions run on Inngest
+  by its hour or day so it goes once. The tickets' sync
+  (`src/inngest/sync-tickets.ts`) runs every 15 minutes on
+  `cron("*/15 * * * *")` and on `tickets/sync.requested`, and does nothing
+  without a ticketing system; its one step pulls the changes into the copy
+  (`pullTickets` in `src/lib/tickets.ts`). On Vercel the functions run on Inngest
   Cloud, whose Vercel integration sets `INNGEST_EVENT_KEY` and
   `INNGEST_SIGNING_KEY` and syncs the functions on each deploy; the README's
   Deploy section has the steps.
@@ -566,7 +570,16 @@ its 4 questions are answered with a count or a name.
   them all would mean the SDK's private cache. The ticketing system is GitHub issues in
   `GITHUB_REPO`, through GitHub's server (`src/lib/github.ts`) with the issues
   toolset, and read-only for a reader; without `GITHUB_TOKEN` and
-  `GITHUB_REPO`, it is off.
+  `GITHUB_REPO`, it is off. WorkBot reads a copy of the tickets, not the
+  vendor: `pullTickets` (`src/lib/tickets.ts`) pulls what changed since the
+  latest stored `updated_at`, a page at a time, and upserts each ticket into
+  `tickets` in one shape (`src/lib/ticket-model.ts`), whatever the system, so
+  a closure overwrites its row; `syncs` records each pull's time, even with
+  nothing new. A pull deletes nothing, so a ticket deleted in the system
+  stays in the copy, and a token that stays refused leaves the copy as it
+  was: `/admin/tickets` shows the copy, when it was last pulled, and Sync
+  now. The tests run on a fake GitHub (`src/lib/fixtures/fake-github.ts`)
+  that answers in the server's shapes.
 - **Generated pages from one catalog.** A page the model builds
   (`/dashboards`) uses only the components in `src/lib/catalog.ts`, drawn by
   the registry in `src/components/organisms/generated-ui.tsx`. Add a component
