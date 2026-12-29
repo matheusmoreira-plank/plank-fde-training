@@ -217,18 +217,19 @@ export function emailIn(text: string): string | null {
 
 // The name before an address, as in "Ana Costa <ana@example.com>", or the
 // text itself when it has none: the quotes around a name go, and one
-// within it, as in O'Brien, stays.
+// within it, as in O'Brien, stays. A bare address names no one, so its
+// name is empty, for a later sighting to fill, and find_contact shows the
+// address in its place.
 function nameBefore(text: string): string {
   const address = addressIn(text);
   const rest = address
     ? text.slice(0, address.index) +
       text.slice(address.index + address[0].length)
     : text;
-  const before = rest
+  return rest
     .trim()
     .replace(/^["']+|["']+$/g, "")
     .trim();
-  return before || text.trim();
 }
 
 // The labels a form gives the writer's own email and phone, whole.

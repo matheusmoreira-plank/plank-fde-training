@@ -183,6 +183,12 @@ describe("fromDocument", () => {
     });
   });
 
+  test("leaves a sender's name empty when the From is a bare address", () => {
+    expect(
+      fromDocument({ id, type: "email", data: { from: "ana@x.example" } }),
+    ).toMatchObject({ key: "ana@x.example", name: "" });
+  });
+
   test("maps an email's sender, by the name before the address", () => {
     const data = { from: '"Ana Costa" <ana@brightline-retail.example>' };
 

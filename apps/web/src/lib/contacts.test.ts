@@ -146,11 +146,13 @@ describe("mapContacts", () => {
     for (const batch of [1, 500]) {
       await query("delete from contacts");
       await query("delete from documents");
-      // A form with an email field and no writer, then an email with one.
+      // A form with an email field and no writer, an email from the bare
+      // address, then one with the name.
       await filed("letter", {
         from: "",
         fields: [{ name: "Email", value: "ana@brightline-retail.example" }],
       });
+      await filed("email", { from: "ana@brightline-retail.example" });
       await filed("email", {
         from: "Ana Costa <ana@brightline-retail.example>",
       });
@@ -230,6 +232,22 @@ describe("upsertContacts", () => {
 });
 
 describe("find_contact", () => {
+  test("shows a contact with no name by its email", async () => {
+    await upsertContacts([
+      {
+        source: WORKBOT,
+        key: "ana@x.example",
+        name: "",
+        email: "ana@x.example",
+        phone: null,
+        company: null,
+        raw: {},
+      },
+    ]);
+
+    expect(await findContact.run({ words: "ana" })).toBe("<ana@x.example>");
+  });
+
   test("finds a contact by every word, with its email, phone and company", async () => {
     await upsertContacts([
       {
