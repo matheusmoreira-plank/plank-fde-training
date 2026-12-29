@@ -98,8 +98,8 @@ the tool surface, the copy and the once-per-key rule, which the product needs
 to own: what the model sees, and what it may write. A platform pays where the
 customer has many systems WorkBot only reads, or each user must connect their
 own account: Composio for breadth of actions, Nango again when the data must
-be synced and the team would rather not own the sync. The sync was the
-costliest part here, by review rounds, and Nango's would replace it.
+be synced and the team would rather not own the sync. The sync took 496
+lines and 14 review rounds here, the part Nango's sync would replace.
 
 ## Out of scope
 
