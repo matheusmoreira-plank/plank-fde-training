@@ -347,6 +347,10 @@ describe("idOf and emailIn", () => {
     // An address among a comment's words is none, unlike one alone in it.
     expect(emailIn("Ana Costa (formerly ana@old.example)")).toBeNull();
     expect(emailIn('Ana Costa (formerly "ana@old.example")')).toBeNull();
+    // A quoted local part, a known limit, reads as no address, never as
+    // the address its quotes hold.
+    expect(emailIn('"sales@old.example"@new.example')).toBeNull();
+    expect(emailIn('Billing <"sales team"@x.example>')).toBeNull();
     expect(emailIn("Ana Costa ( ana@x.example )")).toBe("ana@x.example");
     expect(
       emailIn("Ana (was <ana@old.example> (until May)) <ana@new.example>"),

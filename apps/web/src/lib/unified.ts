@@ -270,6 +270,12 @@ function outsideNames(text: string): {
 // old@example.com) new@example.com. Last, an address that fills a quoted
 // part or a comment at the top by itself is read, and one among a
 // comment's words, quoted or not, isn't.
+//
+// A known limit: this reads the forms documents write a sender in, not
+// all of RFC 5322. A quoted local part ("sales team"@example.com), an
+// encoded word, an address group or an IP-literal domain reads as no
+// address, so its sender is keyed by its document, and 2 of its documents
+// make 2 contacts.
 function addressIn(
   text: string,
 ): { address: string; start: number; end: number } | undefined {
@@ -285,6 +291,8 @@ function addressIn(
       : undefined;
   }
   for (const part of parts) {
+    // A quoted part before an @ is a quoted local part, not a name.
+    if (text[part.end] === "@") continue;
     const whole = WHOLE.exec(text.slice(part.start + 1, part.end - 1));
     if (whole?.[1]) return { address: whole[1], ...part };
   }

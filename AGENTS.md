@@ -606,7 +606,11 @@ its 4 questions are answered with a count or a name.
   (`src/lib/unified.ts`): a ticket from a GitHub issue, as listed or as a
   webhook delivers it, or a request WorkBot filed, under the `workbot`
   source with its team; a contact from a filed document's sender, keyed by
-  its email when it has one, or a person on an issue, keyed by login. A
+  its email when it has one, or a person on an issue, keyed by login. The
+  address is read in the forms documents write a sender in, not all of
+  RFC 5322: a quoted local part, an encoded word, a group or an IP-literal
+  domain reads as none, so its sender is keyed by its document, a known
+  limit. A
   record's id is `source#key`, and `raw` keeps the source's record whole, so
   a field only one source has stays there until a second needs it.
   `upsertTickets` keeps a version only when it isn't older than the row's,
