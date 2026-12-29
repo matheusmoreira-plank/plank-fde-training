@@ -1430,10 +1430,13 @@ describe("reconcileTickets", () => {
       gone: 1,
       complete: true,
     });
-    // Open and closed each asked for by name.
+    // Open and closed each asked for by name, then the repository read
+    // before and after the rows not listed are checked.
     expect(listCalls(github).map((call) => call.args.state)).toEqual([
       "OPEN",
       "CLOSED",
+      undefined,
+      undefined,
     ]);
     const tickets = await listTickets();
     expect(tickets.map((entry) => entry.key).sort()).toEqual(["1", "2"]);
@@ -1744,6 +1747,38 @@ describe("reconcileTickets", () => {
     expect(
       (await listTickets()).find((entry) => entry.key === "3")?.title,
     ).toBe("Delivered meanwhile");
+  });
+
+  test("drops nothing while the token can't read the repository, whose 404s say nothing", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.remove(3);
+    // The token loses the repository after the listings: its first read
+    // as it checks rows, or its read after them, fails.
+    for (const failing of [1, 2]) {
+      let reads = 0;
+      await query(
+        `update syncs set reconcile_state = 'VERIFY', reconcile_after = null,
+           reconcile_began = now() + interval '1 second',
+           reconcile_chain = 'a-chain'`,
+      );
+      github.replace("list_issues", (args) => {
+        reads += 1;
+        if (reads >= failing) {
+          throw new McpToolError(
+            "list_issues",
+            "failed to list issues: GET https://api.github.com/repos/fieldstone/tickets/issues: 404 Not Found []",
+          );
+        }
+        return github.original.list_issues(args);
+      });
+
+      await expect(
+        reconcileTickets(github.connection, FAKE_REPOSITORY),
+      ).rejects.toThrow("404 Not Found");
+      expect(await listTickets()).toHaveLength(3);
+      expect(await query(`select id from ticket_tombstones`)).toEqual([]);
+    }
   });
 
   test("drops nothing when GitHub fails as a row is checked", async () => {

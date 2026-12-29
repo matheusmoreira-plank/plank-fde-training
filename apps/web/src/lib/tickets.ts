@@ -724,6 +724,15 @@ export async function reconcileTickets(
 // deleted; so a 503 for issue 404 isn't read as one.
 export const MISSING = /\/issues\/\d+: (404 Not Found|410 Gone)\b/;
 
+// Reads a page of the repository's issues, which fails when the token
+// can't read it.
+async function readable(
+  mcp: McpConnection,
+  repository: Repository,
+): Promise<void> {
+  await issuePages(mcp, repository, { perPage: 1 }).next();
+}
+
 // The issue as GitHub has it now, asked for alone, or undefined when the
 // repository no longer has it: deleted, which GitHub's server answers with
 // a 404, or transferred, which it answers with the issue's new place.
@@ -861,6 +870,11 @@ async function reconcileHeld(
     const keys = unseen.map((row) => z.string().parse(row.key));
     const gone: string[] = [];
     const still: Issue[] = [];
+    // GitHub answers 404 too for an issue the token can't read, so the
+    // repository is read before the checks and after them: a 404 counts as
+    // gone only while the token still reads the repository, and a run that
+    // can't read it fails, dropping nothing.
+    if (keys.length > 0) await readable(mcp, repository);
     for (const key of keys.slice(0, MAX_CHECKS)) {
       const issue = await issueNow(mcp, repository, Number(key));
       if (issue) still.push(issue);
@@ -870,6 +884,7 @@ async function reconcileHeld(
         break;
       }
     }
+    if (gone.length > 0) await readable(mcp, repository);
     if (still.length > 0) {
       await writeListed(
         source,
