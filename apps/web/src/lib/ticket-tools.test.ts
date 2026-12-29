@@ -434,6 +434,24 @@ describe("file_ticket", () => {
     );
   });
 
+  test("files nothing when the look for a lost filing can't finish", async () => {
+    const { github, run, writes } = setUp();
+    await query(
+      `insert into filings (source, kind, key, created_at, claimed_at)
+       values ('github:fieldstone/tickets', 'ticket', 'REQ-88',
+         now() - interval '10 minutes', now() - interval '10 minutes')`,
+    );
+    // The fake pages by 2, so 41 issues changed since take 21 pages.
+    for (let index = 1; index <= 41; index += 1) {
+      github.add({ title: `Ticket ${index}` });
+    }
+
+    await expect(run("file_ticket", filing)).rejects.toThrow(
+      "couldn't finish looking for its filing under REQ-88",
+    );
+    expect(writes()).toEqual([]);
+  });
+
   test("finds a filing whose answer was lost, and makes no second", async () => {
     const { github, run } = setUp();
     github.replace("issue_write", async (args) => {

@@ -91,6 +91,10 @@ const commentPage = z.object({
 const COMMENTS_PER_PAGE = 100;
 const MAX_COMMENT_PAGES = 50;
 
+// The most pages of issues a look for a lost filing reads, each of up to
+// 100 issues changed since the claim, less the skew.
+const MAX_FILED_PAGES = 20;
+
 // Looks back an hour before the first claim, for the clocks' skew.
 const SKEW_MS = 60 * 60_000;
 
@@ -108,7 +112,8 @@ async function findFiled(
   // The earliest created of them, over every page: a ticket made since
   // that pastes another's body carries its signature too, and comes after.
   let earliest: { number: number; created: number } | undefined;
-  for await (const { issues } of issuePages(mcp, repository, {
+  let pages = 0;
+  for await (const { issues, next } of issuePages(mcp, repository, {
     since: new Date(from).toISOString(),
   })) {
     const signed = issues.filter((entry) =>
@@ -134,6 +139,14 @@ async function findFiled(
       ) {
         earliest = { number: entry.number, created };
       }
+    }
+    // A look that can't read every change since the claim can't say, and
+    // fails, which keeps the claim.
+    pages += 1;
+    if (next && pages >= MAX_FILED_PAGES) {
+      throw new Error(
+        `WorkBot couldn't finish looking for its filing under ${key}: over ${MAX_FILED_PAGES} pages of issues changed since, so it files nothing.`,
+      );
     }
   }
   return (
