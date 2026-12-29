@@ -620,7 +620,27 @@ its 4 questions are answered with a count or a name.
   mapped, then pulls, then maps the people on the issues (`mapPeople`). A
   request's version is its `updated_at`, which each change of status moves
   later; `find_ticket` reads the issues and the
-  requests, and `find_contact` the contacts. The model sees 3 tools for the
+  requests, and `find_contact` the contacts. The copy is kept fresh by 3
+  paths, and each logs how far behind it left the copy in `ticket_log`,
+  a change's lag in seconds since the issue changed: the pull, which logs
+  no lag for a chain that reads every issue, a backfill; GitHub's webhook
+  at `POST /api/webhooks/github` (`src/lib/github-webhook.ts`), which
+  checks `X-Hub-Signature-256` on the raw bytes with
+  `GITHUB_WEBHOOK_SECRET` in constant time, takes only issues events for
+  `GITHUB_REPO`, drops a deleted or transferred issue's row and replaces
+  any other through the pull's mapping and version check; and the nightly
+  reconciliation (`reconcileTickets`, `src/inngest/reconcile-tickets.ts`,
+  at 04:00 UTC, and Reconcile now), which reads every issue, the open and
+  the closed by name, under the pull's lease, logs each row the copy had
+  older or lacked as missed and each GitHub no longer lists as gone, fixes
+  both, and records the run in `reconciliations`; it drops no row when it
+  stops at its time limit, nor one written since it began. `/admin/tickets`
+  shows the copy's size, the median lag by webhook and by pull over the
+  day, and the day's last reconciliation (`copyFreshness`). WorkBot has no
+  public address for real deliveries: the receiver is tested with signed
+  copies, a real issue's in the live suite. A known limit: a delivery of
+  an edit that arrives after the issue's deletion writes its row again,
+  until the next reconciliation drops it. The model sees 3 tools for the
   ticketing system, not the server's 10 (`src/lib/ticket-tools.ts`, in
   `employeeTools` when one is configured): `find_ticket` reads the copy, and
   `file_ticket` and `comment_on_ticket` write through the server. Each write

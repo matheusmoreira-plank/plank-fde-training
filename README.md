@@ -59,6 +59,24 @@ Without both settings, nothing syncs and the chat has no ticket tools.
 deletes nothing. [`docs/integrations.md`](docs/integrations.md) says why
 this route, against Composio and Nango.
 
+The copy is kept fresh 3 ways: the pull every 15 minutes, GitHub's webhook
+as each issue changes, and a reconciliation every night at 04:00 UTC, which
+reads every issue and fixes what the other 2 missed (Reconcile now does it at
+once). The webhook is optional too. To turn it on, add one to the repository
+on GitHub (Settings, Webhooks):
+
+- the payload URL `https://<production's address>/api/webhooks/github`;
+- the content type `application/json`;
+- a secret of your own;
+- the Issues event alone.
+
+Then set the same secret as `GITHUB_WEBHOOK_SECRET` on Vercel, for production.
+Previews sit behind Deployment Protection, so deliveries reach production
+alone. On the machine, the `gh webhook forward` extension
+(`gh extension install cli/gh-webhook`) forwards the repository's deliveries
+to the local server. Without the secret, the webhook answers 503 and takes
+none, and the pull and the reconciliation still keep the copy.
+
 Give each environment its own keys and its own database:
 
 | Environment | Where it runs                 | Its keys and database                                               |
