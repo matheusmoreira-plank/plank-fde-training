@@ -245,15 +245,15 @@ export async function connectMcp(
   }
   // One close, however many ask for it: a call that times out closes the
   // connection itself, and withMcp closes it again. A timeout aborts the
-  // transport first, so its request stops at the call's limit, then ends
-  // the session, by the client's own request as the SDK's can't go.
+  // transport at once, even when a close is already ending the session, so
+  // its request stops at the call's limit, then ends the session, by the
+  // client's own request as the SDK's can't go.
   let closing: Promise<void> | undefined;
   const close = () => (closing ??= closeClient(client, transport));
-  const cutOff = () =>
-    (closing ??= (async () => {
-      await client.close();
-      await endSession(transport);
-    })());
+  const cutOff = async () => {
+    await client.close().catch(() => {});
+    await (closing ??= endSession(transport));
+  };
   return {
     tools,
     async call(name, args) {

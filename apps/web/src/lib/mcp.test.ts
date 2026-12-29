@@ -292,6 +292,26 @@ describe("remote", () => {
     }
   });
 
+  test("aborts a timed-out call at its limit while a close is already ending the session", async () => {
+    const served = await listening({ stalled: true });
+    try {
+      const mcp = await connectMcp(remote(served.url, "token-1"), {
+        callTimeout: 300,
+      });
+      const started = Date.now();
+      const call = mcp.call("hang", {});
+      // A close starts while the call runs, and stalls on the session's end.
+      const closed = mcp.close();
+      await expect(call).rejects.toBeInstanceOf(McpTimeoutError);
+      await vi.waitFor(() => expect(served.closedAt).toHaveLength(1));
+
+      expect(served.closedAt[0] - started).toBeLessThan(1_500);
+      await closed;
+    } finally {
+      await served.stop();
+    }
+  });
+
   test("stops a start at its limit, though the server stalls on the session's end", async () => {
     const served = await listening({ stallList: true, stalled: true });
     try {
