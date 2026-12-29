@@ -15,10 +15,22 @@ function readEnvFile(url: URL): Record<string, string> {
   return parseEnv(readFileSync(url, "utf8")) as Record<string, string>;
 }
 
+const env = readEnvFile(new URL("./.env.local", import.meta.url));
+
+// The ticket tools' live test files an issue in GITHUB_REPO and comments on
+// it, which everyone watching the repository sees, so it runs only when
+// GITHUB_LIVE_WRITES names that same repository, as one kept for tests.
+const liveWrites = process.env.GITHUB_LIVE_WRITES ?? env.GITHUB_LIVE_WRITES;
+const githubRepo = process.env.GITHUB_REPO ?? env.GITHUB_REPO;
+const writesAllowed =
+  Boolean(liveWrites) &&
+  liveWrites?.toLowerCase() === githubRepo?.toLowerCase();
+
 export default defineConfig({
   test: {
     alias: { "@/": new URL("./src/", import.meta.url).pathname },
     include: ["src/**/*.live.test.ts"],
+    exclude: writesAllowed ? [] : ["src/lib/ticket-tools.live.test.ts"],
     // The live tests' examples are the first customer's, such as a printer
     // in its Porto warehouse that triage files to operations, so they run on
     // the same fixed customer as the rest (vitest.setup.ts). pnpm eval
@@ -28,7 +40,7 @@ export default defineConfig({
     // and on an in-memory database, so the requests a live test files never
     // reach the local one.
     env: {
-      ...readEnvFile(new URL("./.env.local", import.meta.url)),
+      ...env,
       ROUTES:
         "chat=anthropic/small generate=anthropic/small research=anthropic/small judge=anthropic/small",
       // Each test on the small model it names, with no fallback to the large,

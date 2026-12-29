@@ -23,7 +23,10 @@ Run from the repo root (pnpm workspace, pnpm only):
   scraper's test reads 2 pages of Hacker News, 30 seconds apart, as its
   robots.txt asks, and the browser's tests drive the Chrome installed on the
   machine (`playwright-core` brings no browser of its own). The video test
-  draws its scenes in that Chrome too, and stitches them with ffmpeg
+  draws its scenes in that Chrome too, and stitches them with ffmpeg. The
+  ticket tools' test files an issue in `GITHUB_REPO`, comments on it and
+  closes it, so it runs only when `GITHUB_LIVE_WRITES` names that same
+  repository, as one kept for tests
 - `pnpm dev`: start the web app at http://localhost:3000
 - `pnpm dev:site`: start the public site (`apps/site`) at http://localhost:3001
 - `pnpm inngest`: start Inngest's dev server, the workflow engine, at

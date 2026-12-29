@@ -7,7 +7,9 @@ import { ticketTools } from "@/lib/ticket-tools";
 // GITHUB_REPO from the app's env file, and calls no model. It files an issue
 // under a key of its own, files again under the same key, comments, then
 // closes the issue through the server's own issue_write, which no product
-// tool exposes. Without a ticketing system configured, it is skipped.
+// tool exposes. Without a ticketing system configured, it is skipped, and
+// the live suite leaves it out unless GITHUB_LIVE_WRITES names GITHUB_REPO,
+// as a repository kept for tests (vitest.live.config.mts).
 
 const run = (name: string, input: object) => {
   const tool = ticketTools(githubConnect, {
