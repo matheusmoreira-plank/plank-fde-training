@@ -107,7 +107,11 @@ export async function reconcileNow(): Promise<ActionButtonState> {
   const rest = found.complete
     ? ""
     : " It stopped at its time limit before the last issue, so it dropped no row.";
+  const read = `Read ${found.listed} ${found.listed === 1 ? "issue" : "issues"}`;
   return {
-    done: `Read ${found.listed} ${found.listed === 1 ? "issue" : "issues"}: ${found.missed} missed and ${found.gone} gone, now fixed.${rest}`,
+    done:
+      found.missed + found.gone === 0
+        ? `${read}: the copy matched them.${rest}`
+        : `${read}: ${found.missed} missed and ${found.gone} gone, now fixed.${rest}`,
   };
 }

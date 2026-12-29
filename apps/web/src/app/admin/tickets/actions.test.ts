@@ -169,8 +169,13 @@ describe("reconcileNow", () => {
     expect(await reconcileNow()).toEqual({
       done: "Read 1 issue: 1 missed and 1 gone, now fixed.",
     });
+    // Again, it finds the copy as GitHub has it.
+    expect(await reconcileNow()).toEqual({
+      done: "Read 1 issue: the copy matched them.",
+    });
     expect(githubConnect).toHaveBeenLastCalledWith({ readOnly: true });
-    expect(refresh).toHaveBeenCalledOnce();
+    // Once for each.
+    expect(refresh).toHaveBeenCalledTimes(2);
     expect(
       (await listTickets({ sources: [sourceOf(FAKE_REPOSITORY)] })).map(
         (ticket) => ticket.title,
