@@ -837,6 +837,8 @@ export async function once(
     }
     throw error;
   }
-  await record(claim, filing, attempt);
+  // A call held up while another took its claim over and recorded hears
+  // the recorded result, the one the key returns from now on.
+  if (!(await record(claim, filing, attempt))) return settled(claim);
   return { status: "made", filing };
 }

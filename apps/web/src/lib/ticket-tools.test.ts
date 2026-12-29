@@ -493,8 +493,9 @@ describe("file_ticket", () => {
       return answer;
     });
 
-    await run("file_ticket", filing);
-
+    expect(await run("file_ticket", filing)).toBe(
+      `Already done under REQ-88: #9, ${LINK}/9. Nothing new was written.`,
+    );
     const [row] = await query(
       `select number, link from filings where key = 'REQ-88'`,
     );
