@@ -64,11 +64,14 @@ export type ReceivedFile = {
 export async function receive(
   files: readonly ReceivedFile[],
   uploader: string | undefined,
+  // Each document's id, given before the insert, or one of the database's.
+  ids: readonly string[] = files.map(() => crypto.randomUUID()),
 ): Promise<InboxItem[]> {
   if (files.length === 0) return [];
   const params: unknown[] = [uploader ?? null];
-  const values = files.map((file) => {
+  const values = files.map((file, index) => {
     params.push(
+      ids[index],
       file.name,
       file.mediaType,
       file.bytes,
@@ -80,13 +83,13 @@ export async function receive(
       JSON.stringify(file.applied ?? []),
     );
     const n = params.length;
-    return `($${n - 8}, $${n - 7}, $${n - 6}::bytea, $1,
+    return `($${n - 9}::uuid, $${n - 8}, $${n - 7}, $${n - 6}::bytea, $1,
       $${n - 5}::text::jsonb, $${n - 4}, $${n - 3}::text::jsonb,
       $${n - 2}::text::jsonb, $${n - 1}::text::jsonb, $${n}::text::jsonb)`;
   });
   const rows = await query(
-    `insert into inbox (name, media_type, bytes, uploader, held, type, data,
-       confidence, review, applied)
+    `insert into inbox (id, name, media_type, bytes, uploader, held, type,
+       data, confidence, review, applied)
      values ${values.join(", ")}
      returning ${COLUMNS}`,
     params,

@@ -269,7 +269,36 @@ describe("POST /api/documents", () => {
     expect(errorResponse.parse(await response.json()).error).toContain(
       "WorkBot couldn't tell whether it kept it for the reviewer (The database is down.): check /admin/inbox before sending it again.",
     );
-    expect(send).not.toHaveBeenCalled();
+    // Its run is started anyway, for a row the insert may have kept; with
+    // none, it ends as a discarded document's does.
+    expect(send).toHaveBeenCalledOnce();
+    expect(await inbox.listInbox()).toEqual([]);
+    receive.mockRestore();
+  });
+
+  test("starts the run of a document kept though the insert's answer was lost", async () => {
+    replies = read("invoice", { ...invoice, total: 6200 });
+    send.mockResolvedValue({ ids: [] });
+    const actual = inbox.receive;
+    const receive = vi
+      .spyOn(inbox, "receive")
+      .mockImplementationOnce(async (...args) => {
+        await actual(...args);
+        throw new Error("The connection dropped.");
+      });
+
+    const response = await postFile(
+      new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], "invoice-9.pdf", {
+        type: "application/pdf",
+      }),
+    );
+
+    expect(response.status).toBe(503);
+    // The row was kept, and its run started: it isn't left waiting.
+    const [item] = await inbox.listInbox();
+    expect(send).toHaveBeenCalledExactlyOnceWith([
+      expect.objectContaining({ data: { id: item?.id } }),
+    ]);
     receive.mockRestore();
   });
 

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { inngest } from "@/inngest/client";
 import { documentReceived } from "@/inngest/events";
 import type { Reading } from "@/lib/documents";
@@ -23,12 +24,26 @@ export async function queueDocuments(
   // before they are sent again.
   unsure?: true;
 }> {
+  // Each document's id comes first, so an insert whose answer was lost can
+  // still have its runs.
+  const ids = files.map(() => randomUUID());
+  // Each event's id is the document's, so a send that is retried starts no
+  // second run.
+  const start = () =>
+    inngest.send(
+      ids.map((id) =>
+        documentReceived.create({ id }, { id: `received-${id}` }),
+      ),
+    );
   let received: InboxItem[];
   try {
-    received = await receive(files, uploader);
+    received = await receive(files, uploader, ids);
   } catch (cause) {
     // A batch is kept whole or not at all, but an insert whose answer was
-    // lost may have been kept: which can't be told.
+    // lost may have been kept: which can't be told. Its runs are started
+    // anyway, so a kept document is read, and one not kept ends its run at
+    // once, as a discarded one does.
+    await start().catch(() => undefined);
     return {
       received: [],
       kept: [],
@@ -37,13 +52,7 @@ export async function queueDocuments(
     };
   }
   try {
-    // Each event's id is the document's, so a send that is retried starts
-    // no second run.
-    await inngest.send(
-      received.map((item) =>
-        documentReceived.create({ id: item.id }, { id: `received-${item.id}` }),
-      ),
-    );
+    await start();
     return { received, kept: received };
   } catch (cause) {
     // The engine may have taken some events anyway, as when its answer was
