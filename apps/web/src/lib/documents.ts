@@ -1,6 +1,6 @@
 import type { LanguageModel } from "ai";
 import { z } from "zod";
-import { customer } from "@/lib/customer";
+import { customer, teamLabel } from "@/lib/customer";
 import {
   DOCUMENT_KINDS,
   type DocumentKind,
@@ -11,6 +11,8 @@ import {
 import { fileDocument } from "@/lib/document-store";
 import { extract, type Source } from "@/lib/extract";
 import type { Priority, Team, WorkRequest } from "@/lib/request-model";
+import { applyRules, type Flag } from "@/lib/rules";
+import type { RuleChange } from "@/lib/ticket-model";
 import type { Fetch } from "@/lib/web";
 
 // Documents that arrive at WorkBot, read in 2 passes and filed as requests.
@@ -166,10 +168,62 @@ export function documentRequest(
   };
 }
 
+// The fields of a document to check, as its reader asked, and the ones the
+// invoice rules flag for a person (src/lib/rules.ts), such as the total
+// of an invoice over $5,000, with each flag's team and reason. Only an
+// invoice has rules.
+export function reviewOf(
+  type: DocumentKind,
+  data: object,
+  review: readonly string[],
+): { review: string[]; flags: Flag[]; changes: RuleChange[] } {
+  if (type !== "invoice") {
+    return { review: [...review], flags: [], changes: [] };
+  }
+  const { record, flags, changes } = applyRules("invoice", {
+    ...data,
+    review: [...review],
+  });
+  return { review: z.array(z.string()).parse(record.review), flags, changes };
+}
+
 export class DocumentFilingError extends Error {}
 
+// An invoice the rules flag for a person, which isn't filed until a
+// reviewer has seen it: the inbox's run does that (/admin/inbox).
+// A document's reading: its kind, its record, how sure the reader was of
+// each field, and the fields to check.
+export type Reading = {
+  type: DocumentKind;
+  data: object;
+  confidence: Record<string, number>;
+  review: readonly string[];
+};
+
+export class InvoiceHeld extends Error {
+  constructor(
+    readonly flags: readonly Flag[],
+    // The reading that raised them, which the reviewer checks.
+    readonly reading: Reading,
+    // The rules' changes that raised them, as the audit's start.
+    readonly changes: readonly RuleChange[] = [],
+  ) {
+    super(
+      `${flags
+        .map(
+          (flag) =>
+            `Its ${flag.field} is flagged for ${teamLabel(customer, flag.for)}: ${flag.reason}.`,
+        )
+        .join(" ")} A reviewer checks it before it is filed.`,
+    );
+    this.name = "InvoiceHeld";
+  }
+}
+
 // Reads a document and files it: names its kind, reads its record with that
-// kind's schema, files the request and keeps the record on it.
+// kind's schema, files the request and keeps the record on it. An invoice
+// the rules flag for a person is filed by no one here: it throws
+// InvoiceHeld, for the caller to hand to the inbox.
 export async function ingest(
   source: Source,
   name: string,
@@ -178,6 +232,19 @@ export async function ingest(
 ): Promise<{ request: WorkRequest; document: StoredDocument }> {
   const type = await classify(source, model, options);
   const extraction = await extract(source, schemas[type], model, options);
+  const { flags, changes } = reviewOf(type, extraction.data, extraction.review);
+  if (flags.length > 0) {
+    throw new InvoiceHeld(
+      flags,
+      {
+        type,
+        data: extraction.data,
+        confidence: extraction.confidence,
+        review: extraction.review,
+      },
+      changes,
+    );
+  }
   const filed = await fileDocument(
     documentRequest({ type, data: extraction.data } as DocumentRecord, name),
     {

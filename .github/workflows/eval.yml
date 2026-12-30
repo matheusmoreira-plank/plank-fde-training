@@ -9,6 +9,9 @@ on:
       - apps/web/src/lib/system-prompt.ts
       - apps/web/content/customer.json
       - apps/web/src/lib/customer.ts
+      # The rules that run on a record before the model reads it.
+      - apps/web/content/rules.json
+      - apps/web/src/lib/rules.ts
       - apps/web/src/lib/prompts.ts
       - apps/web/src/lib/chat.ts
       - apps/web/src/lib/intake.ts
@@ -25,6 +28,8 @@ on:
       - apps/web/src/lib/github.ts
       - apps/web/src/lib/ticket-tools.ts
       - apps/web/src/lib/tickets.ts
+      - apps/web/src/lib/contact-tools.ts
+      - apps/web/src/lib/contacts.ts
       # A model.
       - apps/web/src/lib/routing.ts
       - apps/web/src/lib/providers.ts

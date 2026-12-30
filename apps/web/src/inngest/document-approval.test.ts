@@ -8,7 +8,14 @@ import { documentReviewed } from "@/inngest/events";
 import { query } from "@/lib/db";
 import type { Invoice } from "@/lib/document-model";
 import { listDocuments } from "@/lib/document-store";
-import { getItem, receive, recordDecision, updateItem } from "@/lib/inbox";
+import { documentRequest } from "@/lib/documents";
+import {
+  fileRequest,
+  getItem,
+  receive,
+  recordDecision,
+  updateItem,
+} from "@/lib/inbox";
 import { listNotifications } from "@/lib/notify";
 import { listRequests } from "@/lib/requests";
 
@@ -77,14 +84,15 @@ function scores(doubtful: string[] = []): Record<string, number> {
   );
 }
 
-// The model's steps, as the engine would replay them.
-function modelSteps(doubtful: string[] = []) {
+// The model's steps, as the engine would replay them, on the invoice with
+// any fields given.
+function modelSteps(doubtful: string[] = [], fields: Partial<Invoice> = {}) {
   return [
     { id: "classify", handler: () => "invoice" },
     {
       id: "extract",
       handler: () => ({
-        data: invoice,
+        data: { ...invoice, ...fields },
         confidence: scores(doubtful),
         review: doubtful,
       }),
@@ -93,6 +101,14 @@ function modelSteps(doubtful: string[] = []) {
 }
 
 const uploader = "0b7c3f7e-5a3b-4f6e-9a51-5d8c2f3b4a10";
+
+// The invoice rule's flag, as the rules raise it.
+const FLAG = {
+  rule: "invoice-over-5000",
+  field: "total",
+  for: "finance",
+  reason: "over $5,000, which the finance lead approves",
+};
 
 // A new engine for each run: one engine carried a run's mocks and state into
 // the next, and a test that passed alone failed after another.
@@ -127,6 +143,18 @@ function answering(answer: unknown) {
   return (ctx: Context.Any) => {
     const mocked = mockCtx(ctx);
     mocked.step.waitForEvent = vi.fn(async () => answer) as never;
+    return mocked;
+  };
+}
+
+// The first round's answer, from the stub; a later round waits for its own.
+function answeringFirst(answer: unknown) {
+  return (ctx: Context.Any) => {
+    const mocked = mockCtx(ctx);
+    const wait = mocked.step.waitForEvent;
+    mocked.step.waitForEvent = vi.fn(async (id: string, options: unknown) =>
+      id === "review" ? answer : wait(id, options as never),
+    ) as never;
     return mocked;
   };
 }
@@ -235,6 +263,439 @@ describe("the document approval workflow", () => {
       status: "stored",
       requestId: request.id,
     });
+  });
+
+  test("pauses an invoice the rules flag for a reviewer, though the reader was sure", async () => {
+    const item = await received();
+
+    await engine().executeStep("review", {
+      events: event(item.id),
+      steps: modelSteps([], { total: 6200 }),
+    });
+
+    expect(await getItem(item.id)).toMatchObject({
+      status: "awaiting_review",
+      review: ["total"],
+      // The field the rule added, apart from the reader's doubts.
+      applied: [
+        expect.objectContaining({ field: "review", from: [], to: ["total"] }),
+      ],
+    });
+    expect(await listRequests()).toEqual([]);
+    expect(await outbox()).toEqual([
+      {
+        recipient: "reviewers",
+        message:
+          "invoice-1.pdf needs a review of 1 field: Total. Total is flagged for Finance: over $5,000, which the finance lead approves.",
+        link: "/admin/inbox",
+      },
+    ]);
+  });
+
+  test("says why the rules flag a total the reader doubted already", async () => {
+    const item = await received();
+
+    await engine().executeStep("review", {
+      events: event(item.id),
+      steps: modelSteps(["total"], { total: 6200 }),
+    });
+
+    expect((await outbox())[0]?.message).toBe(
+      "invoice-1.pdf needs a review of 1 field: Total. Total is flagged for Finance: over $5,000, which the finance lead approves.",
+    );
+  });
+
+  test("asks a reviewer about a document a path held, whatever its second reading finds", async () => {
+    const [item] = await receive(
+      [
+        {
+          name: "invoice-9.pdf",
+          mediaType: "application/pdf",
+          bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
+          held: [FLAG],
+        },
+      ],
+      uploader,
+    );
+    if (!item) throw new Error("No item");
+
+    // This reading finds a total under $5,000, and another kind.
+    await engine().executeStep("review", {
+      events: event(item.id),
+      steps: [
+        { id: "classify", handler: () => "letter" },
+        {
+          id: "extract",
+          handler: () => ({
+            data: { from: "Acme", subject: "Invoice" },
+            confidence: {},
+            review: [],
+          }),
+        },
+      ],
+    });
+
+    expect(await getItem(item.id)).toMatchObject({
+      status: "awaiting_review",
+      review: [],
+      held: [FLAG],
+    });
+    expect(await listRequests()).toEqual([]);
+    expect((await outbox())[0]?.message).toBe(
+      "invoice-9.pdf needs a review. Total is flagged for Finance: over $5,000, which the finance lead approves.",
+    );
+  });
+
+  test("takes the reading a path held a document with, read by no model again", async () => {
+    const [item] = await receive(
+      [
+        {
+          name: "invoice-9.pdf",
+          mediaType: "application/pdf",
+          bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
+          held: [FLAG],
+          read: {
+            type: "invoice",
+            data: { ...invoice, total: 6200 },
+            confidence: scores(),
+            review: [],
+          },
+        },
+      ],
+      uploader,
+    );
+    if (!item) throw new Error("No item");
+    // A model would answer another kind, if any were asked.
+    scripted.model = new MockLanguageModelV4({
+      doGenerate: async () => {
+        throw new Error("No model reads a held document again.");
+      },
+    });
+
+    await engine().executeStep("review", { events: event(item.id) });
+
+    expect(await getItem(item.id)).toMatchObject({
+      status: "awaiting_review",
+      type: "invoice",
+      data: { ...invoice, total: 6200 },
+      review: ["total"],
+    });
+    expect(await listRequests()).toEqual([]);
+  });
+
+  test("goes on as its recorded rules said, though the rules have changed since", async () => {
+    const item = await received();
+
+    // The rules flagged the total when the run asked; a replay after a
+    // change to the table takes the recorded answer.
+    await engine().executeStep("review", {
+      events: event(item.id),
+      steps: [
+        ...modelSteps(),
+        { id: "rules", handler: () => ({ review: ["total"], flags: [FLAG] }) },
+      ],
+    });
+
+    expect(await getItem(item.id)).toMatchObject({ status: "awaiting_review" });
+    expect(await listRequests()).toEqual([]);
+  });
+
+  test("asks again when a correction raises a flag the reviewer wasn't shown", async () => {
+    const item = await received();
+    const approved = (total: number) => ({
+      name: "document/reviewed",
+      data: { id: item.id, decision: "approve", corrections: { total } },
+    });
+
+    // The reader doubts a total of $4,000; the reviewer corrects it to
+    // $6,000, past the rule's $5,000.
+    const paused = await engine().executeStep("review-2", {
+      events: event(item.id),
+      steps: modelSteps(["total"], { total: 4000 }),
+      transformCtx: answeringFirst(approved(6000)),
+    });
+
+    // The second round waits for its own round's answer alone.
+    expect(paused.ctx.step.waitForEvent).toHaveBeenCalledWith("review-2", {
+      event: documentReviewed,
+      timeout: "3d",
+      if: `async.data.id == "${item.id}" && async.data.round == 2`,
+    });
+
+    // The rules' change of the fields to check is kept as the audit.
+    expect((await getItem(item.id))?.applied).toEqual([
+      {
+        rule: "invoice-over-5000",
+        field: "review",
+        from: [],
+        to: ["total"],
+      },
+    ]);
+    expect(await getItem(item.id)).toMatchObject({
+      status: "awaiting_review",
+      reviewRound: 2,
+      decision: null,
+      data: { ...invoice, total: 6000 },
+      review: ["total"],
+      held: [FLAG],
+    });
+    expect(await listRequests()).toEqual([]);
+    expect((await outbox()).at(-1)?.message).toBe(
+      "invoice-1.pdf needs a review of 1 field: Total. Total is flagged for Finance: over $5,000, which the finance lead approves.",
+    );
+
+    // Approved again, as shown, it is filed at the corrected total: the
+    // engine replays the same run, with its claim recorded.
+    const { result } = await engine().execute({
+      events: event(item.id),
+      steps: [
+        { id: "claim", handler: () => true },
+        ...modelSteps(["total"], { total: 4000 }),
+      ],
+      transformCtx: answering(approved(6000)),
+    });
+    expect(result).toMatchObject({ status: "stored" });
+    const [request] = await listRequests();
+    expect(request?.title).toBe(
+      "Pay Acme Supplies Co. invoice INV-4471, USD 6,000.00",
+    );
+  });
+
+  test("shows a flag to a run that asked for its review before flags came", async () => {
+    const item = await received();
+    const approved = {
+      name: "document/reviewed",
+      data: { id: item.id, decision: "approve", corrections: {} },
+    };
+
+    // A run that asked about the due date before the rules came, its step
+    // recorded with no word of flags, replays on an invoice of $6,200.
+    await engine().executeStep("review-2", {
+      events: event(item.id),
+      steps: [
+        ...modelSteps(["due"], { total: 6200 }),
+        { id: "ask-for-review", handler: () => undefined },
+      ],
+      transformCtx: answeringFirst(approved),
+    });
+
+    expect(await getItem(item.id)).toMatchObject({
+      status: "awaiting_review",
+      reviewRound: 2,
+      review: ["total"],
+    });
+    expect((await outbox()).at(-1)?.message).toBe(
+      "invoice-1.pdf needs a review of 1 field: Total. Total is flagged for Finance: over $5,000, which the finance lead approves.",
+    );
+  });
+
+  test("leaves filed a document a run filed before the rules came", async () => {
+    const item = await received();
+    // The run filed an invoice of $6,200 before the rules, and replays now
+    // with its last steps to come.
+    const filed = await fileRequest(
+      item.id,
+      documentRequest(
+        { type: "invoice", data: { ...invoice, total: 6200 } },
+        item.name,
+      ),
+    );
+    if (!filed.ok) throw new Error("Not filed");
+
+    const { result } = await engine().execute({
+      events: event(item.id),
+      steps: [
+        { id: "claim", handler: () => true },
+        ...modelSteps([], { total: 6200 }),
+        {
+          id: "file",
+          handler: () => ({
+            id: filed.request.id,
+            title: filed.request.title,
+            team: filed.request.team,
+          }),
+        },
+      ],
+    });
+
+    expect(result).toMatchObject({ status: "stored" });
+    expect(await getItem(item.id)).toMatchObject({ status: "stored" });
+    expect(await listRequests()).toHaveLength(1);
+    expect(
+      (await outbox()).some((note) => note.message.includes("needs a review")),
+    ).toBe(false);
+  });
+
+  test("keeps the corrections of a review a run filed before the rules came", async () => {
+    const item = await received();
+    // The reader doubted the total, a reviewer corrected it to $6,200, and
+    // the run filed that before the rules; it replays now.
+    const filed = await fileRequest(
+      item.id,
+      documentRequest(
+        { type: "invoice", data: { ...invoice, total: 6200 } },
+        item.name,
+      ),
+    );
+    if (!filed.ok) throw new Error("Not filed");
+
+    const { result } = await engine().execute({
+      events: event(item.id),
+      steps: [
+        { id: "claim", handler: () => true },
+        ...modelSteps(["total"], { total: 900 }),
+        { id: "ask-for-review", handler: () => undefined },
+        {
+          id: "file",
+          handler: () => ({
+            id: filed.request.id,
+            title: filed.request.title,
+            team: filed.request.team,
+          }),
+        },
+      ],
+      transformCtx: answering({
+        name: "document/reviewed",
+        data: {
+          id: item.id,
+          decision: "approve",
+          corrections: { total: 6200 },
+        },
+      }),
+    });
+
+    expect(result).toMatchObject({ status: "stored" });
+    const [document] = await listDocuments(filed.request.id);
+    expect(document?.data).toMatchObject({ total: 6200 });
+    expect(await getItem(item.id)).toMatchObject({ reviewRound: 1 });
+  });
+
+  test("shows a flag whose reason changed since it was shown", async () => {
+    // A path held the invoice with the rule's reason as it was then.
+    const [item] = await receive(
+      [
+        {
+          name: "invoice-9.pdf",
+          mediaType: "application/pdf",
+          bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
+          held: [{ ...FLAG, reason: "over $5,000" }],
+        },
+      ],
+      uploader,
+    );
+    if (!item) throw new Error("No item");
+
+    // The reader reads $6,200: the rule's flag now has another reason,
+    // which no one was shown, so the review shows it beside the old one.
+    await engine().executeStep("review", {
+      events: event(item.id),
+      steps: modelSteps([], { total: 6200 }),
+    });
+
+    expect(await getItem(item.id)).toMatchObject({
+      status: "awaiting_review",
+      held: [{ ...FLAG, reason: "over $5,000" }, FLAG],
+    });
+    expect((await outbox()).at(-1)?.message).toContain(
+      "Total is flagged for Finance: over $5,000, which the finance lead approves.",
+    );
+  });
+
+  test("writes a later round's audit once, though its step runs again", async () => {
+    const item = await received();
+    const approved = {
+      name: "document/reviewed",
+      data: { id: item.id, decision: "approve", corrections: { total: 6000 } },
+    };
+    // The step that wrote the rules' changes ran, and its result was lost,
+    // so the engine runs it again: twice over, as each pass replays it.
+    for (let pass = 0; pass < 2; pass += 1) {
+      await engine().executeStep("review-2", {
+        events: event(item.id),
+        steps: [
+          { id: "claim", handler: () => true },
+          ...modelSteps(["total"], { total: 4000 }),
+          // The steps before it, as recorded.
+          {
+            id: "rules",
+            handler: () => ({
+              review: ["total"],
+              flags: [],
+              changes: [],
+              filed: false,
+            }),
+          },
+          { id: "ask-for-review", handler: () => [] },
+        ],
+        transformCtx: answeringFirst(approved),
+      });
+    }
+
+    expect((await getItem(item.id))?.applied).toEqual([
+      expect.objectContaining({ field: "review", to: ["total"] }),
+    ]);
+  });
+
+  test("keeps the audit a path began, though the rule no longer fires", async () => {
+    const change = {
+      rule: "invoice-over-5000",
+      field: "review",
+      from: [],
+      to: ["total"],
+    };
+    const [item] = await receive(
+      [
+        {
+          name: "invoice-9.pdf",
+          mediaType: "application/pdf",
+          bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
+          held: [FLAG],
+          applied: [change],
+          read: {
+            type: "invoice",
+            data: { ...invoice, total: 6200 },
+            confidence: scores(),
+            review: [],
+          },
+        },
+      ],
+      uploader,
+    );
+    if (!item) throw new Error("No item");
+
+    // This reading fires the rule again: its change is kept once.
+    await engine().executeStep("review", { events: event(item.id) });
+    expect((await getItem(item.id))?.applied).toEqual([change]);
+
+    // A reading the rule no longer fires on keeps the path's audit.
+    await updateItem(item.id, { data: { ...invoice, total: 900 } });
+    await engine().executeStep("review", {
+      events: event(item.id),
+      steps: [{ id: "claim", handler: () => true }],
+    });
+    expect((await getItem(item.id))?.applied).toEqual([change]);
+  });
+
+  test("keeps no change in the audit for a flag the reviewer was shown", async () => {
+    const item = await received();
+
+    // The rules flag $6,200; the reviewer approves it, as shown.
+    const { result } = await engine().execute({
+      events: event(item.id),
+      steps: [
+        { id: "claim", handler: () => true },
+        ...modelSteps([], { total: 6200 }),
+      ],
+      transformCtx: answering({
+        name: "document/reviewed",
+        data: { id: item.id, decision: "approve", corrections: {} },
+      }),
+    });
+
+    expect(result).toMatchObject({ status: "stored" });
+    expect((await getItem(item.id))?.applied).toEqual([
+      expect.objectContaining({ field: "review", to: ["total"] }),
+    ]);
   });
 
   test("files nothing when the reviewer rejects it, or no one answers", async () => {

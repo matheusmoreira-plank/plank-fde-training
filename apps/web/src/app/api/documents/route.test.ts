@@ -1,11 +1,14 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { inngest } from "@/inngest/client";
 import { track } from "@/lib/analytics";
 import { config } from "@/lib/config";
 import { query } from "@/lib/db";
 import { listDocuments } from "@/lib/document-store";
+import * as inbox from "@/lib/inbox";
+import { getItem } from "@/lib/inbox";
 import { listRequests } from "@/lib/requests";
 import { POST } from "./route";
-import { documentResponse, errorResponse } from "./types";
+import { documentResponse, errorResponse, heldResponse } from "./types";
 
 // The route runs on a mock small model, which gives the replies in
 // `replies` in turn and keeps each prompt, and the config has a key, so no
@@ -109,8 +112,13 @@ function postFile(file: File) {
   );
 }
 
+// No engine runs in the tests, so the client's send is a spy.
+const send = vi.spyOn(inngest, "send");
+
 beforeEach(async () => {
   await query("delete from requests");
+  await query("delete from inbox");
+  send.mockReset();
   replies = [];
   prompts.length = 0;
   vi.mocked(track).mockClear();
@@ -207,6 +215,149 @@ describe("POST /api/documents", () => {
     expect(response.status).toBe(400);
     errorResponse.parse(await response.json());
     expect(prompts).toEqual([]);
+    expect(await listRequests()).toEqual([]);
+  });
+
+  test("keeps an invoice the rules flag in the inbox for a reviewer, and files nothing", async () => {
+    replies = read("invoice", { ...invoice, total: 6200 });
+    send.mockResolvedValue({ ids: [] });
+
+    const response = await postFile(
+      new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], "invoice-9.pdf", {
+        type: "application/pdf",
+      }),
+    );
+
+    expect(response.status).toBe(202);
+    const { held } = heldResponse.parse(await response.json());
+    expect(held).toMatchObject({
+      name: "invoice-9.pdf",
+      reason:
+        "Its total is flagged for Finance: over $5,000, which the finance lead approves. A reviewer checks it before it is filed.",
+    });
+    // Its flag goes with it, for the run to ask a reviewer whatever.
+    expect(await getItem(held.id)).toMatchObject({
+      status: "received",
+      held: [expect.objectContaining({ rule: "invoice-over-5000" })],
+      // With the rule's change, as the audit's start.
+      applied: [expect.objectContaining({ field: "review", to: ["total"] })],
+    });
+    expect(send).toHaveBeenCalledExactlyOnceWith([
+      expect.objectContaining({
+        name: "document/received",
+        data: { id: held.id },
+      }),
+    ]);
+    expect(await listRequests()).toEqual([]);
+    expect(track).not.toHaveBeenCalled();
+  });
+
+  test("answers 503 when the inbox can't keep a flagged invoice", async () => {
+    replies = read("invoice", { ...invoice, total: 6200 });
+    const receive = vi
+      .spyOn(inbox, "receive")
+      .mockRejectedValueOnce(new Error("The database is down."));
+
+    const response = await postFile(
+      new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], "invoice-9.pdf", {
+        type: "application/pdf",
+      }),
+    );
+
+    expect(response.status).toBe(503);
+    // An insert whose answer was lost may have been kept.
+    expect(errorResponse.parse(await response.json()).error).toContain(
+      "WorkBot couldn't tell whether it kept it for the reviewer (The database is down.): check /admin/inbox before sending it again.",
+    );
+    // Its run is started anyway, for a row the insert may have kept; with
+    // none, it ends as a discarded document's does.
+    expect(send).toHaveBeenCalledOnce();
+    expect(await inbox.listInbox()).toEqual([]);
+    receive.mockRestore();
+  });
+
+  test("starts the run of a document kept though the insert's answer was lost", async () => {
+    replies = read("invoice", { ...invoice, total: 6200 });
+    send.mockResolvedValue({ ids: [] });
+    const actual = inbox.receive;
+    const receive = vi
+      .spyOn(inbox, "receive")
+      .mockImplementationOnce(async (...args) => {
+        await actual(...args);
+        throw new Error("The connection dropped.");
+      });
+
+    const response = await postFile(
+      new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], "invoice-9.pdf", {
+        type: "application/pdf",
+      }),
+    );
+
+    expect(response.status).toBe(503);
+    // The row was kept, and its run started: it isn't left waiting.
+    const [item] = await inbox.listInbox();
+    expect(send).toHaveBeenCalledExactlyOnceWith([
+      expect.objectContaining({ data: { id: item?.id } }),
+    ]);
+    receive.mockRestore();
+  });
+
+  test("discards a document an insert kept, unread, when its run can't start", async () => {
+    replies = read("invoice", { ...invoice, total: 6200 });
+    send.mockRejectedValue(new Error("The engine is down."));
+    const actual = inbox.receive;
+    const receive = vi
+      .spyOn(inbox, "receive")
+      .mockImplementationOnce(async (...args) => {
+        await actual(...args);
+        throw new Error("The connection dropped.");
+      });
+
+    const response = await postFile(
+      new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], "invoice-9.pdf", {
+        type: "application/pdf",
+      }),
+    );
+
+    expect(response.status).toBe(503);
+    // No run claimed it, so it was discarded rather than left waiting.
+    expect(await inbox.listInbox()).toEqual([]);
+    receive.mockRestore();
+  });
+
+  test("answers 503 when neither the send nor its cleanup goes through", async () => {
+    replies = read("invoice", { ...invoice, total: 6200 });
+    send.mockRejectedValueOnce(new Error("The engine is down."));
+    const discard = vi
+      .spyOn(inbox, "discard")
+      .mockRejectedValueOnce(new Error("The database is down."));
+
+    const response = await postFile(
+      new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], "invoice-9.pdf", {
+        type: "application/pdf",
+      }),
+    );
+
+    expect(response.status).toBe(503);
+    // Whether it was kept can't be told: the inbox is to be checked first.
+    expect(errorResponse.parse(await response.json()).error).toContain(
+      "WorkBot couldn't tell whether it kept it for the reviewer (The engine is down., and the cleanup failed too: The database is down.): check /admin/inbox before sending it again.",
+    );
+    discard.mockRestore();
+  });
+
+  test("turns down a flagged invoice sent as text with 409, as the inbox holds files", async () => {
+    replies = read("invoice", { ...invoice, total: 6200 });
+
+    const response = await postJson(
+      JSON.stringify({ text: "Acme Supplies Co. Invoice INV-4471, USD 6,200" }),
+    );
+
+    expect(response.status).toBe(409);
+    expect(errorResponse.parse(await response.json()).error).toBe(
+      "Its total is flagged for Finance: over $5,000, which the finance lead approves. A reviewer checks it before it is filed. Upload the invoice as a file to /admin/inbox, where it waits for the reviewer.",
+    );
+    expect(send).not.toHaveBeenCalled();
     expect(await listRequests()).toEqual([]);
   });
 

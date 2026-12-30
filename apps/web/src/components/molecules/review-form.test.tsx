@@ -22,6 +22,7 @@ describe("ReviewForm", () => {
       <ReviewForm
         action={answer}
         id={id}
+        round={1}
         fields={[
           field({}),
           field({
@@ -57,7 +58,7 @@ describe("ReviewForm", () => {
 
   test("approves or rejects through the decision button", () => {
     const html = renderToStaticMarkup(
-      <ReviewForm action={answer} id={id} fields={[field({})]} />,
+      <ReviewForm action={answer} id={id} round={1} fields={[field({})]} />,
     );
 
     expect(html).toMatch(
@@ -73,6 +74,7 @@ describe("ReviewForm", () => {
       <ReviewForm
         action={answer}
         id={id}
+        round={1}
         fields={[
           field({
             field: "lines",
@@ -94,6 +96,7 @@ describe("ReviewForm", () => {
       <ReviewForm
         action={answer}
         id={id}
+        round={1}
         fields={[
           field({
             field: "terms",

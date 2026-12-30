@@ -681,4 +681,22 @@ export const schema: readonly string[] = [
   // so finishing a run reads that chain's drift, not every change logged.
   `create index if not exists ticket_log_chain
     on ticket_log (source, chain, kind) where chain is not null`,
+  // The fields the rules flagged on a document for a person, with each
+  // flag's team and reason (src/lib/rules.ts): those a path that files at
+  // once raised when it kept the document for a reviewer (holdForReview),
+  // and those the inbox's run raised itself. The run asks a reviewer
+  // whenever the row holds one, so a second reading never files a document
+  // a first one held.
+  `alter table inbox add column if not exists held jsonb not null
+    default '[]'::jsonb`,
+  // Which round of review a document is in: a correction that raises a
+  // flag the reviewer wasn't shown reopens its review, as round 2, and an
+  // answer counts only for the round its form showed.
+  `alter table inbox add column if not exists review_round integer not null
+    default 1`,
+  // The changes the invoice rules made to a document's record, each round's
+  // (src/lib/rules.ts), as its audit: a field they added to the ones to
+  // check, apart from those the reader doubted.
+  `alter table inbox add column if not exists applied jsonb not null
+    default '[]'::jsonb`,
 ];

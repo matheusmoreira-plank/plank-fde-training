@@ -6,22 +6,13 @@ import type { ActionButtonState } from "@/components/molecules/action-button";
 import type { FileUploadState } from "@/components/molecules/file-upload";
 import type { ReviewFormState } from "@/components/molecules/review-form";
 import { inngest } from "@/inngest/client";
-import {
-  documentReceived,
-  documentReviewed,
-  remindersRequested,
-} from "@/inngest/events";
+import { documentReviewed, remindersRequested } from "@/inngest/events";
+import { queueDocuments } from "@/inngest/queue";
 import { config } from "@/lib/config";
 import { correctionName, readCorrections } from "@/lib/corrections";
 import { documentName } from "@/lib/documents";
 import { type FileType, isFileType } from "@/lib/extract";
-import {
-  discard,
-  getItem,
-  markReviewSent,
-  receive,
-  recordDecision,
-} from "@/lib/inbox";
+import { getItem, markReviewSent, recordDecision } from "@/lib/inbox";
 import { INBOX_BATCH, REVIEW_DECISIONS } from "@/lib/inbox-model";
 import { visitorId } from "@/lib/visitor";
 
@@ -29,11 +20,9 @@ function message(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
 }
 
-// Keeps a batch of documents in the inbox and sends one document/received
-// event for each, so the engine starts a run per document, in parallel. It
-// returns before any model call: the runs do the reading. When the send
-// fails, the documents are discarded, so none waits for a run that won't
-// come.
+// Keeps a batch of documents in the inbox, a run for each in parallel
+// (queueDocuments), and returns before any model call: the runs do the
+// reading.
 export async function uploadDocuments(
   _state: FileUploadState,
   formData: FormData,
@@ -63,7 +52,12 @@ export async function uploadDocuments(
     };
   }
 
-  const items = await receive(
+  const {
+    received: items,
+    kept,
+    failure,
+    unsure,
+  } = await queueDocuments(
     await Promise.all(
       files.map(async (file) => ({
         name: documentName(file.name),
@@ -73,27 +67,21 @@ export async function uploadDocuments(
     ),
     await visitorId(),
   );
-  try {
-    // Each event's id is the document's, so a send that is retried starts
-    // no second run.
-    await inngest.send(
-      items.map((item) =>
-        documentReceived.create({ id: item.id }, { id: `received-${item.id}` }),
-      ),
-    );
-  } catch (cause) {
-    // The engine may have taken some events anyway, as when its answer was
-    // lost on the way, and a run that has claimed its document keeps it.
-    const removed = new Set(await discard(items.map((item) => item.id)));
-    const kept = items.filter((item) => !removed.has(item.id));
+  if (failure !== undefined) {
+    if (unsure) {
+      refresh();
+      return {
+        error: `WorkBot couldn't tell whether it kept ${items.length === 1 ? "it" : "them"} (${failure}): check the inbox below before uploading again.`,
+      };
+    }
     if (kept.length === 0) {
       return {
-        error: `WorkBot couldn't start reading ${items.length === 1 ? "it" : "them"}, so nothing was kept: ${message(cause)}`,
+        error: `WorkBot couldn't start reading ${items.length === 1 ? "it" : "them"}, so nothing was kept: ${failure}`,
       };
     }
     refresh();
     return {
-      error: `WorkBot couldn't confirm it started reading them (${message(cause)}). It is reading ${kept.map((item) => item.name).join(", ")}, shown below, so upload only the others again.`,
+      error: `WorkBot couldn't confirm it started reading them (${failure}). It is reading ${kept.map((item) => item.name).join(", ")}, shown below, so upload only the others again.`,
     };
   }
   refresh();
@@ -103,6 +91,7 @@ export async function uploadDocuments(
 const reviewInput = z.object({
   id: z.uuid(),
   decision: z.enum(REVIEW_DECISIONS),
+  round: z.coerce.number().int().positive(),
 });
 
 // A reviewer's answer to a document that waits: approve it, with the
@@ -118,14 +107,22 @@ export async function review(
   const parsed = reviewInput.safeParse({
     id: formData.get("id"),
     decision: formData.get("decision"),
+    round: formData.get("round") ?? 1,
   });
   if (!parsed.success) {
     return { error: "That review didn't name a document and a decision." };
   }
-  const { id, decision } = parsed.data;
+  const { id, decision, round } = parsed.data;
   const item = await getItem(id);
   if (item?.status !== "awaiting_review" || !item.type || !item.data) {
     return { error: "This document isn't waiting for a review any more." };
+  }
+  // A form of an earlier round showed less than this one asks.
+  if (item.reviewRound !== round) {
+    return {
+      error:
+        "This document was opened again for another review: reload the page to see what it asks now.",
+    };
   }
 
   let corrections: Record<string, unknown> = {};
@@ -149,14 +146,15 @@ export async function review(
     }
     corrections = read.corrections;
   }
-  if (!(await recordDecision(id, { decision, corrections }))) {
+  if (!(await recordDecision(id, { decision, corrections }, round))) {
     return { error: "This document has its answer already." };
   }
   try {
+    // Each round's answer is an event of its own, which the engine keeps.
     await inngest.send(
       documentReviewed.create(
-        { id, decision, corrections },
-        { id: `reviewed-${id}` },
+        { id, decision, corrections, round },
+        { id: `reviewed-${id}-${round}` },
       ),
     );
   } catch (cause) {
@@ -167,7 +165,7 @@ export async function review(
     refresh();
     return {};
   }
-  await markReviewSent(id);
+  await markReviewSent(id, round);
   refresh();
   return {};
 }

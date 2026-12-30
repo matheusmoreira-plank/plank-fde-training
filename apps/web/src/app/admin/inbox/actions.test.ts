@@ -6,8 +6,16 @@ import {
   uploadDocuments,
 } from "@/app/admin/inbox/actions";
 import { inngest } from "@/inngest/client";
+import * as inbox from "@/lib/inbox";
 import { query } from "@/lib/db";
-import { claimRun, getItem, listInbox, receive, updateItem } from "@/lib/inbox";
+import {
+  claimRun,
+  getItem,
+  listInbox,
+  receive,
+  reopenReview,
+  updateItem,
+} from "@/lib/inbox";
 
 // refresh() only works inside a Server Action that Next.js runs. The
 // queries still need the real io().
@@ -100,6 +108,19 @@ describe("uploadDocuments", () => {
     });
     expect(await listInbox()).toEqual([]);
     expect(send).not.toHaveBeenCalled();
+  });
+
+  test("says to check the inbox when the batch's cleanup fails too", async () => {
+    send.mockRejectedValue(new Error("The engine is down."));
+    const discard = vi
+      .spyOn(inbox, "discard")
+      .mockRejectedValueOnce(new Error("The database is down."));
+
+    expect(await uploadDocuments({}, upload(pdf("invoice-1.pdf")))).toEqual({
+      error:
+        "WorkBot couldn't tell whether it kept it (The engine is down., and the cleanup failed too: The database is down.): check the inbox below before uploading again.",
+    });
+    discard.mockRestore();
   });
 
   test("discards the batch when the engine can't be told", async () => {
@@ -208,11 +229,44 @@ describe("review", () => {
           id: item.id,
           decision: "approve",
           corrections: { due: "2027-01-15" },
+          round: 1,
         },
-        id: `reviewed-${item.id}`,
+        // Each round's answer an event of its own.
+        id: `reviewed-${item.id}-1`,
       }),
     );
     expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  test("takes no answer from a form of an earlier round of review", async () => {
+    const item = await waiting();
+    // A correction raised a flag, which opened the review again.
+    await reopenReview(item.id, {
+      from: 1,
+      data: (await getItem(item.id))?.data ?? {},
+      review: ["total"],
+      held: [],
+    });
+
+    expect(
+      await review(
+        {},
+        answer({ id: item.id, round: "1", decision: "approve" }),
+      ),
+    ).toEqual({
+      error:
+        "This document was opened again for another review: reload the page to see what it asks now.",
+    });
+    expect(await getItem(item.id)).toMatchObject({ decision: null });
+
+    // The new round's form is answered, with its round on the event.
+    await review({}, answer({ id: item.id, round: "2", decision: "reject" }));
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ round: 2 }),
+        id: `reviewed-${item.id}-2`,
+      }),
+    );
   });
 
   test("records a rejection without its corrections", async () => {

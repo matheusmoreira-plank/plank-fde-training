@@ -11,7 +11,9 @@ import {
   schemas,
   withAddedFields,
 } from "@/lib/document-model";
-import { classify, documentRequest } from "@/lib/documents";
+import { classify, documentRequest, reviewOf } from "@/lib/documents";
+import type { Flag } from "@/lib/rules";
+import type { RuleChange } from "@/lib/ticket-model";
 import { extract, type Source } from "@/lib/extract";
 import {
   attachRecord,
@@ -22,6 +24,7 @@ import {
   fileOf,
   fileRequest,
   getItem,
+  reopenReview,
   updateItem,
 } from "@/lib/inbox";
 import { REVIEW_DAYS, REVIEWERS, uploaderRecipient } from "@/lib/inbox-model";
@@ -114,6 +117,18 @@ export async function markFailed(id: string, error: Error): Promise<void> {
   }
 }
 
+// Whether 2 flags are one: the rule, its field, its team and its reason,
+// so a flag whose team or reason changed while a run waited is a new one
+// to show.
+function sameFlag(a: Flag, b: Flag): boolean {
+  return (
+    a.rule === b.rule &&
+    a.field === b.field &&
+    a.for === b.for &&
+    a.reason === b.reason
+  );
+}
+
 export const documentApproval = inngest.createFunction(
   {
     id: "document-approval",
@@ -144,7 +159,12 @@ export const documentApproval = inngest.createFunction(
     const claimed = await step.run("claim", () => claimRun(id, runId));
     if (!claimed) return { status: "duplicate" as const };
 
+    // A document a path that files at once held for a reviewer comes with
+    // its reading (holdForReview), which the run takes as its own, so the
+    // reviewer checks what was flagged, and no model reads it twice.
     const type = await step.run("classify", async () => {
+      const kept = await getItem(id);
+      if (kept?.type) return kept.type;
       const file = await source(id);
       const kind = await withTrace(traceOf("classify"), () =>
         classify(file, model()),
@@ -154,6 +174,15 @@ export const documentApproval = inngest.createFunction(
     });
 
     const extraction = await step.run("extract", async () => {
+      const kept = await getItem(id);
+      if (kept?.data && kept.confidence) {
+        await updateItem(id, { status: "extracted" });
+        return {
+          data: kept.data,
+          confidence: kept.confidence,
+          review: kept.review,
+        };
+      }
       const file = await source(id);
       const { data, confidence, review } = await withTrace(
         traceOf("extract"),
@@ -164,22 +193,116 @@ export const documentApproval = inngest.createFunction(
     });
 
     let record = extraction.data;
-    let review = extraction.review;
-    if (review.length > 0) {
-      await step.run("ask-for-review", async () => {
-        await updateItem(id, { status: "awaiting_review" });
-        await notify(
-          REVIEWERS,
-          `${item.name} needs a review of ${review.length} ${review.length === 1 ? "field" : "fields"}: ${list(review.map(fieldLabel))}.`,
-          "/admin/inbox",
-          `${id}:review`,
-        );
-      });
+    // The fields the reader doubted and those the invoice rules flag for a
+    // person, as an invoice over $5,000, beside the flags a path that files
+    // at once kept on the row when it held the document (holdForReview), so
+    // a second reading never files what a first one held. A step, so a rule
+    // changed while the run waits changes nothing it has asked; the flags
+    // and the fields go on the row.
+    const ruled = await step.run("rules", async () => {
+      const kept = await getItem(id);
+      // A document filed before the rules came, by a run that replays
+      // now, stays as filed: its review replays as it was, the reader's
+      // fields with their corrections, and no flag reopens it.
+      if (kept?.requestId) {
+        return {
+          review: extraction.review,
+          flags: [] as Flag[],
+          changes: [] as RuleChange[],
+          filed: true,
+        };
+      }
+      const own = reviewOf(type, extraction.data, extraction.review);
+      const held = kept?.held ?? [];
+      const flags = [
+        ...held,
+        ...own.flags.filter(
+          (flag) => !held.some((kept) => sameFlag(kept, flag)),
+        ),
+      ];
+      const fields = [
+        ...new Set([
+          ...own.review,
+          ...flags
+            .map((flag) => flag.field)
+            .filter((field) => field in extraction.data),
+        ]),
+      ];
+      // The audit a path that held it began, and this reading's changes,
+      // each once.
+      const begun = kept?.applied ?? [];
+      const changes = [
+        ...begun,
+        ...own.changes.filter(
+          (change) =>
+            !begun.some(
+              (entry) => JSON.stringify(entry) === JSON.stringify(change),
+            ),
+        ),
+      ];
+      await updateItem(id, { review: fields, held: flags, applied: changes });
+      return { review: fields, flags, changes, filed: false };
+    });
+    let review = ruled.review;
+    // The flags a reviewer has been shown, and those to show: a correction
+    // may raise one more, as a total corrected past $5,000, which asks again
+    // before the document is filed. Each flag is shown once, so the rounds
+    // end; the first keeps its steps' names, as runs waiting replay them.
+    // What was shown is what each asking step says it showed: one recorded
+    // before rounds, as a run waiting when they came, says nothing, so its
+    // flags have a round of their own.
+    let shown: Flag[] = [];
+    // The rules' changes, each round's, from the steps that made them: each
+    // step writes the whole audit, so one run again writes the same.
+    let audit: RuleChange[] = ruled.changes;
+    let flags = ruled.flags;
+    for (let round = 1; review.length > 0 || flags.length > 0; round += 1) {
+      const suffix = round === 1 ? "" : `-${round}`;
+      const asking = { review, flags, held: [...shown, ...flags] };
+      const told = await step.run(
+        round === 1 ? "ask-for-review" : `reopen${suffix}`,
+        async () => {
+          if (round === 1) {
+            await updateItem(id, { status: "awaiting_review" });
+          } else {
+            await reopenReview(id, {
+              from: round - 1,
+              data: record,
+              review: asking.review,
+              held: asking.held,
+            });
+          }
+          const reasons = asking.flags
+            .map(
+              (flag) =>
+                ` ${fieldLabel(flag.field)} is flagged for ${TEAM_LABELS[flag.for] ?? flag.for}: ${flag.reason}.`,
+            )
+            .join("");
+          const fields =
+            asking.review.length > 0
+              ? ` of ${asking.review.length} ${asking.review.length === 1 ? "field" : "fields"}: ${list(asking.review.map(fieldLabel))}`
+              : "";
+          await notify(
+            REVIEWERS,
+            `${item.name} needs a review${fields}.${reasons}`,
+            "/admin/inbox",
+            `${id}:review${suffix}`,
+          );
+          return asking.flags;
+        },
+      );
+      shown = [...shown, ...((told as Flag[] | undefined) ?? [])];
 
-      const answer = await step.waitForEvent("review", {
+      // The first round takes an answer by its document, as one sent
+      // before rounds names none; a later one only its own round's.
+      const answer = await step.waitForEvent(`review${suffix}`, {
         event: documentReviewed,
-        match: "data.id",
         timeout: REVIEW_TIMEOUT,
+        ...(round === 1
+          ? { match: "data.id" }
+          : {
+              if: `async.data.id == "${id}" && async.data.round == ${round}`,
+            }),
       });
       // The engine drops an event that comes before the run has begun to
       // wait, as after a crash between asking and waiting. The review
@@ -189,7 +312,7 @@ export const documentApproval = inngest.createFunction(
       // as JSON, which loses its type.)
       const decision: Decision | null =
         answer?.data ??
-        ((await step.run("expire", async () => {
+        ((await step.run(`expire${suffix}`, async () => {
           const recorded = await expireUnanswered(id);
           if (!recorded) {
             await notify(
@@ -203,7 +326,7 @@ export const documentApproval = inngest.createFunction(
         })) as Decision | null);
       if (!decision) return { status: "expired" as const };
       if (decision.decision === "reject") {
-        await step.run("reject", async () => {
+        await step.run(`reject${suffix}`, async () => {
           await updateItem(id, { status: "rejected" });
           await notify(
             uploader,
@@ -214,9 +337,36 @@ export const documentApproval = inngest.createFunction(
         });
         return { status: "rejected" as const };
       }
-      // A person has checked the doubtful fields, so none is left to check.
+      // A person has checked the fields asked, so none is left to check,
+      // but a flag the correction raised, which no one was shown.
       record = corrected(type, record, decision.corrections);
-      review = [];
+      const corrections = record;
+      const before = audit;
+      const later = await step.run(`rules-${round + 1}`, async () => {
+        if (ruled.filed) return { flags: [] as Flag[], changes: [] };
+        const found = reviewOf(type, corrections, []);
+        const fresh = found.flags.filter(
+          (flag) => !shown.some((kept) => sameFlag(kept, flag)),
+        );
+        // The changes of a rule that raised a flag no one was shown join
+        // the record's audit, after the rounds' before; one already shown
+        // opens no round, and changes nothing the audit keeps.
+        const changes = found.changes.filter((change) =>
+          fresh.some((flag) => flag.rule === change.rule),
+        );
+        if (changes.length > 0) {
+          await updateItem(id, { applied: [...before, ...changes] });
+        }
+        return { flags: fresh, changes };
+      });
+      audit = [...audit, ...(later.changes as RuleChange[])];
+      const raised = later.flags as Flag[];
+      flags = raised;
+      review = [
+        ...new Set(
+          raised.map((flag) => flag.field).filter((field) => field in record),
+        ),
+      ];
     }
 
     const request = await step.run("file", async () => {

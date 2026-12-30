@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, test } from "vitest";
 import { query } from "@/lib/db";
 import type { Email, Invoice, JobPosting, Letter } from "@/lib/document-model";
 import { listDocuments } from "@/lib/document-store";
-import { documentName, ingest, toRequest } from "@/lib/documents";
+import { documentName, ingest, InvoiceHeld, toRequest } from "@/lib/documents";
 import { listRequests } from "@/lib/requests";
 
 type GenerateResult = Awaited<ReturnType<MockLanguageModelV4["doGenerate"]>>;
@@ -215,5 +215,43 @@ describe("ingest", () => {
     ]);
     expect(await listDocuments(request.id)).toEqual([document]);
     expect(model.doGenerateCalls).toHaveLength(2);
+  });
+
+  test("files no invoice the rules flag, and says why", async () => {
+    const model = new MockLanguageModelV4({
+      doGenerate: [
+        reply({
+          data: { kind: "invoice" },
+          confidence: [{ field: "kind", score: 0.99 }],
+        }),
+        reply({
+          data: { ...invoice, total: 6200 },
+          confidence: Object.keys(invoice).map((field) => ({
+            field,
+            score: 0.95,
+          })),
+        }),
+      ],
+    });
+
+    const held = await ingest(
+      { kind: "text", text: "Acme Supplies Co. Invoice INV-4471…" },
+      "invoice-1.pdf",
+      model,
+    ).catch((error: unknown) => error);
+
+    expect(held).toBeInstanceOf(InvoiceHeld);
+    expect(held).toMatchObject({
+      message:
+        "Its total is flagged for Finance: over $5,000, which the finance lead approves. A reviewer checks it before it is filed.",
+      flags: [expect.objectContaining({ rule: "invoice-over-5000" })],
+      // The reading that raised it, for the reviewer.
+      reading: {
+        type: "invoice",
+        data: { ...invoice, total: 6200 },
+        review: [],
+      },
+    });
+    expect(await listRequests()).toEqual([]);
   });
 });

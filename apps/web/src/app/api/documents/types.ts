@@ -6,7 +6,8 @@ import { checkUrl } from "@/lib/web";
 // The contract of /api/documents: a document to file, as JSON text or a
 // public page's address, or a file under "document" as form data, which the
 // route checks itself. The response is the request it filed and the
-// document's record.
+// document's record, or, for an invoice the rules flag, the inbox item it
+// waits in.
 
 function isPublicAddress(url: string): boolean {
   try {
@@ -42,6 +43,17 @@ export const documentResponse = z.object({
   document: storedDocument,
 });
 export type DocumentResponse = z.infer<typeof documentResponse>;
+
+// An invoice the rules flag for a person, sent as a file: kept in the inbox,
+// where it waits for a reviewer before it is filed, and why.
+export const heldResponse = z.object({
+  held: z.object({
+    id: z.uuid(),
+    name: z.string(),
+    reason: z.string(),
+  }),
+});
+export type HeldResponse = z.infer<typeof heldResponse>;
 
 export const errorResponse = z.object({
   error: z.string(),

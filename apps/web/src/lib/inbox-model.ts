@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { DOCUMENT_KINDS } from "@/lib/document-model";
 import { TEAM_LABELS, TEAMS, type Team } from "@/lib/request-model";
+import { ruleChange } from "@/lib/ticket-model";
 
 // The document inbox and its outbox, as components read them. The queries
 // live in src/lib/inbox.ts and src/lib/notify.ts.
@@ -42,6 +43,16 @@ export const INBOX_STATUS_LABELS: Record<InboxStatus, string> = {
 export const REVIEW_DECISIONS = ["approve", "reject"] as const;
 export type ReviewDecision = (typeof REVIEW_DECISIONS)[number];
 
+// A field the rules flagged for a person (src/lib/rules.ts): the rule, the
+// team it is for and why.
+export const heldFlag = z.object({
+  rule: z.string(),
+  field: z.string(),
+  for: z.string(),
+  reason: z.string(),
+});
+export type HeldFlag = z.infer<typeof heldFlag>;
+
 export const inboxItem = z.object({
   id: z.uuid(),
   name: z.string(),
@@ -53,6 +64,13 @@ export const inboxItem = z.object({
   data: z.record(z.string(), z.unknown()).nullable(),
   confidence: z.record(z.string(), z.number()).nullable(),
   review: z.array(z.string()),
+  // The flags that make a reviewer see it before it is filed.
+  held: z.array(heldFlag),
+  // Its round of review, which a reviewer's answer names.
+  reviewRound: z.number().int().positive(),
+  // What the invoice rules changed in its record, each round's, as its
+  // audit.
+  applied: z.array(ruleChange),
   requestId: z.uuid().nullable(),
   error: z.string().nullable(),
   waitingSince: z.iso.datetime().nullable(),

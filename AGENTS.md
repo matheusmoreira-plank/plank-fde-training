@@ -111,7 +111,7 @@ Run from the repo root (pnpm workspace, pnpm only):
   missing key, which says nothing about the change. In CI,
   `.github/workflows/eval.yml` runs the smoke gate on each pull request from
   a branch of this repository that touches a prompt, the customer's
-  configuration, the evaluated tasks' code, a tool, a model, a knowledge document or an eval, and posts the
+  configuration, the rules (`content/rules.json`), the evaluated tasks' code, a tool, a model, a knowledge document or an eval, and posts the
   report as one comment, which each run on the pull request's current head
   updates, one at a time; its check is red on FAIL and INCONCLUSIVE. A
   known limit: GitHub keeps one pending job per concurrency group, so a
@@ -395,6 +395,59 @@ its 4 questions are answered with a count or a name.
   change, with the evals run on it. The live suite runs on
   the fixed customer too, as its examples are the first customer's, and
   `pnpm eval` measures the deployed one.
+- **Rules before the model.** What has a right answer is a rule, not a
+  prompt: the ordered table in `content/rules.json`, which
+  `src/lib/rules.ts` parses at load, refusing an id named twice or a team
+  `content/customer.json` doesn't have. A rule's conditions (a field that matches a pattern, is missing, is over a number, or is in a currency, read in doubt as that one) all hold for it to
+  fire, and its actions set fields, write a phone in E.164, give a company
+  from an email's domain or flag a field for a person. `applyRules(on,
+record)` runs a kind's rules in order, each on the record as the ones
+  before it left it, and gives the record and each change, which goes with
+  the record as its audit (`applied`). Every ticket write runs the ticket
+  rules (`rowOf` in `src/lib/tickets.ts`), which route a ticket without a
+  team by its title's words, a body saying too many things; a request has
+  its team. Every contact write runs the contact rules (`upsertContacts`),
+  and a row stored before them takes their phone when it holds the one they
+  rewrote; a company a domain gave yields to one a later record names.
+  `reviewOf` in `src/lib/documents.ts` runs the invoice rules on what the
+  reader extracted, so an invoice over $5,000 waits in `/admin/inbox` for a
+  reviewer, its notice saying why, and the rules' changes go on its inbox
+  row as its audit (`applied`), each round's; a correction that raises a flag the
+  reviewer wasn't shown, as a total corrected past $5,000, asks again before
+  the document is filed. The paths that file at once, the upload
+  on `/requests` and `/api/documents`, file no such invoice: `ingest`
+  throws `InvoiceHeld`, and `holdForReview` (`src/inngest/queue.ts`) keeps
+  a file in the inbox with its flags and its reading, which the run takes
+  as its own, so the reviewer checks what was flagged, and turns down text or a
+  page, which the inbox can't hold; `find_contact` takes each phone in the
+  question in E.164 (`phonesIn`) and matches it whole, by its digits,
+  against each contact's phone, so one stored before the rule is found too
+  and no other holding its digits in another order, and searches the rest
+  as words. Known limits: a phone with no
+  country to read, as 912 345 678, stays as written, so a search must type
+  it the same way; only North America's number length is known, so a
+  number right after another country's phone in a question, as the 54 in
+  +351 912 345 678 54 Studio, is read into it, which each country's
+  lengths, from a phone library such as libphonenumber-js, would end; a
+  1 right before a North American phone in a question, as in Studio 1 (415)
+  555-0132, is read as its code, as 1 (415) 555-0132 is that phone written
+  whole, and a number before one, as Studio 2024 (415) 555 0132, can be
+  read into it as the first run of 10 digits that has a phone's shape,
+  which knowing each grouping a country writes would end; a
+  stored phone with other text, as +44 2079460958 option 4, has no E.164
+  form and is matched as typed, so the same digits typed as another
+  country's number can find it, which parsing its phone part would end; a company from a domain is a label, so
+  cascadiamillwork.com gives Cascadiamillwork; the invoice flag reads US
+  dollars, and holds any currency read in no other currency's code, as US
+  Dollars or a misread UDS, but passes another's, as EUR, which needs a
+  rate;
+  and the routing words
+  restate what each team owns in `content/customer.json` in a second form,
+  so a team added there needs its rule here too; and an invoice a path that
+  files at once held, which the inbox files once a reviewer approves it,
+  records no `request_submitted`, as no filing by the inbox does: the event
+  is a visitor's, read from their request, which a workflow's step has
+  none of.
 - **Atomic design.** Components are atoms, molecules, organisms or
   templates under `src/components/`; see File organization. Reuse an
   existing piece before writing a new one. Use `<Button asChild>` around

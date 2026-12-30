@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { submitDocument, submitRequest } from "@/app/requests/actions";
 import type { RequestFormState } from "@/components/organisms/request-form";
+import { inngest } from "@/inngest/client";
 import { track } from "@/lib/analytics";
 import { config } from "@/lib/config";
 import { query } from "@/lib/db";
-import { ingest } from "@/lib/documents";
+import { ingest, InvoiceHeld } from "@/lib/documents";
+import { listInbox } from "@/lib/inbox";
 import { createRequest, listRequests } from "@/lib/requests";
 
 const initial: RequestFormState = {
@@ -32,8 +34,18 @@ vi.mock("@/lib/documents", async (importOriginal) => ({
   ingest: vi.fn(),
 }));
 
+// The visitor cookie needs a request; the uploader is this visitor.
+const visitor = "0b7c3f7e-5a3b-4f6e-9a51-5d8c2f3b4a10";
+vi.mock("@/lib/visitor", () => ({ visitorId: vi.fn(async () => visitor) }));
+
+// No engine runs in the tests, so the client's send is a spy.
+const send = vi.spyOn(inngest, "send");
+
 beforeEach(async () => {
   await query("delete from requests");
+  await query("delete from inbox");
+  send.mockReset();
+  send.mockResolvedValue({ ids: [] });
   vi.mocked(track).mockClear();
 });
 
@@ -159,6 +171,58 @@ describe("submitDocument", () => {
       priority: "normal",
       channel: "document",
     });
+  });
+
+  test("says it couldn't read a file whose bytes don't come", async () => {
+    const read = vi
+      .spyOn(File.prototype, "arrayBuffer")
+      .mockRejectedValueOnce(new Error("The upload broke off."));
+
+    expect(await submitDocument({}, upload(pdf()))).toEqual({
+      error: "WorkBot couldn't read invoice-1.pdf: The upload broke off.",
+    });
+    expect(ingest).not.toHaveBeenCalled();
+    read.mockRestore();
+  });
+
+  test("keeps an invoice the rules flag in the inbox, then opens the inbox", async () => {
+    vi.mocked(ingest).mockRejectedValue(
+      new InvoiceHeld(
+        [
+          {
+            rule: "invoice-over-5000",
+            field: "total",
+            for: "finance",
+            reason: "over $5,000, which the finance lead approves",
+          },
+        ],
+        {
+          type: "invoice",
+          data: { currency: "USD", total: 6200 },
+          confidence: { currency: 0.95, total: 0.95 },
+          review: [],
+        },
+      ),
+    );
+
+    await expect(submitDocument({}, upload(pdf()))).rejects.toMatchObject({
+      digest: expect.stringContaining(";/admin/inbox;"),
+    });
+    const [item] = await listInbox();
+    expect(item).toMatchObject({
+      name: "invoice-1.pdf",
+      status: "received",
+      uploader: visitor,
+      held: [expect.objectContaining({ rule: "invoice-over-5000" })],
+      // With the reading that raised the flag, for the run to take.
+      type: "invoice",
+      data: { currency: "USD", total: 6200 },
+    });
+    expect(send).toHaveBeenCalledExactlyOnceWith([
+      expect.objectContaining({ data: { id: item?.id } }),
+    ]);
+    expect(await listRequests()).toEqual([]);
+    expect(track).not.toHaveBeenCalled();
   });
 
   test.each([

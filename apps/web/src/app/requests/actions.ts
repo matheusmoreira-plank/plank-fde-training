@@ -8,11 +8,13 @@ import type {
 import { track } from "@/lib/analytics";
 import { modelFor } from "@/lib/routing";
 import { config } from "@/lib/config";
-import { documentName, ingest } from "@/lib/documents";
-import { isFileType } from "@/lib/extract";
+import { holdForReview } from "@/inngest/queue";
+import { documentName, ingest, InvoiceHeld } from "@/lib/documents";
+import { isFileType, type Source } from "@/lib/extract";
 import { createRequest } from "@/lib/requests";
 import { TENANTS } from "@/lib/trace-model";
 import { withTrace } from "@/lib/tracing";
+import { visitorId } from "@/lib/visitor";
 
 export async function submitRequest(
   _state: RequestFormState,
@@ -75,19 +77,36 @@ export async function submitDocument(
   }
 
   let filed: Awaited<ReturnType<typeof ingest>>;
+  const name = documentName(file.name);
+  // The file as read, for an invoice held for review; a read that fails is
+  // the upload's error.
+  let source: Source | undefined;
   try {
-    const source = {
-      kind: "file" as const,
+    const read: Source = {
+      kind: "file",
       data: new Uint8Array(await file.arrayBuffer()),
       mediaType: file.type,
     };
+    source = read;
     filed = await withTrace(
       { tenant: TENANTS.admin, name: "requests/file-document" },
-      () => ingest(source, documentName(file.name), modelFor("extract")),
+      () => ingest(read, name, modelFor("extract")),
     );
   } catch (cause) {
+    // An invoice the rules flag waits for a reviewer in the inbox, which
+    // the uploader is taken to.
+    if (cause instanceof InvoiceHeld && source) {
+      const hold = await holdForReview(source, name, await visitorId(), cause);
+      if ("item" in hold) redirect("/admin/inbox");
+      return {
+        error:
+          "unsure" in hold && hold.unsure
+            ? `${cause.message} WorkBot couldn't tell whether it kept ${name} for the reviewer (${hold.failure}): check /admin/inbox before uploading it again.`
+            : `${cause.message} WorkBot couldn't keep ${name} for the reviewer: ${"failure" in hold ? hold.failure : "it isn't a file"}`,
+      };
+    }
     return {
-      error: `WorkBot couldn't read ${documentName(file.name)}: ${cause instanceof Error ? cause.message : String(cause)}`,
+      error: `WorkBot couldn't read ${name}: ${cause instanceof Error ? cause.message : String(cause)}`,
     };
   }
 

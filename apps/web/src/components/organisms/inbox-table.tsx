@@ -16,6 +16,7 @@ import {
 import { reviewFields } from "@/lib/corrections";
 import { DOCUMENT_KIND_LABELS, fieldLabel } from "@/lib/document-model";
 import { type InboxItem, REVIEW_DAYS } from "@/lib/inbox-model";
+import { TEAM_LABELS } from "@/lib/request-model";
 
 export type InboxTableProps = {
   items: readonly InboxItem[];
@@ -54,11 +55,27 @@ function Answer({
   }
   if (!item.type || !item.data) return null;
   return (
-    <ReviewForm
-      action={review}
-      id={item.id}
-      fields={reviewFields(item.type, item.data, item.review)}
-    />
+    <div className="flex flex-col gap-3">
+      {item.held.map((flag) => (
+        // A flag is the rule, its field, its team and its reason, as one
+        // whose reason changed is kept beside the old.
+        <p
+          key={`${flag.rule}-${flag.field}-${flag.for}-${flag.reason}`}
+          className="text-sm"
+        >
+          {fieldLabel(flag.field)} is flagged for{" "}
+          {TEAM_LABELS[flag.for] ?? flag.for}: {flag.reason}.
+        </p>
+      ))}
+      {/* A new round's form starts anew, from the record as it stands. */}
+      <ReviewForm
+        key={item.reviewRound}
+        action={review}
+        id={item.id}
+        round={item.reviewRound}
+        fields={reviewFields(item.type, item.data, item.review)}
+      />
+    </div>
   );
 }
 

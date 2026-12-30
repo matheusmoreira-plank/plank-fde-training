@@ -4,11 +4,13 @@ import { query } from "@/lib/db";
 import type { DocumentKind } from "@/lib/document-model";
 import type { FileType } from "@/lib/extract";
 import {
+  type HeldFlag,
   type InboxItem,
   type InboxStatus,
   inboxItem,
   type ReviewDecision,
 } from "@/lib/inbox-model";
+import type { RuleChange } from "@/lib/ticket-model";
 import {
   type RequestInput,
   requestInput,
@@ -27,7 +29,8 @@ const at = (column: string) =>
 
 // Every column but the bytes, in the shape InboxItem expects.
 const COLUMNS = `id, name, media_type as "mediaType", uploader, status, type,
-  data, confidence, review, request_id as "requestId", error,
+  data, confidence, review, held, review_round as "reviewRound", applied,
+  request_id as "requestId", error,
   ${at("waiting_since")} as "waitingSince", decision, corrections,
   ${at("review_sent_at")} as "reviewSentAt",
   (status = 'awaiting_review' and decision is not null
@@ -43,6 +46,17 @@ export type ReceivedFile = {
   name: string;
   mediaType: FileType;
   bytes: Uint8Array;
+  // The flags a path that files at once raised when it kept it here, the
+  // rules' changes that raised them, as its audit, and the reading that
+  // raised them, which the run takes as its own.
+  held?: readonly HeldFlag[];
+  applied?: readonly RuleChange[];
+  read?: {
+    type: DocumentKind;
+    data: object;
+    confidence: Record<string, number>;
+    review: readonly string[];
+  };
 };
 
 // Keeps a batch of documents, in one statement, so a batch is kept whole or
@@ -50,16 +64,32 @@ export type ReceivedFile = {
 export async function receive(
   files: readonly ReceivedFile[],
   uploader: string | undefined,
+  // Each document's id, given before the insert, or one of the database's.
+  ids: readonly string[] = files.map(() => crypto.randomUUID()),
 ): Promise<InboxItem[]> {
   if (files.length === 0) return [];
   const params: unknown[] = [uploader ?? null];
-  const values = files.map((file) => {
-    params.push(file.name, file.mediaType, file.bytes);
+  const values = files.map((file, index) => {
+    params.push(
+      ids[index],
+      file.name,
+      file.mediaType,
+      file.bytes,
+      JSON.stringify(file.held ?? []),
+      file.read?.type ?? null,
+      file.read ? JSON.stringify(file.read.data) : null,
+      file.read ? JSON.stringify(file.read.confidence) : null,
+      JSON.stringify(file.read?.review ?? []),
+      JSON.stringify(file.applied ?? []),
+    );
     const n = params.length;
-    return `($${n - 2}, $${n - 1}, $${n}::bytea, $1)`;
+    return `($${n - 9}::uuid, $${n - 8}, $${n - 7}, $${n - 6}::bytea, $1,
+      $${n - 5}::text::jsonb, $${n - 4}, $${n - 3}::text::jsonb,
+      $${n - 2}::text::jsonb, $${n - 1}::text::jsonb, $${n}::text::jsonb)`;
   });
   const rows = await query(
-    `insert into inbox (name, media_type, bytes, uploader)
+    `insert into inbox (id, name, media_type, bytes, uploader, held, type,
+       data, confidence, review, applied)
      values ${values.join(", ")}
      returning ${COLUMNS}`,
     params,
@@ -152,6 +182,8 @@ export type InboxUpdate = {
   data?: object;
   confidence?: Record<string, number>;
   review?: readonly string[];
+  held?: readonly HeldFlag[];
+  applied?: readonly RuleChange[];
   error?: string;
 };
 
@@ -172,6 +204,8 @@ export async function updateItem(
        confidence = coalesce($5::text::jsonb, confidence),
        review = coalesce($6::text::jsonb, review),
        error = coalesce($7, error),
+       held = coalesce($8::text::jsonb, held),
+       applied = coalesce($9::text::jsonb, applied),
        waiting_since = case when $2 = 'awaiting_review' then now()
          else waiting_since end,
        updated_at = now()
@@ -185,6 +219,8 @@ export async function updateItem(
       json(update.confidence),
       json(update.review),
       update.error ?? null,
+      json(update.held),
+      json(update.applied),
     ],
   );
   return row ? inboxItem.parse(row) : undefined;
@@ -234,22 +270,65 @@ export type Decision = {
 export async function recordDecision(
   id: string,
   { decision, corrections }: Decision,
+  // The round of review the answer's form showed: one of an earlier round
+  // counts for nothing.
+  round = 1,
 ): Promise<InboxItem | undefined> {
   if (!isItemId(id)) return undefined;
   const [row] = await query(
     `update inbox set decision = $2, corrections = $3::text::jsonb,
        updated_at = now()
      where id = $1 and status = 'awaiting_review' and decision is null
+       and review_round = $4
      returning ${COLUMNS}`,
-    [id, decision, JSON.stringify(corrections)],
+    [id, decision, JSON.stringify(corrections), round],
   );
   return row ? inboxItem.parse(row) : undefined;
 }
 
-// Records that a reviewer's answer reached the engine.
-export async function markReviewSent(id: string): Promise<void> {
+// Asks a reviewer again about a document whose answer raised a flag they
+// weren't shown, as a total corrected past $5,000: the next round, with its
+// record as corrected, the fields to check and every flag, and the answer
+// cleared for it. It moves only from the round given, so a step run again
+// leaves a round already open, and an answer given in it, as they are.
+export async function reopenReview(
+  id: string,
+  update: {
+    from: number;
+    data: object;
+    review: readonly string[];
+    held: readonly HeldFlag[];
+  },
+): Promise<InboxItem | undefined> {
+  if (!isItemId(id)) return undefined;
+  const [row] = await query(
+    `update inbox set status = 'awaiting_review', review_round = $5 + 1,
+       data = $2::text::jsonb, review = $3::text::jsonb, held = $4::text::jsonb,
+       decision = null, corrections = null, review_sent_at = null,
+       waiting_since = now(), updated_at = now()
+     where id = $1 and review_round = $5
+     returning ${COLUMNS}`,
+    [
+      id,
+      JSON.stringify(update.data),
+      JSON.stringify(update.review),
+      JSON.stringify(update.held),
+      update.from,
+    ],
+  );
+  return row ? inboxItem.parse(row) : getItem(id);
+}
+
+// Records that a reviewer's answer reached the engine, the answer of the
+// round given alone, so a late word of one round's answer marks no later
+// round's.
+export async function markReviewSent(id: string, round = 1): Promise<void> {
   if (!isItemId(id)) return;
-  await query(`update inbox set review_sent_at = now() where id = $1`, [id]);
+  await query(
+    `update inbox set review_sent_at = now()
+     where id = $1 and review_round = $2`,
+    [id, round],
+  );
 }
 
 const answerRow = inboxItem.pick({ decision: true, corrections: true });

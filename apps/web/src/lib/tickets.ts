@@ -16,6 +16,7 @@ import {
   ticketSync,
 } from "@/lib/ticket-model";
 import { workRequest } from "@/lib/request-model";
+import { applyRules } from "@/lib/rules";
 import {
   fromIssue,
   fromRequest,
@@ -233,8 +234,12 @@ async function startOf(source: string): Promise<{
 // for Day 27's code alone, deployed while this is reviewed on a preview that
 // shares production's database, which reads every row's number as a
 // positive integer: an issue's own, or a request's sequence; nothing here
-// reads it, and a later statement drops it.
-function rowOf(ticket: UnifiedTicket, legacyNumber?: number) {
+// reads it, and a later statement drops it. The ticket rules run first
+// (src/lib/rules.ts), so a ticket without a team takes one by its title's
+// words, with the rule that set it in applied; a request has its team, so
+// none routes it.
+function rowOf(given: UnifiedTicket, legacyNumber?: number) {
+  const { record: ticket, changes } = applyRules("ticket", given);
   return {
     id: idOf(ticket),
     number: ticket.source.startsWith("github:")
@@ -252,7 +257,7 @@ function rowOf(ticket: UnifiedTicket, legacyNumber?: number) {
     team: ticket.team,
     link: ticket.link,
     raw: ticket.raw,
-    applied: [],
+    applied: changes,
     updated_at: ticket.updatedAt,
   };
 }
@@ -296,11 +301,13 @@ const LABELS = (labels: string) => `(select
 // repository named in another case, nor its author and assignees when the
 // row has no record yet, as Day 27 left one, which filling is no change.
 // A change the copy measures, a pull's lag or a reconciliation's drift,
-// is one this marks.
+// is one this marks. Its team isn't GitHub's but the rules', so a rule
+// that routes the copy anew is written (CHANGED_AT_SAME_TIME) but marks no
+// change GitHub made.
 const SHAPE_CHANGED = `(tickets.title, tickets.body, tickets.state,
-    tickets.assignee, ${LABELS("tickets.labels")}, tickets.team)
+    tickets.assignee, ${LABELS("tickets.labels")})
   is distinct from (incoming.title, incoming.body, incoming.state,
-    incoming.assignee, ${LABELS("incoming.labels")}, incoming.team)`;
+    incoming.assignee, ${LABELS("incoming.labels")})`;
 const ISSUE_CHANGED = `(${SHAPE_CHANGED}
   or (tickets.raw not in ('{}'::jsonb, '{"unlisted": true}'::jsonb)
     and (tickets.assignees, tickets.author)
@@ -319,19 +326,21 @@ const TIMED = `(tickets.id is null or tickets.updated_at < incoming.updated_at
 
 // A version at the stored one's time that still changes the ticket, as
 // GitHub's times are to the second, read on tickets and the incoming row:
-// its shape, every assignee too, and its link, as a request's link under
-// a new address; or a
-// row with no record of its source yet, which takes the incoming one. A
+// its shape, every assignee too, its link, as a request's link under a new
+// address, and the rules that gave its team, as a rule renamed (which
+// marks no change GitHub made, as ISSUE_CHANGED reads it); or a row with
+// no record of its source yet, which takes the incoming one. A
 // record alone doesn't count, as a delivery and a listing of one version
 // write it in 2 forms, which would write and log the version twice; so a
 // change seen only in a record within the second, such as a second
 // assignee, waits for the issue's next change.
 const CHANGED_AT_SAME_TIME = `((tickets.title, tickets.body, tickets.state,
     tickets.assignee, tickets.assignees, tickets.author,
-    ${LABELS("tickets.labels")}, tickets.team, tickets.link)
+    ${LABELS("tickets.labels")}, tickets.team, tickets.link, tickets.applied)
   is distinct from (excluded.title, excluded.body, excluded.state,
     excluded.assignee, excluded.assignees, excluded.author,
-    ${LABELS("excluded.labels")}, excluded.team, excluded.link)
+    ${LABELS("excluded.labels")}, excluded.team, excluded.link,
+    excluded.applied)
   or (tickets.raw in ('{}'::jsonb, '{"unlisted": true}'::jsonb)
     and excluded.raw <> tickets.raw))`;
 

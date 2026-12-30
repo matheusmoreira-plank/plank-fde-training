@@ -20,6 +20,9 @@ export const documentReviewed = eventType("document/reviewed", {
     id: z.uuid(),
     decision: z.enum(REVIEW_DECISIONS),
     corrections: z.record(z.string(), z.unknown()),
+    // The round of review it answers; an answer sent before rounds is the
+    // first's.
+    round: z.number().int().positive().optional(),
   }),
 });
 
