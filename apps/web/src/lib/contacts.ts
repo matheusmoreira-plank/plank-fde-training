@@ -282,7 +282,7 @@ const PLAIN = `translate(coalesce(phone, ''),
 
 const CLEAN = `regexp_replace(
     regexp_replace(${PLAIN},
-      '^(\\s*\\(?\\s*(\\+|00)\\s*[0-9]{1,3}\\s*\\)?)[\\s.-]*\\(\\s*0\\s*\\)', '\\1'),
+      '^(\\s*\\(?\\s*(\\+|00)\\s*\\(?\\s*[0-9]{1,3}\\s*\\)?)[\\s.-]*\\(\\s*0\\s*\\)', '\\1'),
     '\\s*,?\\s*\\(?\\s*(ext\\.?|extension|x|#)\\s*[:.]?\\s*[0-9]{1,6}\\s*\\)?\\s*$', '',
     'i')`;
 const DIGITS = `regexp_replace(${CLEAN}, '[^0-9]', '', 'g')`;

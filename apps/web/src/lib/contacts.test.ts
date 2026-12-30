@@ -785,6 +785,15 @@ describe("find_contact", () => {
     expect(await findContact.run({ words: "+44 20 7946 0958" })).toBe(
       "London office, phone +44 20 7946 (0)958",
     );
+    // So is one after a code in brackets.
+    await query(
+      `insert into contacts (id, source, key, name, phone)
+       values ($1, $2, 'uk-desk-3', 'York desk', '+(44) (0)1904 496000')`,
+      [`${WORKBOT}#uk-desk-3`, WORKBOT],
+    );
+    expect(await findContact.run({ words: "+44 1904 496000" })).toBe(
+      "York desk, phone +(44) (0)1904 496000",
+    );
     // A trunk 0 after a dash, stored before the rule, is dropped too.
     await query(
       `insert into contacts (id, source, key, name, phone)
