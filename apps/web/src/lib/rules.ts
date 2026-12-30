@@ -172,8 +172,17 @@ export function phonesInE164(text: string): string {
       index % 2 === 1
         ? part
         : part.replace(
-            /(?<![\w@.+(])\(?\+?\(?\d[\d\s().-]{5,}\d(?:\s*(?:ext\.?|extension|x|#)\s*[:.]?\s*\d{1,6})?(?![\w@])/gi,
-            (span) => e164(span) ?? span,
+            /(?<![\w@.+(])\(?\+?\(?\d[\d\s().-]{5,}\d(?:\s*(?:ext\.?|extension|x|#)\s*[:.]?\s*\d{1,6})?\)?(?![\w@])/gi,
+            (span) => {
+              const normal = e164(span);
+              if (!normal) return span;
+              // A bracket the phone closes goes with it; one it never
+              // opened stays in the text.
+              const unopened =
+                (span.match(/\)/g)?.length ?? 0) -
+                (span.match(/\(/g)?.length ?? 0);
+              return normal + ")".repeat(Math.max(0, unopened));
+            },
           ),
     )
     .join("");

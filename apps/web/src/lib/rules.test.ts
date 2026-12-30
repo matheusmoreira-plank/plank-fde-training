@@ -190,6 +190,13 @@ describe("phonesInE164", () => {
     expect(phonesInE164("Rui (+351) 912 345 678")).toBe("Rui +351912345678");
   });
 
+  test("takes the brackets around a whole phone, and leaves one it didn't open", () => {
+    expect(phonesInE164("Rui (+351 912 345 678)")).toBe("Rui +351912345678");
+    expect(phonesInE164("(call +351 912 345 678)")).toBe(
+      "(call +351912345678)",
+    );
+  });
+
   test("takes an extension with its number, as the stored phone has none", () => {
     expect(phonesInE164("(415) 555-0132 ext. 42")).toBe("+14155550132");
     expect(phonesInE164("415 555 0132 x7")).toBe("+14155550132");
