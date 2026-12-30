@@ -591,8 +591,9 @@ its 4 questions are answered with a count or a name.
   source's lease in `syncs`, renews it after each page and writes only while
   it holds it, and a pull that finds it taken throws `PullRunning`, which
   Sync now reports and the scheduled run waits out, a minute at a time,
-  skipping only past 5; a crashed pull's lease lapses 5 minutes after its
-  last page. A pull reads at most 100 pages, and
+  skipping only past 5, or once a pull, as the night's, has served its
+  quarter hour; a crashed pull's lease lapses 5 minutes after its last
+  page. A pull reads at most 100 pages, and
   for at most 2 minutes, as a function on Vercel stops at 300 seconds, and
   stops at the page past 16 MB of issues, under the 256 MB a jsonb value
   holds; one stopped records its cursor, for the next to read on from, and

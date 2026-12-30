@@ -8,7 +8,7 @@ import { githubConnect, githubEnabled } from "@/lib/github";
 import { listContacts } from "@/lib/contacts";
 import { saveDocument } from "@/lib/document-store";
 import { createRequest } from "@/lib/requests";
-import { listTickets, sourceOf } from "@/lib/tickets";
+import { listTickets, pullTickets, sourceOf } from "@/lib/tickets";
 import { WORKBOT } from "@/lib/unified";
 
 // The sync on @inngest/test's engine, against the fake GitHub: the tests have
@@ -33,8 +33,14 @@ beforeEach(async () => {
 
 // A run whose waits for the source end at once, or do what the test asks,
 // as in @inngest/test 1.0.0 a sleep doesn't resolve by itself.
-const run = (onWait: () => Promise<unknown> = async () => undefined) =>
+const run = (
+  onWait: () => Promise<unknown> = async () => undefined,
+  { requested = false } = {},
+) =>
   new InngestTestEngine({ function: syncTickets }).execute({
+    ...(requested
+      ? { events: [{ name: "tickets/sync.requested", data: {} }] }
+      : {}),
     transformCtx: (ctx) => {
       const mocked = mockCtx(ctx);
       mocked.step.sleep = vi.fn(async () => {
@@ -133,6 +139,38 @@ describe("syncTickets", () => {
 
     expect(result).toMatchObject({ pull: { pulled: 1 } });
     expect((await listTickets()).map((ticket) => ticket.key)).toEqual(["1"]);
+  });
+
+  test("leaves a quarter hour the night pulled while it waited, unless asked by name", async () => {
+    const github = fakeGithub();
+    github.add({ title: "Label printer jams" });
+    vi.mocked(githubEnabled).mockReturnValue(true);
+    vi.mocked(githubConnect).mockResolvedValue(github.connection);
+    // The night's run ends, and it pulls, while the scheduled one waits:
+    // once, as the engine runs the function again after each step.
+    let pulls = 0;
+    const nightPulls = async () => {
+      if (pulls > 0) return;
+      pulls += 1;
+      await query(`update syncs set lease = null, lease_until = null`);
+      await pullTickets(github.connection, FAKE_REPOSITORY);
+    };
+
+    await held();
+    const { result } = await run(nightPulls);
+    expect(result).toMatchObject({
+      pull: {
+        skipped: "A pull ran in this quarter hour while this one waited.",
+      },
+    });
+    const [record] = await query(`select pulled from syncs`);
+    expect(record?.pulled).toBe(1);
+
+    await query("delete from syncs");
+    await held();
+    pulls = 0;
+    const asked = await run(nightPulls, { requested: true });
+    expect(asked.result).toMatchObject({ pull: { pulled: 0 } });
   });
 
   test("fails without retrying when GitHub refuses the token, with WorkBot's own rows mapped", async () => {

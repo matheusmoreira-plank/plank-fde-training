@@ -1,14 +1,16 @@
 import { cron, NonRetriableError } from "inngest";
 import { inngest } from "@/inngest/client";
 import { ticketsSyncRequested } from "@/inngest/events";
-import { githubConnect, githubEnabled } from "@/lib/github";
+import { githubConnect, githubEnabled, githubRepository } from "@/lib/github";
 import { unauthorized, withMcp } from "@/lib/mcp";
 import { mapPeople, mapSenders } from "@/lib/contacts";
 import {
   mapRequests,
   type Pull,
   PullRunning,
+  pulledThisQuarter,
   pullTickets,
+  sourceOf,
 } from "@/lib/tickets";
 
 // The sync of the one shape (src/lib/unified.ts): every 15 minutes, and
@@ -51,6 +53,21 @@ async function pullOnce(): Promise<Pull | { busy: string }> {
   }
 }
 
+// After a wait, the scheduled pull of a quarter hour another pull has
+// served meanwhile, as the night's after its run, is done: a pull asked
+// for by name pulls whatever ran.
+async function pullUnlessServed(): Promise<
+  Pull | { busy: string } | { skipped: string }
+> {
+  const repository = githubRepository();
+  if (repository && (await pulledThisQuarter(sourceOf(repository)))) {
+    return {
+      skipped: "A pull ran in this quarter hour while this one waited.",
+    };
+  }
+  return pullOnce();
+}
+
 export const syncTickets = inngest.createFunction(
   {
     id: "sync-tickets",
@@ -58,7 +75,8 @@ export const syncTickets = inngest.createFunction(
     retries: 3,
     triggers: [cron("*/15 * * * *"), ticketsSyncRequested],
   },
-  async ({ step }) => {
+  async ({ event, step }) => {
+    const scheduled = event.name !== ticketsSyncRequested.name;
     const requests = await step.run("map-requests", () => mapRequests());
     const senders = await step.run("map-senders", () => mapSenders());
     let pull: Pull | { skipped: string } = {
@@ -66,7 +84,7 @@ export const syncTickets = inngest.createFunction(
     };
     for (let wait = 0; githubEnabled(); wait += 1) {
       const result = await step.run(wait === 0 ? "pull" : `pull-${wait}`, () =>
-        pullOnce(),
+        wait > 0 && scheduled ? pullUnlessServed() : pullOnce(),
       );
       if (!("busy" in result)) {
         pull = result;

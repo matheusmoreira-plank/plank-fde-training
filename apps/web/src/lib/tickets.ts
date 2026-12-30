@@ -1474,6 +1474,18 @@ const SYNC_COLUMNS = `source, pulled, to_char(pulled_at at time zone 'UTC',
   'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "pulledAt",
   resume_after is null as complete`;
 
+// How often the scheduled pull runs (src/inngest/sync-tickets.ts), on the
+// quarter hours of UTC.
+const PULL_EVERY_MS = 15 * 60_000;
+
+// Whether a pull of the source has run since the quarter hour began, as
+// the scheduled one of that quarter would.
+export async function pulledThisQuarter(source: string): Promise<boolean> {
+  const last = await lastSync(source);
+  const quarter = Math.floor(Date.now() / PULL_EVERY_MS) * PULL_EVERY_MS;
+  return last !== undefined && Date.parse(last.pulledAt) >= quarter;
+}
+
 // A source's last pull, or undefined before its first.
 export async function lastSync(
   source: string,

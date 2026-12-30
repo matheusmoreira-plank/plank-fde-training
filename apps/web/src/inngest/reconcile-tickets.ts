@@ -4,8 +4,8 @@ import { ticketsReconcileRequested } from "@/inngest/events";
 import { githubConnect, githubEnabled } from "@/lib/github";
 import { unauthorized, withMcp } from "@/lib/mcp";
 import {
-  lastSync,
   PullRunning,
+  pulledThisQuarter,
   pullTickets,
   type Reconciliation,
   reconcileTickets,
@@ -30,14 +30,6 @@ const MAX_RUNS = 20;
 // in every run, stops for the night rather than start runs forever: the
 // next night reads on from its place.
 const MAX_READ_ONS = 4;
-
-// How often the scheduled pull runs (src/inngest/sync-tickets.ts), on the
-// quarter hours of UTC. It waits for a run that holds the source, but the
-// night's runs follow each other with no gap it can count on: after each
-// of its runs, the night pulls itself when no pull has run since the
-// quarter hour began, so a night, long or not, keeps the copy's 15
-// minutes.
-const PULL_EVERY_MS = 15 * 60_000;
 
 // How long the night waits for a pull that holds the source, a minute or
 // 2 of reading, and how many times, past the lease's 5 minutes.
@@ -98,14 +90,15 @@ export const reconcile = inngest.createFunction(
 );
 
 // The scheduled pull, after one of the night's runs, when none has run
-// since the quarter hour began; a pull that fails says why, and leaves the
-// night to read on, as the next scheduled one tries again.
+// since the quarter hour began (src/inngest/sync-tickets.ts). The
+// scheduled one waits for a run that holds the source, but the night's
+// runs follow each other with no gap it can count on, so a night, long or
+// not, keeps the copy's 15 minutes. A pull that fails says why, and leaves
+// the night to read on, as the next scheduled one tries again.
 async function pullIfDue(
   source: string,
 ): Promise<{ pulled: number } | { skipped: string }> {
-  const last = await lastSync(source);
-  const quarter = Math.floor(Date.now() / PULL_EVERY_MS) * PULL_EVERY_MS;
-  if (last && Date.parse(last.pulledAt) >= quarter) {
+  if (await pulledThisQuarter(source)) {
     return { skipped: "A pull ran in this quarter hour." };
   }
   try {
