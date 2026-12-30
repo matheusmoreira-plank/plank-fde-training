@@ -277,6 +277,17 @@ export function parseRules(input: unknown, of: Customer = customer): Rule[] {
             });
           }
         });
+        // A flag names a field of the invoice's own, which the review form
+        // shows, not its list of fields to check.
+        entry.then.forEach((act, at) => {
+          if ("flag" in act && !(act.flag.field in schemas.invoice.shape)) {
+            context.addIssue({
+              code: "custom",
+              path: ["rules", index, "then", at],
+              message: `"${entry.id}" flags "${act.flag.field}", which is no field of an invoice's to check.`,
+            });
+          }
+        });
         // Only an invoice has a review a flag can join: a flag on a ticket
         // or a contact would be kept as a change no one acts on.
         if (entry.on !== "invoice") {

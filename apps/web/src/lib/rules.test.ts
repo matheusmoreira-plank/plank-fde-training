@@ -108,6 +108,19 @@ describe("the rule table", () => {
     ).toThrow(
       `"route-finance" writes "team", which this action can't write on a ticket.`,
     );
+    // A flag names a field the review form shows.
+    expect(() =>
+      parseRules({
+        rules: [
+          {
+            ...file.rules[5],
+            then: [{ flag: { field: "review", for: "finance", reason: "x" } }],
+          },
+        ],
+      }),
+    ).toThrow(
+      `"invoice-over-5000" flags "review", which is no field of an invoice's to check.`,
+    );
     // A condition fits its field: a number over a bound, a currency's text.
     expect(() =>
       parseRules({
