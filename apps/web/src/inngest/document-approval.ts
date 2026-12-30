@@ -15,7 +15,10 @@ import {
 import { classify, documentRequest, reviewOf } from "@/lib/documents";
 import type { Flag } from "@/lib/rules";
 import type { RuleChange } from "@/lib/ticket-model";
+import { failFast } from "@/inngest/fail-fast";
+import { recordDeadLetter } from "@/lib/dead-letters";
 import { NotAWordDocument } from "@/lib/docx";
+import { PAGE_ADDRESS, PASTED_TEXT } from "@/lib/files";
 import { DocumentTooLong, extract, route, type Source } from "@/lib/extract";
 import {
   attachRecord,
@@ -58,6 +61,17 @@ async function routed(id: string): Promise<{ path: Path; source: Source }> {
   // A retry can't bring back a document that isn't there.
   if (!file) throw new NonRetriableError(`Document ${id} is not in the inbox.`);
   try {
+    // Pasted text and a page's address came through the documents API.
+    if (file.mediaType === PASTED_TEXT || file.mediaType === PAGE_ADDRESS) {
+      const value = new TextDecoder().decode(file.bytes);
+      return {
+        path: "text",
+        source:
+          file.mediaType === PASTED_TEXT
+            ? { kind: "text", text: value }
+            : { kind: "url", url: value },
+      };
+    }
     return await route({
       kind: "file",
       data: file.bytes,
@@ -154,15 +168,29 @@ export const documentApproval = inngest.createFunction(
   {
     id: "document-approval",
     name: "Document approval",
+    // An error no retry fixes ends the run at once (failFast); anything
+    // else is retried 3 times, with the engine's backoff.
     retries: 3,
     triggers: [documentReceived],
-    // One run per document: the engine skips a second event for the same
-    // id, as from a send that was retried, for 24 hours.
-    idempotency: "event.data.id",
+    // One run per document: the engine skips a second event of the same id,
+    // as from a send that was retried, for 24 hours, and a run claims its
+    // document (claimRun). A dead letter sent back is a new event id.
+    // The workers are shared fairly: 2 documents at a time per sender, and
+    // 10 in all, so one sender's backlog never takes every slot.
+    concurrency: [{ key: "event.data.sender", limit: 2 }, { limit: 10 }],
     // When a step has spent its retries, the run fails, and the engine runs
-    // this as a function of its own.
-    onFailure: ({ event, error }) =>
-      markFailed(event.data.event.data.id, error),
+    // this as a function of its own: the document is marked failed, and
+    // the run is kept in the dead letters.
+    onFailure: async ({ event, error }) => {
+      const received = event.data.event;
+      await markFailed(received.data.id, error);
+      await recordDeadLetter({
+        source: "document-approval",
+        owner: received.data.sender ?? null,
+        event: { name: received.name, data: received.data },
+        error: error.message,
+      });
+    },
   },
   async ({ event, step, runId }) => {
     const { id } = event.data;
@@ -188,7 +216,7 @@ export const documentApproval = inngest.createFunction(
       if (kept?.type) return kept.type;
       const file = await source(id);
       const kind = await withTrace(traceOf("classify"), () =>
-        classify(file, model()),
+        failFast(() => classify(file, model())),
       );
       await updateItem(id, { type: kind });
       return kind;
@@ -210,7 +238,7 @@ export const documentApproval = inngest.createFunction(
       }
       const { data, confidence, review } = await withTrace(
         traceOf("extract"),
-        () => extract(file, schemas[type], model()),
+        () => failFast(() => extract(file, schemas[type], model())),
       );
       await updateItem(id, { status: "extracted", data, confidence, review });
       return {

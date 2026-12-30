@@ -21,6 +21,9 @@ export const FUNNEL_EVENTS = [
   "request_status_changed",
   "request_investigated",
   "recording_attached",
+  // From the analytics consumer of request.created (src/lib/events.ts), for
+  // every request however it was filed.
+  "request_created",
 ] as const;
 
 export type FunnelEvent = (typeof FUNNEL_EVENTS)[number];
@@ -32,8 +35,7 @@ export async function track(
   event: FunnelEvent,
   properties: EventProperties = {},
 ): Promise<void> {
-  const { key, host } = config.posthog;
-  if (!key) return;
+  if (!config.posthog.key) return;
 
   // Only a real request counts. Partial Prefetching renders a page's shell
   // with the visitor's cookies, so a link to the form would otherwise count
@@ -48,26 +50,45 @@ export async function track(
 
   after(async () => {
     try {
-      const response = await fetch(new URL("/i/v0/e/", host), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          api_key: key,
-          event,
-          distinct_id: distinctId,
-          // No person profile: the id stands for a browser, not a person.
-          properties: { ...properties, $process_person_profile: false },
-          timestamp,
-        }),
-      });
-      if (!response.ok) {
-        console.error(`PostHog answered ${response.status} to ${event}.`);
-      }
+      await capture(event, properties, distinctId, timestamp);
     } catch (error) {
-      console.error(`PostHog did not receive ${event}.`, error);
+      if (error instanceof PostHogRefused) console.error(error.message);
+      else console.error(`PostHog did not receive ${event}.`, error);
     }
   });
 }
+
+// Posts one event to PostHog now, outside any request, as a job does
+// (src/lib/events.ts). It throws when PostHog doesn't take it, so a job can
+// try again; without a key, it posts nothing.
+export async function capture(
+  event: FunnelEvent,
+  properties: EventProperties,
+  distinctId: string,
+  timestamp = new Date().toISOString(),
+): Promise<void> {
+  const { key, host } = config.posthog;
+  if (!key) return;
+  const response = await fetch(new URL("/i/v0/e/", host), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      api_key: key,
+      event,
+      distinct_id: distinctId,
+      // No person profile: the id stands for a browser, not a person.
+      properties: { ...properties, $process_person_profile: false },
+      timestamp,
+    }),
+  });
+  if (!response.ok) {
+    throw new PostHogRefused(
+      `PostHog answered ${response.status} to ${event}.`,
+    );
+  }
+}
+
+export class PostHogRefused extends Error {}
 
 // Records that someone opened a page. A Server Action that calls refresh()
 // renders the page again inside the action's own request, which Next.js

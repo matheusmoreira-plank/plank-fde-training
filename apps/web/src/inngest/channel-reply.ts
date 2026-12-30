@@ -1,6 +1,8 @@
 import { inngest } from "@/inngest/client";
 import { channelMessageReceived } from "@/inngest/events";
+import { failFast } from "@/inngest/fail-fast";
 import { learn } from "@/lib/assistant";
+import { recordDeadLetter } from "@/lib/dead-letters";
 import { channelTurn, receive } from "@/lib/channel-turn";
 import { listMemories } from "@/lib/memory";
 import { deliver, queueOutbound, SendFailed } from "@/lib/outbound";
@@ -20,6 +22,19 @@ export const channelReply = inngest.createFunction(
     name: "Reply on a channel",
     retries: 4,
     triggers: [channelMessageReceived],
+    // One reply at a time per phone number, which answers a person's
+    // messages in order, mostly, as a retry can let a later one through
+    // first; and 20 in all.
+    concurrency: [{ key: "event.data.address", limit: 1 }, { limit: 20 }],
+    onFailure: async ({ event, error }) => {
+      const received = event.data.event;
+      await recordDeadLetter({
+        source: "channel-reply",
+        owner: `${received.data.channel}:${received.data.address}`,
+        event: { name: received.name, data: received.data },
+        error: error.message,
+      });
+    },
   },
   async ({ event, step }) => {
     const inbound = event.data;
@@ -35,7 +50,7 @@ export const channelReply = inngest.createFunction(
                 tenant: received.person.replace(/^(user|visitor):/, ""),
                 name: `channel/${inbound.channel}`,
               },
-              () => channelTurn(inbound, received),
+              () => failFast(() => channelTurn(inbound, received)),
             ),
           );
 

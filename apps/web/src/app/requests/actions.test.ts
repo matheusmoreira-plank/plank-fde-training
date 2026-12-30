@@ -223,7 +223,9 @@ describe("submitDocument", () => {
       data: { currency: "USD", total: 6200 },
     });
     expect(send).toHaveBeenCalledExactlyOnceWith([
-      expect.objectContaining({ data: { id: item?.id } }),
+      expect.objectContaining({
+        data: { id: item?.id, sender: expect.any(String) },
+      }),
     ]);
     expect(await listRequests()).toEqual([]);
     expect(track).not.toHaveBeenCalled();

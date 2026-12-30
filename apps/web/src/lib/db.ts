@@ -17,6 +17,12 @@ export type Row = Record<string, unknown>;
 type Database = {
   // As the owner, which the schema needs and row-level security doesn't bind.
   owner(text: string, params: unknown[]): Promise<Row[]>;
+  // The schema's statements, in one transaction under an advisory lock, as
+  // every process applies the schema on its first query and create table
+  // if not exists isn't safe against itself: 3 processes started at once
+  // on an empty database would otherwise fail 2 of 3. Without it, each
+  // statement runs alone, as on the embedded database's one connection.
+  schema?(statements: readonly string[]): Promise<void>;
   // An embedded database's one connection, which steps down to the app's
   // role once the schema is applied.
   stepDown?(customer: string): Promise<void>;
@@ -121,8 +127,10 @@ async function connect(url: string | undefined): Promise<Database> {
   try {
     // The owner applies the schema, then the separation: every table keeps
     // its customer's rows apart (src/lib/schema.ts).
-    for (const statement of [...schema, ...separation(config.customer)]) {
-      await database.owner(statement, []);
+    const statements = [...schema, ...separation(config.customer)];
+    if (database.schema) await database.schema(statements);
+    else {
+      for (const statement of statements) await database.owner(statement, []);
     }
     await database.stepDown?.(config.customer);
   } catch (error) {
@@ -152,6 +160,14 @@ async function client(url: string | undefined): Promise<Database> {
       });
     return {
       owner: (text, params) => run(sql, text, params),
+      schema: async (statements) => {
+        await sql.begin(async (tx) => {
+          await tx.unsafe(
+            `select pg_advisory_xact_lock(hashtext('workbot schema'))`,
+          );
+          for (const statement of statements) await run(tx, statement, []);
+        });
+      },
       // Each query in a transaction of its own, as the app's role and its
       // customer, set for that transaction alone, so a pooled connection
       // keeps nothing for the next.
