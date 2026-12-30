@@ -158,6 +158,11 @@ describe("phonesInE164", () => {
     expect(phonesInE164("acct4155550132")).toBe("acct4155550132");
     expect(phonesInE164("call 415.555.0132.")).toBe("call +14155550132.");
   });
+
+  test("takes an extension with its number, as the stored phone has none", () => {
+    expect(phonesInE164("(415) 555-0132 ext. 42")).toBe("+14155550132");
+    expect(phonesInE164("415 555 0132 x7")).toBe("+14155550132");
+  });
 });
 
 describe("company-from-email", () => {
