@@ -14,7 +14,7 @@ import { generateText, Output } from "ai";
 import { z } from "zod";
 import { customer } from "../src/lib/customer";
 import { closeDatabase, query } from "../src/lib/db";
-import { DOCUMENT_KINDS, schemas } from "../src/lib/document-model";
+import { schemas } from "../src/lib/document-model";
 import {
   type Golden,
   goldenCase,
@@ -395,6 +395,11 @@ async function triage(): Promise<string> {
 
 // How each kind is written down: invoices and letters as pages Chrome
 // renders, emails as text and job postings as pages read as text.
+// The kinds the labeled set holds, which a candidate is written in. A
+// contract arrives as a Word file, measured by pnpm formats on its own set
+// (content/eval/contracts.json).
+const GENERATED_KINDS = ["invoice", "email", "letter", "job"] as const;
+
 const EXTENSION = {
   invoice: "html",
   email: "txt",
@@ -433,7 +438,10 @@ const SUBJECTS = {
     "a senior accountant",
     "a frontend developer",
   ],
-} as const satisfies Record<(typeof DOCUMENT_KINDS)[number], readonly string[]>;
+} as const satisfies Record<
+  (typeof GENERATED_KINDS)[number],
+  readonly string[]
+>;
 
 async function extract(): Promise<string> {
   const labeled = await labeledDocuments();
@@ -449,7 +457,7 @@ async function extract(): Promise<string> {
     z.record(
       z.string(),
       z.looseObject({
-        kind: z.enum(DOCUMENT_KINDS),
+        kind: z.enum(GENERATED_KINDS),
         fields: z.record(z.string(), z.unknown()),
       }),
     ),
@@ -481,13 +489,13 @@ async function extract(): Promise<string> {
     ...(await readdir(folder)),
   ];
   const numbers = new Map(
-    DOCUMENT_KINDS.map((kind) => [kind, nextNumber(kind, files) - 1]),
+    GENERATED_KINDS.map((kind) => [kind, nextNumber(kind, files) - 1]),
   );
   // Each document takes the kind with the fewest generated so far, in the
   // set and the candidates, so small batches still cover every kind, and a
   // kind whose document failed comes first the next time.
   const made = new Map<string, number>(
-    DOCUMENT_KINDS.map((kind) => [
+    GENERATED_KINDS.map((kind) => [
       kind,
       labeled.filter(
         (document) => document.kind === kind && document.source === "synthetic",
@@ -498,7 +506,7 @@ async function extract(): Promise<string> {
     ]),
   );
   const jobs = Array.from({ length: count }, () => {
-    const kind = DOCUMENT_KINDS.reduce((fewest, next) =>
+    const kind = GENERATED_KINDS.reduce((fewest, next) =>
       (made.get(next) ?? 0) < (made.get(fewest) ?? 0) ? next : fewest,
     );
     made.set(kind, (made.get(kind) ?? 0) + 1);

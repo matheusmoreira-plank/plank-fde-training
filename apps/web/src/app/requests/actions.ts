@@ -12,7 +12,8 @@ import { modelFor } from "@/lib/routing";
 import { config } from "@/lib/config";
 import { holdForReview } from "@/inngest/queue";
 import { documentName, ingest, InvoiceHeld } from "@/lib/documents";
-import { isFileType, type Source } from "@/lib/extract";
+import type { Source } from "@/lib/extract";
+import { documentTypeOf } from "@/lib/files";
 import { createRequest } from "@/lib/requests";
 import { TENANTS } from "@/lib/trace-model";
 import { withTrace } from "@/lib/tracing";
@@ -57,9 +58,10 @@ export async function submitRequest(
 // What the document upload shows: nothing, or why the document wasn't filed.
 export type DocumentFormState = { error?: string };
 
-// Files a PDF or an image as a request: WorkBot names its kind, reads its
-// record, files the request for the team that owns it, and opens it. The
-// file's type is checked before a byte is read.
+// Files a PDF, an image or a Word document as a request: WorkBot names its
+// kind, reads its record, files the request for the team that owns it, and
+// opens it. The file's size is checked before a byte is read, and its type
+// from its bytes.
 export async function submitDocument(
   _state: DocumentFormState,
   formData: FormData,
@@ -67,12 +69,7 @@ export async function submitDocument(
   await requireUser("agent");
   const file = formData.get("document");
   if (!(file instanceof File) || file.size === 0) {
-    return { error: "Choose a PDF or an image to file." };
-  }
-  if (!isFileType(file.type)) {
-    return {
-      error: `${documentName(file.name)} isn't a PDF or a PNG, JPEG or WebP image.`,
-    };
+    return { error: "Choose a PDF, an image or a Word file to file." };
   }
   if (file.size > config.uploadLimitBytes) {
     return {
@@ -86,11 +83,12 @@ export async function submitDocument(
   // the upload's error.
   let source: Source | undefined;
   try {
-    const read: Source = {
-      kind: "file",
-      data: new Uint8Array(await file.arrayBuffer()),
-      mediaType: file.type,
-    };
+    // The type is read from the bytes, never the file's name or the type
+    // the browser declares.
+    const data = new Uint8Array(await file.arrayBuffer());
+    const typed = documentTypeOf(data, name);
+    if ("error" in typed) return { error: typed.error };
+    const read: Source = { kind: "file", data, mediaType: typed.type };
     source = read;
     filed = await withTrace(
       { tenant: TENANTS.admin, name: "requests/file-document" },

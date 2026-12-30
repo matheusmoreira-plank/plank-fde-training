@@ -6,7 +6,18 @@ import { MockLanguageModelV4 } from "ai/test";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { z } from "zod";
 import { classify } from "@/lib/documents";
-import { content, extract, fromPath, MAX_TEXT } from "@/lib/extract";
+import { docxFrom } from "@/lib/docx";
+import {
+  content,
+  DocumentTooLong,
+  extract,
+  fromPath,
+  MAX_TEXT,
+  route,
+} from "@/lib/extract";
+import { DOCX } from "@/lib/files";
+import { pdfOf } from "@/lib/fixtures/pdf";
+import { pdfPages, scanned } from "@/lib/pdf";
 import type { Fetch } from "@/lib/web";
 
 type GenerateResult = Awaited<ReturnType<MockLanguageModelV4["doGenerate"]>>;
@@ -167,7 +178,7 @@ describe("content", () => {
   });
 
   test("sends a PDF's bytes whole, as a file part", async () => {
-    const data = new Uint8Array([0x25, 0x50, 0x44, 0x46]);
+    const data = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]);
 
     expect(
       await content({ kind: "file", data, mediaType: "application/pdf" }),
@@ -187,13 +198,13 @@ describe("content", () => {
 });
 
 describe("fromPath", () => {
-  test("reads a PDF or an image as a file, an HTML page as its text, and the rest as text", async () => {
+  test("reads a PDF or an image as a file by its bytes, an HTML page as its text, and the rest as text", async () => {
     const pdf = join(folder, "invoice.pdf");
     const image = join(folder, "form.JPG");
     const page = join(folder, "posting.html");
     const email = join(folder, "email.txt");
     await writeFile(pdf, Buffer.from("%PDF-1.7"));
-    await writeFile(image, Buffer.from([0xff, 0xd8]));
+    await writeFile(image, Buffer.from([0xff, 0xd8, 0xff]));
     await writeFile(
       page,
       "<title>Warehouse associate</title><h1>Join us</h1><script>x()</script>",
@@ -232,5 +243,90 @@ describe("classify", () => {
     });
 
     expect(await classify(text, model)).toBe("email");
+  });
+});
+
+describe("route", () => {
+  const typed = pdfOf([
+    [
+      "INVOICE INV-4471 from Acme Supplies",
+      "Office chairs, 4 at 120.00 USD",
+      "Total due 480.00 USD by 31 December 2026",
+    ],
+    ["Page two: payment by bank transfer to the account on file."],
+  ]);
+
+  test("reads a PDF's pages, and keeps the caller's bytes", async () => {
+    const copy = new Uint8Array(typed);
+
+    const pages = await pdfPages(typed);
+
+    expect(pages).toHaveLength(2);
+    expect(pages[0]).toContain("Total due 480.00 USD");
+    expect(typed).toEqual(copy);
+    expect(scanned(pages)).toBe(false);
+    expect(scanned(["", " 1 "])).toBe(true);
+  });
+
+  test("sends a text PDF as its pages' text, or as the file when asked", async () => {
+    const source = {
+      kind: "file",
+      data: typed,
+      mediaType: "application/pdf",
+    } as const;
+
+    const asText = await route(source);
+    expect(asText.path).toBe("text");
+    expect(asText.source).toMatchObject({
+      kind: "text",
+      text: expect.stringMatching(
+        /^Page 1\nINVOICE INV-4471[\s\S]*\n\nPage 2\n/,
+      ),
+    });
+    expect(await route(source, { file: true })).toEqual({
+      path: "file",
+      source,
+    });
+  });
+
+  test("sends a scan, an image and an unreadable PDF as the file", async () => {
+    for (const data of [
+      pdfOf([[], []]),
+      new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31]),
+    ]) {
+      const source = {
+        kind: "file",
+        data,
+        mediaType: "application/pdf",
+      } as const;
+      expect((await route(source)).path).toBe("file");
+    }
+    const image = {
+      kind: "file",
+      data: new Uint8Array([0x89, 0x50]),
+      mediaType: "image/png",
+    } as const;
+    expect(await route(image)).toEqual({ path: "file", source: image });
+  });
+
+  test("sends a Word document as its text, with its changes marked, and turns down one too long to send whole", async () => {
+    const data = docxFrom(["Governed by [-Delaware-][+California+] law."]);
+
+    expect(await route({ kind: "file", data, mediaType: DOCX })).toEqual({
+      path: "text",
+      source: {
+        kind: "text",
+        text: "Governed by [-Delaware-][+California+] law.",
+        whole: true,
+      },
+    });
+    const long = docxFrom([`${"Term. ".repeat(30_000)}[-30-][+60+] days.`]);
+    await expect(
+      route({ kind: "file", data: long, mediaType: DOCX }),
+    ).rejects.toThrow(DocumentTooLong);
+    // Unrouted, it still reaches the model as its text.
+    expect(await content({ kind: "file", data, mediaType: DOCX })).toEqual([
+      { type: "text", text: "Governed by [-Delaware-][+California+] law." },
+    ]);
   });
 });

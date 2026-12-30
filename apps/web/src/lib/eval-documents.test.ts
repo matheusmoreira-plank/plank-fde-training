@@ -35,10 +35,10 @@ const noPage = async (): Promise<Page> => {
 };
 
 describe("labeledDocuments", () => {
-  test("loads the 30 documents: 8 invoices, 8 emails, 8 jobs and 6 letters", async () => {
+  test("loads the 32 documents: 10 invoices, 8 emails, 8 jobs and 6 letters", async () => {
     const documents = await labeledDocuments();
 
-    expect(documents).toHaveLength(30);
+    expect(documents).toHaveLength(32);
     const count = (kind: string) =>
       documents.filter((document) => document.kind === kind).length;
     expect([
@@ -46,7 +46,7 @@ describe("labeledDocuments", () => {
       count("email"),
       count("job"),
       count("letter"),
-    ]).toEqual([8, 8, 8, 6]);
+    ]).toEqual([10, 8, 8, 6]);
     for (const document of documents) {
       expect(Object.keys(document.fields).length).toBeGreaterThan(0);
     }

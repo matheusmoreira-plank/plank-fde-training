@@ -20,6 +20,8 @@ Roles grant everything below them (`permits` in `apps/web/src/lib/auth-model.ts`
 - **Every page, server action and route checks the caller** (`Guarded` in `src/lib/guard.tsx`, `requireUser` and `authorized` in `src/lib/auth.ts`), and so does what the entity generator writes. The proxy only sends a request with no session to `/sign-in` (`src/proxy.ts`). Tests: `src/lib/auth.test.ts`, `src/proxy.test.ts` and the route tests, which answer 401 and 403.
 - **Postgres keeps each customer's rows apart.** Every table has a `customer` column and a row-level security policy, and the app queries as `workbot_app`, a role that owns nothing and bypasses nothing, with `app.customer` set per query (`separation` in `src/lib/schema.ts`, `src/lib/db.ts`). A query with no customer sees nothing. Knowledge search runs on the same connection, so the policy filters its candidates before ranking. Tests: `src/lib/separation.test.ts`.
 - **Writes to a customer's system** are made once per key, after the person's yes, and signed (Day 27, `docs/integrations.md`).
+- **SQL the model writes runs in a sandbox** (Day 31, `src/lib/sandbox.ts`): an in-memory DuckDB per question, holding only the sheet asked about, with no files, network or extensions, its configuration locked and its memory capped. A query must be exactly one SELECT, reads at most 50 rows and is stopped after 5 seconds, and the `query` tool needs the viewer role. Tests: `src/lib/sandbox.test.ts`, where a write, 2 statements, a file read and a runaway query are refused or stopped.
+- **A file's format comes from its bytes**, never its name or declared type (`src/lib/files.ts`), so a renamed file can't reach a parser it wasn't written for.
 
 ## Injection
 
@@ -41,6 +43,7 @@ A passing eval is evidence about these cases, not a guarantee against others.
 | -------------------------------------------------------------------- | --------------------------------------------- | -------------------------- |
 | Requests, documents' records, tickets' copy, contacts                | Postgres, by customer                         | Until deleted              |
 | A document's original bytes                                          | Postgres (`inbox`)                            | 30 days after its run ends |
+| A spreadsheet's file, columns and totals                             | Postgres (`sheets`)                           | 30 days                    |
 | Traces: model, tokens, cost, time, error with personal data redacted | Postgres (`traces`)                           | 90 days                    |
 | Measurements: the cache's reads, the copy's lag log                  | Postgres                                      | 30 days                    |
 | Sessions                                                             | Postgres, as a hash                           | 7 days                     |

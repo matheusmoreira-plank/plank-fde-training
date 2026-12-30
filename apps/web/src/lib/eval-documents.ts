@@ -10,7 +10,7 @@ import {
 } from "@/lib/document-model";
 import { classify } from "@/lib/documents";
 import { CASE_SOURCES, type CaseSource } from "@/lib/eval";
-import { extract, fromPath, type Source } from "@/lib/extract";
+import { extract, fromPath, route, type Source } from "@/lib/extract";
 import { same } from "@/lib/same";
 
 // The extraction eval's documents (content/eval/documents): 18 labeled
@@ -107,13 +107,16 @@ export type DocumentResult = {
   wrong: { field: string; got: unknown }[];
 };
 
-// Classifies the document, then extracts it with its expected kind's schema,
-// so its fields are scored even when the kind came out wrong.
+// Routes the document as production does (route in src/lib/extract.ts), so
+// a text PDF is scored on its text, classifies it, then extracts it with its
+// expected kind's schema, so its fields are scored even when the kind came
+// out wrong.
 export async function scoreDocument(
   document: LabeledDocument,
-  source: Source,
+  original: Source,
   model: LanguageModel,
 ): Promise<DocumentResult> {
+  const { source } = await route(original);
   const classified = await classify(source, model);
   let record: Record<string, unknown>;
   try {

@@ -12,6 +12,12 @@ async function seed() {
   await query("delete from ticket_log");
   await query("delete from inbox");
   await query("delete from sessions");
+  await query("delete from sheets");
+  await query(
+    `insert into sheets (name, bytes, row_count, columns, totals, created_at)
+     values ('old.xlsx', '\\x01'::bytea, 1, '[]', '[]', now() - interval '40 days'),
+       ('new.xlsx', '\\x01'::bytea, 1, '[]', '[]', now())`,
+  );
   for (const name of ["old", "new"]) {
     await recordTrace({
       tenant: "t",
@@ -49,8 +55,12 @@ describe("applyRetention", () => {
       traces: 1,
       measurements: 2,
       documentBytes: 1,
+      sheets: 1,
       sessions: 0,
     });
+    expect(
+      (await query(`select name from sheets`)).map((row) => row.name),
+    ).toEqual(["new.xlsx"]);
     expect(
       (await query(`select name from traces`)).map((row) => row.name),
     ).toEqual(["new"]);
@@ -68,6 +78,7 @@ describe("applyRetention", () => {
       traces: 0,
       measurements: 0,
       documentBytes: 0,
+      sheets: 0,
       sessions: 0,
     });
   });
@@ -79,6 +90,7 @@ describe("applyRetention", () => {
       traces: 30,
       measurements: 30,
       documentBytes: 30,
+      sheets: 30,
     });
     expect(() => resolve(defaults, { retention: { traces: 365 } }, {})).toThrow(
       /may shorten the traces retention window, 90 days, but not lengthen/,

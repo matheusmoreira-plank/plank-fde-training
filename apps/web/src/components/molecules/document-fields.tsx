@@ -104,6 +104,36 @@ function show(value: unknown, schema?: z.ZodType): ReactNode {
   );
 }
 
+const trackedChanges = schemas.contract.shape.changes;
+
+// A contract's tracked changes as the document shows them: inserted text
+// underlined and deleted text struck through.
+function changesOf(value: unknown): ReactNode | undefined {
+  const parsed = trackedChanges.safeParse(value);
+  if (!parsed.success || parsed.data.length === 0) return undefined;
+  return (
+    <ul className="flex flex-col gap-1">
+      {parsed.data.map((change, index) => (
+        <li key={index}>
+          {change.kind === "insertion" ? (
+            <>
+              <span className="sr-only">Inserted: </span>
+              <ins className="underline">{change.text}</ins>
+            </>
+          ) : (
+            <>
+              <span className="sr-only">Deleted: </span>
+              <del className="text-muted-foreground line-through">
+                {change.text}
+              </del>
+            </>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 // A document's record as WorkBot read it, field by field, in its schema's
 // order. A field under the review threshold gets a Check badge, with the
 // model's confidence in it, so a person checks only the doubtful ones.
@@ -127,7 +157,12 @@ export function DocumentFields({ document }: { document: StoredDocument }) {
                   </>
                 )}
               </dt>
-              <dd className="break-words">{show(value, schema)}</dd>
+              <dd className="break-words">
+                {(document.type === "contract" &&
+                  field === "changes" &&
+                  changesOf(value)) ||
+                  show(value, schema)}
+              </dd>
             </Fragment>
           );
         },

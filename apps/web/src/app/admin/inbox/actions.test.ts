@@ -37,9 +37,14 @@ function upload(...files: File[]) {
   return data;
 }
 
+// A file opening with a PDF's signature, which is how WorkBot reads its type.
 function pdf(name: string, size = 8) {
-  return new File([new Uint8Array(size)], name, { type: "application/pdf" });
+  const bytes = new Uint8Array(Math.max(size, 5));
+  bytes.set([0x25, 0x50, 0x44, 0x46, 0x2d]);
+  return new File([bytes], name, { type: "application/pdf" });
 }
+
+const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 beforeEach(async () => {
   await query("delete from inbox");
@@ -54,7 +59,7 @@ describe("uploadDocuments", () => {
       {},
       upload(
         pdf("invoice-1.pdf"),
-        new File([new Uint8Array(4)], "form.png", { type: "image/png" }),
+        new File([new Uint8Array(PNG)], "form.png", { type: "image/png" }),
       ),
     );
 
@@ -86,7 +91,7 @@ describe("uploadDocuments", () => {
     );
 
     expect(await uploadDocuments({}, upload())).toEqual({
-      error: "Choose the PDFs or images to upload.",
+      error: "Choose the PDFs, images or Word files to upload.",
     });
     expect(await uploadDocuments({}, upload(...tooMany))).toEqual({
       error: "Upload up to 10 documents at once; these are 11.",
@@ -96,7 +101,10 @@ describe("uploadDocuments", () => {
         {},
         upload(new File(["hello"], "notes.txt", { type: "text/plain" })),
       ),
-    ).toEqual({ error: "notes.txt isn't a PDF or a PNG, JPEG or WebP image." });
+    ).toEqual({
+      error:
+        "notes.txt isn't a format WorkBot reads: PDF, PNG, JPEG, WebP or Word (.docx).",
+    });
     expect(
       await uploadDocuments(
         {},

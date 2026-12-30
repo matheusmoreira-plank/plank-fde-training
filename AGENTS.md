@@ -73,16 +73,28 @@ viewer|agent|admin [--service]` prints the first key once, so the first
   frame count, a timeline with time spans, and the answer to the question.
   ffmpeg comes from `ffmpeg-static`, whose install downloads it for the
   machine (`allowBuilds` in `pnpm-workspace.yaml`)
-- `pnpm extract <file or url> [--as invoice|email|letter|job]`: read a
-  document on the small model (`apps/web/cli/extract.ts`) and print its
-  record, the confidence in each field and the fields to check. Without
+- `pnpm extract <file or url> [--as invoice|email|letter|job|contract]`:
+  read a document on the small model (`apps/web/cli/extract.ts`) and print
+  its record, the confidence in each field and the fields to check. Without
   `--as`, it names the document's kind first
-- `pnpm extract:eval`: measure the extraction engine on the 18 labeled
+- `pnpm formats [--only invoices|contracts|sheet] [--save <dir>]`: measure
+  each format's path to the model (`apps/web/cli/formats.ts`, scoring in
+  `src/lib/formats.ts`): the extraction set's 10 invoices printed by Chrome
+  with a text layer and as a scan, read as their text, as the file and as
+  the scan; the 10 Word contracts in `apps/web/content/eval/contracts.json`
+  with their tracked changes; and 5 questions about the seeded 50,000-row
+  export (`src/lib/sales-export.ts`) on the small and the large model, each
+  answer checked against what plain code finds. `--save` writes the files
+  it built, to upload by hand. Its numbers and the decision are in
+  `docs/documents.md` (D22); a run costs about 15 cents
+- `pnpm extract:eval`: measure the extraction engine on the 32 labeled
   documents in `apps/web/content/eval/documents`
   (`apps/web/cli/extract-eval.ts`, with the loading and scoring in
   `src/lib/eval-documents.ts`), printing a row per document, then the
   kinds and the fields right. Chrome
-  renders the invoices as PDFs and the letters and forms as images. Run it
+  renders the invoices as PDFs and the letters and forms as images, and
+  each is routed as production routes it, so a text PDF is read as its
+  text (`route` in `src/lib/extract.ts`). Run it
   after changing a document schema or the engine, and add each corrected
   document to it
 - `pnpm eval [--task chat|extract|triage|all] [--prompt name@version] [--runs n] [--only id|kind|source] [--smoke] [--judge route] [--gate] [--record] [--report file]`:
@@ -98,7 +110,7 @@ viewer|agent|admin [--service]` prints the first key once, so the first
   case's criteria, so the model under test doesn't grade itself; when both
   tasks route to one model, it says so, and `--judge` picks another route,
   such as `anthropic/large`. Extraction reads the labeled documents, where a
-  wrong kind is the hard failure, 30 of them, and triage the 32 messages in
+  wrong kind is the hard failure, 32 of them, and triage the 32 messages in
   `apps/web/content/eval/intake.json`. Every case names its `source`
   (`golden`, `trace` or `synthetic`), and the ones marked `smoke`, 10 chat
   cases, 2 of each kind, 4 documents and 4 triage messages, are the subset
@@ -317,9 +329,10 @@ what has no fallback. `docs/frameworks.md` measures the research agent on 3
 agent frameworks, and says why WorkBot keeps its own loop (D15), and
 `docs/routing.md` says where the 2 model providers differ and why each task
 is routed as it is (D16), `docs/config.md` says how WorkBot is configured
-and generated (D20), and `docs/integrations.md` compares the 3 routes to
+and generated (D20), `docs/integrations.md` compares the 3 routes to
 a customer's system, Composio, Nango and the vendor's MCP server, and why
-the ticketing system takes the last (D19).
+the ticketing system takes the last (D19), and `docs/documents.md` gives
+each format's path to the model, measured (D22).
 `docs/agentic-development.md` is how the 3 coding
 agents work on the repository, from issue to merged pull request.
 `docs/design/` holds designs for other companies' systems,
@@ -510,7 +523,7 @@ record)` runs a kind's rules in order, each on the record as the ones
   resolved with the customer's overrides and `ROUTES` in
   `src/lib/settings.ts`, which the routing in
   `src/lib/routing.ts`. Each call site names its task, one of chat, generate,
-  research, summarize, extract, triage, read and judge, and `modelFor(task)`
+  research, summarize, extract, triage, read, judge and analyze, and `modelFor(task)`
   gives the model of the task's first route: a provider and a size, such as
   `anthropic/small`, resolved against the provider's list, so no call site
   names a model id. `ROUTES` replaces a task's first route with
@@ -661,6 +674,22 @@ record)` runs a kind's rules in order, each on the record as the ones
   to call it, since the model chooses from those words. Its implementation gets
   its own module and test. A tool that changes anything outside WorkBot needs a
   confirmation step before it runs.
+- **Documents by their bytes** (`docs/documents.md`, D22). A file's format
+  comes from its bytes (`formatOf` in `src/lib/files.ts`), never its name
+  or declared type, on every upload path. `route` in `src/lib/extract.ts`
+  sends a PDF with a text layer as its pages' text, and a scan, under 50
+  letters a page, or an image as the file. A Word file goes as its text from
+  `docxText`, its tracked changes marked `[+inserted+]` and `[-deleted-]`,
+  which the contract schema keeps in `changes`. `ingest` and the inbox's
+  run route first and store the path on the document. A spreadsheet never
+  enters a prompt: `/admin/sheets` keeps the workbook (`src/lib/sheets.ts`,
+  30 days), and each question loads its first worksheet into an in-memory
+  DuckDB of its own (`withSandbox` in `src/lib/sandbox.ts`), with no files,
+  network or extensions. The `query` tool there runs exactly one SELECT,
+  reads 50 rows and stops after 5 seconds, and `ask`
+  (`src/lib/sheet-questions.ts`) returns each query with its rows, on the
+  analyze route. DuckDB, ExcelJS and unpdf stay out of the bundle
+  (`serverExternalPackages`).
 - **A cache that states its age.** A read from a source WorkBot doesn't copy,
   such as a public page, goes through `cached` in `src/lib/cache.ts`, with its
   key, its `maxAgeMs`, the fetch and the value's schema. Its entries live in

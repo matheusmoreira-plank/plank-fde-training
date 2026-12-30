@@ -40,6 +40,7 @@ describe("systemPromptFor", () => {
         },
         letter: "ops",
         job: "accounts",
+        contract: "accounts",
       },
       examples: {
         ...fieldstone.examples,

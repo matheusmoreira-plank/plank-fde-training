@@ -68,6 +68,7 @@ export const customerSchema = z
       email: z.record(z.enum(EMAIL_INTENTS), teamId),
       letter: teamId,
       job: teamId,
+      contract: teamId,
     }),
     // The examples the prompts and the knowledge tools give, in the
     // customer's own terms: a request's title, a team someone works on, a
@@ -141,6 +142,7 @@ export const customerSchema = z
       ),
       [["filing", "letter"], customer.filing.letter],
       [["filing", "job"], customer.filing.job],
+      [["filing", "contract"], customer.filing.contract],
       [["examples", "team"], customer.examples.team],
     ];
     // The public chat's tools show the examples, so each is in a section a

@@ -41,7 +41,8 @@
       "information": "frontdesk"
     },
     "letter": "frontdesk",
-    "job": "frontdesk"
+    "job": "frontdesk",
+    "contract": "billing"
   },
   "examples": {
     "title": "Sterilizer in the Back Bay clinic shows an error code",

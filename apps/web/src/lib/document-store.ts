@@ -3,6 +3,7 @@ import { z } from "zod";
 import { query } from "@/lib/db";
 import {
   type DocumentKind,
+  type Path,
   type StoredDocument,
   storedDocument,
 } from "@/lib/document-model";
@@ -16,8 +17,8 @@ import {
 // The documents read into requests, each with its record and the fields to
 // check.
 
-const COLUMNS = `id, request_id as "requestId", type, name, data, confidence,
-  review,
+const COLUMNS = `id, request_id as "requestId", type, name, path, data,
+  confidence, review,
   to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
     as "createdAt"`;
 
@@ -27,13 +28,15 @@ export async function saveDocument(input: {
   requestId: string;
   type: DocumentKind;
   name: string;
+  path?: Path | null;
   data: object;
   confidence: Record<string, number>;
   review: readonly string[];
 }): Promise<StoredDocument> {
   const [row] = await query(
-    `insert into documents (request_id, type, name, data, confidence, review)
-     values ($1, $2, $3, $4::text::jsonb, $5::text::jsonb, $6::text::jsonb)
+    `insert into documents (request_id, type, name, data, confidence, review,
+       path)
+     values ($1, $2, $3, $4::text::jsonb, $5::text::jsonb, $6::text::jsonb, $7)
      returning ${COLUMNS}`,
     [
       input.requestId,
@@ -42,6 +45,7 @@ export async function saveDocument(input: {
       JSON.stringify(input.data),
       JSON.stringify(input.confidence),
       JSON.stringify(input.review),
+      input.path ?? null,
     ],
   );
   return storedDocument.parse(row);
@@ -76,6 +80,7 @@ export async function fileDocument(
   document: {
     type: DocumentKind;
     name: string;
+    path?: Path | null;
     data: object;
     confidence: Record<string, number>;
     review: readonly string[];
@@ -94,10 +99,12 @@ export async function fileDocument(
        values ($1, $2, $3, $4)
        returning id, title, details, team, priority, status, created_at
      ), document as (
-       insert into documents (request_id, type, name, data, confidence, review)
-       select id, $5, $6, $7::text::jsonb, $8::text::jsonb, $9::text::jsonb
+       insert into documents (request_id, type, name, data, confidence, review,
+         path)
+       select id, $5, $6, $7::text::jsonb, $8::text::jsonb, $9::text::jsonb,
+         $10
        from request
-       returning id, request_id, type, name, data, confidence, review,
+       returning id, request_id, type, name, path, data, confidence, review,
          created_at
      )
      select
@@ -105,7 +112,7 @@ export async function fileDocument(
          'team', r.team, 'priority', r.priority, 'status', r.status,
          'createdAt', ${at("r.created_at")}) as request,
        json_build_object('id', d.id, 'requestId', d.request_id,
-         'type', d.type, 'name', d.name, 'data', d.data,
+         'type', d.type, 'name', d.name, 'path', d.path, 'data', d.data,
          'confidence', d.confidence, 'review', d.review,
          'createdAt', ${at("d.created_at")}) as document
      from request r, document d`,
@@ -119,6 +126,7 @@ export async function fileDocument(
       JSON.stringify(document.data),
       JSON.stringify(document.confidence),
       JSON.stringify(document.review),
+      document.path ?? null,
     ],
   );
   return {

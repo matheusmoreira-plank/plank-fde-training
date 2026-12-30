@@ -61,7 +61,7 @@ describe("ROUTES", () => {
       expect(() => parseRoutes(bad), bad).toThrow(ModelSetupError);
     }
     expect(() => parseRoutes("chat=anthropic/medium")).toThrow(
-      /The tasks are chat, generate, research, summarize, extract, triage, read, judge, and the routes anthropic\/small, anthropic\/large, openai\/small, openai\/large\./,
+      /The tasks are chat, generate, research, summarize, extract, triage, read, judge, analyze, and the routes anthropic\/small, anthropic\/large, openai\/small, openai\/large\./,
     );
   });
 

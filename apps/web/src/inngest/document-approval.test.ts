@@ -122,7 +122,7 @@ async function received() {
       {
         name: "invoice-1.pdf",
         mediaType: "application/pdf",
-        bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
+        bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]),
       },
     ],
     uploader,
@@ -311,7 +311,7 @@ describe("the document approval workflow", () => {
         {
           name: "invoice-9.pdf",
           mediaType: "application/pdf",
-          bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
+          bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]),
           held: [FLAG],
         },
       ],
@@ -352,7 +352,7 @@ describe("the document approval workflow", () => {
         {
           name: "invoice-9.pdf",
           mediaType: "application/pdf",
-          bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
+          bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]),
           held: [FLAG],
           read: {
             type: "invoice",
@@ -577,7 +577,7 @@ describe("the document approval workflow", () => {
         {
           name: "invoice-9.pdf",
           mediaType: "application/pdf",
-          bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
+          bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]),
           held: [{ ...FLAG, reason: "over $5,000" }],
         },
       ],
@@ -648,7 +648,7 @@ describe("the document approval workflow", () => {
         {
           name: "invoice-9.pdf",
           mediaType: "application/pdf",
-          bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
+          bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]),
           held: [FLAG],
           applied: [change],
           read: {
@@ -810,6 +810,8 @@ describe("the document approval workflow", () => {
       data: invoice,
       confidence: scores(["due"]),
       review: ["due"],
+      // Its bytes have no text layer to read, so it went as the file.
+      path: "file",
     });
     // Both steps had the model read the file itself, as a PDF.
     const asked = model.doGenerateCalls.map((call) =>

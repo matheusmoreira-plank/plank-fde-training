@@ -80,10 +80,29 @@ const samples: Record<DocumentKind, unknown> = {
     responsibilities: ["Pick and pack orders"],
     workplace: "onsite",
   },
+  contract: {
+    title: "Subscription Agreement",
+    parties: [
+      { name: "Fernsby Supply Co.", role: "customer" },
+      { name: "Lumen Analytics Inc.", role: "provider" },
+    ],
+    effective: "2027-01-01",
+    end: "2027-12-31",
+    renewal: "For 1-year terms unless either party gives notice",
+    obligations: [
+      { party: "Lumen Analytics Inc.", obligation: "Keep the service up" },
+    ],
+    termination: { noticeDays: 60, causes: ["Material breach"] },
+    governingLaw: "California",
+    changes: [
+      { kind: "deletion", text: "Delaware" },
+      { kind: "insertion", text: "California" },
+    ],
+  },
 };
 
 describe("the document schemas", () => {
-  test("cover the 4 kinds", () => {
+  test("cover the 5 kinds", () => {
     expect(Object.keys(schemas)).toEqual([...DOCUMENT_KINDS]);
   });
 

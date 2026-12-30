@@ -1,9 +1,12 @@
+import { strToU8, zipSync } from "fflate";
 import { beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { inngest } from "@/inngest/client";
 import { track } from "@/lib/analytics";
 import { config } from "@/lib/config";
 import { query } from "@/lib/db";
 import { listDocuments } from "@/lib/document-store";
+import { docxFrom } from "@/lib/docx";
+import { DOCX } from "@/lib/files";
 import * as inbox from "@/lib/inbox";
 import { getItem } from "@/lib/inbox";
 import { listRequests } from "@/lib/requests";
@@ -167,7 +170,7 @@ describe("POST /api/documents", () => {
   test("files a PDF sent as form data, which reaches the model whole", async () => {
     replies = read("invoice", invoice);
     const pdf = new File(
-      [new Uint8Array([0x25, 0x50, 0x44, 0x46])],
+      [new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])],
       "invoice-1.pdf",
       {
         type: "application/pdf",
@@ -185,6 +188,58 @@ describe("POST /api/documents", () => {
     expect(document.name).toBe("invoice-1.pdf");
     expect(JSON.stringify(prompts[1])).toContain(
       '"mediaType":"application/pdf"',
+    );
+  });
+
+  test("reads a PDF named as an image by its bytes, as a PDF", async () => {
+    replies = read("invoice", invoice);
+
+    const response = await postFile(
+      new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])], "scan.png", {
+        type: "image/png",
+      }),
+    );
+
+    expect(response.status).toBe(201);
+    expect(JSON.stringify(prompts[1])).toContain(
+      '"mediaType":"application/pdf"',
+    );
+  });
+
+  test("files a Word contract from its text, with its changes marked", async () => {
+    replies = read("contract", {
+      title: "Subscription Agreement",
+      parties: [
+        { name: "Fernsby Supply Co.", role: "customer" },
+        { name: "Lumen Analytics Inc.", role: "provider" },
+      ],
+      effective: "2027-01-01",
+      end: null,
+      renewal: null,
+      obligations: [],
+      termination: { noticeDays: 60, causes: [] },
+      governingLaw: "California",
+      changes: [
+        { kind: "deletion", text: "Delaware" },
+        { kind: "insertion", text: "California" },
+      ],
+    });
+
+    const response = await postFile(
+      new File(
+        [docxFrom(["Governed by the laws of [-Delaware-][+California+]."])],
+        "agreement.docx",
+      ),
+    );
+
+    expect(response.status).toBe(201);
+    const { request, document } = documentResponse.parse(await response.json());
+    expect(document.path).toBe("text");
+    expect(document.review).toContain("changes");
+    expect(request.team).toBe("operations");
+    expect(request.title).toContain("2 tracked changes");
+    expect(JSON.stringify(prompts[1])).toContain(
+      "Governed by the laws of [-Delaware-][+California+].",
     );
   });
 
@@ -217,6 +272,40 @@ describe("POST /api/documents", () => {
       "an empty file",
       () => postFile(new File([], "invoice.pdf", { type: "application/pdf" })),
     ],
+    [
+      "a text file named as a Word document",
+      () =>
+        postFile(new File(["Just a note."], "contract.docx", { type: DOCX })),
+    ],
+    [
+      "a broken archive, which opens as a zip",
+      () =>
+        postFile(
+          new File(["PK\u0003\u0004 not really an archive"], "contract.docx", {
+            type: DOCX,
+          }),
+        ),
+    ],
+    [
+      "a Word file whose document part isn't Word's",
+      () =>
+        postFile(
+          new File(
+            [zipSync({ "word/document.xml": strToU8("not xml at all") })],
+            "contract.docx",
+          ),
+        ),
+    ],
+    [
+      "a spreadsheet, which goes to /admin/sheets",
+      () =>
+        postFile(
+          new File(
+            [zipSync({ "xl/workbook.xml": strToU8("<workbook/>") })],
+            "orders.xlsx",
+          ),
+        ),
+    ],
   ])("turns down %s with 400, and files nothing", async (_, send) => {
     const response = await send();
 
@@ -231,9 +320,13 @@ describe("POST /api/documents", () => {
     send.mockResolvedValue({ ids: [] });
 
     const response = await postFile(
-      new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], "invoice-9.pdf", {
-        type: "application/pdf",
-      }),
+      new File(
+        [new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])],
+        "invoice-9.pdf",
+        {
+          type: "application/pdf",
+        },
+      ),
     );
 
     expect(response.status).toBe(202);
@@ -267,9 +360,13 @@ describe("POST /api/documents", () => {
       .mockRejectedValueOnce(new Error("The database is down."));
 
     const response = await postFile(
-      new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], "invoice-9.pdf", {
-        type: "application/pdf",
-      }),
+      new File(
+        [new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])],
+        "invoice-9.pdf",
+        {
+          type: "application/pdf",
+        },
+      ),
     );
 
     expect(response.status).toBe(503);
@@ -296,9 +393,13 @@ describe("POST /api/documents", () => {
       });
 
     const response = await postFile(
-      new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], "invoice-9.pdf", {
-        type: "application/pdf",
-      }),
+      new File(
+        [new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])],
+        "invoice-9.pdf",
+        {
+          type: "application/pdf",
+        },
+      ),
     );
 
     expect(response.status).toBe(503);
@@ -322,9 +423,13 @@ describe("POST /api/documents", () => {
       });
 
     const response = await postFile(
-      new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], "invoice-9.pdf", {
-        type: "application/pdf",
-      }),
+      new File(
+        [new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])],
+        "invoice-9.pdf",
+        {
+          type: "application/pdf",
+        },
+      ),
     );
 
     expect(response.status).toBe(503);
@@ -341,9 +446,13 @@ describe("POST /api/documents", () => {
       .mockRejectedValueOnce(new Error("The database is down."));
 
     const response = await postFile(
-      new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], "invoice-9.pdf", {
-        type: "application/pdf",
-      }),
+      new File(
+        [new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])],
+        "invoice-9.pdf",
+        {
+          type: "application/pdf",
+        },
+      ),
     );
 
     expect(response.status).toBe(503);
@@ -374,9 +483,13 @@ describe("POST /api/documents", () => {
     const form = new FormData();
     form.set(
       "document",
-      new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], "invoice-1.pdf", {
-        type: "application/pdf",
-      }),
+      new File(
+        [new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])],
+        "invoice-1.pdf",
+        {
+          type: "application/pdf",
+        },
+      ),
     );
     const sample = new Request("http://localhost/api/documents", {
       method: "POST",
@@ -406,7 +519,7 @@ describe("POST /api/documents", () => {
     config.uploadLimitBytes = 3;
     try {
       const response = await postFile(
-        new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], "big.pdf", {
+        new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])], "big.pdf", {
           type: "application/pdf",
         }),
       );

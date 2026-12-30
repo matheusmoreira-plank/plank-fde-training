@@ -9,7 +9,7 @@ import {
   type StoredDocument,
 } from "@/lib/document-model";
 import { fileDocument } from "@/lib/document-store";
-import { extract, type Source } from "@/lib/extract";
+import { extract, route, type Source } from "@/lib/extract";
 import type { Priority, Team, WorkRequest } from "@/lib/request-model";
 import { applyRules, type Flag } from "@/lib/rules";
 import type { RuleChange } from "@/lib/ticket-model";
@@ -26,7 +26,7 @@ const Kind = z.object({
   kind: z
     .enum(DOCUMENT_KINDS)
     .describe(
-      "invoice: a bill, an invoice or a receipt for goods or services, with amounts. email: an email message, with a sender, recipients and a subject. letter: a letter, or a form someone filled in, such as an application or a registration. job: a job posting or vacancy.",
+      "invoice: a bill, an invoice or a receipt for goods or services, with amounts. email: an email message, with a sender, recipients and a subject. letter: a letter, or a form someone filled in, such as an application or a registration. job: a job posting or vacancy. contract: an agreement between parties, such as a services, subscription or supply agreement, with its terms.",
     ),
 });
 
@@ -143,6 +143,32 @@ export function toRequest(document: DocumentRecord): DocumentRequest {
         priority: "normal",
       };
     }
+    case "contract": {
+      const { title, parties, effective, end, governingLaw, changes } =
+        document.data;
+      const names = parties.map((party) => party.name).join(" and ");
+      return {
+        title: fit(
+          `Review ${title}${names ? `, ${names}` : ""}${changes.length > 0 ? `, ${changes.length} tracked ${changes.length === 1 ? "change" : "changes"}` : ""}`,
+          MAX_TITLE,
+        ),
+        details: lines(
+          `${title}${names ? ` between ${names}` : ""}.`,
+          (effective || end) &&
+            `In effect ${effective ? `from ${effective}` : ""}${end ? ` to ${end}` : ""}.`,
+          governingLaw && `Governed by the law of ${governingLaw}.`,
+          changes.length > 0 &&
+            `Tracked changes: ${changes
+              .map(
+                (change) =>
+                  `${change.kind === "insertion" ? "inserted" : "deleted"} "${change.text}"`,
+              )
+              .join("; ")}.`,
+        ),
+        team: customer.filing.contract,
+        priority: "normal",
+      };
+    }
   }
 }
 
@@ -177,6 +203,18 @@ export function reviewOf(
   data: object,
   review: readonly string[],
 ): { review: string[]; flags: Flag[]; changes: RuleChange[] } {
+  // A contract's tracked changes are a reviewer's to accept.
+  if (type === "contract") {
+    const tracked = (data as { changes?: unknown[] }).changes ?? [];
+    return {
+      review:
+        tracked.length > 0 && !review.includes("changes")
+          ? [...review, "changes"]
+          : [...review],
+      flags: [],
+      changes: [],
+    };
+  }
   if (type !== "invoice") {
     return { review: [...review], flags: [], changes: [] };
   }
@@ -220,19 +258,25 @@ export class InvoiceHeld extends Error {
   }
 }
 
-// Reads a document and files it: names its kind, reads its record with that
-// kind's schema, files the request and keeps the record on it. An invoice
-// the rules flag for a person is filed by no one here: it throws
-// InvoiceHeld, for the caller to hand to the inbox.
+// Reads a document and files it: routes it to the model as its text or as
+// the file (route in src/lib/extract.ts), names its kind, reads its record
+// with that kind's schema, files the request and keeps the record on it
+// with its path. An invoice the rules flag for a person is filed by no one
+// here: it throws InvoiceHeld, for the caller to hand to the inbox.
 export async function ingest(
-  source: Source,
+  original: Source,
   name: string,
   model: LanguageModel,
   options: { fetch?: Fetch } = {},
 ): Promise<{ request: WorkRequest; document: StoredDocument }> {
+  const { path, source } = await route(original);
   const type = await classify(source, model, options);
   const extraction = await extract(source, schemas[type], model, options);
-  const { flags, changes } = reviewOf(type, extraction.data, extraction.review);
+  const { review, flags, changes } = reviewOf(
+    type,
+    extraction.data,
+    extraction.review,
+  );
   if (flags.length > 0) {
     throw new InvoiceHeld(
       flags,
@@ -250,9 +294,11 @@ export async function ingest(
     {
       type,
       name,
+      path,
       data: extraction.data,
       confidence: extraction.confidence,
-      review: extraction.review,
+      // A contract's changes join its fields to check.
+      review: type === "contract" ? review : extraction.review,
     },
   );
   if (!filed.ok) {

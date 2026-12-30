@@ -10,7 +10,9 @@ import {
   ingest,
   InvoiceHeld,
 } from "@/lib/documents";
-import { FILE_TYPES, isFileType, type Source } from "@/lib/extract";
+import { NotAWordDocument } from "@/lib/docx";
+import { DocumentTooLong, type Source } from "@/lib/extract";
+import { documentTypeOf, FILE_TYPES } from "@/lib/files";
 import { TENANTS } from "@/lib/trace-model";
 import { withTrace } from "@/lib/tracing";
 import {
@@ -55,14 +57,6 @@ async function read(
         document: ["Send a file under document."],
       });
     }
-    // The type is checked before a byte is read.
-    if (!isFileType(file.type)) {
-      return error(400, "Invalid document", {
-        document: [
-          `Send one of ${FILE_TYPES.join(", ")}, not ${file.type || "a file with no type"}.`,
-        ],
-      });
-    }
     if (file.size > config.uploadLimitBytes) {
       return error(400, "Invalid document", {
         document: [
@@ -70,14 +64,17 @@ async function read(
         ],
       });
     }
-    return {
-      source: {
-        kind: "file",
-        data: new Uint8Array(await file.arrayBuffer()),
-        mediaType: file.type,
-      },
-      name: documentName(file.name),
-    };
+    // The type comes from the bytes, never the file's name or the type it
+    // declares, and a file that opens as a zip but isn't one is no format.
+    const data = new Uint8Array(await file.arrayBuffer());
+    const name = documentName(file.name);
+    const typed = documentTypeOf(data, name);
+    if ("error" in typed) {
+      return error(400, "Invalid document", {
+        document: [`${typed.error} Send one of ${FILE_TYPES.join(", ")}.`],
+      });
+    }
+    return { source: { kind: "file", data, mediaType: typed.type }, name };
   }
 
   let body: unknown;
@@ -151,6 +148,11 @@ export async function POST(request: Request) {
   } catch (cause) {
     if (cause instanceof InvoiceHeld) return held(document, cause);
     if (cause instanceof ModelSetupError) return error(503, cause.message);
+    // A Word file whose text part doesn't read, or is too long to read
+    // whole, is the sender's to fix.
+    if (cause instanceof NotAWordDocument || cause instanceof DocumentTooLong) {
+      return error(400, "Invalid document", { document: [cause.message] });
+    }
     // The model's record wasn't readable, or didn't make a valid request:
     // the model's fault, not the sender's.
     if (NoObjectGeneratedError.isInstance(cause)) {

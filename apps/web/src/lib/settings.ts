@@ -39,6 +39,8 @@ export const TASKS = [
   "read",
   // The eval's judge, which scores another model's answers.
   "judge",
+  // Questions about a spreadsheet, answered in SQL (/admin/sheets).
+  "analyze",
 ] as const;
 export type Task = (typeof TASKS)[number];
 
@@ -129,12 +131,14 @@ export const settingsSchema = z
     pageCacheMinutes: z.number().int().positive(),
     // How long WorkBot keeps each kind of row (src/lib/retention.ts), in
     // days: traces; measurements, the cache's reads and the copy's lag log;
-    // and a document's original bytes after its run ends.
+    // a document's original bytes after its run ends; and a spreadsheet,
+    // its file with its columns and totals.
     retention: z
       .object({
         traces: z.number().int().positive(),
         measurements: z.number().int().positive(),
         documentBytes: z.number().int().positive(),
+        sheets: z.number().int().positive(),
       })
       .strict(),
   })
@@ -143,6 +147,7 @@ export type Retention = {
   traces: number;
   measurements: number;
   documentBytes: number;
+  sheets: number;
 };
 export type Settings = {
   routes: Record<Task, readonly Route[]>;
@@ -163,6 +168,7 @@ export const overridesSchema = z
         traces: z.number().int().positive().optional(),
         measurements: z.number().int().positive().optional(),
         documentBytes: z.number().int().positive().optional(),
+        sheets: z.number().int().positive().optional(),
       })
       .strict()
       .optional(),

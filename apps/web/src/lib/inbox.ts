@@ -1,8 +1,8 @@
 import { io } from "next/cache";
 import { z } from "zod";
 import { query } from "@/lib/db";
-import type { DocumentKind } from "@/lib/document-model";
-import type { FileType } from "@/lib/extract";
+import type { DocumentKind, Path } from "@/lib/document-model";
+import { FILE_TYPES, type FileType } from "@/lib/files";
 import {
   type HeldFlag,
   type InboxItem,
@@ -115,12 +115,7 @@ export async function discard(ids: readonly string[]): Promise<string[]> {
 
 const fileRow = z.object({
   name: z.string(),
-  mediaType: z.enum([
-    "application/pdf",
-    "image/png",
-    "image/jpeg",
-    "image/webp",
-  ]),
+  mediaType: z.enum(FILE_TYPES),
   bytes: z.instanceof(Uint8Array),
 });
 
@@ -407,6 +402,7 @@ export async function attachRecord(
   id: string,
   document: {
     type: DocumentKind;
+    path?: Path;
     data: object;
     confidence: Record<string, number>;
     review: readonly string[];
@@ -421,9 +417,9 @@ export async function attachRecord(
        returning document_id, request_id, name
      )
      insert into documents (id, request_id, type, name, data, confidence,
-       review)
+       review, path)
      select document_id, request_id, $2, name, $3::text::jsonb,
-       $4::text::jsonb, $5::text::jsonb
+       $4::text::jsonb, $5::text::jsonb, $6
      from claimed`,
     [
       id,
@@ -431,6 +427,7 @@ export async function attachRecord(
       JSON.stringify(document.data),
       JSON.stringify(document.confidence),
       JSON.stringify(document.review),
+      document.path ?? null,
     ],
   );
   const item = await getItem(id);

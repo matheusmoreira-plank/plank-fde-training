@@ -122,9 +122,13 @@ describe("submitDocument", () => {
     return data;
   }
   const pdf = () =>
-    new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], "invoice-1.pdf", {
-      type: "application/pdf",
-    });
+    new File(
+      [new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])],
+      "invoice-1.pdf",
+      {
+        type: "application/pdf",
+      },
+    );
 
   beforeEach(() => {
     vi.mocked(ingest).mockReset();
@@ -159,7 +163,7 @@ describe("submitDocument", () => {
     expect(ingest).toHaveBeenCalledExactlyOnceWith(
       {
         kind: "file",
-        data: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
+        data: new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]),
         mediaType: "application/pdf",
       },
       "invoice-1.pdf",
@@ -229,12 +233,12 @@ describe("submitDocument", () => {
     [
       "a file of the wrong type",
       new File(["a note"], "note.txt", { type: "text/plain" }),
-      "note.txt isn't a PDF or a PNG, JPEG or WebP image.",
+      "note.txt isn't a format WorkBot reads: PDF, PNG, JPEG, WebP or Word (.docx).",
     ],
     [
       "an empty file",
       new File([], "invoice.pdf", { type: "application/pdf" }),
-      "Choose a PDF or an image to file.",
+      "Choose a PDF, an image or a Word file to file.",
     ],
   ])("turns down %s without reading it", async (_, file, error) => {
     expect(await submitDocument({}, upload(file))).toEqual({ error });
@@ -269,9 +273,13 @@ describe("submitDocument", () => {
   test("cleans the file name when a document couldn't be read", async () => {
     vi.mocked(ingest).mockRejectedValue(new Error("The model is overloaded."));
     const name = "a\n".repeat(300) + ".pdf";
-    const file = new File([new Uint8Array([0x25])], name, {
-      type: "application/pdf",
-    });
+    const file = new File(
+      [new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])],
+      name,
+      {
+        type: "application/pdf",
+      },
+    );
 
     const { error } = await submitDocument({}, upload(file));
 
