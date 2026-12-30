@@ -39,11 +39,23 @@ export async function queueDocuments(
   } catch (cause) {
     // The engine may have taken some events anyway, as when its answer was
     // lost on the way, and a run that has claimed its document keeps it.
-    const removed = new Set(await discard(received.map((item) => item.id)));
+    const failure = cause instanceof Error ? cause.message : String(cause);
+    let removed: Set<string>;
+    try {
+      removed = new Set(await discard(received.map((item) => item.id)));
+    } catch (cleanup) {
+      // Neither sent nor cleared: which are kept, as a run may have
+      // claimed one, can't be told, so none is said to be.
+      return {
+        received,
+        kept: [],
+        failure: `${failure}, and WorkBot couldn't tell which it kept: ${cleanup instanceof Error ? cleanup.message : String(cleanup)}`,
+      };
+    }
     return {
       received,
       kept: received.filter((item) => !removed.has(item.id)),
-      failure: cause instanceof Error ? cause.message : String(cause),
+      failure,
     };
   }
 }

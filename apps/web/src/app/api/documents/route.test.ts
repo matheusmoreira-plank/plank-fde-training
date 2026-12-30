@@ -272,6 +272,26 @@ describe("POST /api/documents", () => {
     receive.mockRestore();
   });
 
+  test("answers 503 when neither the send nor its cleanup goes through", async () => {
+    replies = read("invoice", { ...invoice, total: 6200 });
+    send.mockRejectedValueOnce(new Error("The engine is down."));
+    const discard = vi
+      .spyOn(inbox, "discard")
+      .mockRejectedValueOnce(new Error("The database is down."));
+
+    const response = await postFile(
+      new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], "invoice-9.pdf", {
+        type: "application/pdf",
+      }),
+    );
+
+    expect(response.status).toBe(503);
+    expect(errorResponse.parse(await response.json()).error).toContain(
+      "The engine is down., and WorkBot couldn't tell which it kept: The database is down.",
+    );
+    discard.mockRestore();
+  });
+
   test("turns down a flagged invoice sent as text with 409, as the inbox holds files", async () => {
     replies = read("invoice", { ...invoice, total: 6200 });
 
