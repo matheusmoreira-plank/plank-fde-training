@@ -326,19 +326,21 @@ const TIMED = `(tickets.id is null or tickets.updated_at < incoming.updated_at
 
 // A version at the stored one's time that still changes the ticket, as
 // GitHub's times are to the second, read on tickets and the incoming row:
-// its shape, every assignee too, and its link, as a request's link under
-// a new address; or a
-// row with no record of its source yet, which takes the incoming one. A
+// its shape, every assignee too, its link, as a request's link under a new
+// address, and the rules that gave its team, as a rule renamed (which
+// marks no change GitHub made, as ISSUE_CHANGED reads it); or a row with
+// no record of its source yet, which takes the incoming one. A
 // record alone doesn't count, as a delivery and a listing of one version
 // write it in 2 forms, which would write and log the version twice; so a
 // change seen only in a record within the second, such as a second
 // assignee, waits for the issue's next change.
 const CHANGED_AT_SAME_TIME = `((tickets.title, tickets.body, tickets.state,
     tickets.assignee, tickets.assignees, tickets.author,
-    ${LABELS("tickets.labels")}, tickets.team, tickets.link)
+    ${LABELS("tickets.labels")}, tickets.team, tickets.link, tickets.applied)
   is distinct from (excluded.title, excluded.body, excluded.state,
     excluded.assignee, excluded.assignees, excluded.author,
-    ${LABELS("excluded.labels")}, excluded.team, excluded.link)
+    ${LABELS("excluded.labels")}, excluded.team, excluded.link,
+    excluded.applied)
   or (tickets.raw in ('{}'::jsonb, '{"unlisted": true}'::jsonb)
     and excluded.raw <> tickets.raw))`;
 

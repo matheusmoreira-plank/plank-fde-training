@@ -2046,6 +2046,25 @@ describe("reconcileTickets", () => {
     ).toMatchObject({ missed: 0 });
   });
 
+  test("writes the rule that gave a row its team now, the team the same", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // #1 as a rule since renamed routed it, to the same team.
+    await query(
+      `update tickets set applied = '[{"rule": "route-old", "field": "team",
+         "from": null, "to": "operations"}]'::jsonb where key = '1'`,
+    );
+    await query(`delete from ticket_log`);
+
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(
+      (await listTickets()).find((ticket) => ticket.key === "1")?.applied,
+    ).toEqual([expect.objectContaining({ rule: "route-operations" })]);
+    // A change of the rules, not GitHub's: no lag to log.
+    expect(await logged()).toEqual([]);
+  });
+
   test("routes a row stored before the rules, and counts it no drift", async () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);
