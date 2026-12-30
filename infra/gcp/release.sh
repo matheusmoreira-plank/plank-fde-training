@@ -7,10 +7,11 @@
 #   1. The migration runs first, as a Cloud Run job on the new tools image:
 #      the schema applies on a first query, forward only, before the new
 #      version serves traffic.
-#   2. The eval smoke suite runs as a job on the same image; a failed gate
+#   2. The eval smoke suites run as jobs on the same image; a failed gate
 #      stops the release before any traffic moves.
-#   3. Both services move to the new images. If either fails to become
-#      ready, both go back to the revisions they served before.
+#   3. Both services move to the new images, and their traffic to the
+#      latest revision, as a rollback pinned it. If either fails, both go
+#      back to the revisions they served before.
 set -euo pipefail
 
 tag=${1:?usage: release.sh <tag> <environment>}
@@ -43,8 +44,12 @@ job() {
 echo "Migrating with ${tag}"
 job "${name}-migrate" --import,tsx,cli/migrate.ts
 
-echo "Running the eval smoke suite with ${tag}"
-job "${name}-smoke" --import,tsx,cli/eval.ts,--task,chat,--smoke,--gate
+# Extraction's cases render their invoices in a browser, which Cloud Run
+# has none of, so its gate runs on the cluster and in CI.
+for task in chat triage security; do
+  echo "Running the ${task} smoke suite with ${tag}"
+  job "${name}-smoke" --import,tsx,cli/eval.ts,--task,"$task",--smoke,--gate
+done
 
 web_before=$(previous "${name}-web")
 realtime_before=$(previous "${name}-realtime")
@@ -62,4 +67,6 @@ gcloud run services update "${name}-web" "${run[@]}" \
 gcloud run services update "${name}-realtime" "${run[@]}" \
   --image="${registry}/tools:${tag}" \
   --command=node --args=--import,tsx,cli/realtime.ts || rollback
+gcloud run services update-traffic "${name}-web" "${run[@]}" --to-latest || rollback
+gcloud run services update-traffic "${name}-realtime" "${run[@]}" --to-latest || rollback
 echo "Released ${tag} to ${environment}"

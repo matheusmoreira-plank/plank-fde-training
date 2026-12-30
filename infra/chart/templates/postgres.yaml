@@ -24,7 +24,7 @@ spec:
             - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
             - name: POSTGRES_PASSWORD
               valueFrom:
-                secretKeyRef: { name: {{ .Values.keysSecret }}, key: POSTGRES_PASSWORD }
+                secretKeyRef: { name: {{ .Values.databaseSecret }}, key: POSTGRES_PASSWORD }
           ports:
             - containerPort: 5432
           readinessProbe:

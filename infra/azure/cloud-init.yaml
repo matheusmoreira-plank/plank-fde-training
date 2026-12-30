@@ -15,17 +15,25 @@ write_files:
     permissions: "0755"
     content: |
       #!/bin/sh
+      # Each read is checked on its own, not through a pipe, whose status
+      # is its last command's: a key that can't be read, as while the
+      # identity's role propagates or before the owner sets it, fails the
+      # unit's start, which systemd tries again, and never starts the app
+      # with an empty key.
       set -eu
-      token=$(curl -fsS -H Metadata:true \
-        "http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fvault.azure.net" | jq -r .access_token)
+      reply=$(curl -fsS -m 10 -H Metadata:true \
+        "http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fvault.azure.net")
+      token=$(printf '%s' "$reply" | jq -er .access_token)
       umask 077
       mkdir -p /run/workbot
-      : > /run/workbot/keys
+      : > /run/workbot/keys.next
       for name in DATABASE-URL ANTHROPIC-API-KEY REALTIME-SECRET INNGEST-EVENT-KEY INNGEST-SIGNING-KEY; do
-        value=$(curl -fsS -H "Authorization: Bearer $token" \
-          "https://${vault}.vault.azure.net/secrets/$name?api-version=7.4" | jq -r .value)
-        printf '%s=%s\n' "$(echo "$name" | tr - _)" "$value" >> /run/workbot/keys
+        reply=$(curl -fsS -m 10 -H "Authorization: Bearer $token" \
+          "https://${vault}.vault.azure.net/secrets/$name?api-version=7.4")
+        value=$(printf '%s' "$reply" | jq -er '.value | select(length > 0)')
+        printf '%s=%s\n' "$(echo "$name" | tr - _)" "$value" >> /run/workbot/keys.next
       done
+      mv /run/workbot/keys.next /run/workbot/keys
   - path: /etc/systemd/system/workbot.service
     permissions: "0644"
     content: |

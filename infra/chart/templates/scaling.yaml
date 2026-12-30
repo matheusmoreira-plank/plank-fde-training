@@ -6,9 +6,16 @@ metadata:
   name: workbot-queue
 spec:
   secretTargetRef:
+{{- if .Values.postgres.enabled }}
     - parameter: password
-      name: {{ .Values.keysSecret }}
+      name: {{ .Values.databaseSecret }}
       key: POSTGRES_PASSWORD
+{{- else }}
+    # A managed database: the scaler reads the app's own address.
+    - parameter: connection
+      name: {{ .Values.keysSecret }}
+      key: DATABASE_URL
+{{- end }}
 ---
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
@@ -23,6 +30,7 @@ spec:
   triggers:
     - type: postgresql
       metadata:
+{{- if .Values.postgres.enabled }}
         # KEDA reads the queue from its own namespace, so the database's
         # full name.
         host: postgres.{{ .Release.Namespace }}.svc.cluster.local
@@ -30,6 +38,7 @@ spec:
         userName: workbot
         dbName: workbot
         sslmode: disable
+{{- end }}
         query: "select count(*) from inbox where status = 'received'"
         targetQueryValue: {{ .Values.scaling.perReplica | quote }}
       authenticationRef:

@@ -9,8 +9,14 @@ image:
   pullPolicy: IfNotPresent
 
 # The Secret the platform root makes (infra/kubernetes), with the model's
-# key, the realtime secret, the engine's keys and the database's password.
+# key, the realtime secret and the engine's keys, and, with a managed
+# database, DATABASE_URL.
 keysSecret: workbot-keys
+
+# The chart's own Postgres's password, in a Secret of its own, so the keys
+# can be rotated without it: Postgres applies a password only when it makes
+# its data directory.
+databaseSecret: workbot-database
 
 # A cluster that stands alone runs its own Postgres; one with a managed
 # database turns it off and puts DATABASE_URL in the keys' Secret.

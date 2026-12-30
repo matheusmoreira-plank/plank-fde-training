@@ -1,7 +1,7 @@
 # A release (Day 35, docs/infrastructure.md): a v* tag builds the 2 images
 # once, tagged by the commit, and runs the release script of each connected
-# target: Cloud Run when Google Cloud is connected (the 4 variables of
-# infra.yml), and a cluster when KUBE_CONFIG is a repository secret. Each
+# target: Cloud Run when Google Cloud is connected (the 5 variables of
+# infra.yml), and a cluster when IMAGE_REPO and CLUSTER_VALUES are set. Each
 # script migrates first, runs the smoke suite, and rolls back on failure.
 # Promotion is the same images released again to the next environment.
 
@@ -45,8 +45,11 @@ jobs:
   cluster:
     # A cluster pulls the images from a registry: IMAGE_REPO, such as
     # ghcr.io/<owner>/workbot, with REGISTRY_USERNAME and REGISTRY_PASSWORD
-    # as secrets, and KUBE_CONFIG for the cluster itself.
-    if: vars.IMAGE_REPO != ''
+    # as secrets, and KUBE_CONFIG for the cluster itself. CLUSTER_VALUES is
+    # the environment's values file, as YAML: at least env.APP_URL and
+    # env.REALTIME_URL on its public host, and, for a managed database,
+    # postgres.enabled false.
+    if: vars.IMAGE_REPO != '' && vars.CLUSTER_VALUES != ''
     runs-on: ubuntu-latest
     environment: production
     steps:
@@ -71,4 +74,8 @@ jobs:
         env:
           KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
         run: mkdir -p ~/.kube && printf '%s' "$KUBE_CONFIG" > ~/.kube/config && chmod 600 ~/.kube/config
-      - run: KUBE_CONTEXT=$(kubectl config current-context) IMAGE_REPO=${{ vars.IMAGE_REPO }} infra/release.sh "$TAG"
+      - name: Write the environment's values
+        env:
+          CLUSTER_VALUES: ${{ vars.CLUSTER_VALUES }}
+        run: printf '%s\n' "$CLUSTER_VALUES" > "$RUNNER_TEMP/values.yaml"
+      - run: KUBE_CONTEXT=$(kubectl config current-context) IMAGE_REPO=${{ vars.IMAGE_REPO }} VALUES="$RUNNER_TEMP/values.yaml" infra/release.sh "$TAG"

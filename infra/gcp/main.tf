@@ -159,6 +159,17 @@ resource "google_secret_manager_secret" "api" {
   }
 }
 
+# Each API secret starts with a placeholder version, as Cloud Run resolves
+# a secret's latest version when a revision starts, and the placeholder
+# image ignores it. The account owner adds the real value as a later
+# version, which becomes latest; Terraform never writes this one again.
+resource "google_secret_manager_secret_version" "placeholder" {
+  for_each               = google_secret_manager_secret.api
+  secret                 = each.value.id
+  secret_data_wo         = "unset"
+  secret_data_wo_version = 1
+}
+
 # One identity for the services: it reads their secrets and nothing else.
 resource "google_service_account" "run" {
   account_id   = "${local.name}-run"
@@ -189,7 +200,14 @@ locals {
 }
 
 module "web" {
-  source              = "../modules/cloud-run-service"
+  source = "../modules/cloud-run-service"
+  # A revision starts only once every secret it reads has a version and
+  # the services' identity may read it.
+  depends_on = [
+    google_secret_manager_secret_version.database_url,
+    google_secret_manager_secret_version.placeholder,
+    google_secret_manager_secret_iam_member.read,
+  ]
   name                = "${local.name}-web"
   project             = var.project
   region              = var.region
@@ -215,7 +233,14 @@ module "web" {
 }
 
 module "realtime" {
-  source              = "../modules/cloud-run-service"
+  source = "../modules/cloud-run-service"
+  # A revision starts only once every secret it reads has a version and
+  # the services' identity may read it.
+  depends_on = [
+    google_secret_manager_secret_version.database_url,
+    google_secret_manager_secret_version.placeholder,
+    google_secret_manager_secret_iam_member.read,
+  ]
   name                = "${local.name}-realtime"
   project             = var.project
   region              = var.region

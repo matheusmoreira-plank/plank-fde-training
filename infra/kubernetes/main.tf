@@ -48,6 +48,12 @@ variable "keys_revision" {
   default = 1
 }
 
+variable "database_revision" {
+  type        = number
+  default     = 1
+  description = "Bump only with the database's password changed to match"
+}
+
 provider "kubernetes" {
   config_path    = "~/.kube/config"
   config_context = var.kube_context
@@ -151,12 +157,25 @@ resource "kubernetes_secret_v1" "keys" {
   }
   data_wo = {
     ANTHROPIC_API_KEY   = var.anthropic_api_key
-    POSTGRES_PASSWORD   = ephemeral.random_password.postgres.result
     REALTIME_SECRET     = ephemeral.random_password.realtime.result
     INNGEST_EVENT_KEY   = ephemeral.random_bytes.inngest_event.hex
     INNGEST_SIGNING_KEY = ephemeral.random_bytes.inngest_signing.hex
   }
   data_wo_revision = var.keys_revision
+}
+
+# The chart's own Postgres's password, apart from the keys: Postgres applies
+# it only when it makes its data directory, so a new one needs the
+# database's password changed with it, or its volume made anew.
+resource "kubernetes_secret_v1" "database" {
+  metadata {
+    name      = "workbot-database"
+    namespace = kubernetes_namespace_v1.workbot.metadata[0].name
+  }
+  data_wo = {
+    POSTGRES_PASSWORD = ephemeral.random_password.postgres.result
+  }
+  data_wo_revision = var.database_revision
 }
 
 output "namespace" {

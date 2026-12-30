@@ -11,9 +11,11 @@
 
 {{/* What every WorkBot container reads: the keys from the platform's Secret, the database's address, and the settings. */}}
 {{- define "workbot.env" -}}
+{{- if .Values.postgres.enabled }}
 - name: POSTGRES_PASSWORD
   valueFrom:
-    secretKeyRef: { name: {{ .Values.keysSecret }}, key: POSTGRES_PASSWORD }
+    secretKeyRef: { name: {{ .Values.databaseSecret }}, key: POSTGRES_PASSWORD }
+{{- end }}
 - name: DATABASE_URL
 {{- if .Values.postgres.enabled }}
   value: postgres://workbot:$(POSTGRES_PASSWORD)@postgres:5432/workbot

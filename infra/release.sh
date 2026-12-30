@@ -7,7 +7,11 @@
 #      previous release (--rollback-on-failure), and the old pods served
 #      throughout.
 #   2. helm test runs the eval smoke suite inside the cluster; if it
-#      fails, the release rolls back to the revision before it.
+#      fails, the release rolls back to the revision before it, or, on a
+#      first install, is removed.
+#
+# VALUES names a values file for the environment, such as the app's public
+# address and a managed database, and IMAGE_REPO a registry to pull from.
 set -euo pipefail
 
 tag=${1:?usage: release.sh <tag>}
@@ -16,19 +20,26 @@ context=${KUBE_CONTEXT:-kind-workbot}
 chart="$(dirname "$0")/chart"
 helm=(--kube-context "$context" --namespace "$namespace")
 
-before=$(helm history workbot "${helm[@]}" --max 1 -o json 2>/dev/null |
-  python3 -c 'import json,sys; h=json.load(sys.stdin); print(h[-1]["revision"] if h else 0)' 2>/dev/null || echo 0)
+# The revision serving now, the one to restore; 0 on a first install.
+before=$(helm history workbot "${helm[@]}" -o json 2>/dev/null |
+  python3 -c 'import json,sys; h=[r["revision"] for r in json.load(sys.stdin) if r["status"] == "deployed"]; print(h[-1] if h else 0)' 2>/dev/null || echo 0)
 
 echo "Releasing ${tag} over revision ${before}"
 helm upgrade --install workbot "$chart" "${helm[@]}" \
-  --set image.tag="$tag" \
+  --set-string image.tag="$tag" \
   ${IMAGE_REPO:+--set image.web="$IMAGE_REPO/web" --set image.tools="$IMAGE_REPO/tools"} \
+  ${VALUES:+--values "$VALUES"} \
   ${EXTRA_SET:+--set "$EXTRA_SET"} \
   --wait --rollback-on-failure --timeout "${TIMEOUT:-5m}"
 
 if ! helm test workbot "${helm[@]}" --filter name=evals --timeout 15m --logs; then
   echo "The eval smoke suite failed on ${tag}: rolling back to revision ${before}" >&2
-  if [ "$before" -gt 0 ]; then helm rollback workbot "$before" "${helm[@]}" --wait; fi
+  if [ "$before" -gt 0 ]; then
+    helm rollback workbot "$before" "${helm[@]}" --wait
+  else
+    # A first install has nothing to go back to, so it takes no traffic.
+    helm uninstall workbot "${helm[@]}" --wait
+  fi
   exit 1
 fi
 echo "Released ${tag}"
