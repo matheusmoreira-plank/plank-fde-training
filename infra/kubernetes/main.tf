@@ -84,14 +84,31 @@ resource "helm_release" "traefik" {
       kubernetesGateway = { enabled = true }
       kubernetesIngress = { enabled = false }
     }
-    gatewayClass = { enabled = true, name = "traefik" }
-    gateway      = { enabled = false }
-    service      = { type = "NodePort" }
+    # The chart makes a GatewayClass only with a Gateway of its own; the
+    # app's chart brings its Gateway, so the class is made below.
+    gateway = { enabled = false }
+    service = { spec = { type = "NodePort" } }
     ports = {
       web       = { port = 8000, nodePort = 30080 }
       websecure = { expose = { default = false } }
     }
   })]
+}
+
+resource "terraform_data" "gateway_class" {
+  depends_on = [helm_release.traefik]
+  provisioner "local-exec" {
+    command = <<-EOT
+      kubectl --context ${var.kube_context} apply -f - <<'YAML'
+      apiVersion: gateway.networking.k8s.io/v1
+      kind: GatewayClass
+      metadata:
+        name: traefik
+      spec:
+        controllerName: traefik.io/gateway-controller
+      YAML
+    EOT
+  }
 }
 
 resource "helm_release" "keda" {

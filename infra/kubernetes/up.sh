@@ -12,7 +12,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 state=${TF_STATE_CONN:-postgres://localhost/workbot_tfstate?sslmode=disable}
 
-kind create cluster --config "$here/kind.yaml" --wait 120s
+kind get clusters 2>/dev/null | grep -qx workbot ||
+  kind create cluster --config "$here/kind.yaml" --wait 120s
 kind load docker-image --name workbot "workbot-web:${tag}" "workbot-tools:${tag}"
 
 TF_VAR_anthropic_api_key=$(cd "$root/apps/web" && node --env-file-if-exists=.env.local -e 'process.stdout.write(process.env.ANTHROPIC_API_KEY ?? "")')

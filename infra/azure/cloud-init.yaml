@@ -1,0 +1,51 @@
+#cloud-config
+# The VM's first boot (Day 35, infra/azure/main.tf): Docker, a script that
+# reads the keys from Key Vault into memory, and a systemd unit that runs
+# the web image read-only, as user 1000, with every capability dropped.
+package_update: true
+packages:
+  - docker.io
+  - curl
+  - jq
+
+write_files:
+  # The keys, read with the VM's own identity into /run, which is memory,
+  # for the unit's container alone.
+  - path: /usr/local/bin/workbot-keys
+    permissions: "0755"
+    content: |
+      #!/bin/sh
+      set -eu
+      token=$(curl -fsS -H Metadata:true \
+        "http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fvault.azure.net" | jq -r .access_token)
+      umask 077
+      mkdir -p /run/workbot
+      : > /run/workbot/keys
+      for name in DATABASE-URL ANTHROPIC-API-KEY REALTIME-SECRET INNGEST-EVENT-KEY INNGEST-SIGNING-KEY; do
+        value=$(curl -fsS -H "Authorization: Bearer $token" \
+          "https://${vault}.vault.azure.net/secrets/$name?api-version=7.4" | jq -r .value)
+        printf '%s=%s\n' "$(echo "$name" | tr - _)" "$value" >> /run/workbot/keys
+      done
+  - path: /etc/systemd/system/workbot.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=WorkBot's web tier
+      After=docker.service network-online.target
+      Requires=docker.service
+      Wants=network-online.target
+
+      [Service]
+      Restart=always
+      RestartSec=5
+      ExecStartPre=/usr/local/bin/workbot-keys
+      ExecStartPre=-/usr/bin/docker rm -f workbot
+      ExecStart=/usr/bin/docker run --rm --name workbot --read-only --tmpfs /tmp --tmpfs /app/apps/web/.next/cache --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 -p ${port}:3000 --env-file /run/workbot/keys -e APP_ENV=production ${image}
+      ExecStop=/usr/bin/docker stop workbot
+
+      [Install]
+      WantedBy=multi-user.target
+
+runcmd:
+  - systemctl daemon-reload
+  - systemctl enable --now workbot.service

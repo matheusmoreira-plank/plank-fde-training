@@ -139,7 +139,18 @@ export function postgresBackplane(url: string, tenant: string): Backplane {
         await next.query(`listen "${channel}"`);
         client = next;
       };
-      await connect();
+      // The first connection is tried again for a minute, as the database
+      // may still be starting, as on a fresh cluster where Compose's start
+      // order no longer holds.
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await connect();
+          break;
+        } catch (error) {
+          if (attempt >= 30) throw error;
+          await new Promise((resolve) => setTimeout(resolve, 2_000));
+        }
+      }
       return async () => {
         stopped = true;
         await client?.end().catch(() => {});

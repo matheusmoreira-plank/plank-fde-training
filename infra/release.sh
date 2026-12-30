@@ -17,7 +17,7 @@ chart="$(dirname "$0")/chart"
 helm=(--kube-context "$context" --namespace "$namespace")
 
 before=$(helm history workbot "${helm[@]}" --max 1 -o json 2>/dev/null |
-  python3 -c 'import json,sys; h=json.load(sys.stdin); print(h[-1]["revision"] if h else 0)' || echo 0)
+  python3 -c 'import json,sys; h=json.load(sys.stdin); print(h[-1]["revision"] if h else 0)' 2>/dev/null || echo 0)
 
 echo "Releasing ${tag} over revision ${before}"
 helm upgrade --install workbot "$chart" "${helm[@]}" \
