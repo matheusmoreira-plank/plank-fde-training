@@ -94,6 +94,21 @@ viewer|agent|admin [--service]` prints the first key once, so the first
   the web shows it, the hand-off it filed and each reply's fate; with no
   Twilio account, every reply fails with that reason. Run it with
   `DATABASE_URL=memory://`; it costs about a cent
+- `pnpm realtime`: the WebSocket server for live calls
+  (`apps/web/cli/realtime.ts`, `src/lib/realtime.ts`), on `PORT` (3301 by
+  default), with Postgres's LISTEN and NOTIFY as the backplane, so several
+  instances serve one set of calls. It needs `DATABASE_URL` on Postgres and
+  `REALTIME_SECRET`, the secret the app signs staff tokens with, and the
+  app needs `REALTIME_URL` to reach it. It runs in a container, not a
+  function (`docs/execution.md`)
+- `pnpm load [--url http://localhost:3000] [--minutes 15]`: floods the
+  document queue on a running app and engine (`apps/web/cli/load.ts`): 300
+  documents from a noisy sender, 100 of them broken PDFs, then 50 from each
+  of 4 others, read by the small model, and prints per sender what was
+  sent, done, failed and dead-lettered, and when its last finished. Run it
+  with the app, `pnpm inngest` and the script on the same `DATABASE_URL`;
+  it costs about 20 cents, and with a PostHog key its requests reach
+  analytics too
 - `pnpm extract:eval`: measure the extraction engine on the 32 labeled
   documents in `apps/web/content/eval/documents`
   (`apps/web/cli/extract-eval.ts`, with the loading and scoring in
@@ -339,9 +354,10 @@ is routed as it is (D16), `docs/config.md` says how WorkBot is configured
 and generated (D20), `docs/integrations.md` compares the 3 routes to
 a customer's system, Composio, Nango and the vendor's MCP server, and why
 the ticketing system takes the last (D19), `docs/documents.md` gives
-each format's path to the model, measured (D22), and `docs/channels.md`
+each format's path to the model, measured (D22), `docs/channels.md`
 puts the assistant on SMS, WhatsApp and Slack, with what going live needs
-(D23).
+(D23), and `docs/execution.md` gives every operation its kind, request,
+stream, job or workflow, where it runs, and the serverless limits (D24).
 `docs/agentic-development.md` is how the 3 coding
 agents work on the repository, from issue to merged pull request.
 `docs/design/` holds designs for other companies' systems,
@@ -683,6 +699,25 @@ record)` runs a kind's rules in order, each on the record as the ones
   to call it, since the model chooses from those words. Its implementation gets
   its own module and test. A tool that changes anything outside WorkBot needs a
   confirmation step before it runs.
+- **Each operation by its kind** (`docs/execution.md`, D24). A request
+  answers in seconds, a stream sends as it goes, a job runs off the queue
+  and is retried, a workflow waits on people; slow model calls never run
+  inside a request, so the documents API keeps the document and answers
+  202 with `/api/documents/<id>`. Jobs and workflows share Inngest: each
+  function takes a concurrency key per sender (`event.data.sender`, a
+  phone's `event.data.address`), wraps its model calls in `failFast`
+  (`src/inngest/fail-fast.ts`), and keeps a run that gives up in
+  `dead_letters` from its failure handler (`src/lib/dead-letters.ts`),
+  which `/admin/jobs` lists and an admin sends back once
+  (`src/lib/send-back.ts`). A change that matters to several parts writes
+  a domain event in the same transaction, as every request does through a
+  trigger, and each consumer in `src/lib/events.ts` reads after its
+  position in transaction order; a new consumer is one more entry in
+  `CONSUMERS`, idempotent by event id. The chat keeps each reply's stream
+  (`src/lib/resumable.ts`) so a reload replays it. Live calls run on the
+  realtime server, whose backplane is the one connection besides
+  LangGraph's checkpointer outside `src/lib/db.ts`, as LISTEN holds one.
+  The schema is applied in one transaction under an advisory lock.
 - **One assistant on every channel** (`docs/channels.md`, D23). Each
   channel hands one shape of message (`Inbound` in
   `src/lib/channel-model.ts`) to the same turn, `prepare` and `answer` in

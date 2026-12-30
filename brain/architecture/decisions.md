@@ -556,3 +556,33 @@ New decisions go at the end with the next number.
     decides who they are.
 - **To reverse:** drop the save in `/api/chat` and the browser's copy is
   the record again; each channel's route can be removed on its own.
+
+## D24. Each operation by its kind: request, stream, job or workflow
+
+- **Status:** active, since 2026-12-30 (Day 33).
+- **Decided:** every operation is one of 4 kinds, each run where it fits
+  ([`docs/execution.md`](../../docs/execution.md)).
+  - **Requests and streams** run in Vercel Functions, the chat's stream
+    kept in Postgres so a reload replays it.
+  - **Jobs and workflows** run on Inngest, with a concurrency key per
+    sender, retries that end at once on an error no retry fixes, and dead
+    letters an admin sends back once.
+  - **Domain events** are an outbox in Postgres, read by each consumer in
+    transaction order.
+  - **Live calls** run on a WebSocket server in a container, with
+    Postgres's NOTIFY as the backplane.
+- **Why:** the documents API made 2 model calls inside a request, and a
+  call outlasts a function's connection. The load test kept 4 senders
+  moving behind a noisy one's backlog, put exactly its broken PDFs in the
+  dead letters, and lost nothing.
+- **Costs:**
+  - **One engine for jobs and workflows,** so its plan's limits are the
+    queue's.
+  - **A cap per sender leaves slots idle** once only one sender has work.
+  - **NOTIFY keeps nothing,** so a supervisor who joins late misses what
+    came before.
+  - **Investigating a request is still a request,** named as the next to
+    move.
+- **To reverse:** drop the concurrency keys and the dead letters'
+  handlers; the documents API can read inside the request again by
+  calling `ingest` as before Day 33.

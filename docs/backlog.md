@@ -148,6 +148,12 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-137 | Slack through the Chat SDK                     | M    |        | 32  | Done    |
 | WB-138 | Channel replies and hand-offs                  | S    |        | 32  | Done    |
 | WB-139 | The rehearsal and going live                   | S    |        | 32  | Done    |
+| WB-140 | Every operation by its kind                    | S    |        | 33  | Done    |
+| WB-141 | A fair queue with dead letters                 | M    |        | 33  | Done    |
+| WB-142 | The queue under load                           | S    |        | 33  | Done    |
+| WB-143 | Domain events on Postgres                      | M    |        | 33  | Done    |
+| WB-144 | Chat replies that survive a reload             | S    |        | 33  | Done    |
+| WB-145 | Live calls over WebSockets                     | M    |        | 33  | Done    |
 
 ## Acceptance criteria
 
@@ -1664,3 +1670,47 @@ knowledge:index` rebuilds it.
 - `pnpm channels` runs a conversation from the web to WhatsApp on the
   real model; `docs/channels.md` holds the manifest, what going live needs
   and what isn't built, and D23 the decision.
+
+### WB-140 Every operation by its kind
+
+- `docs/execution.md` gives each operation its kind, where it runs and
+  why; the documents API's reading moves to a job, and investigating a
+  request is named as the next.
+
+### WB-141 A fair queue with dead letters
+
+- Concurrency keys per sender and per phone, `failFast`, `dead_letters`
+  from the failure handlers, `/admin/jobs` with Send back, and the
+  documents API's 202 with `/api/documents/<id>`.
+- Tests: a failure no retry fixes ends at once, a sent-back letter runs
+  again once under a new id, and the API answers in milliseconds.
+
+### WB-142 The queue under load
+
+- `pnpm load`: 300 documents from a noisy sender, 100 of them broken, then
+  50 from each of 4 others, on the running engine.
+- The others aren't stuck behind the backlog, the dead letters are the
+  broken documents, and every document is accounted for.
+
+### WB-143 Domain events on Postgres
+
+- `request.created` written with every request by a trigger, the
+  notifications and analytics consumers with their positions, and
+  `deliver-events`.
+- Tests: a team hears of a request once however often it is read, and an
+  unknown version is dead-lettered while the rest go through.
+
+### WB-144 Chat replies that survive a reload
+
+- `record` and `replay` in `src/lib/resumable.ts`,
+  `GET /api/chat/<id>/stream`, and `useChat`'s `resume`.
+- Test: a reply cut off midway arrives whole, and the address answers 204
+  once it is done.
+
+### WB-145 Live calls over WebSockets
+
+- `pnpm realtime` with Postgres's NOTIFY as the backplane, the voice line
+  publishing its turns, `/admin/calls`, and the schema under an advisory
+  lock.
+- Tests: a caller on one instance and a supervisor on another hear each
+  other, and a viewer can watch but not speak.
