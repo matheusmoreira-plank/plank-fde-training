@@ -108,6 +108,31 @@ describe("the rule table", () => {
     ).toThrow(
       `"route-finance" writes "team", which this action can't write on a ticket.`,
     );
+    // A condition fits its field: a number over a bound, a currency's text.
+    expect(() =>
+      parseRules({
+        rules: [
+          {
+            ...file.rules[5],
+            when: [{ field: "currency", over: 5000 }],
+          },
+        ],
+      }),
+    ).toThrow(
+      `"invoice-over-5000" tests "currency", a text field, in a way it can't hold.`,
+    );
+    expect(() =>
+      parseRules({
+        rules: [
+          {
+            ...file.rules[5],
+            when: [{ field: "total", currency: "USD" }],
+          },
+        ],
+      }),
+    ).toThrow(
+      `"invoice-over-5000" tests "total", a number field, in a way it can't hold.`,
+    );
     // A currency is a real one's code, or the rule would never hold.
     expect(() =>
       parseRules({

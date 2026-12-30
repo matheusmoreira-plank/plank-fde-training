@@ -161,6 +161,39 @@ function unwritable(on: RuleTarget, act: Action): string[] {
   return [];
 }
 
+// A field's kind, which a condition must fit: a number, text, or another
+// (a list, as a ticket's labels or an invoice's lines). An invoice's comes
+// from its schema; a ticket's and a contact's fields are text, but labels.
+type Kind = "number" | "text" | "other";
+
+function kindOf(type: z.ZodType): Kind {
+  const base =
+    type instanceof z.ZodNullable || type instanceof z.ZodOptional
+      ? kindOf(type.unwrap() as z.ZodType)
+      : undefined;
+  if (base) return base;
+  if (type instanceof z.ZodNumber) return "number";
+  if (type instanceof z.ZodString || type instanceof z.ZodEnum) return "text";
+  return "other";
+}
+
+function fieldKind(on: RuleTarget, name: string): Kind {
+  if (on === "invoice") {
+    const type = (schemas.invoice.shape as Record<string, z.ZodType>)[name];
+    return type ? kindOf(type) : "other";
+  }
+  return name === "labels" ? "other" : "text";
+}
+
+// The conditions a kind of field can hold: a number over a bound, text in
+// a currency, and either matched; any can be missing.
+function fits(test: Condition, kind: Kind): boolean {
+  if ("over" in test) return kind === "number";
+  if ("currency" in test) return kind === "text";
+  if ("matches" in test) return kind !== "other";
+  return true;
+}
+
 // The fields a rule's conditions and actions name.
 function fieldsOf(entry: Rule): string[] {
   return [
@@ -225,6 +258,16 @@ export function parseRules(input: unknown, of: Customer = customer): Rule[] {
             });
           }
         }
+        entry.when.forEach((test, at) => {
+          const kind = fieldKind(entry.on, test.field);
+          if (FIELDS[entry.on].includes(test.field) && !fits(test, kind)) {
+            context.addIssue({
+              code: "custom",
+              path: ["rules", index, "when", at],
+              message: `"${entry.id}" tests "${test.field}", a ${kind === "other" ? "list" : kind} field, in a way it can't hold.`,
+            });
+          }
+        });
         entry.then.forEach((act, at) => {
           for (const name of unwritable(entry.on, act)) {
             context.addIssue({
