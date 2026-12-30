@@ -27,4 +27,11 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Turborepo's cache, by commit, restored from the latest run before it,
+      # so pnpm check skips each task whose inputs didn't change (turbo.json).
+      - uses: actions/cache@v4
+        with:
+          path: .turbo
+          key: turbo-${{ runner.os }}-${{ github.sha }}
+          restore-keys: turbo-${{ runner.os }}-
       - run: pnpm check

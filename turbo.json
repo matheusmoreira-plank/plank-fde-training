@@ -1,0 +1,76 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "envMode": "loose",
+  "tasks": {
+    "//#generate:check": {
+      "inputs": [
+        "apps/web/content/**",
+        "apps/web/src/**",
+        "apps/web/cli/generate.ts",
+        "apps/web/package.json"
+      ]
+    },
+    "//#lint": {
+      "dependsOn": ["//#generate:check"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "apps/web/**",
+        "!apps/web/.next/**",
+        "!apps/web/.data/**",
+        "!apps/web/.inngest/**"
+      ]
+    },
+    "//#format:check": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "apps/**",
+        "!apps/*/.next/**",
+        "!apps/web/.data/**",
+        "!apps/web/.inngest/**"
+      ]
+    },
+    "//#typecheck": {
+      "dependsOn": ["//#generate:check"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "apps/web/**",
+        "!apps/web/.next/**",
+        "!apps/web/.data/**",
+        "!apps/web/.inngest/**"
+      ]
+    },
+    "//#test": {
+      "dependsOn": ["//#generate:check"],
+      "env": ["CUSTOMER", "DATABASE_URL"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "apps/web/**",
+        "!apps/web/.next/**",
+        "!apps/web/.data/**",
+        "!apps/web/.inngest/**"
+      ]
+    },
+    "//#build": {
+      "dependsOn": ["//#typecheck"],
+      "env": ["CUSTOMER", "DATABASE_URL"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "apps/web/**",
+        "!apps/web/.next/**",
+        "!apps/web/.data/**",
+        "!apps/web/.inngest/**"
+      ],
+      "outputs": [
+        "apps/web/.next/**",
+        "!apps/web/.next/cache/**",
+        "!apps/web/.next/dev/**"
+      ]
+    },
+    "workbot-site#lint": {},
+    "workbot-site#typecheck": {},
+    "workbot-site#build": {
+      "dependsOn": ["workbot-site#typecheck"],
+      "outputs": [".next/**", "!.next/cache/**", "!.next/dev/**"]
+    }
+  }
+}
