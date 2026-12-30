@@ -1806,6 +1806,21 @@ describe("reconcileTickets", () => {
     expect(row).toEqual({ author: "fieldstone-bot", assignees: ["rita"] });
   });
 
+  test("counts no drift in links of a repository named in another case", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    const renamed = { owner: "Fieldstone", repo: "Tickets" };
+
+    expect(await reconcileTickets(github.connection, renamed)).toMatchObject({
+      missed: 0,
+      listed: 3,
+    });
+    // The links follow the configuration.
+    expect((await listTickets()).map((entry) => entry.link)).toContain(
+      linkOf(renamed, 1),
+    );
+  });
+
   test("finds nothing on a copy that matches", async () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);

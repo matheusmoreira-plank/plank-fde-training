@@ -1092,11 +1092,13 @@ async function writeListed(
        where (tickets.id is null and $4::boolean)
          or (tickets.id is not null
            and (tickets.updated_at < incoming.updated_at
+           -- Not its link, which WorkBot builds from its configuration, as
+           -- a repository named in another case: no change in GitHub.
            or (tickets.title, tickets.body, tickets.state, tickets.assignee,
-               ${LABELS("tickets.labels")}, tickets.team, tickets.link)
+               ${LABELS("tickets.labels")}, tickets.team)
              is distinct from (incoming.title, incoming.body, incoming.state,
-               incoming.assignee, ${LABELS("incoming.labels")}, incoming.team,
-               incoming.link)
+               incoming.assignee, ${LABELS("incoming.labels")},
+               incoming.team)
            -- A row with no record yet, as Day 27 left one, has no author
            -- or assignees to compare: filling them is no drift.
            or (tickets.raw not in ('{}'::jsonb, '{"unlisted": true}'::jsonb)
