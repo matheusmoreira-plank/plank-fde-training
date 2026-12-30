@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { isDatabaseReachable, query } from "@/lib/db";
+import { isDatabaseReachable, ownerQuery, query } from "@/lib/db";
 import { schema } from "@/lib/schema";
 
 // The tests run on an in-memory PGlite database (vitest.config.mts), which
@@ -28,7 +28,7 @@ describe("query", () => {
 
 describe("schema", () => {
   test("every statement can run again on a database that already has it", async () => {
-    for (const statement of schema) await query(statement);
+    for (const statement of schema) await ownerQuery(statement);
 
     expect(
       await query(
@@ -45,12 +45,14 @@ describe("schema", () => {
         "status",
         "created_at",
         "updated_at",
+        // The customer whose rows these are (separation, Day 30).
+        "customer",
       ].map((column_name) => ({ column_name })),
     );
   });
 
   test("a request filed before updated_at takes its filing time as its version", async () => {
-    await query(`alter table requests drop column updated_at`);
+    await ownerQuery(`alter table requests drop column updated_at`);
     const [filed] = await query(
       `insert into requests (title, team, priority, created_at)
        values ('Badge reader', 'it', 'low', now() - interval '2 days')
@@ -62,7 +64,7 @@ describe("schema", () => {
         text,
       ),
     )) {
-      await query(statement);
+      await ownerQuery(statement);
     }
 
     const [row] = await query(
@@ -90,7 +92,7 @@ describe("schema", () => {
     const before = await versions();
     expect(before).toHaveLength(7);
 
-    for (const statement of schema) await query(statement);
+    for (const statement of schema) await ownerQuery(statement);
 
     expect(await versions()).toEqual(before);
 
@@ -102,9 +104,9 @@ describe("schema", () => {
         )
       )[0]?.prosrc;
     const current = await body();
-    await query(`create or replace function requests_versioned()
+    await ownerQuery(`create or replace function requests_versioned()
       returns trigger language plpgsql as $$ begin return new; end $$`);
-    for (const statement of schema) await query(statement);
+    for (const statement of schema) await ownerQuery(statement);
     expect(await body()).toBe(current);
   });
 

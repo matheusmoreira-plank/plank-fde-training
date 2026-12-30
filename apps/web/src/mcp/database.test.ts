@@ -191,6 +191,7 @@ describe("describe-table", () => {
       "status",
       "created_at",
       "updated_at",
+      "customer",
     ]);
     expect(result.rowCount).toBe(7);
     expect(result.sampleRows).toHaveLength(5);
@@ -231,6 +232,7 @@ test("the tables resource lists each table with its columns", async () => {
         "fetched_at timestamp with time zone",
         "stale_until timestamp with time zone",
         "refreshing_until timestamp with time zone",
+        "customer text",
       ],
     },
     {
@@ -242,6 +244,7 @@ test("the tables resource lists each table with its columns", async () => {
         "outcome text",
         "age_seconds integer",
         "read_at timestamp with time zone",
+        "customer text",
       ],
     },
     {
@@ -258,6 +261,7 @@ test("the tables resource lists each table with its columns", async () => {
         "search tsvector",
         "embedding USER-DEFINED",
         "model text",
+        "customer text",
       ],
     },
     {
@@ -273,6 +277,7 @@ test("the tables resource lists each table with its columns", async () => {
         "raw jsonb",
         "applied jsonb",
         "updated_at timestamp with time zone",
+        "customer text",
       ],
     },
     {
@@ -287,6 +292,7 @@ test("the tables resource lists each table with its columns", async () => {
         "confidence jsonb",
         "review jsonb",
         "created_at timestamp with time zone",
+        "customer text",
       ],
     },
     {
@@ -300,6 +306,7 @@ test("the tables resource lists each table with its columns", async () => {
         "claimed_at timestamp with time zone",
         "target integer",
         "source text",
+        "customer text",
       ],
     },
     {
@@ -329,6 +336,7 @@ test("the tables resource lists each table with its columns", async () => {
         "held jsonb",
         "review_round integer",
         "applied jsonb",
+        "customer text",
       ],
     },
     {
@@ -343,6 +351,7 @@ test("the tables resource lists each table with its columns", async () => {
         "desks double precision",
         "open boolean",
         "created_at timestamp with time zone",
+        "customer text",
       ],
     },
     {
@@ -354,6 +363,7 @@ test("the tables resource lists each table with its columns", async () => {
         "kind text",
         "text text",
         "created_at timestamp with time zone",
+        "customer text",
       ],
     },
     {
@@ -363,6 +373,7 @@ test("the tables resource lists each table with its columns", async () => {
         "title text",
         "body text",
         "created_at timestamp with time zone",
+        "customer text",
       ],
     },
     {
@@ -375,6 +386,7 @@ test("the tables resource lists each table with its columns", async () => {
         "message text",
         "link text",
         "created_at timestamp with time zone",
+        "customer text",
       ],
     },
     {
@@ -387,11 +399,12 @@ test("the tables resource lists each table with its columns", async () => {
         "note text",
         "share integer",
         "created_at timestamp with time zone",
+        "customer text",
       ],
     },
     {
       name: "reconcile_seen",
-      columns: ["source text", "chain text", "key text"],
+      columns: ["source text", "chain text", "key text", "customer text"],
     },
     {
       name: "reconciliations",
@@ -403,6 +416,7 @@ test("the tables resource lists each table with its columns", async () => {
         "gone integer",
         "complete boolean",
         "reconciled_at timestamp with time zone",
+        "customer text",
       ],
     },
     {
@@ -416,6 +430,7 @@ test("the tables resource lists each table with its columns", async () => {
         "scenes jsonb",
         "summary text",
         "created_at timestamp with time zone",
+        "customer text",
       ],
     },
     {
@@ -428,6 +443,7 @@ test("the tables resource lists each table with its columns", async () => {
         "findings jsonb",
         "dollars double precision",
         "created_at timestamp with time zone",
+        "customer text",
       ],
     },
     {
@@ -442,6 +458,7 @@ test("the tables resource lists each table with its columns", async () => {
         "status text",
         "created_at timestamp with time zone",
         "updated_at timestamp with time zone",
+        "customer text",
       ],
     },
     {
@@ -463,6 +480,7 @@ test("the tables resource lists each table with its columns", async () => {
         "reconcile_began timestamp with time zone",
         "reconcile_chain text",
         "reconcile_backfill boolean",
+        "customer text",
       ],
     },
     {
@@ -476,6 +494,7 @@ test("the tables resource lists each table with its columns", async () => {
         "lag_seconds integer",
         "logged_at timestamp with time zone",
         "chain text",
+        "customer text",
       ],
     },
     {
@@ -487,6 +506,7 @@ test("the tables resource lists each table with its columns", async () => {
         "key text",
         "body text",
         "updated_at timestamp with time zone",
+        "customer text",
       ],
     },
     {
@@ -509,6 +529,7 @@ test("the tables resource lists each table with its columns", async () => {
         "applied jsonb",
         "assignees jsonb",
         "author text",
+        "customer text",
       ],
     },
     {
@@ -528,6 +549,7 @@ test("the tables resource lists each table with its columns", async () => {
         "ms integer",
         "ok boolean",
         "error text",
+        "customer text",
       ],
     },
     {
@@ -541,6 +563,7 @@ test("the tables resource lists each table with its columns", async () => {
         "category text",
         "preferred boolean",
         "created_at timestamp with time zone",
+        "customer text",
       ],
     },
   ]);

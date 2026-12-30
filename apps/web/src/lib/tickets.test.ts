@@ -2,7 +2,7 @@ import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamable
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { config } from "@/lib/config";
 import { customer } from "@/lib/customer";
-import { query } from "@/lib/db";
+import { ownerQuery, query } from "@/lib/db";
 import { createRequest, updateRequestStatus } from "@/lib/requests";
 import { schema } from "@/lib/schema";
 import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
@@ -884,8 +884,8 @@ describe("pullTickets", () => {
     // The database as Day 27 left it, before the trigger that keys a row on
     // insert, with a row as Day 27 stored it: keyed by its number under the
     // repository, with no key.
-    await query(`alter table tickets alter column key drop not null`);
-    await query(`drop trigger tickets_keyed on tickets`);
+    await ownerQuery(`alter table tickets alter column key drop not null`);
+    await ownerQuery(`drop trigger tickets_keyed on tickets`);
     const day27 = (number: number) =>
       query(
         `insert into tickets (id, source, number, title, state, link,
@@ -902,12 +902,12 @@ describe("pullTickets", () => {
     const rekey = schema.find((statement) => statement.startsWith("do $$"));
     if (!rekey) throw new Error("No re-keying block in the schema");
 
-    await query(rekey);
+    await ownerQuery(rekey);
     // A second run finds every row keyed, and changes nothing.
-    await query(rekey);
+    await ownerQuery(rekey);
     // Day 27's pull writes on after the block, and its row is keyed too.
     await day27(8);
-    await query(`alter table tickets alter column key set not null`);
+    await ownerQuery(`alter table tickets alter column key set not null`);
 
     expect((await listTickets()).map(({ id, key }) => ({ id, key }))).toEqual(
       expect.arrayContaining([
@@ -928,16 +928,16 @@ describe("pullTickets", () => {
            where tgname = 'tickets_keyed'`,
         )
       )[0]?.count;
-    await query(`drop trigger tickets_keyed on tickets`);
+    await ownerQuery(`drop trigger tickets_keyed on tickets`);
 
     // The migration is done, so the block finds nothing to do.
-    await query(rekey);
+    await ownerQuery(rekey);
     expect(await installed()).toBe(0);
 
     // Before the key was required, it puts the trigger back.
-    await query(`alter table tickets alter column key drop not null`);
-    await query(rekey);
-    await query(`alter table tickets alter column key set not null`);
+    await ownerQuery(`alter table tickets alter column key drop not null`);
+    await ownerQuery(rekey);
+    await ownerQuery(`alter table tickets alter column key set not null`);
     expect(await installed()).toBe(1);
   });
 
@@ -1876,20 +1876,20 @@ describe("reconcileTickets", () => {
     await pullTickets(github.connection, FAKE_REPOSITORY);
     // As a database from before them, which has neither the columns nor
     // the trigger that fills them.
-    await query(`drop trigger tickets_people on tickets`);
-    await query(`alter table tickets drop column assignees`);
-    await query(`alter table tickets drop column author`);
+    await ownerQuery(`drop trigger tickets_people on tickets`);
+    await ownerQuery(`alter table tickets drop column assignees`);
+    await ownerQuery(`alter table tickets drop column author`);
     const added = schema.find(
       (statement) =>
         statement.startsWith("do $$") && statement.includes("assignees"),
     );
     if (!added) throw new Error("No block adds the assignees");
 
-    await query(added);
+    await ownerQuery(added);
     for (const statement of schema.filter((text) =>
       text.includes("tickets_people"),
     )) {
-      await query(statement);
+      await ownerQuery(statement);
     }
 
     expect(

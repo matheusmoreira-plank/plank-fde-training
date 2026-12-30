@@ -736,3 +736,64 @@ export const schema: readonly string[] = [
   // last: each is created if missing, and none depends on another.
   ...ENTITY_TABLES,
 ];
+
+// Every table's customer, kept apart by Postgres (Day 30), applied by the
+// owner after the schema, on each start, so a table added later is covered
+// with no statement of its own. The app queries as workbot_app, a role that
+// owns nothing and bypasses nothing (src/lib/db.ts), with app.customer set
+// to the deployment's customer. Each table gets a customer column that
+// defaults to it, rows written before it take the deployment's, and one
+// policy lets a query see and write only its customer's rows. An empty or
+// missing app.customer is no customer, which the policy matches no row
+// for. The policies are enabled, not forced: the owner, which applies the
+// schema, isn't bound, as a deployment of the code before them still
+// queries as the owner on the shared preview database. The column is
+// customer, as traces' and the cache's tenant already names the caller.
+export function separation(customer: string): string[] {
+  if (!/^[a-z0-9-]+$/.test(customer)) {
+    throw new Error(`"${customer}" isn't a customer's id.`);
+  }
+  const current = `nullif(current_setting(''app.customer'', true), '''')`;
+  return [
+    `do $$
+    begin
+      ${CATALOG_LOCK};
+      if not exists (select 1 from pg_roles where rolname = 'workbot_app') then
+        create role workbot_app nologin;
+      end if;
+      if not pg_has_role(current_user, 'workbot_app', 'member') then
+        grant workbot_app to current_user;
+      end if;
+    end $$`,
+    `grant usage on schema public to workbot_app`,
+    `grant select, insert, update, delete on all tables in schema public
+      to workbot_app`,
+    `grant usage, select, update on all sequences in schema public
+      to workbot_app`,
+    `do $$
+    declare
+      t record;
+    begin
+      ${CATALOG_LOCK};
+      for t in
+        select tablename from pg_tables where schemaname = 'public'
+      loop
+        execute format('alter table %I add column if not exists customer
+          text default ${current}', t.tablename);
+        execute format('update %I set customer = %L where customer is null',
+          t.tablename, '${customer}');
+        execute format('alter table %I enable row level security',
+          t.tablename);
+        if not exists (
+          select 1 from pg_policies
+          where schemaname = 'public' and tablename = t.tablename
+            and policyname = 'customer_rows'
+        ) then
+          execute format('create policy customer_rows on %I
+            using (customer = ${current})
+            with check (customer = ${current})', t.tablename);
+        end if;
+      end loop;
+    end $$`,
+  ];
+}
