@@ -735,6 +735,35 @@ export const schema: readonly string[] = [
   // The generated entities' tables (content/entities/, pnpm generate),
   // last: each is created if missing, and none depends on another.
   ...ENTITY_TABLES,
+  // The people and services who sign in (src/lib/auth.ts), each with a
+  // role: a viewer reads, an agent also acts, an admin also administers.
+  `create table if not exists users (
+    id uuid primary key default gen_random_uuid(),
+    name text not null check (length(name) between 1 and 120),
+    kind text not null default 'person' check (kind in ('person', 'service')),
+    role text not null check (role in ('viewer', 'agent', 'admin')),
+    created_at timestamptz not null default now()
+  )`,
+  // Their keys, stored as a hash and shown once, each revocable, so a
+  // second key works beside the first while a service moves to it.
+  `create table if not exists keys (
+    id uuid primary key default gen_random_uuid(),
+    user_id uuid not null references users (id) on delete cascade,
+    hash text not null unique,
+    last4 text not null,
+    created_at timestamptz not null default now(),
+    used_at timestamptz,
+    revoked_at timestamptz
+  )`,
+  // A browser's sessions, each from a key, ending with its key's revocation
+  // or its expiry; the token is stored as a hash too.
+  `create table if not exists sessions (
+    id uuid primary key default gen_random_uuid(),
+    key_id uuid not null references keys (id) on delete cascade,
+    hash text not null unique,
+    expires_at timestamptz not null,
+    created_at timestamptz not null default now()
+  )`,
 ];
 
 // Every table's customer, kept apart by Postgres (Day 30), applied by the

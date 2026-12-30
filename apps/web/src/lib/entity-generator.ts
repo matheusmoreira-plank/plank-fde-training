@@ -189,17 +189,24 @@ export const errorResponse = z.object({
 function routeFile(entity: EntityDescription): string {
   const Name = pascal(entity.name);
   const Plural = pascal(entity.plural);
+  const reader = entity.access === "employee" ? "viewer" : "public";
+  const writer = entity.access === "employee" ? "agent" : "public";
   return `import { connection } from "next/server";
+import { authorized } from "@/lib/auth";
 import { create${Name}, list${Plural} } from "@/lib/generated/${entity.plural}";
 import { create${Name}Response, errorResponse, list${Plural}Response } from "./types";
 
-export async function GET() {
+export async function GET(request: Request) {
   await connection();
+  const caller = await authorized(request, "${reader}");
+  if (caller instanceof Response) return caller;
   const ${entity.plural} = await list${Plural}();
   return Response.json(list${Plural}Response.parse({ ${entity.plural} }));
 }
 
 export async function POST(request: Request) {
+  const caller = await authorized(request, "${writer}");
+  if (caller instanceof Response) return caller;
   let body: unknown;
   try {
     body = await request.json();
@@ -234,17 +241,24 @@ function testFile(entity: EntityDescription): string {
   const without = Object.fromEntries(
     Object.entries(body).filter(([key]) => key !== first.name),
   );
-  return `import { describe, expect, test, vi } from "vitest";
+  return `import { beforeAll, describe, expect, test, vi } from "vitest";
+import { bearer } from "@/lib/fixtures/auth";
 import { GET, POST } from "./route";
 import { create${Name}Response, errorResponse, list${Plural}Response } from "./types";
 
 // connection() needs a Next.js request scope, which a unit test doesn't have.
 vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }));
 
-const post = (body: unknown) =>
+let headers: Record<string, string> = {};
+beforeAll(async () => {
+  headers = await bearer("agent");
+});
+
+const post = (body: unknown, as = headers) =>
   POST(
     new Request("http://localhost${pathsOf(entity).api}", {
       method: "POST",
+      headers: as,
       body: JSON.stringify(body),
     }),
   );
@@ -255,7 +269,9 @@ describe("${pathsOf(entity).api}", () => {
 
     expect(response.status).toBe(201);
     const { ${entity.name} } = create${Name}Response.parse(await response.json());
-    const listed = list${Plural}Response.parse(await (await GET()).json());
+    const listed = list${Plural}Response.parse(
+      await (await GET(new Request("http://localhost", { headers }))).json(),
+    );
     expect(listed.${entity.plural}.map((entry) => entry.id)).toContain(${entity.name}.id);
   });
 
@@ -264,6 +280,11 @@ describe("${pathsOf(entity).api}", () => {
 
     expect(response.status).toBe(400);
     expect(errorResponse.parse(await response.json()).errors).toHaveProperty("${first.name}");
+  });
+
+  test("POST refuses a caller with no key, and one whose role is too low", async () => {
+    expect((await post(${JSON.stringify(body)}, {})).status).toBe(401);
+    expect((await post(${JSON.stringify(body)}, await bearer("viewer"))).status).toBe(403);
   });
 });
 `;
@@ -316,6 +337,7 @@ function pageFile(entity: EntityDescription): string {
       ? `import { Textarea } from "@/components/atoms/textarea";`
       : "",
     `import { list${Plural} } from "@/lib/generated/${entity.plural}";`,
+    `import { Guarded } from "@/lib/guard";`,
     `import { add${Name} } from "./actions";`,
   ].filter(Boolean);
   const cell = (field: EntityField) =>
@@ -326,7 +348,7 @@ function pageFile(entity: EntityDescription): string {
 
 export const metadata: Metadata = { title: "${entity.label}" };
 
-export default function ${Plural}Page() {
+function ${Plural}Page() {
   return (
     <>
       <div className="flex flex-col gap-1">
@@ -371,6 +393,17 @@ ${entity.fields.map((field) => `            <TableCell>${cell(field)}</TableCell
     </Table>
   );
 }
+
+// Only for a ${entity.access === "employee" ? "viewer" : "public"} or above, signed in (src/lib/guard.tsx).
+export default function Guarded${Plural}Page() {
+  return (
+    <Suspense fallback={<p className="text-sm text-muted-foreground">Checking who is signed in…</p>}>
+      <Guarded role="${entity.access === "employee" ? "viewer" : "public"}" path="${pathsOf(entity).page}">
+        <${Plural}Page />
+      </Guarded>
+    </Suspense>
+  );
+}
 `;
 }
 
@@ -386,11 +419,13 @@ function actionsFile(entity: EntityDescription): string {
   return `"use server";
 
 import { revalidatePath } from "next/cache";
+import { requireUser } from "@/lib/auth";
 import { create${Name} } from "@/lib/generated/${entity.plural}";
 
 // Adds one from the form. A field left empty isn't sent, so its default
 // applies; the API refuses what the form can't, and names the field.
 export async function add${Name}(formData: FormData): Promise<void> {
+  await requireUser("${entity.access === "employee" ? "agent" : "public"}");
   const text = (name: string) => {
     const value = formData.get(name);
     return typeof value === "string" && value.trim() !== "" ? value : undefined;

@@ -15,7 +15,7 @@ function visit(url: string, cookie?: string) {
 
 describe("proxy", () => {
   test("gives a new visitor a random id in an httpOnly cookie", () => {
-    const response = visit("https://workbot.example/requests/new");
+    const response = visit("https://workbot.example/chat");
 
     const cookie = response.cookies.get("visitor");
     expect(cookie?.value).toMatch(UUID);
@@ -29,7 +29,7 @@ describe("proxy", () => {
   });
 
   test("passes the new id on to the page rendering the same request", () => {
-    const response = visit("http://localhost:3000/requests/new");
+    const response = visit("http://localhost:3000/chat");
 
     const id = response.cookies.get("visitor")?.value;
     expect(response.headers.get("x-middleware-request-cookie")).toContain(
@@ -46,7 +46,7 @@ describe("proxy", () => {
   test("keeps a visitor's existing id", () => {
     const id = crypto.randomUUID();
 
-    const response = visit("http://localhost:3000/requests", `visitor=${id}`);
+    const response = visit("http://localhost:3000/chat", `visitor=${id}`);
 
     expect(response.cookies.get("visitor")).toBeUndefined();
     expect(response.headers.get("set-cookie")).toBeNull();
@@ -54,7 +54,7 @@ describe("proxy", () => {
 
   test("replaces a cookie that isn't a UUID", () => {
     const response = visit(
-      "http://localhost:3000/requests",
+      "http://localhost:3000/chat",
       "visitor=alice@example.com",
     );
 
@@ -83,5 +83,31 @@ describe("config.matcher", () => {
     expect(unstable_doesMiddlewareMatch({ config, nextConfig, url })).toBe(
       runs,
     );
+  });
+});
+
+describe("the proxy's sign-in", () => {
+  test("sends an employee's page with no session to sign in, back to it", () => {
+    const response = visit("https://workbot.example/admin/inbox?status=open");
+
+    expect(response.status).toBe(307);
+    const location = new URL(response.headers.get("location") ?? "");
+    expect(location.pathname).toBe("/sign-in");
+    expect(location.searchParams.get("next")).toBe("/admin/inbox?status=open");
+  });
+
+  test("lets a request with a session through, for the page to check it", () => {
+    const response = visit(
+      "https://workbot.example/requests",
+      "workbot_session=a-token",
+    );
+
+    expect(response.headers.get("location")).toBeNull();
+  });
+
+  test("leaves a public page alone", () => {
+    expect(
+      visit("https://workbot.example/chat").headers.get("location"),
+    ).toBeNull();
   });
 });

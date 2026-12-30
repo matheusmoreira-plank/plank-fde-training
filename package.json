@@ -14,6 +14,7 @@
     "test:live": "pnpm --filter web test:live",
     "chat": "pnpm --silent --filter web chat",
     "rule": "pnpm --silent --filter web rule",
+    "users": "pnpm --silent --filter web users",
     "check": "turbo run generate:check lint format:check typecheck test build",
     "explain": "pnpm --silent --filter web explain",
     "knowledge:index": "pnpm --silent --filter web knowledge:index",

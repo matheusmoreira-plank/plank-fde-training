@@ -1,9 +1,10 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { track } from "@/lib/analytics";
 import { query } from "@/lib/db";
 import { listRequests } from "@/lib/requests";
 import { POST } from "./route";
 import { errorResponse, intakeResponse } from "./types";
+import { bearer } from "@/lib/fixtures/auth";
 
 // The route runs on a mock small model: the Anthropic adapter returns one
 // that triages every message as a printer problem, and the config has a key,
@@ -56,11 +57,17 @@ const printer = {
   priority: "high",
 };
 
+// Each request signs in as an agent, with a real key (src/lib/auth.ts).
+let auth: Record<string, string> = {};
+beforeAll(async () => {
+  auth = await bearer("agent");
+});
+
 function post(body: string) {
   return POST(
     new Request("http://localhost/api/intake", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...auth },
       body,
     }),
   );

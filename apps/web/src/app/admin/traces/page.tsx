@@ -1,3 +1,4 @@
+import { Guarded } from "@/lib/guard";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { ActionButton } from "@/components/molecules/action-button";
@@ -17,7 +18,7 @@ export const metadata: Metadata = { title: "Traces" };
 // The window the page sums, in hours.
 const HOURS = 24;
 
-export default function TracesPage() {
+function TracesPage() {
   return (
     <>
       <div className="flex flex-col gap-1">
@@ -63,5 +64,22 @@ async function Traces() {
         <TracesTable traces={summary.latest} />
       </section>
     </>
+  );
+}
+
+// Only for a viewer or above, signed in (src/lib/guard.tsx).
+export default function GuardedTracesPage() {
+  return (
+    <Suspense
+      fallback={
+        <p className="text-sm text-muted-foreground">
+          Checking who is signed in…
+        </p>
+      }
+    >
+      <Guarded role="viewer" path="/admin/traces">
+        <TracesPage />
+      </Guarded>
+    </Suspense>
   );
 }

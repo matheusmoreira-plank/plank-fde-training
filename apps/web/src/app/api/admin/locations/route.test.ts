@@ -1,5 +1,6 @@
 // Written by pnpm generate from content/entities/location.json: don't edit it.
-import { describe, expect, test, vi } from "vitest";
+import { beforeAll, describe, expect, test, vi } from "vitest";
+import { bearer } from "@/lib/fixtures/auth";
 import { GET, POST } from "./route";
 import {
   createLocationResponse,
@@ -10,10 +11,16 @@ import {
 // connection() needs a Next.js request scope, which a unit test doesn't have.
 vi.mock("next/server", () => ({ connection: vi.fn(async () => {}) }));
 
-const post = (body: unknown) =>
+let headers: Record<string, string> = {};
+beforeAll(async () => {
+  headers = await bearer("agent");
+});
+
+const post = (body: unknown, as = headers) =>
   POST(
     new Request("http://localhost/api/admin/locations", {
       method: "POST",
+      headers: as,
       body: JSON.stringify(body),
     }),
   );
@@ -24,7 +31,9 @@ describe("/api/admin/locations", () => {
 
     expect(response.status).toBe(201);
     const { location } = createLocationResponse.parse(await response.json());
-    const listed = listLocationsResponse.parse(await (await GET()).json());
+    const listed = listLocationsResponse.parse(
+      await (await GET(new Request("http://localhost", { headers }))).json(),
+    );
     expect(listed.locations.map((entry) => entry.id)).toContain(location.id);
   });
 
@@ -35,5 +44,15 @@ describe("/api/admin/locations", () => {
     expect(errorResponse.parse(await response.json()).errors).toHaveProperty(
       "name",
     );
+  });
+
+  test("POST refuses a caller with no key, and one whose role is too low", async () => {
+    expect((await post({ name: "A name", city: "A city" }, {})).status).toBe(
+      401,
+    );
+    expect(
+      (await post({ name: "A name", city: "A city" }, await bearer("viewer")))
+        .status,
+    ).toBe(403);
   });
 });

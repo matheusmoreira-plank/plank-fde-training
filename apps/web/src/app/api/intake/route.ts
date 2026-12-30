@@ -7,6 +7,7 @@ import type { CreateRequestResult } from "@/lib/request-model";
 import { TENANTS } from "@/lib/trace-model";
 import { withTrace } from "@/lib/tracing";
 import { errorResponse, intakeBody, intakeResponse } from "./types";
+import { authorized } from "@/lib/auth";
 
 function error(status: number, message: string, errors = {}) {
   return Response.json(errorResponse.parse({ error: message, errors }), {
@@ -15,6 +16,8 @@ function error(status: number, message: string, errors = {}) {
 }
 
 export async function POST(request: Request) {
+  const caller = await authorized(request, "agent");
+  if (caller instanceof Response) return caller;
   let body: unknown;
   try {
     body = await request.json();

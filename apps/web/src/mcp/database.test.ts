@@ -120,6 +120,7 @@ test("schema returns the columns and constraints of each table", async () => {
     "documents",
     "filings",
     "inbox",
+    "keys",
     "locations",
     "memories",
     "notes",
@@ -130,14 +131,16 @@ test("schema returns the columns and constraints of each table", async () => {
     "recordings",
     "reports",
     "requests",
+    "sessions",
     "syncs",
     "ticket_log",
     "ticket_tombstones",
     "tickets",
     "traces",
+    "users",
     "vendors",
   ]);
-  const requests = tables[16];
+  const requests = tables[17];
   expect(requests.columns[0]).toMatchObject({
     name: "id",
     type: "uuid",
@@ -162,7 +165,7 @@ test("schema returns the columns and constraints of each table", async () => {
     ),
   ).toHaveLength(2);
   // A report's foreign key shows how it relates to its request.
-  expect(tables[15].constraints).toContainEqual({
+  expect(tables[16].constraints).toContainEqual({
     name: "reports_request_id_fkey",
     type: "foreign key",
     definition:
@@ -205,7 +208,7 @@ describe("describe-table", () => {
 
     expect(result.isError).toBe(true);
     expect(result.text).toContain(
-      "Tables: cache_entries, cache_reads, chunks, contacts, documents, filings, inbox, locations, memories, notes, notifications, prompts, reconcile_seen, reconciliations, recordings, reports, requests, syncs, ticket_log, ticket_tombstones, tickets, traces, vendors.",
+      "Tables: cache_entries, cache_reads, chunks, contacts, documents, filings, inbox, keys, locations, memories, notes, notifications, prompts, reconcile_seen, reconciliations, recordings, reports, requests, sessions, syncs, ticket_log, ticket_tombstones, tickets, traces, users, vendors.",
     );
     expect(await query("select count(*)::int as count from requests")).toEqual([
       { count: 3 },
@@ -340,6 +343,19 @@ test("the tables resource lists each table with its columns", async () => {
       ],
     },
     {
+      name: "keys",
+      columns: [
+        "id uuid",
+        "user_id uuid",
+        "hash text",
+        "last4 text",
+        "created_at timestamp with time zone",
+        "used_at timestamp with time zone",
+        "revoked_at timestamp with time zone",
+        "customer text",
+      ],
+    },
+    {
       name: "locations",
       columns: [
         "id uuid",
@@ -462,6 +478,17 @@ test("the tables resource lists each table with its columns", async () => {
       ],
     },
     {
+      name: "sessions",
+      columns: [
+        "id uuid",
+        "key_id uuid",
+        "hash text",
+        "expires_at timestamp with time zone",
+        "created_at timestamp with time zone",
+        "customer text",
+      ],
+    },
+    {
       name: "syncs",
       columns: [
         "source text",
@@ -549,6 +576,17 @@ test("the tables resource lists each table with its columns", async () => {
         "ms integer",
         "ok boolean",
         "error text",
+        "customer text",
+      ],
+    },
+    {
+      name: "users",
+      columns: [
+        "id uuid",
+        "name text",
+        "kind text",
+        "role text",
+        "created_at timestamp with time zone",
         "customer text",
       ],
     },

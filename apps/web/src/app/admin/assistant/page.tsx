@@ -1,3 +1,5 @@
+import { Guarded } from "@/lib/guard";
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { Chat } from "@/components/organisms/chat";
 
@@ -9,7 +11,7 @@ export const metadata: Metadata = {
 // handler, in a panel of the console. Its own conversation id keeps its
 // conversation apart from the public page's. It isn't stored: Next.js keeps
 // it while the console is open, across its pages, and a reload starts anew.
-export default function AssistantPage() {
+function AssistantPage() {
   return (
     <>
       <div className="flex flex-col gap-2">
@@ -24,5 +26,22 @@ export default function AssistantPage() {
         <Chat id="console-assistant" className="h-full" />
       </div>
     </>
+  );
+}
+
+// Only for a viewer or above, signed in (src/lib/guard.tsx).
+export default function GuardedAssistantPage() {
+  return (
+    <Suspense
+      fallback={
+        <p className="text-sm text-muted-foreground">
+          Checking who is signed in…
+        </p>
+      }
+    >
+      <Guarded role="viewer" path="/admin/assistant">
+        <AssistantPage />
+      </Guarded>
+    </Suspense>
   );
 }

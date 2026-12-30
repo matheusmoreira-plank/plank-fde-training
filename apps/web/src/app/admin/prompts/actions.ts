@@ -1,5 +1,7 @@
 "use server";
 
+import { requireUser } from "@/lib/auth";
+
 import { refresh } from "next/cache";
 import { z } from "zod";
 import type { PromptFormState } from "@/components/organisms/prompt-split";
@@ -18,6 +20,7 @@ export async function saveSplit(
   _state: PromptFormState,
   formData: FormData,
 ): Promise<PromptFormState> {
+  await requireUser("admin");
   const all = await versions(SYSTEM_PROMPT_NAME);
   const values = Object.fromEntries(
     all.map(({ version }) => [
@@ -63,6 +66,7 @@ export async function addPromptVersion(
   _state: PromptFormState,
   formData: FormData,
 ): Promise<PromptFormState> {
+  await requireUser("admin");
   const values = {
     text: String(formData.get("text") ?? ""),
     note: String(formData.get("note") ?? ""),

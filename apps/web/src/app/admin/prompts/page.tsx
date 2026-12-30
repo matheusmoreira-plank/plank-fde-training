@@ -1,3 +1,4 @@
+import { Guarded } from "@/lib/guard";
 import type { Metadata } from "next";
 import { io } from "next/cache";
 import { Suspense } from "react";
@@ -10,7 +11,7 @@ import { SYSTEM_PROMPT } from "@/lib/system-prompt";
 
 export const metadata: Metadata = { title: "Prompts" };
 
-export default function PromptsPage() {
+function PromptsPage() {
   return (
     <>
       <div className="flex flex-col gap-1">
@@ -59,5 +60,22 @@ async function Prompts() {
         />
       </section>
     </>
+  );
+}
+
+// Only for a admin or above, signed in (src/lib/guard.tsx).
+export default function GuardedPromptsPage() {
+  return (
+    <Suspense
+      fallback={
+        <p className="text-sm text-muted-foreground">
+          Checking who is signed in…
+        </p>
+      }
+    >
+      <Guarded role="admin" path="/admin/prompts">
+        <PromptsPage />
+      </Guarded>
+    </Suspense>
   );
 }

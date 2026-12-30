@@ -1,5 +1,7 @@
 "use server";
 
+import { requireUser } from "@/lib/auth";
+
 import { redirect } from "next/navigation";
 import type {
   RequestFormState,
@@ -20,6 +22,7 @@ export async function submitRequest(
   _state: RequestFormState,
   formData: FormData,
 ): Promise<RequestFormState> {
+  await requireUser("agent");
   const values: RequestFormValues = {
     title: String(formData.get("title") ?? ""),
     details: String(formData.get("details") ?? ""),
@@ -61,6 +64,7 @@ export async function submitDocument(
   _state: DocumentFormState,
   formData: FormData,
 ): Promise<DocumentFormState> {
+  await requireUser("agent");
   const file = formData.get("document");
   if (!(file instanceof File) || file.size === 0) {
     return { error: "Choose a PDF or an image to file." };

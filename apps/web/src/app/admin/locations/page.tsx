@@ -18,11 +18,12 @@ import {
 } from "@/components/atoms/table";
 import { Textarea } from "@/components/atoms/textarea";
 import { listLocations } from "@/lib/generated/locations";
+import { Guarded } from "@/lib/guard";
 import { addLocation } from "./actions";
 
 export const metadata: Metadata = { title: "Locations" };
 
-export default function LocationsPage() {
+function LocationsPage() {
   return (
     <>
       <div className="flex flex-col gap-1">
@@ -111,5 +112,22 @@ async function Rows() {
         ))}
       </TableBody>
     </Table>
+  );
+}
+
+// Only for a viewer or above, signed in (src/lib/guard.tsx).
+export default function GuardedLocationsPage() {
+  return (
+    <Suspense
+      fallback={
+        <p className="text-sm text-muted-foreground">
+          Checking who is signed in…
+        </p>
+      }
+    >
+      <Guarded role="viewer" path="/admin/locations">
+        <LocationsPage />
+      </Guarded>
+    </Suspense>
   );
 }

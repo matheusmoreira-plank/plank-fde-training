@@ -1,3 +1,4 @@
+import { Guarded } from "@/lib/guard";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -12,7 +13,7 @@ export const metadata: Metadata = {
   title: "Requests",
 };
 
-export default function RequestsPage({ searchParams }: PageProps<"/requests">) {
+function RequestsPage({ searchParams }: PageProps<"/requests">) {
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-6 py-16">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -55,5 +56,22 @@ async function RequestsList({
         filtered={shown.length < requests.length}
       />
     </>
+  );
+}
+
+// Only for a viewer or above, signed in (src/lib/guard.tsx).
+export default function GuardedRequestsPage(props: PageProps<"/requests">) {
+  return (
+    <Suspense
+      fallback={
+        <p className="text-sm text-muted-foreground">
+          Checking who is signed in…
+        </p>
+      }
+    >
+      <Guarded role="viewer" path="/requests">
+        <RequestsPage {...props} />
+      </Guarded>
+    </Suspense>
   );
 }

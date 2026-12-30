@@ -4,13 +4,18 @@ import {
   errorResponse,
   listRequestsResponse,
 } from "./types";
+import { authorized } from "@/lib/auth";
 
-export async function GET() {
+export async function GET(request: Request) {
+  const caller = await authorized(request, "viewer");
+  if (caller instanceof Response) return caller;
   const requests = await listRequests();
   return Response.json(listRequestsResponse.parse({ requests }));
 }
 
 export async function POST(request: Request) {
+  const caller = await authorized(request, "agent");
+  if (caller instanceof Response) return caller;
   let body: unknown;
   try {
     body = await request.json();

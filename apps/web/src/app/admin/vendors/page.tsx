@@ -17,11 +17,12 @@ import {
   TableRow,
 } from "@/components/atoms/table";
 import { listVendors } from "@/lib/generated/vendors";
+import { Guarded } from "@/lib/guard";
 import { addVendor } from "./actions";
 
 export const metadata: Metadata = { title: "Vendors" };
 
-export default function VendorsPage() {
+function VendorsPage() {
   return (
     <>
       <div className="flex flex-col gap-1">
@@ -106,5 +107,22 @@ async function Rows() {
         ))}
       </TableBody>
     </Table>
+  );
+}
+
+// Only for a viewer or above, signed in (src/lib/guard.tsx).
+export default function GuardedVendorsPage() {
+  return (
+    <Suspense
+      fallback={
+        <p className="text-sm text-muted-foreground">
+          Checking who is signed in…
+        </p>
+      }
+    >
+      <Guarded role="viewer" path="/admin/vendors">
+        <VendorsPage />
+      </Guarded>
+    </Suspense>
   );
 }

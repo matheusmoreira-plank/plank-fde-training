@@ -10,6 +10,7 @@ const links = [
   { href: "/admin/prompts", label: "Prompts" },
   { href: "/admin/assistant", label: "Assistant" },
   { href: "/admin/settings", label: "Settings" },
+  { href: "/admin/users", label: "Users" },
   // The generated entities' pages (content/entities/, pnpm generate).
   ...ENTITY_PAGES,
 ];
