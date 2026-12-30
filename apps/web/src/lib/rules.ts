@@ -506,8 +506,14 @@ export function companyFromDomain(
     return undefined;
   }
   const labels = domain.split(".").filter(Boolean);
-  labels.pop();
-  if (labels.length > 1 && SECOND_LEVELS.has(labels.at(-1) ?? "")) {
+  const top = labels.pop() ?? "";
+  // A second level names no one only under a country's domain, as co.uk
+  // or com.br: billing.net.com is net's.
+  if (
+    top.length === 2 &&
+    labels.length > 1 &&
+    SECOND_LEVELS.has(labels.at(-1) ?? "")
+  ) {
     labels.pop();
   }
   const own = labels.at(-1);
