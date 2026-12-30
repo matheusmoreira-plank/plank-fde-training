@@ -23,6 +23,7 @@
     "extract": "node --env-file-if-exists=.env.local --import tsx cli/extract.ts",
     "extract:eval": "node --env-file-if-exists=.env.local --import tsx cli/extract-eval.ts",
     "formats": "node --env-file-if-exists=.env.local --import tsx cli/formats.ts",
+    "channels": "node --env-file-if-exists=.env.local --import tsx cli/channels.ts",
     "eval": "node --env-file-if-exists=.env.local --import tsx cli/eval.ts",
     "routes": "node --env-file-if-exists=.env.local --import tsx cli/routes.ts",
     "eval:generate": "node --env-file-if-exists=.env.local --import tsx cli/eval-generate.ts",

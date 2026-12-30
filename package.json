@@ -26,6 +26,7 @@
     "extract": "pnpm --silent --filter web extract",
     "extract:eval": "pnpm --silent --filter web extract:eval",
     "formats": "pnpm --silent --filter web formats",
+    "channels": "pnpm --silent --filter web channels",
     "eval": "pnpm --silent -C apps/web eval",
     "routes": "pnpm --silent --filter web routes",
     "eval:generate": "pnpm --silent --filter web eval:generate",

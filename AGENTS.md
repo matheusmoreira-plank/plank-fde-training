@@ -87,6 +87,13 @@ viewer|agent|admin [--service]` prints the first key once, so the first
   answer checked against what plain code finds. `--save` writes the files
   it built, to upload by hand. Its numbers and the decision are in
   `docs/documents.md` (D22); a run costs about 15 cents
+- `pnpm channels`: one conversation across the web and WhatsApp on the real
+  model (`apps/web/cli/channels.ts`), through the same turn, queue and send
+  the channel workflow runs: a web question, `link <code>` from a phone, a
+  follow-up and a damaged-goods complaint. It prints the conversation as
+  the web shows it, the hand-off it filed and each reply's fate; with no
+  Twilio account, every reply fails with that reason. Run it with
+  `DATABASE_URL=memory://`; it costs about a cent
 - `pnpm extract:eval`: measure the extraction engine on the 32 labeled
   documents in `apps/web/content/eval/documents`
   (`apps/web/cli/extract-eval.ts`, with the loading and scoring in
@@ -331,8 +338,10 @@ agent frameworks, and says why WorkBot keeps its own loop (D15), and
 is routed as it is (D16), `docs/config.md` says how WorkBot is configured
 and generated (D20), `docs/integrations.md` compares the 3 routes to
 a customer's system, Composio, Nango and the vendor's MCP server, and why
-the ticketing system takes the last (D19), and `docs/documents.md` gives
-each format's path to the model, measured (D22).
+the ticketing system takes the last (D19), `docs/documents.md` gives
+each format's path to the model, measured (D22), and `docs/channels.md`
+puts the assistant on SMS, WhatsApp and Slack, with what going live needs
+(D23).
 `docs/agentic-development.md` is how the 3 coding
 agents work on the repository, from issue to merged pull request.
 `docs/design/` holds designs for other companies' systems,
@@ -674,6 +683,23 @@ record)` runs a kind's rules in order, each on the record as the ones
   to call it, since the model chooses from those words. Its implementation gets
   its own module and test. A tool that changes anything outside WorkBot needs a
   confirmation step before it runs.
+- **One assistant on every channel** (`docs/channels.md`, D23). Each
+  channel hands one shape of message (`Inbound` in
+  `src/lib/channel-model.ts`) to the same turn, `prepare` and `answer` in
+  `src/lib/assistant.ts`: the web streams it (`streamChat`), and SMS,
+  WhatsApp and Slack wait for it. Conversations live on the server
+  (`src/lib/history.ts`), each message marked with its channel, its tool
+  calls kept, and a save applies only for the person who owns it; the web
+  route starts from the server's copy. A sender is linked to a person only
+  by a one-time code (`src/lib/channels.ts`). Twilio's webhook checks the
+  signature over `APP_URL`'s address and hands the message to the
+  `channel-reply` workflow under Twilio's id. Replies go through
+  `deliver` (`src/lib/outbound.ts`), which never sends a message with the
+  provider's id again, retries a 429 or a 5xx, and keeps WhatsApp's
+  24-hour window. Slack runs through the Chat SDK (`src/lib/bot.ts`) with
+  its state on WorkBot's database (`src/lib/chat-state.ts`). `hand_off`
+  (`src/lib/handoff.ts`) is offered on every channel, and a turn's reply
+  is held to its channel by `render`.
 - **Documents by their bytes** (`docs/documents.md`, D22). A file's format
   comes from its bytes (`formatOf` in `src/lib/files.ts`), never its name
   or declared type, on every upload path. `route` in `src/lib/extract.ts`

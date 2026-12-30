@@ -142,6 +142,12 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-131 | A spreadsheet in a database                    | M    |        | 31  | Done    |
 | WB-132 | Questions in SQL, in a sandbox                 | M    |        | 31  | Done    |
 | WB-133 | Each path measured, and the decision           | S    |        | 31  | Done    |
+| WB-134 | One turn for every channel                     | M    |        | 32  | Done    |
+| WB-135 | One person across channels                     | S    |        | 32  | Done    |
+| WB-136 | SMS and WhatsApp through Twilio                | M    |        | 32  | Done    |
+| WB-137 | Slack through the Chat SDK                     | M    |        | 32  | Done    |
+| WB-138 | Channel replies and hand-offs                  | S    |        | 32  | Done    |
+| WB-139 | The rehearsal and going live                   | S    |        | 32  | Done    |
 
 ## Acceptance criteria
 
@@ -1613,3 +1619,48 @@ knowledge:index` rebuilds it.
 
 - `pnpm formats [--save <dir>]` over 10 invoices (text and scan), 10
   contracts and 5 questions on the export; `docs/documents.md` and D22.
+
+### WB-134 One turn for every channel
+
+- `prepare` and `answer` in `src/lib/assistant.ts`, the conversations
+  table and `src/lib/history.ts`; `/api/chat` starts from the server's copy
+  and keeps the reply, and the chat page labels other channels' messages.
+- Tests: a conversation with WhatsApp turns reaches the model whole, a
+  stranger's id overwrites nothing, and an unsaved turn is kept from the
+  browser's copy.
+
+### WB-135 One person across channels
+
+- `linkCode` and `redeem` (8 characters, 10 minutes, once, SHA-256), the
+  channels table, `link <code>`, and "Continue on your phone".
+- Tests: a code links once and expires, a wrong one links nothing, and an
+  unlinked number keeps a conversation of its own.
+
+### WB-136 SMS and WhatsApp through Twilio
+
+- The signed webhook to the `channel-reply` workflow, `deliver` with
+  retries and the provider's id, WhatsApp's window and template, the status
+  callback, and STOP and START.
+- Tests: an unsigned or altered message does nothing, a stored id isn't
+  sent again, a 503 retries and reports, and the window holds both ways.
+
+### WB-137 Slack through the Chat SDK
+
+- `src/lib/bot.ts`, `/api/webhooks/slack`, and the SDK's state over one
+  WorkBot table (`src/lib/chat-state.ts`).
+- Tests: the URL check is answered, an unsigned event is refused, and the
+  locks, keys, lists and queues behave.
+
+### WB-138 Channel replies and hand-offs
+
+- A line per channel, `render`, `hand_off` on every channel, and the
+  customer note on SMS and WhatsApp.
+- Tests: a WhatsApp customer's damaged delivery files a request with the
+  reason whole, where to reply and the web's turns, and the next turn sees
+  the call.
+
+### WB-139 The rehearsal and going live
+
+- `pnpm channels` runs a conversation from the web to WhatsApp on the
+  real model; `docs/channels.md` holds the manifest, what going live needs
+  and what isn't built, and D23 the decision.

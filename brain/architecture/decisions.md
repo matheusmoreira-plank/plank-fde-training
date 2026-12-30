@@ -527,3 +527,32 @@ New decisions go at the end with the next number.
 - **To reverse:** have `ingest` route with `file: true`, so every PDF
   goes as the file. A spreadsheet has no path back to a prompt, as a
   50,000-row export doesn't fit one.
+
+## D23. One assistant on every channel, with conversations on the server
+
+- **Status:** active, since 2026-12-30 (Day 32).
+- **Decided:** every channel's adapter hands one shape of message to the
+  same turn (`src/lib/assistant.ts`).
+  - **Conversations** live on the server, so the web chat's history is a
+    copy, not the record.
+  - **Linking:** a sender is linked to a person only by a one-time code,
+    never by a matching number.
+  - **SMS and WhatsApp** go through Twilio's webhooks to a workflow, and
+    their replies through an outbound table that never sends twice.
+  - **Slack** goes through the Vercel Chat SDK, its state on WorkBot's own
+    database.
+- **Why:** a history kept in the browser can't be continued from a phone,
+  and a webhook can't wait for a model. A phone number is a claim, while
+  holding both accounts is proof. The rehearsal ran one conversation from
+  the web to WhatsApp, with a hand-off that held the web's first question
+  ([`docs/channels.md`](../../docs/channels.md)).
+- **Costs:**
+  - **Nothing proves delivery yet:** no Twilio account or Slack workspace
+    is configured, so every reply fails with that reason.
+  - **A crash between Twilio's acceptance and storing its id** can send a
+    reply twice.
+  - **Slack keeps memories per thread.**
+  - **The signed-out web visitor** gets no customer note, until someone
+    decides who they are.
+- **To reverse:** drop the save in `/api/chat` and the browser's copy is
+  the record again; each channel's route can be removed on its own.
