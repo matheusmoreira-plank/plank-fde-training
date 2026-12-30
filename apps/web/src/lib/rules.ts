@@ -159,10 +159,11 @@ export function e164(phone: string): string | undefined {
 }
 
 // A text's phones in E.164, as the phone rule stores them, so a number
-// typed with spaces, dots, dashes or brackets finds the contact: each run
-// of digits and those separators, 7 digits or more, that stands alone, not
-// inside an email or a word, and has an E.164 form. An extension after the
-// number goes with it, as the stored phone has none.
+// typed with spaces, dots, dashes, slashes or brackets, the separators
+// e164 reads, finds the contact: each run of digits and those separators,
+// 7 digits or more, that stands alone, not inside an email or a word, and
+// has an E.164 form. An extension after the number goes with it, as the
+// stored phone has none.
 export function phonesInE164(text: string): string {
   // An email stays whole, a phone's digits before its @ too, so each is
   // split off first and the rest read for phones.
@@ -172,7 +173,7 @@ export function phonesInE164(text: string): string {
       index % 2 === 1
         ? part
         : part.replace(
-            /(?<![\w@.+(])\(?\+?\(?\d[\d\s().-]{5,}\d(?:\s*(?:ext\.?|extension|x|#)\s*[:.]?\s*\d{1,6})?\)?(?![\w@])/gi,
+            /(?<![\w@.+(])\(?\+?\(?\d[\d\s()./-]{5,}\d(?:\s*(?:ext\.?|extension|x|#)\s*[:.]?\s*\d{1,6})?\)?(?![\w@])/gi,
             (span) => {
               const normal = e164(span);
               if (!normal) return span;
