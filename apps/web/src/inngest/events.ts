@@ -48,3 +48,17 @@ export const ticketsReconcileRequested = eventType(
   "tickets/reconcile.requested",
   { schema: z.object({ readOns: z.number().int().nonnegative().optional() }) },
 );
+
+// A message arrived on SMS or WhatsApp (/api/webhooks/twilio), sent under
+// Twilio's message id, so a redelivery is the same run.
+export const channelMessageReceived = eventType("channel/message.received", {
+  schema: z.object({
+    channel: z.enum(["sms", "whatsapp"]),
+    address: z.string().min(1),
+    text: z.string(),
+    id: z.string().min(1),
+    // When the webhook took it, which opens WhatsApp's window, whenever the
+    // workflow runs.
+    receivedAt: z.iso.datetime().optional(),
+  }),
+});

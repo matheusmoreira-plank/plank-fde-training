@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { createAnthropic } from "@ai-sdk/anthropic";
+import type { UIMessage } from "ai";
+import type { MockLanguageModelV4 } from "ai/test";
 import { query } from "@/lib/db";
+import { loadConversation, saveConversation } from "@/lib/history";
 import { addVersion, seedPrompt, setShares } from "@/lib/prompts";
 import { resetRateLimits } from "@/lib/rate-limit";
 import { maxDuration, POST } from "./route";
@@ -38,9 +42,24 @@ vi.mock("@ai-sdk/anthropic", async () => {
 });
 
 // cookies() needs a request scope, which a unit test doesn't have. These
-// requests carry no visitor cookie, as a curl wouldn't, so no memory is read.
+// requests carry no visitor cookie, as a curl wouldn't, so no memory is read,
+// unless a test sets one.
+const visitor = vi.hoisted(() => ({ id: undefined as string | undefined }));
 vi.mock("next/headers", () => ({
-  cookies: vi.fn(async () => ({ get: () => undefined })),
+  cookies: vi.fn(async () => ({
+    get: (name: string) =>
+      name === "visitor" && visitor.id ? { value: visitor.id } : undefined,
+  })),
+}));
+
+// after() needs a request scope too: it keeps the callback for the test to
+// run, as Next.js would once the response is done.
+const pending = vi.hoisted(() => [] as (() => unknown)[]);
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/server")>()),
+  after: vi.fn((callback: () => unknown) => {
+    pending.push(callback);
+  }),
 }));
 
 vi.mock("@/lib/config", async (importOriginal) => {
@@ -73,9 +92,116 @@ const hello = {
 // Every request here is anonymous, so they share one bucket.
 beforeEach(() => {
   resetRateLimits();
+  visitor.id = undefined;
+  pending.length = 0;
 });
 
 describe("/api/chat", () => {
+  test("POST starts from the server's copy, so a conversation's WhatsApp turns reach the model, and keeps the reply", async () => {
+    visitor.id = crypto.randomUUID();
+    const id = crypto.randomUUID();
+    await saveConversation(id, `visitor:${visitor.id}`, [
+      hello as UIMessage,
+      {
+        id: "SM-1",
+        role: "user",
+        parts: [{ type: "text", text: "Sent from WhatsApp: order SO-58214" }],
+        metadata: { channel: "whatsapp" },
+      },
+    ]);
+    const model = createAnthropic({ apiKey: "x" })("claude");
+    const before = (model as MockLanguageModelV4).doStreamCalls.length;
+
+    // The browser sends only its own older message and the new question.
+    const response = await post(
+      JSON.stringify({
+        id,
+        messages: [
+          hello,
+          {
+            id: "m2",
+            role: "user",
+            parts: [{ type: "text", text: "And now?" }],
+          },
+        ],
+      }),
+    );
+    await response.text();
+
+    const prompt = JSON.stringify(
+      (model as MockLanguageModelV4).doStreamCalls[before].prompt,
+    );
+    expect(prompt).toContain("Sent from WhatsApp: order SO-58214");
+    expect(prompt).toContain("And now?");
+    for (const task of pending) await task();
+    const saved = await loadConversation(id, `visitor:${visitor.id}`);
+    expect(saved?.map((message) => message.id).slice(0, 3)).toEqual([
+      "m1",
+      "SM-1",
+      "m2",
+    ]);
+    expect(saved).toHaveLength(4);
+  });
+
+  test("POST twice in a row keeps each reply once, as the browser and the server share its id", async () => {
+    visitor.id = crypto.randomUUID();
+    const id = crypto.randomUUID();
+    const first = await post(JSON.stringify({ id, messages: [hello] }));
+    const start = (await first.text())
+      .split("\n\n")
+      .map((event) => event.replace(/^data: /, ""))
+      .find((event) => event.includes('"type":"start"'));
+    const replyId = JSON.parse(start ?? "{}").messageId as string;
+    expect(replyId).toMatch(/^[0-9a-f-]{36}$/);
+    for (const task of pending.splice(0)) await task();
+
+    // The browser sends its copy, with the reply under the id it was given.
+    const second = await post(
+      JSON.stringify({
+        id,
+        messages: [
+          hello,
+          {
+            id: replyId,
+            role: "assistant",
+            parts: [{ type: "text", text: "Hello." }],
+          },
+          { id: "m2", role: "user", parts: [{ type: "text", text: "Thanks" }] },
+        ],
+      }),
+    );
+    await second.text();
+    for (const task of pending.splice(0)) await task();
+
+    const saved = await loadConversation(id, `visitor:${visitor.id}`);
+    expect(saved?.map((message) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+    ]);
+    expect(saved?.[1].id).toBe(replyId);
+  });
+
+  test("POST with another person's conversation id neither reads nor overwrites it", async () => {
+    const id = crypto.randomUUID();
+    await saveConversation(id, "visitor:someone-else", [hello as UIMessage]);
+    visitor.id = crypto.randomUUID();
+
+    const response = await post(
+      JSON.stringify({
+        id,
+        messages: [
+          { id: "x1", role: "user", parts: [{ type: "text", text: "Hi" }] },
+        ],
+      }),
+    );
+    await response.text();
+    for (const task of pending) await task();
+
+    expect(await loadConversation(id, "visitor:someone-else")).toEqual([hello]);
+  });
+
   test("POST streams the reply as a UI message stream", async () => {
     const response = await post(
       JSON.stringify({ id: "conversation-1", messages: [hello] }),
