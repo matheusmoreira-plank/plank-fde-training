@@ -441,6 +441,34 @@ describe("the document approval workflow", () => {
     );
   });
 
+  test("shows a flag to a run that asked for its review before flags came", async () => {
+    const item = await received();
+    const approved = {
+      name: "document/reviewed",
+      data: { id: item.id, decision: "approve", corrections: {} },
+    };
+
+    // A run that asked about the due date before the rules came, its step
+    // recorded with no word of flags, replays on an invoice of $6,200.
+    await engine().executeStep("review-2", {
+      events: event(item.id),
+      steps: [
+        ...modelSteps(["due"], { total: 6200 }),
+        { id: "ask-for-review", handler: () => undefined },
+      ],
+      transformCtx: answeringFirst(approved),
+    });
+
+    expect(await getItem(item.id)).toMatchObject({
+      status: "awaiting_review",
+      reviewRound: 2,
+      review: ["total"],
+    });
+    expect((await outbox()).at(-1)?.message).toBe(
+      "invoice-1.pdf needs a review of 1 field: Total. Total is flagged for Finance: over $5,000, which the finance lead approves.",
+    );
+  });
+
   test("files nothing when the reviewer rejects it, or no one answers", async () => {
     const rejected = await received();
     const expired = await received();

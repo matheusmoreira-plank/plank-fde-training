@@ -12,6 +12,7 @@ import {
   withAddedFields,
 } from "@/lib/document-model";
 import { classify, documentRequest, reviewOf } from "@/lib/documents";
+import type { Flag } from "@/lib/rules";
 import { extract, type Source } from "@/lib/extract";
 import {
   attachRecord,
@@ -213,12 +214,15 @@ export const documentApproval = inngest.createFunction(
     // may raise one more, as a total corrected past $5,000, which asks again
     // before the document is filed. Each flag is shown once, so the rounds
     // end; the first keeps its steps' names, as runs waiting replay them.
-    let shown = ruled.flags;
+    // What was shown is what each asking step says it showed: one recorded
+    // before rounds, as a run waiting when they came, says nothing, so its
+    // flags have a round of their own.
+    let shown: Flag[] = [];
     let flags = ruled.flags;
     for (let round = 1; review.length > 0 || flags.length > 0; round += 1) {
       const suffix = round === 1 ? "" : `-${round}`;
-      const asking = { review, flags };
-      await step.run(
+      const asking = { review, flags, held: [...shown, ...flags] };
+      const told = await step.run(
         round === 1 ? "ask-for-review" : `reopen${suffix}`,
         async () => {
           if (round === 1) {
@@ -228,7 +232,7 @@ export const documentApproval = inngest.createFunction(
               from: round - 1,
               data: record,
               review: asking.review,
-              held: shown,
+              held: asking.held,
             });
           }
           const reasons = asking.flags
@@ -247,8 +251,10 @@ export const documentApproval = inngest.createFunction(
             "/admin/inbox",
             `${id}:review${suffix}`,
           );
+          return asking.flags;
         },
       );
+      shown = [...shown, ...((told as Flag[] | undefined) ?? [])];
 
       // The first round takes an answer by its document, as one sent
       // before rounds names none; a later one only its own round's.
@@ -307,7 +313,6 @@ export const documentApproval = inngest.createFunction(
         ),
       );
       flags = raised;
-      shown = [...shown, ...raised];
       review = [
         ...new Set(
           raised.map((flag) => flag.field).filter((field) => field in record),
