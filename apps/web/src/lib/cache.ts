@@ -192,12 +192,12 @@ type Slot = {
 // a request's function running until it settles, and outside a request, as
 // in the terminal, closeDatabase waits for it.
 function refresh<T>(slot: Slot, fetch: () => Promise<T>): Promise<void> {
-  const refreshing = fetch()
-    .then((value) => write(slot, value))
-    .catch(() => {
-      // The stale entry stays until its claim lapses, and the next read
-      // past it refreshes it again.
-    });
+  // In an async function, so a fetch that throws before it returns its
+  // promise is caught too, and the stale read is still served.
+  const refreshing = (async () => write(slot, await fetch()))().catch(() => {
+    // The stale entry stays until its claim lapses, and the next read past
+    // it refreshes it again.
+  });
   try {
     after(refreshing);
   } catch {

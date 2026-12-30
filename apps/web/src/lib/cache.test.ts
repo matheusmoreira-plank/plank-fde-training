@@ -168,6 +168,22 @@ describe("cached", () => {
     await stale.refreshing;
   });
 
+  test("a refresh whose fetch throws at once still serves the stale entry", async () => {
+    const fetch = vi
+      .fn<() => Promise<{ text: string }>>()
+      .mockResolvedValueOnce({ text: "first" })
+      .mockImplementationOnce(() => {
+        throw new Error("No address to read.");
+      });
+    await read(fetch);
+    await age(70);
+
+    const stale = await read(fetch);
+    await stale.refreshing;
+
+    expect(stale).toMatchObject({ value: { text: "first" }, outcome: "stale" });
+  });
+
   test("a refresh that fails leaves the stale entry", async () => {
     const fetch = vi
       .fn<() => Promise<{ text: string }>>()
