@@ -11,7 +11,7 @@ import {
   schemas,
   withAddedFields,
 } from "@/lib/document-model";
-import { classify, documentRequest } from "@/lib/documents";
+import { classify, documentRequest, reviewOf } from "@/lib/documents";
 import { extract, type Source } from "@/lib/extract";
 import {
   attachRecord,
@@ -164,13 +164,23 @@ export const documentApproval = inngest.createFunction(
     });
 
     let record = extraction.data;
-    let review = extraction.review;
+    // The fields the reader doubted, and those the invoice rules flag for a
+    // person, as an invoice over $5,000: the rules only decide, so they run
+    // here, between the steps.
+    const ruled = reviewOf(type, extraction.data, extraction.review);
+    let review = ruled.review;
     if (review.length > 0) {
       await step.run("ask-for-review", async () => {
-        await updateItem(id, { status: "awaiting_review" });
+        await updateItem(id, { status: "awaiting_review", review });
+        const flags = ruled.flags
+          .map(
+            (flag) =>
+              ` ${fieldLabel(flag.field)} is flagged for ${TEAM_LABELS[flag.for] ?? flag.for}: ${flag.reason}.`,
+          )
+          .join("");
         await notify(
           REVIEWERS,
-          `${item.name} needs a review of ${review.length} ${review.length === 1 ? "field" : "fields"}: ${list(review.map(fieldLabel))}.`,
+          `${item.name} needs a review of ${review.length} ${review.length === 1 ? "field" : "fields"}: ${list(review.map(fieldLabel))}.${flags}`,
           "/admin/inbox",
           `${id}:review`,
         );

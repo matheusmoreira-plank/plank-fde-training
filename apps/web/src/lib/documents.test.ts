@@ -216,4 +216,30 @@ describe("ingest", () => {
     expect(await listDocuments(request.id)).toEqual([document]);
     expect(model.doGenerateCalls).toHaveLength(2);
   });
+
+  test("keeps the total of an invoice over $5,000 among the fields to check", async () => {
+    const model = new MockLanguageModelV4({
+      doGenerate: [
+        reply({
+          data: { kind: "invoice" },
+          confidence: [{ field: "kind", score: 0.99 }],
+        }),
+        reply({
+          data: { ...invoice, total: 6200 },
+          confidence: Object.keys(invoice).map((field) => ({
+            field,
+            score: 0.95,
+          })),
+        }),
+      ],
+    });
+
+    const { document } = await ingest(
+      { kind: "text", text: "Acme Supplies Co. Invoice INV-4471…" },
+      "invoice-1.pdf",
+      model,
+    );
+
+    expect(document.review).toEqual(["total"]);
+  });
 });

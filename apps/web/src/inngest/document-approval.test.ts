@@ -77,14 +77,15 @@ function scores(doubtful: string[] = []): Record<string, number> {
   );
 }
 
-// The model's steps, as the engine would replay them.
-function modelSteps(doubtful: string[] = []) {
+// The model's steps, as the engine would replay them, on the invoice with
+// any fields given.
+function modelSteps(doubtful: string[] = [], fields: Partial<Invoice> = {}) {
   return [
     { id: "classify", handler: () => "invoice" },
     {
       id: "extract",
       handler: () => ({
-        data: invoice,
+        data: { ...invoice, ...fields },
         confidence: scores(doubtful),
         review: doubtful,
       }),
@@ -235,6 +236,29 @@ describe("the document approval workflow", () => {
       status: "stored",
       requestId: request.id,
     });
+  });
+
+  test("pauses an invoice the rules flag for a reviewer, though the reader was sure", async () => {
+    const item = await received();
+
+    await engine().executeStep("review", {
+      events: event(item.id),
+      steps: modelSteps([], { total: 6200 }),
+    });
+
+    expect(await getItem(item.id)).toMatchObject({
+      status: "awaiting_review",
+      review: ["total"],
+    });
+    expect(await listRequests()).toEqual([]);
+    expect(await outbox()).toEqual([
+      {
+        recipient: "reviewers",
+        message:
+          "invoice-1.pdf needs a review of 1 field: Total. Total is flagged for Finance: over $5,000, which the finance lead approves.",
+        link: "/admin/inbox",
+      },
+    ]);
   });
 
   test("files nothing when the reviewer rejects it, or no one answers", async () => {

@@ -11,6 +11,7 @@ import {
 import { fileDocument } from "@/lib/document-store";
 import { extract, type Source } from "@/lib/extract";
 import type { Priority, Team, WorkRequest } from "@/lib/request-model";
+import { applyRules, flagsIn } from "@/lib/rules";
 import type { Fetch } from "@/lib/web";
 
 // Documents that arrive at WorkBot, read in 2 passes and filed as requests.
@@ -166,6 +167,26 @@ export function documentRequest(
   };
 }
 
+// The fields of a document to check, as its reader asked, and the ones the
+// invoice rules flag for a person (src/lib/rules.ts), such as the total
+// of an invoice over $5,000, with each flag's team and reason. Only an
+// invoice has rules.
+export function reviewOf(
+  type: DocumentKind,
+  data: object,
+  review: readonly string[],
+): { review: string[]; flags: ReturnType<typeof flagsIn> } {
+  if (type !== "invoice") return { review: [...review], flags: [] };
+  const { record, changes } = applyRules("invoice", {
+    ...data,
+    review: [...review],
+  });
+  return {
+    review: z.array(z.string()).parse(record.review),
+    flags: flagsIn(changes),
+  };
+}
+
 export class DocumentFilingError extends Error {}
 
 // Reads a document and files it: names its kind, reads its record with that
@@ -185,7 +206,7 @@ export async function ingest(
       name,
       data: extraction.data,
       confidence: extraction.confidence,
-      review: extraction.review,
+      review: reviewOf(type, extraction.data, extraction.review).review,
     },
   );
   if (!filed.ok) {
