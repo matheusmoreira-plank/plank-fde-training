@@ -439,6 +439,8 @@ describe("invoice-over-5000", () => {
       // A currency in no code of another is held: a reading in doubt.
       "US Dollars",
       "dollars",
+      "UDS",
+      "UNK",
     ]) {
       expect(
         applyRules("invoice", invoice({ total: 6000, currency })).flags,

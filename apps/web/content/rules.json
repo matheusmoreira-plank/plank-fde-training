@@ -81,9 +81,9 @@
     {
       "id": "invoice-over-5000",
       "on": "invoice",
-      "description": "An invoice over $5,000 goes to a person before it is filed, for the finance lead: in US dollars, or in a currency the reading doesn't name as another 3-letter code, as US Dollars, so a reading in doubt is held.",
+      "description": "An invoice over $5,000 goes to a person before it is filed, for the finance lead: in US dollars, or in a currency read in no other currency's code, as US Dollars or a misread UDS, so a reading in doubt is held.",
       "when": [
-        { "field": "currency", "matches": "^(?!(?!usd$)[a-z]{3}$)" },
+        { "field": "currency", "currency": "USD" },
         { "field": "total", "over": 5000 }
       ],
       "then": [

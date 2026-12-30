@@ -398,8 +398,7 @@ its 4 questions are answered with a count or a name.
 - **Rules before the model.** What has a right answer is a rule, not a
   prompt: the ordered table in `content/rules.json`, which
   `src/lib/rules.ts` parses at load, refusing an id named twice or a team
-  `content/customer.json` doesn't have. A rule's conditions (a field that
-  matches a pattern, is missing, or is over a number) all hold for it to
+  `content/customer.json` doesn't have. A rule's conditions (a field that matches a pattern, is missing, is over a number, or is in a currency, read in doubt as that one) all hold for it to
   fire, and its actions set fields, write a phone in E.164, give a company
   from an email's domain or flag a field for a person. `applyRules(on,
 record)` runs a kind's rules in order, each on the record as the ones
@@ -433,8 +432,9 @@ record)` runs a kind's rules in order, each on the record as the ones
   form and is matched as typed, so the same digits typed as another
   country's number can find it, which parsing its phone part would end; a company from a domain is a label, so
   cascadiamillwork.com gives Cascadiamillwork; the invoice flag reads US
-  dollars, and holds any currency read in no other 3-letter code, as US
-  Dollars, but passes another currency's code, as EUR, which needs a rate;
+  dollars, and holds any currency read in no other currency's code, as US
+  Dollars or a misread UDS, but passes another's, as EUR, which needs a
+  rate;
   and the routing words
   restate what each team owns in `content/customer.json` in a second form,
   so a team added there needs its rule here too; and an invoice a path that

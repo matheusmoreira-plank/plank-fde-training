@@ -36,12 +36,15 @@ const pattern = z
     }
   }, "Not a regular expression.");
 
-// A field that matches a pattern, is missing (none, or blank), or is a
-// number over a bound.
+// A field that matches a pattern, is missing (none, or blank), is a number
+// over a bound, or is in a currency: that ISO 4217 code, or a reading no
+// currency's code, as US Dollars or a misread UDS, so a reading in doubt
+// counts as that currency and the rule holds.
 const condition = z.union([
   z.strictObject({ field, matches: pattern }),
   z.strictObject({ field, missing: z.literal(true) }),
   z.strictObject({ field, over: z.number() }),
+  z.strictObject({ field, currency: z.string().length(3) }),
 ]);
 
 // Fields set to values; a phone in E.164; a company from an email's domain,
@@ -314,10 +317,17 @@ function missing(value: unknown): boolean {
   );
 }
 
+// The ISO 4217 codes the runtime knows, each a currency of its own.
+const CURRENCIES = new Set(Intl.supportedValuesOf("currency"));
+
 function holds(test: Condition, record: Record<string, unknown>): boolean {
   const value = record[test.field];
   if ("missing" in test) return missing(value);
   if ("over" in test) return typeof value === "number" && value > test.over;
+  if ("currency" in test) {
+    const code = typeof value === "string" ? value.trim().toUpperCase() : "";
+    return code === test.currency.toUpperCase() || !CURRENCIES.has(code);
+  }
   // A value is matched as written, less the space around it, as a model's
   // reading can leave some.
   return (
