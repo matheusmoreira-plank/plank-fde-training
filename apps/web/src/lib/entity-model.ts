@@ -13,7 +13,12 @@ const name = z
 const field = z
   .strictObject({
     name,
-    label: z.string().min(1),
+    label: z
+      .string()
+      .regex(
+        /^[^"'`\\{}<>$]+$/,
+        "A label holds no quote, backslash, brace, angle bracket or $.",
+      ),
     type: z.enum(["text", "number", "boolean", "choice"]),
     required: z.boolean().default(false),
     // The longest text, in characters.
@@ -38,6 +43,9 @@ const field = z
     }
     if (entry.multiline && entry.type !== "text") {
       issue("only a text is multiline.");
+    }
+    if (entry.required && entry.default !== undefined) {
+      issue("a required field has no default: the form must give it.");
     }
     if (entry.default !== undefined) {
       const kind = {
@@ -67,7 +75,12 @@ export const entityDescription = z
     // The plural, the table's and the routes' name: vendors.
     plural: name,
     // What a person reads: Vendors.
-    label: z.string().min(1),
+    label: z
+      .string()
+      .regex(
+        /^[^"'`\\{}<>$]+$/,
+        "A label holds no quote, backslash, brace, angle bracket or $.",
+      ),
     // Who works on them: an employee's live under /admin and /api/admin, a
     // customer's at the root.
     access: z.enum(["employee", "customer"]),
@@ -83,7 +96,7 @@ export const entityDescription = z
           message: `The field "${entry}" is named twice.`,
         });
       }
-      if (entry === "id" || entry === "created") {
+      if (["id", "seq", "created"].includes(entry)) {
         context.addIssue({
           code: "custom",
           path: ["fields", index, "name"],

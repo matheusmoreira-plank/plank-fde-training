@@ -83,7 +83,7 @@ A description in `content/entities/<name>.json` gives a name, a plural, a label,
 - the table statements (`src/lib/generated/tables.ts`), which import nothing and which `src/lib/schema.ts` runs last;
 - the employee pages, for the admin's navigation.
 
-An employee entity lives under `/admin` and `/api/admin`, a customer's at the root. `pnpm generate --check` fails when a file differs from its description or has none, as after a hand edit, and it runs first in `pnpm check`.
+An employee entity lives under `/admin` and `/api/admin`, a customer's at the root. The generator refuses to write over a hand-written file, as an entity named `requests` would, and 2 descriptions that ask for one file. A field added to a description also adds its column to a table made before it, one that may be empty, since the form and the API check it is given. `pnpm generate --check` fails when a file differs from its description or has none, as after a hand edit, and it runs first in `pnpm check`.
 
 | Description                | Lines | Generated                                |
 | -------------------------- | ----- | ---------------------------------------- |
@@ -131,3 +131,6 @@ Until then, `apps/web/src/lib` stays the one place.
 - **Serving several tenants from one build:** each tenant is its own build.
 - **Access control on the generated `/admin` pages and `/api/admin` routes:** Day 30 adds the check.
 - **Dates and relations between entities** in the generator: its types are text, number, boolean and choice.
+- **A field removed or retyped** in a description leaves its old column, as the schema only adds.
+- **The dry run's preview of a rule** reads a ticket's title, body, state, team and link, and an invoice's record without its review, so a rule on another field previews wrongly.
+- **The tests run as the first customer,** whatever `CUSTOMER` the shell has (`vitest.config.mts`).

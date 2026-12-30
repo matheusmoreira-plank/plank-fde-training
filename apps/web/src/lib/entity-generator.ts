@@ -23,8 +23,9 @@ export function pathsOf(entity: EntityDescription) {
   };
 }
 
-// The table, by the generator's columns and each field's own.
-export function tableStatement(entity: EntityDescription): string {
+// The table, by the generator's columns and each field's own, then a
+// column per field for a table made before the field was.
+export function tableStatement(entity: EntityDescription): string[] {
   const columns = entity.fields.map((field) => {
     const type = {
       text: "text",
@@ -49,7 +50,22 @@ export function tableStatement(entity: EntityDescription): string {
     }
     return `    ${parts.join(" ")},`;
   });
-  return [
+  // A field added to the description reaches a table made before it, as a
+  // column that may be empty: the form and the API check it is given.
+  const added = entity.fields.map((field) => {
+    const type = {
+      text: "text",
+      choice: "text",
+      number: "double precision",
+      boolean: "boolean",
+    }[field.type];
+    const fallback =
+      field.default === undefined
+        ? ""
+        : ` default ${typeof field.default === "string" ? sql(field.default) : String(field.default)}`;
+    return `alter table ${entity.plural} add column if not exists "${field.name}" ${type}${fallback}`;
+  });
+  const create = [
     `create table if not exists ${entity.plural} (`,
     "    id uuid primary key default gen_random_uuid(),",
     "    seq bigint generated always as identity,",
@@ -57,6 +73,7 @@ export function tableStatement(entity: EntityDescription): string {
     "    created_at timestamptz not null default now()",
     "  )",
   ].join("\n");
+  return [create, ...added];
 }
 
 // A field's input schema, as the form and the API send it.

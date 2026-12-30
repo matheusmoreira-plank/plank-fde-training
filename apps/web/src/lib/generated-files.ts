@@ -99,7 +99,8 @@ async function entityOutputs(root: string): Promise<GeneratedFile[]> {
     })),
   );
   const tables = described
-    .map(({ entity }) => `  \`${tableStatement(entity)}\`,`)
+    .flatMap(({ entity }) => tableStatement(entity))
+    .map((statement) => `  \`${statement}\`,`)
     .join("\n");
   const pages = described
     .filter(({ entity }) => entity.access === "employee")
@@ -167,7 +168,22 @@ export async function generate(
 ): Promise<string[]> {
   const wanted = new Map<string, string>();
   for (const { file, text } of await generatedFiles(root)) {
+    // 2 descriptions that ask for one file, such as one entity's plural
+    // another's, are refused, not one over the other.
+    if (wanted.has(file)) throw new Error(`2 descriptions ask for ${file}.`);
     wanted.set(file, await formatted(root, file, text));
+  }
+  // A hand-written file in a generated one's place, as an entity named
+  // requests would take, is refused before anything is written.
+  for (const file of wanted.keys()) {
+    const current = await readFile(path.join(root, file), "utf8").catch(
+      () => undefined,
+    );
+    if (current !== undefined && !current.startsWith(MARK)) {
+      throw new Error(
+        `${file} is hand-written, and a description asks to generate it: rename the entity.`,
+      );
+    }
   }
   const problems: string[] = [];
   for (const [file, text] of wanted) {

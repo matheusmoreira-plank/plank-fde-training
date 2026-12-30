@@ -11,6 +11,12 @@ export const ENTITY_TABLES: readonly string[] = [
     "open" boolean not null default true,
     created_at timestamptz not null default now()
   )`,
+  `alter table locations add column if not exists "name" text`,
+  `alter table locations add column if not exists "city" text`,
+  `alter table locations add column if not exists "address" text`,
+  `alter table locations add column if not exists "kind" text default 'office'`,
+  `alter table locations add column if not exists "desks" double precision`,
+  `alter table locations add column if not exists "open" boolean default true`,
   `create table if not exists vendors (
     id uuid primary key default gen_random_uuid(),
     seq bigint generated always as identity,
@@ -21,4 +27,9 @@ export const ENTITY_TABLES: readonly string[] = [
     "preferred" boolean not null default false,
     created_at timestamptz not null default now()
   )`,
+  `alter table vendors add column if not exists "name" text`,
+  `alter table vendors add column if not exists "email" text`,
+  `alter table vendors add column if not exists "phone" text`,
+  `alter table vendors add column if not exists "category" text default 'supplies'`,
+  `alter table vendors add column if not exists "preferred" boolean default false`,
 ];
