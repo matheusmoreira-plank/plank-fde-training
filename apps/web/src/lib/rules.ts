@@ -216,11 +216,11 @@ export const rules: readonly Rule[] = parseRules(file);
 // else beside its digits, spaces, dots, dashes and brackets, or a plus sign
 // past its start, has no form either, rather than one made of what it
 // holds: a slash, as in +1 415 555 0132 / 0133, may join 2 numbers.
-// An extension after a phone's number, as ext. 42, x7 or #3, in brackets
-// or with a closing bracket after it too, as in (415 555 0132 ext. 42) or
-// 415 555 0132 (ext. 42).
+// An extension after a phone's number, as ext. 42, x7 or #3, after a
+// comma, in brackets or with a closing bracket after it too, as in
+// 415-555-0132, ext. 4, (415 555 0132 ext. 42) or 415 555 0132 (ext. 42).
 const EXTENSION =
-  /\s*\(?\s*(?:ext\.?|extension|x|#)\s*[:.]?\s*(\d{1,6})\s*\)?\s*$/i;
+  /\s*,?\s*\(?\s*(?:ext\.?|extension|x|#)\s*[:.]?\s*(\d{1,6})\s*\)?\s*$/i;
 
 // A phone's extension, or none.
 export function extensionOf(phone: string): string | null {
@@ -263,7 +263,7 @@ export function e164(phone: string): string | undefined {
 // joined to one by a hyphen, as a login's agent-4155550132 or
 // 4155550132-agent, with an extension after it.
 const PHONE_SPAN =
-  /(?<![\w@.+(-])\(?\s*\+?\s*\(?\s*\d[\d\s().-]{5,}\d\)?(?:\s*\(?\s*(?:ext\.?|extension|x|#)\s*[:.]?\s*\d{1,6})?\)?(?![\w@]|-\w)/gi;
+  /(?<![\w@.+(-])\(?\s*\+?\s*\(?\s*\d[\d\s().-]{5,}\d\)?(?:\s*,?\s*\(?\s*(?:ext\.?|extension|x|#)\s*[:.]?\s*\d{1,6})?\)?(?![\w@]|-\w)/gi;
 
 // A span's phone in E.164, and the words around it that aren't the
 // phone's: a span may hold a number of its own before it or after it, as

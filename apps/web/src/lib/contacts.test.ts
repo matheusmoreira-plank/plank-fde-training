@@ -602,6 +602,13 @@ describe("find_contact", () => {
     expect(await findContact.run({ words: "(415 555 0132) x7" })).toBe(
       "Rui Lima, <rui@acme.example>, phone +14155550132 ext. 7, at Acme",
     );
+    // An extension after a comma is one whole: 4 isn't 42.
+    await upsertContacts([
+      line("eva@acme.example", "Eva Reis", "415-555-0132, ext. 4"),
+    ]);
+    expect(await findContact.run({ words: "415-555-0132, ext. 4" })).toBe(
+      "Eva Reis, <eva@acme.example>, phone +14155550132 ext. 4, at Acme",
+    );
   });
 
   test("finds a phone with no E.164 form by its text, and no other by its digits", async () => {
