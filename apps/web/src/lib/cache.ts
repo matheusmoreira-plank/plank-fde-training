@@ -171,8 +171,11 @@ function refresh<T>(slot: Slot, fetch: () => Promise<T>): Promise<void> {
 async function write<T>(slot: Slot, value: T): Promise<void> {
   await query(
     `with pruned as (
+       -- Expired again on the row deleted, not only as the list read it, so
+       -- an entry a refresh renewed meanwhile, which the delete waits for,
+       -- is kept.
        delete from cache_entries
-       where (tenant, key) in (
+       where stale_until < now() and (tenant, key) in (
          select tenant, key from cache_entries
          where stale_until < now() and not (tenant = $1 and key = $2)
          limit ${PRUNED_PER_WRITE})
