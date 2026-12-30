@@ -424,6 +424,21 @@ describe("the contact rules", () => {
     ]);
   });
 
+  test("keep a company a later record names in the words a domain gave", async () => {
+    await upsertContacts([{ ...sender, phone: null }]);
+
+    // An invoice names the company as the domain gave it: it stands named.
+    expect(
+      await upsertContacts([
+        { ...sender, phone: null, company: "Brightline Retail" },
+      ]),
+    ).toBe(1);
+    expect((await listContacts())[0]?.applied).toEqual([]);
+    // So one naming another company later keeps it.
+    await upsertContacts([{ ...sender, phone: null, company: "Other Co" }]);
+    expect((await listContacts())[0]?.company).toBe("Brightline Retail");
+  });
+
   test("take a company a later record names over the one a domain gave", async () => {
     await upsertContacts([{ ...sender, phone: null }]);
 

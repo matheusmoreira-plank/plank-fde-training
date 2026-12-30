@@ -157,8 +157,9 @@ export async function upsertContacts(
          or (contacts.phone is null and excluded.phone is not null)
          or (contacts.phone is distinct from excluded.phone
            and ${PHONE_TAKEN})
-         or (contacts.company is distinct from excluded.company
-           and excluded.company is not null and ${COMPANY_TAKEN})
+         -- A named company in place of a derived one, the same words too,
+         -- as the audit no longer holds it derived.
+         or (excluded.company is not null and ${COMPANY_TAKEN})
          or ${RICHER}
        returning id
      )
