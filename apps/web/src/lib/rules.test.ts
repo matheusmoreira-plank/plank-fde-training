@@ -156,6 +156,13 @@ describe("phonesInE164", () => {
       "ana.4155550132@example.com",
     );
     expect(phonesInE164("acct4155550132")).toBe("acct4155550132");
+    // A phone's digits that start an email's name stay the email's.
+    expect(phonesInE164("4155550132.sales@example.com")).toBe(
+      "4155550132.sales@example.com",
+    );
+    expect(phonesInE164("(415) 555-0132 or 4155550132.ap@x.example")).toBe(
+      "+14155550132 or 4155550132.ap@x.example",
+    );
     expect(phonesInE164("call 415.555.0132.")).toBe("call +14155550132.");
   });
 

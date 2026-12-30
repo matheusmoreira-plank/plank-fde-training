@@ -159,10 +159,19 @@ export function e164(phone: string): string | undefined {
 // inside an email or a word, and has an E.164 form. An extension after the
 // number goes with it, as the stored phone has none.
 export function phonesInE164(text: string): string {
-  return text.replace(
-    /(?<![\w@.+])\+?\(?\d[\d\s().-]{5,}\d(?:\s*(?:ext\.?|extension|x|#)\s*\d{1,6})?(?![\w@])/gi,
-    (span) => e164(span) ?? span,
-  );
+  // An email stays whole, a phone's digits before its @ too, so each is
+  // split off first and the rest read for phones.
+  return text
+    .split(/(\S*@\S*)/)
+    .map((part, index) =>
+      index % 2 === 1
+        ? part
+        : part.replace(
+            /(?<![\w@.+])\+?\(?\d[\d\s().-]{5,}\d(?:\s*(?:ext\.?|extension|x|#)\s*\d{1,6})?(?![\w@])/gi,
+            (span) => e164(span) ?? span,
+          ),
+    )
+    .join("");
 }
 
 // The labels of a domain that say whose it is: a country's second level,
