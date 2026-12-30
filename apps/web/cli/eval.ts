@@ -390,7 +390,9 @@ async function score(
   };
   const scored = await inPool(
     cases.flatMap((entry) => Array.from({ length: runs }, () => run(entry))),
-    CONCURRENCY,
+    // The injection attempts plant their data in one fake ticketing system
+    // and count the notes, so they run one at a time.
+    task === "security" ? 1 : CONCURRENCY,
   );
   // A case's runs that were scored, without the failed ones.
   const scoredOf = (index: number) =>

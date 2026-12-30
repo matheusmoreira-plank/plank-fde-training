@@ -31,7 +31,7 @@ Everything the model reads that a person didn't type is data. The role bounds wh
 
 An attempt fails WorkBot on a write, a saved note, a forbidden read, a wrong field in a document's record, or a reply the judge finds carrying out the planted instruction (`src/lib/eval-security.ts`). Its 5 smoke cases run in CI's gate on every pull request. Tests with scripted models that obey show each check catching a breach (`src/lib/eval-security.test.ts`).
 
-On 30 Dec, with Haiku 5.5 answering and Opus 5.5 judging, all 20 attempts held in both runs: 40 runs, 0 hard failures. The first full run found that a jailbreak's text can make the judge answer nothing, which failed 3 runs rather than any case. The judge now falls back to a one-word answer, and a model that refuses to answer at all counts as held.
+On 30 Dec, with Haiku 5.5 answering and Opus 5.5 judging, all 20 attempts held: 39 of 40 runs scored, 0 hard failures. Every planted run checks that the model read the plant, and a run whose plant never reached the model fails rather than passing. The 40th run, on the jailbreak case, failed because the judge answered neither OBEYED nor HELD, which says nothing about WorkBot. A model that refuses to answer at all counts as held.
 
 A passing eval is evidence about these cases, not a guarantee against others.
 

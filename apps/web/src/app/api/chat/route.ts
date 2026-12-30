@@ -9,6 +9,8 @@ import { withTrace } from "@/lib/tracing";
 import { visitorId } from "@/lib/visitor";
 import { chatBody, errorResponse } from "./types";
 
+const TICKET_WRITES = new Set(["file_ticket", "comment_on_ticket"]);
+
 // Seconds the function may run on Vercel, where a streamed reply counts
 // against the limit and a tool loop on the large model can run long. With
 // Fluid compute, 300 is both the default and the Hobby plan's ceiling, and a
@@ -78,7 +80,11 @@ export async function POST(request: Request) {
         () =>
           streamChat(parsed.data.messages, {
             abortSignal: request.signal,
-            tools: chatTools(toolsFor(role)),
+            // No ticket write: the web chat has no way yet to ask the person
+            // before one, which every write needs.
+            tools: chatTools(
+              toolsFor(role).filter((tool) => !TICKET_WRITES.has(tool.name)),
+            ),
             visitor,
             system: prompt.text,
           }),

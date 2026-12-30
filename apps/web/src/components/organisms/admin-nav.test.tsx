@@ -5,7 +5,7 @@ import { AdminNav } from "@/components/organisms/admin-nav";
 vi.mock("next/navigation", () => ({ usePathname: () => "/admin/settings" }));
 
 test("links to the overview, the inbox, the traces, the evals, the tickets, the prompts, the assistant and settings, and marks the current page", () => {
-  const html = renderToStaticMarkup(<AdminNav />);
+  const html = renderToStaticMarkup(<AdminNav role="admin" />);
 
   expect(html).toMatch(/href="\/admin"(?![^>]*aria-current)[^>]*>Overview</);
   expect(html).toMatch(
@@ -36,5 +36,16 @@ test("links to the overview, the inbox, the traces, the evals, the tickets, the 
 });
 
 test("wraps its links on a narrow screen", () => {
-  expect(renderToStaticMarkup(<AdminNav />)).toMatch(/<nav[^>]*flex-wrap/);
+  expect(renderToStaticMarkup(<AdminNav role="admin" />)).toMatch(
+    /<nav[^>]*flex-wrap/,
+  );
+});
+
+test("offers a viewer no admin's page", async () => {
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const html = renderToStaticMarkup(<AdminNav role="viewer" />);
+
+  expect(html).toContain('href="/admin/inbox"');
+  expect(html).not.toContain('href="/admin/users"');
+  expect(html).not.toContain('href="/admin/prompts"');
 });

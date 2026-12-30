@@ -1,5 +1,6 @@
 "use server";
 
+import { actingAs } from "@/lib/acting";
 import { requireUser } from "@/lib/auth";
 
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -52,7 +53,7 @@ const INVESTIGATION_SECONDS = 270;
 // as the public web chat does, until sign-in arrives. The run's cost goes to
 // the analytics event, which names the request, not a person.
 export async function investigateRequest(id: string): Promise<void> {
-  await requireUser("agent");
+  const caller = await requireUser("agent");
   const request = await getRequest(id);
   if (!request) return;
 
@@ -61,11 +62,17 @@ export async function investigateRequest(id: string): Promise<void> {
     : request.title;
   const result = await withTrace(
     { tenant: TENANTS.admin, name: "requests/investigate" },
+    // The analyst's tools act as the caller, whose role each checks.
     () =>
-      investigate(question, modelFor("research"), {
-        sections: customerSections,
-        limits: { seconds: INVESTIGATION_SECONDS },
-      }),
+      actingAs(
+        caller.role,
+        () =>
+          investigate(question, modelFor("research"), {
+            sections: customerSections,
+            limits: { seconds: INVESTIGATION_SECONDS },
+          }),
+        caller.id,
+      ),
   );
   await saveReport({
     requestId: request.id,
