@@ -46,7 +46,8 @@
       "information": "operations"
     },
     "letter": "operations",
-    "job": "operations"
+    "job": "operations",
+    "contract": "operations"
   },
   "examples": {
     "title": "Label printer in the Porto warehouse jams on every job",

@@ -13,7 +13,7 @@ import { queueDocuments } from "@/inngest/queue";
 import { config } from "@/lib/config";
 import { correctionName, readCorrections } from "@/lib/corrections";
 import { documentName } from "@/lib/documents";
-import { type FileType, isFileType } from "@/lib/extract";
+import { documentTypeOf, type FileType } from "@/lib/files";
 import { getItem, markReviewSent, recordDecision } from "@/lib/inbox";
 import { INBOX_BATCH, REVIEW_DECISIONS } from "@/lib/inbox-model";
 import { visitorId } from "@/lib/visitor";
@@ -35,17 +35,11 @@ export async function uploadDocuments(
     .filter((value): value is File => value instanceof File)
     .filter((file) => file.size > 0);
   if (files.length === 0) {
-    return { error: "Choose the PDFs or images to upload." };
+    return { error: "Choose the PDFs, images or Word files to upload." };
   }
   if (files.length > INBOX_BATCH) {
     return {
       error: `Upload up to ${INBOX_BATCH} documents at once; these are ${files.length}.`,
-    };
-  }
-  const wrong = files.find((file) => !isFileType(file.type));
-  if (wrong) {
-    return {
-      error: `${wrong.name} isn't a PDF or a PNG, JPEG or WebP image.`,
     };
   }
   const total = files.reduce((sum, file) => sum + file.size, 0);
@@ -54,6 +48,16 @@ export async function uploadDocuments(
       error: `These are over ${config.uploadLimitBytes / 1_000_000} MB together, the most WorkBot takes at once here.`,
     };
   }
+  // Each file's type is read from its bytes, never its name or the type
+  // the browser declares.
+  const read: { name: string; mediaType: FileType; bytes: Uint8Array }[] = [];
+  for (const file of files) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const name = documentName(file.name);
+    const typed = documentTypeOf(bytes, name);
+    if ("error" in typed) return { error: typed.error };
+    read.push({ name, mediaType: typed.type, bytes });
+  }
 
   const {
     received: items,
@@ -61,13 +65,7 @@ export async function uploadDocuments(
     failure,
     unsure,
   } = await queueDocuments(
-    await Promise.all(
-      files.map(async (file) => ({
-        name: documentName(file.name),
-        mediaType: file.type as FileType,
-        bytes: new Uint8Array(await file.arrayBuffer()),
-      })),
-    ),
+    read,
     await visitorId(),
   );
   if (failure !== undefined) {

@@ -9,6 +9,10 @@ import {
   type UserContent,
 } from "ai";
 import { z } from "zod";
+import type { Path } from "@/lib/document-model";
+import { docxText } from "@/lib/docx";
+import { DOCX, type FileType } from "@/lib/files";
+import { pdfPages, scanned } from "@/lib/pdf";
 import type { Usage } from "@/lib/providers";
 import { extractText, type Fetch, fetchPage, pageText } from "@/lib/web";
 
@@ -22,20 +26,10 @@ import { extractText, type Fetch, fetchPage, pageText } from "@/lib/web";
 // marked for a person to check. Its confidence is a self-report, useful for
 // triage, not a probability.
 
-export const FILE_TYPES = [
-  "application/pdf",
-  "image/png",
-  "image/jpeg",
-  "image/webp",
-] as const;
-export type FileType = (typeof FILE_TYPES)[number];
+export { FILE_TYPES, type FileType, isFileType } from "@/lib/files";
 
-export function isFileType(type: string): type is FileType {
-  return (FILE_TYPES as readonly string[]).includes(type);
-}
-
-// A document: text, a public web page, or a PDF or an image, which the model
-// reads itself, so the engine needs no OCR or PDF parser.
+// A document: text, a public web page, or a file: a PDF or an image, which
+// the model can read itself, or a Word document, read as its text.
 export type Source =
   | { kind: "text"; text: string }
   | { kind: "url"; url: string }
@@ -73,8 +67,48 @@ export async function content(
       ];
     }
     case "file":
-      return [{ type: "file", data: source.data, mediaType: source.mediaType }];
+      // No model reads Word, so a document that wasn't routed goes as its
+      // text too.
+      return source.mediaType === DOCX
+        ? [{ type: "text", text: cap(docxText(source.data)) }]
+        : [{ type: "file", data: source.data, mediaType: source.mediaType }];
   }
+}
+
+// The path a document takes, and the source to send down it. A PDF with a
+// text layer goes as its pages' text, labeled Page 1, Page 2; a scan, an
+// image, or a PDF whose text can't be read goes as the file; a Word
+// document as its text, with its tracked changes marked. file forces the
+// file, to compare the paths on one PDF. The pages are averaged, so a typed
+// cover on top of scanned pages sends the whole file as text and loses the
+// scans: splitting a document by page or region is not built.
+export async function route(
+  source: Source,
+  { file = false }: { file?: boolean } = {},
+): Promise<{ path: Path; source: Source }> {
+  if (source.kind !== "file") return { path: "text", source };
+  if (source.mediaType === DOCX) {
+    return { path: "text", source: { kind: "text", text: docxText(source.data) } };
+  }
+  if (source.mediaType !== "application/pdf" || file) {
+    return { path: "file", source };
+  }
+  let pages: string[];
+  try {
+    pages = await pdfPages(source.data);
+  } catch {
+    return { path: "file", source };
+  }
+  if (scanned(pages)) return { path: "file", source };
+  return {
+    path: "text",
+    source: {
+      kind: "text",
+      text: pages
+        .map((page, index) => `Page ${index + 1}\n${page.trim()}`)
+        .join("\n\n"),
+    },
+  };
 }
 
 const FILE_EXTENSIONS: Record<string, FileType> = {
@@ -83,10 +117,11 @@ const FILE_EXTENSIONS: Record<string, FileType> = {
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
   ".webp": "image/webp",
+  ".docx": DOCX,
 };
 
-// A file on disk as a source: a PDF or an image whole, an HTML page as its
-// text, and anything else as text.
+// A file on disk as a source: a PDF, an image or a Word document whole, an
+// HTML page as its text, and anything else as text.
 export async function fromPath(path: string): Promise<Source> {
   const extension = extname(path).toLowerCase();
   const mediaType = FILE_EXTENSIONS[extension];

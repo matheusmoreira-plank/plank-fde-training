@@ -38,6 +38,7 @@ function harbor(): Customer {
         information: "docks",
       },
       letter: "docks",
+      contract: "accounts",
       job: "accounts",
     },
     examples: {

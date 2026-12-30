@@ -8,13 +8,14 @@ import {
   type DocumentKind,
   type DocumentRecord,
   fieldLabel,
+  type Path,
   schemas,
   withAddedFields,
 } from "@/lib/document-model";
 import { classify, documentRequest, reviewOf } from "@/lib/documents";
 import type { Flag } from "@/lib/rules";
 import type { RuleChange } from "@/lib/ticket-model";
-import { extract, type Source } from "@/lib/extract";
+import { extract, route, type Source } from "@/lib/extract";
 import {
   attachRecord,
   claimRun,
@@ -49,11 +50,17 @@ import { withTrace } from "@/lib/tracing";
 
 export const REVIEW_TIMEOUT = `${REVIEW_DAYS}d` as const;
 
-async function source(id: string): Promise<Source> {
+// The document as it goes to the model, as its text or as the file (route
+// in src/lib/extract.ts), with that path.
+async function routed(id: string): Promise<{ path: Path; source: Source }> {
   const file = await fileOf(id);
   // A retry can't bring back a document that isn't there.
   if (!file) throw new NonRetriableError(`Document ${id} is not in the inbox.`);
-  return { kind: "file", data: file.bytes, mediaType: file.mediaType };
+  return route({ kind: "file", data: file.bytes, mediaType: file.mediaType });
+}
+
+async function source(id: string): Promise<Source> {
+  return (await routed(id)).source;
 }
 
 // A model step's trace: charged to the workflow, named by its step.
@@ -386,6 +393,7 @@ export const documentApproval = inngest.createFunction(
     await step.run("attach", async () => {
       await attachRecord(id, {
         type,
+        path: (await routed(id)).path,
         data: record,
         confidence: extraction.confidence,
         review,

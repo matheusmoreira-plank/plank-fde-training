@@ -179,7 +179,105 @@ export const JobPosting = z.object({
 });
 export type JobPosting = z.infer<typeof JobPosting>;
 
-export const DOCUMENT_KINDS = ["invoice", "email", "letter", "job"] as const;
+export const CHANGE_KINDS = ["insertion", "deletion"] as const;
+
+// A contract, read from a Word file with its tracked changes marked
+// [+inserted+] and [-deleted-] (src/lib/docx.ts). Every field holds the
+// contract as it reads with the changes accepted, and changes lists each
+// change, so a reviewer sees what it said and what it says now.
+export const Contract = z
+  .object({
+    title: z.string().describe("The contract's title, as written"),
+    parties: z
+      .array(
+        z.object({
+          name: z.string().describe("The party's name, as written"),
+          role: z
+            .string()
+            .describe(
+              "Its role in the contract, such as customer, supplier or licensor",
+            ),
+        }),
+      )
+      .describe("Each party to the contract"),
+    effective: date("The date the contract takes effect"),
+    end: date("The date the contract's term ends"),
+    renewal: z
+      .string()
+      .nullable()
+      .describe(
+        "How the contract renews, in a few words, such as for 1-year terms unless either party gives notice; null when it doesn't",
+      ),
+    obligations: z
+      .array(
+        z.object({
+          party: z.string().describe("The party's name, as in parties"),
+          obligation: z.string().describe("One thing it must do, in a few words"),
+        }),
+      )
+      .describe("What each party must do"),
+    termination: z
+      .object({
+        noticeDays: z
+          .number()
+          .nullable()
+          .describe(
+            "The days of written notice a party gives to end the contract, or null when not stated",
+          ),
+        causes: z
+          .array(z.string())
+          .describe(
+            "Each cause for which a party may end the contract, in a few words",
+          ),
+      })
+      .describe("How the contract can be ended"),
+    governingLaw: z
+      .string()
+      .nullable()
+      .describe(
+        "The state or country whose law governs the contract, such as California; null when not stated",
+      ),
+    changes: z
+      .array(
+        z.object({
+          kind: z
+            .enum(CHANGE_KINDS)
+            .describe("insertion for text added, deletion for text removed"),
+          text: z
+            .string()
+            .describe(
+              "The text inserted or deleted, exactly as marked, without the brackets",
+            ),
+        }),
+      )
+      .describe(
+        "Each tracked change, in the order it appears: text marked [+like this+] is an insertion and [-like this-] a deletion. Empty when the document has none.",
+      ),
+  })
+  .describe(
+    "A contract, read with its tracked changes accepted: each field holds the text after the changes, and changes lists every insertion and deletion",
+  );
+export type Contract = z.infer<typeof Contract>;
+
+// How a document reaches the model (Day 31, route in src/lib/extract.ts):
+// as its text, which WorkBot extracts, or as the file itself, whose every
+// page the model sees as text and as an image, so it keeps the layout and
+// costs image tokens a page.
+export const PATHS = ["text", "file"] as const;
+export type Path = (typeof PATHS)[number];
+
+export const PATH_LABELS: Record<Path, string> = {
+  text: "read from its text",
+  file: "read from the file itself",
+};
+
+export const DOCUMENT_KINDS = [
+  "invoice",
+  "email",
+  "letter",
+  "job",
+  "contract",
+] as const;
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 
 export const DOCUMENT_KIND_LABELS: Record<DocumentKind, string> = {
@@ -187,6 +285,7 @@ export const DOCUMENT_KIND_LABELS: Record<DocumentKind, string> = {
   email: "Email",
   letter: "Letter or form",
   job: "Job posting",
+  contract: "Contract",
 };
 
 // A field's name in words: unitPrice becomes "Unit price".
@@ -201,6 +300,7 @@ export const schemas = {
   email: Email,
   letter: Letter,
   job: JobPosting,
+  contract: Contract,
 } as const satisfies Record<DocumentKind, z.ZodObject>;
 
 // Fields a kind gained after records of it were stored, with the value such
@@ -223,7 +323,8 @@ export type DocumentRecord =
   | { type: "invoice"; data: Invoice }
   | { type: "email"; data: Email }
   | { type: "letter"; data: Letter }
-  | { type: "job"; data: JobPosting };
+  | { type: "job"; data: JobPosting }
+  | { type: "contract"; data: Contract };
 
 // A document as WorkBot keeps it on a request: the record, how sure the
 // model was of each field, and the fields to check. The queries live in
@@ -233,6 +334,9 @@ export const storedDocument = z.object({
   requestId: z.uuid(),
   type: z.enum(DOCUMENT_KINDS),
   name: z.string(),
+  // How it reached the model (route in src/lib/extract.ts); none for one
+  // read before Day 31.
+  path: z.enum(PATHS).nullish(),
   data: z.record(z.string(), z.unknown()),
   confidence: z.record(z.string(), z.number()),
   review: z.array(z.string()),

@@ -775,6 +775,52 @@ export const schema: readonly string[] = [
     created_at timestamptz not null default now(),
     revoked_at timestamptz
   )`,
+  // Day 31: how each document reached the model (route in
+  // src/lib/extract.ts), null for one read before; contracts as a kind of
+  // document; and Word files in the inbox. A check is widened only once,
+  // so a start that finds it widened takes no lock on the table.
+  `alter table documents add column if not exists path text
+    check (path in ('text', 'file'))`,
+  `do $$
+  begin
+    if not exists (select 1 from pg_constraint
+      where conname = 'documents_type_check'
+        and pg_get_constraintdef(oid) like '%contract%') then
+      alter table documents drop constraint if exists documents_type_check,
+        add constraint documents_type_check check (type in ('invoice',
+          'email', 'letter', 'job', 'contract'));
+    end if;
+    if not exists (select 1 from pg_constraint
+      where conname = 'inbox_type_check'
+        and pg_get_constraintdef(oid) like '%contract%') then
+      alter table inbox drop constraint if exists inbox_type_check,
+        add constraint inbox_type_check check (type in ('invoice', 'email',
+          'letter', 'job', 'contract'));
+    end if;
+    if not exists (select 1 from pg_constraint
+      where conname = 'inbox_media_type_check'
+        and pg_get_constraintdef(oid) like '%wordprocessingml%') then
+      alter table inbox drop constraint if exists inbox_media_type_check,
+        add constraint inbox_media_type_check check (media_type in
+          ('application/pdf', 'image/png', 'image/jpeg', 'image/webp',
+           'application/vnd.openxmlformats-officedocument.wordprocessingml.document'));
+    end if;
+  end $$`,
+  // A spreadsheet's file, kept so each question loads it into a sandbox of
+  // its own (src/lib/sheets.ts), with what reading it found: its rows, its
+  // columns with their types, and its totals against its rows. Kept for
+  // the retention window (content/defaults.json).
+  `create table if not exists sheets (
+    id uuid primary key default gen_random_uuid(),
+    seq bigint generated always as identity,
+    name text not null check (length(name) between 1 and 200),
+    bytes bytea not null,
+    row_count integer not null,
+    columns jsonb not null,
+    totals jsonb not null,
+    uploader text,
+    created_at timestamptz not null default now()
+  )`,
 ];
 
 // Every table's customer, kept apart by Postgres (Day 30), applied by the

@@ -57,15 +57,16 @@ function NewRequestPage() {
             Or file it from a document
           </h2>
           <p className="text-sm text-muted-foreground">
-            An invoice, an email, a letter or form, or a job posting, as a PDF
-            or an image. WorkBot reads it, files a request for the team that
-            owns it, and marks the fields to check.
+            An invoice, an email, a letter or form, a job posting or a
+            contract, as a PDF, an image or a Word file. WorkBot reads it,
+            files a request for the team that owns it, and marks the fields to
+            check.
           </p>
         </div>
         <FileUpload
           action={submitDocument}
           name="document"
-          accept=".pdf,image/png,image/jpeg,image/webp"
+          accept=".pdf,.docx,image/png,image/jpeg,image/webp"
           label="File it from a document"
           busy="Reading the document…"
           limitBytes={config.uploadLimitBytes}
