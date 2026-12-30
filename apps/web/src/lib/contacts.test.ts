@@ -556,7 +556,6 @@ describe("find_contact", () => {
       "(415) 555-0132 ext. 42",
       "(+1) 415 555 0132",
       "(+1 415 555 0132)",
-      "415/555/0132",
       "( 415 ) 555-0132",
       "( +1 ) 415 555 0132",
       // More words as typed than a search takes, one in E.164.
@@ -587,6 +586,24 @@ describe("find_contact", () => {
     // Its digits run together aren't a phone of its own.
     expect(await findContact.run({ words: "+41 555 501 324" })).toBe(
       'No contact holds every word of "+41 555 501 324".',
+    );
+  });
+
+  test("keeps a phone with a slash as written, and finds it so", async () => {
+    await upsertContacts([
+      {
+        source: WORKBOT,
+        key: "front@acme.example",
+        name: "Acme front desk",
+        email: "front@acme.example",
+        phone: "+1 415 555 0132 / 0133",
+        company: "Acme",
+        raw: {},
+      },
+    ]);
+
+    expect(await findContact.run({ words: "+1 415 555 0132 / 0133" })).toBe(
+      "Acme front desk, <front@acme.example>, phone +1 415 555 0132 / 0133, at Acme",
     );
   });
 

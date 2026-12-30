@@ -149,6 +149,13 @@ describe("e164", () => {
     ).toEqual([undefined, undefined, undefined]);
   });
 
+  test("gives no form to a phone with a slash, which may join 2 numbers", () => {
+    expect(["+1 415 555 0132 / 0133", "415/555/0132"].map(e164)).toEqual([
+      undefined,
+      undefined,
+    ]);
+  });
+
   test("gives no form to a text with a plus sign past its start", () => {
     expect(
       ["+351 912 345 678 / +123", "912 345 678 +1", "++351 912 345 678"].map(

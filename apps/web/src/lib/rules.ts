@@ -135,16 +135,16 @@ export const rules: readonly Rule[] = parseRules(file);
 // exchange that each start from 2 to 9, is North American, with or without
 // its leading 1. Any other names no country, so it has no E.164 form. An
 // extension after the number isn't part of it, and a phone with anything
-// else beside its digits, spaces, dots, dashes, slashes and brackets, or a
-// plus sign past its start, has no form either, rather than one made of
-// what it holds.
+// else beside its digits, spaces, dots, dashes and brackets, or a plus sign
+// past its start, has no form either, rather than one made of what it
+// holds: a slash, as in +1 415 555 0132 / 0133, may join 2 numbers.
 export function e164(phone: string): string | undefined {
   // A trunk 0 in brackets after a country's code, as in +44 (0)20, is
   // dialed only at home.
   const number = phone
     .replace(/\(\s*0\s*\)/g, "")
     .replace(/\s*(?:ext\.?|extension|x|#)\s*[:.]?\s*\d{1,6}\s*$/i, "");
-  if (/[^\d\s().+/-]/.test(number)) return undefined;
+  if (/[^\d\s().+-]/.test(number)) return undefined;
   // A plus sign comes once, before the country's code, or the text holds
   // more than one phone.
   if (/\+/.test(number.replace(/^\s*\(?\s*\+/, ""))) return undefined;
@@ -162,11 +162,11 @@ export function e164(phone: string): string | undefined {
   return /^[2-9]\d{2}[2-9]\d{6}$/.test(national) ? `+1${national}` : undefined;
 }
 
-// A run of digits and the separators e164 reads (spaces, dots, dashes,
-// slashes and brackets), 7 digits or more, that stands alone, not inside a
-// word, with an extension after it.
+// A run of digits and the separators e164 reads (spaces, dots, dashes and
+// brackets), 7 digits or more, that stands alone, not inside a word, with
+// an extension after it.
 const PHONE_SPAN =
-  /(?<![\w@.+(])\(?\s*\+?\s*\(?\s*\d[\d\s()./-]{5,}\d(?:\s*(?:ext\.?|extension|x|#)\s*[:.]?\s*\d{1,6})?\)?(?![\w@])/gi;
+  /(?<![\w@.+(])\(?\s*\+?\s*\(?\s*\d[\d\s().-]{5,}\d(?:\s*(?:ext\.?|extension|x|#)\s*[:.]?\s*\d{1,6})?\)?(?![\w@])/gi;
 
 // A span's phone in E.164, and what before it isn't the phone's: a span
 // may begin with a number of its own, as Studio 54 (415) 555-0132, so each
