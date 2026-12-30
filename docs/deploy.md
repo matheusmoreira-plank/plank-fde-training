@@ -245,31 +245,45 @@ SA=workbot-run@$PROJECT.iam.gserviceaccount.com
    gcloud run deploy workbot-realtime --image=$IMAGES/tools:$COMMIT_SHA $COMMON \
      --port=3301 --cpu=1 --memory=512Mi --min-instances=2 --max-instances=4 \
      --no-cpu-throttling --session-affinity --timeout=3600 --allow-unauthenticated \
-     --set-env-vars=APP_ENV=production,PORT=3301 \
+     --set-env-vars=APP_ENV=production \
      --set-secrets=DATABASE_URL=database-url:latest,REALTIME_SECRET=realtime-secret:latest
    ```
 
    - The realtime service keeps CPU allocated, as its sockets ping each
-     30 s.
+     30 s. Cloud Run sets `PORT` itself, from `--port`, and refuses it as
+     an environment variable.
    - Cloud Run ends a request at `--timeout`, at most an hour, and a call's
      page reopens its socket after that.
 
-9. **Operator commands as Cloud Run jobs,** from the `tools` image: the
-   first admin, the evals and the load test.
+9. **A browser service for the evals,** which render their invoices in a
+   browser: Playwright's server, pinned to playwright-core's version,
+   reachable only inside the project. The browsing agent never uses it
+   (`src/lib/browser.ts`).
 
    ```sh
-   gcloud run jobs create workbot-tools --image=$IMAGES/tools:$COMMIT_SHA $COMMON \
-     --task-timeout=3600 --command=node --args=--import,tsx,cli/eval.ts,--task,all,--smoke,--gate \
-     --set-secrets=DATABASE_URL=database-url:latest,ANTHROPIC_API_KEY=anthropic-api-key:latest
-   gcloud run jobs execute workbot-tools --region=$REGION --wait --project=$PROJECT
-   gcloud run jobs execute workbot-tools --region=$REGION --wait --project=$PROJECT \
-     --args=--import,tsx,cli/users.ts,add,<name>,--role,admin
+   gcloud run deploy workbot-browser --image=mcr.microsoft.com/playwright:v1.66.1-noble $COMMON \
+     --port=3000 --cpu=1 --memory=2Gi --min-instances=0 --max-instances=2 \
+     --ingress=internal --no-allow-unauthenticated \
+     --command=npx --args=-y,playwright@1.66.1,run-server,--port,3000,--host,0.0.0.0
    ```
 
-   - The first admin's key is printed once, in the job's log, which the
-     account owner reads and then deletes.
+10. **Operator commands as Cloud Run jobs,** from the `tools` image: the
+    first admin, the evals and the load test.
 
-10. **The checks:**
+```sh
+gcloud run jobs create workbot-tools --image=$IMAGES/tools:$COMMIT_SHA $COMMON \
+  --task-timeout=3600 --command=node --args=--import,tsx,cli/eval.ts,--task,all,--smoke,--gate \
+  --set-env-vars=APP_ENV=production,BROWSER_URL=wss://<browser URL>/ \
+  --set-secrets=DATABASE_URL=database-url:latest,ANTHROPIC_API_KEY=anthropic-api-key:latest
+gcloud run jobs execute workbot-tools --region=$REGION --wait --project=$PROJECT
+gcloud run jobs execute workbot-tools --region=$REGION --wait --project=$PROJECT \
+  --args=--import,tsx,cli/users.ts,add,<name>,--role,admin
+```
+
+- The first admin's key is printed once, in the job's log, which the
+  account owner reads and then deletes.
+
+11. **The checks:**
     - `/api/health` names the commit, with the database ok.
     - Inngest's dashboard shows the app's 10 functions synced.
     - The eval job passes its gate.

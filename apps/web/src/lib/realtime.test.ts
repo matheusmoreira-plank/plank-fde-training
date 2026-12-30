@@ -168,3 +168,24 @@ describe("long connections", () => {
     ]);
   });
 });
+
+describe("a refused socket", () => {
+  test("isn't reopened, as an expired token reopens to the same refusal", async () => {
+    const server = await startRealtime({
+      port: 0,
+      backplane: memoryBackplane(),
+      secret: SECRET,
+    });
+    servers.push(server);
+    const states: string[] = [];
+    reopeningSocket(
+      `ws://127.0.0.1:${server.port}/?token=${staffToken({ role: "agent", name: "A" }, SECRET, 0)}`,
+      { state: (state) => states.push(state) },
+      { reopenMs: 20 },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    // The handshake opens, the server closes it with 4401, and it stays
+    // closed.
+    expect(states).toEqual(["open", "refused"]);
+  });
+});

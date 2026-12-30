@@ -16,6 +16,9 @@
 x-env: &env
   APP_ENV: production
   DATABASE_URL: postgres://workbot:workbot@db:5432/workbot
+  # Cleared, so an app env file's direct URL never points the stack at a
+  # database outside it.
+  DATABASE_URL_UNPOOLED: ""
   INNGEST_BASE_URL: http://inngest:8288
   INNGEST_EVENT_KEY: ${INNGEST_EVENT_KEY:-0123456789abcdef0123456789abcdef}
   INNGEST_SIGNING_KEY: ${INNGEST_SIGNING_KEY:-feedc0dec0ffee00feedc0dec0ffee00}
@@ -64,8 +67,16 @@ services:
       db:
         condition: service_healthy
 
+  # Every service of the tools image builds it, so the default start
+  # builds both images and none waits on a pull of a local-only tag; the
+  # cache makes the second build a no-op.
   realtime-1:
     <<: *app
+    build: &tools-build
+      context: .
+      target: tools
+      args:
+        COMMIT_SHA: ${COMMIT_SHA:-local}
     image: workbot-tools:${COMMIT_SHA:-local}
     command: ["node", "--import", "tsx", "cli/realtime.ts"]
     environment:
@@ -79,6 +90,7 @@ services:
 
   realtime-2:
     <<: *app
+    build: *tools-build
     image: workbot-tools:${COMMIT_SHA:-local}
     command: ["node", "--import", "tsx", "cli/realtime.ts"]
     environment:
@@ -126,11 +138,7 @@ services:
   # The operator's commands, from the tools image: the evals, the load test.
   tools:
     <<: *app
-    build:
-      context: .
-      target: tools
-      args:
-        COMMIT_SHA: ${COMMIT_SHA:-local}
+    build: *tools-build
     image: workbot-tools:${COMMIT_SHA:-local}
     profiles: ["tools"]
     restart: "no"

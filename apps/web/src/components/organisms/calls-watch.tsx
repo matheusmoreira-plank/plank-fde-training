@@ -30,9 +30,9 @@ export function CallsWatch({
 }) {
   const [frames, setFrames] = useState<Frame[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
-  const [state, setState] = useState<"connecting" | "open" | "closed">(
-    "connecting",
-  );
+  const [state, setState] = useState<
+    "connecting" | "open" | "closed" | "refused"
+  >("connecting");
   const socket = useRef<Reopening | null>(null);
 
   // The socket reopens itself 2 s after it closes, as after a deploy.
@@ -62,7 +62,9 @@ export function CallsWatch({
           ? "Following every call from now on."
           : state === "connecting"
             ? "Connecting to the realtime server…"
-            : "The connection dropped; reconnecting…"}
+            : state === "refused"
+              ? "The realtime server turned this page down, as after its 12 hours: reload it to follow again."
+              : "The connection dropped; reconnecting…"}
       </p>
       {notice && <p className="text-sm text-destructive">{notice}</p>}
       {rooms.length === 0 && state === "open" && (

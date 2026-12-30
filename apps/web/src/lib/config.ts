@@ -30,8 +30,14 @@ export const config = {
   // it: WorkBot sets its tenant and role per session, takes advisory locks
   // and listens for notifications, which a transaction pooler carries none
   // of (docs/deploy.md).
+  // An explicit memory:// wins, as the tests set it, so no direct URL in
+  // the shell can point them at a real database.
   databaseUrl:
-    process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL || undefined,
+    process.env.DATABASE_URL === "memory://"
+      ? "memory://"
+      : process.env.DATABASE_URL_UNPOOLED ||
+        process.env.DATABASE_URL ||
+        undefined,
   // A Playwright browser server to connect to, such as ws://browser:3000/,
   // in place of the machine's Chrome, which no container or function has
   // (src/lib/browser.ts).

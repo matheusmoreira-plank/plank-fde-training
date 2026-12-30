@@ -16,7 +16,9 @@ export function reopeningSocket(
   url: string,
   handlers: {
     message?(data: string): void;
-    state?(state: "open" | "closed"): void;
+    // refused: the server turned the socket down for good, as for an
+    // expired token, and it isn't reopened.
+    state?(state: "open" | "closed" | "refused"): void;
   } = {},
   { reopenMs = REOPEN_MS }: { reopenMs?: number } = {},
 ): Reopening {
@@ -35,7 +37,14 @@ export function reopeningSocket(
     next.addEventListener("message", (event) =>
       handlers.message?.(String(event.data)),
     );
-    next.addEventListener("close", () => {
+    next.addEventListener("close", (event) => {
+      // A 4400 to 4499 close is the server's refusal, which reopening the
+      // same address can't change.
+      if (event.code >= 4400 && event.code < 4500) {
+        closed = true;
+        handlers.state?.("refused");
+        return;
+      }
       handlers.state?.("closed");
       if (!closed) timer = setTimeout(open, reopenMs);
     });

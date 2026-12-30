@@ -1,4 +1,3 @@
-import { openBrowser } from "@/lib/browser";
 import {
   generateText,
   type LanguageModel,
@@ -147,22 +146,26 @@ export async function chromeBrowser(
     // on it. On a server without it, such as Vercel's, where its files
     // aren't deployed, the launch fails instead, and browse_site falls back
     // to the page's text.
-    // A remote browser server (BROWSER_URL) can't reach this process's
-    // proxy, so it browses without it; the routes below still check every
-    // request the page makes, which is what keeps the agent to its start
-    // site and public addresses.
-    const opened = await openBrowser({
+    // The machine's Chrome only, never a remote browser server
+    // (BROWSER_URL): a page's redirects and later connections are held to
+    // public addresses by this process's proxy (src/lib/browser-bounds.ts),
+    // which a remote browser can't reach, and the routes below check only a
+    // request's first address. Without Chrome, as in a container or on
+    // Vercel, the launch fails and browse_site falls back to the page's
+    // text. The remote browser renders the evals' own documents alone.
+    const { chromium } = await import("playwright-core");
+    browser = await chromium.launch({
+      channel: "chrome",
       headless: options.headless ?? true,
       proxy: { server: proxy.server },
       args: ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"],
     });
-    browser = opened.browser;
     context = await browser.newContext({
       viewport: VIEWPORT,
       serviceWorkers: "block",
       acceptDownloads: false,
       // The route's own fetches, for writes, go through the proxy too.
-      ...(opened.remote ? {} : { proxy: { server: proxy.server } }),
+      proxy: { server: proxy.server },
     });
     await context.route("**/*", async (route) => {
       const request = route.request();
