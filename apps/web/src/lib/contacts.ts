@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { contact, type Contact } from "@/lib/contact-model";
 import { query } from "@/lib/db";
-import { applyRules } from "@/lib/rules";
+import { applyRules, extensionOf } from "@/lib/rules";
 import { IN_SOURCES, sourcesParam, wordsOf } from "@/lib/tickets";
 import {
   fromDocument,
@@ -280,6 +280,10 @@ const CLEAN = `regexp_replace(
     '\\s*(ext\\.?|extension|x|#)\\s*[:.]?\\s*[0-9]{1,6}\\s*$', '', 'i')`;
 const DIGITS = `regexp_replace(${CLEAN}, '[^0-9]', '', 'g')`;
 
+// A stored phone's extension, as extensionOf reads one, or none.
+const EXTENSION = `substring(coalesce(phone, '')
+  from '(?i)(?:ext\\.?|extension|x|#)\\s*[:.]?\\s*([0-9]{1,6})\\s*$')`;
+
 // Those digits with their country's code, as e164 gives it: one written
 // after a + or 00 keeps it, a North American one takes its 1, with or
 // without it, and any other names no country, so has none to
@@ -326,15 +330,20 @@ export async function findContacts(
     params.push(
       phone.replace(/\D/g, ""),
       `(^|[^0-9])${typed.replace(/[\\^$.|?*+()[\]{}]/g, "\\$&")}([^0-9]|$)`,
+      extensionOf(typed),
     );
+    const n = params.length;
     // By its digits, or as typed, only for a phone stored in a form e164
     // gives none, as 415-555-0132 option 4: one with a form is that phone.
     // As typed, it stands whole, with no digit on either side, so it isn't
-    // the end of a longer number.
+    // the end of a longer number. An extension typed rules out a phone
+    // stored with another; one stored with none is the switchboard's.
     conditions.push(
-      `(${PHONE_DIGITS} = $${params.length - 1}
-        or (${PHONE_DIGITS} is null
-          and coalesce(phone, '') ~* $${params.length}))`,
+      `((${PHONE_DIGITS} = $${n - 2}
+          or (${PHONE_DIGITS} is null
+            and coalesce(phone, '') ~* $${n - 1}))
+        and ($${n}::text is null or ${EXTENSION} is null
+          or ${EXTENSION} = $${n}))`,
     );
   }
   const rows = await query(

@@ -141,6 +141,11 @@ export const rules: readonly Rule[] = parseRules(file);
 // An extension after a phone's number, as ext. 42, x7 or #3.
 const EXTENSION = /\s*(?:ext\.?|extension|x|#)\s*[:.]?\s*(\d{1,6})\s*$/i;
 
+// A phone's extension, or none.
+export function extensionOf(phone: string): string | null {
+  return EXTENSION.exec(phone)?.[1] ?? null;
+}
+
 export function e164(phone: string): string | undefined {
   // A trunk 0 in brackets after a country's code, as in +44 (0)20, is
   // dialed only at home; with no code, as (0)20 7946 0958, it names no
