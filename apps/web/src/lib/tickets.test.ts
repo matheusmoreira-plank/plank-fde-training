@@ -2033,23 +2033,28 @@ describe("reconcileTickets", () => {
     expect(listCalls(github)[1]?.args).not.toHaveProperty("after");
   });
 
-  test("drops an issue GitHub answers as gone, as it does a deleted one", async () => {
-    const github = seeded();
-    await pullTickets(github.connection, FAKE_REPOSITORY);
-    github.remove(3);
-    github.replace("issue_read", (args) => {
-      if (args.issue_number === 3) {
-        throw new McpToolError(
-          "issue_read",
-          "failed to get issue: GET https://api.github.com/repos/fieldstone/tickets/issues/3: 410 Gone []",
-        );
-      }
-      return github.original.issue_read(args);
-    });
+  test("drops an issue GitHub answers as gone, whatever its text", async () => {
+    for (const status of ["410 Gone", "410 This issue has been deleted"]) {
+      await query("delete from tickets");
+      await query("delete from ticket_tombstones");
+      await query("delete from syncs");
+      const github = seeded();
+      await pullTickets(github.connection, FAKE_REPOSITORY);
+      github.remove(3);
+      github.replace("issue_read", (args) => {
+        if (args.issue_number === 3) {
+          throw new McpToolError(
+            "issue_read",
+            `failed to get issue: GET https://api.github.com/repos/fieldstone/tickets/issues/3: ${status} []`,
+          );
+        }
+        return github.original.issue_read(args);
+      });
 
-    expect(
-      await reconcileTickets(github.connection, FAKE_REPOSITORY),
-    ).toMatchObject({ gone: 1, complete: true });
+      expect(
+        await reconcileTickets(github.connection, FAKE_REPOSITORY),
+      ).toMatchObject({ gone: 1, complete: true });
+    }
   });
 
   test("reads an issue GitHub answers wrapped, as { issue }", async () => {
