@@ -37,6 +37,15 @@ describe("docxText", () => {
     expect(docxText(bytes)).toBe("Term\t12 months & more");
   });
 
+  test("turns down a document part that isn't Word's, and one with no text", () => {
+    expect(() =>
+      docxText(zipSync({ "word/document.xml": strToU8("not xml at all") })),
+    ).toThrow(NotAWordDocument);
+    expect(() => docxText(docxFrom([""]))).toThrow(
+      "The Word document has no text.",
+    );
+  });
+
   test("turns down a zip with no document part, and bytes that aren't a zip", () => {
     expect(() =>
       docxText(zipSync({ "xl/workbook.xml": strToU8("<workbook/>") })),

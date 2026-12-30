@@ -4,6 +4,7 @@ import { modelFor } from "../src/lib/routing";
 import {
   DOCUMENT_KINDS,
   type DocumentKind,
+  PATH_LABELS,
   schemas,
 } from "../src/lib/document-model";
 import { classify } from "../src/lib/documents";
@@ -11,6 +12,7 @@ import {
   extract,
   fromPath,
   REVIEW_THRESHOLD,
+  route,
   type Source,
 } from "../src/lib/extract";
 
@@ -66,10 +68,12 @@ async function main(): Promise<void> {
     ? { kind: "url", url: target }
     : await read(resolve(config.callerDir ?? process.cwd(), target));
   const model = modelFor("extract");
-  const kind = asked ?? (await classify(source, model));
-  console.log(asked ? kind : `${kind} (classified)`);
+  // Read as production reads it: a text PDF as its text, a scan as the file.
+  const { path, source: routed } = await route(source);
+  const kind = asked ?? (await classify(routed, model));
+  console.log(`${asked ? kind : `${kind} (classified)`}, ${PATH_LABELS[path]}`);
 
-  const result = await extract(source, schemas[kind], model);
+  const result = await extract(routed, schemas[kind], model);
   console.log(`\n${JSON.stringify(result.data, null, 2)}\n\nConfidence:`);
   const width = Math.max(
     ...Object.keys(result.confidence).map((field) => field.length),

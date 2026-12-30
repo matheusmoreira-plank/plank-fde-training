@@ -287,6 +287,16 @@ describe("POST /api/documents", () => {
         ),
     ],
     [
+      "a Word file whose document part isn't Word's",
+      () =>
+        postFile(
+          new File(
+            [zipSync({ "word/document.xml": strToU8("not xml at all") })],
+            "contract.docx",
+          ),
+        ),
+    ],
+    [
       "a spreadsheet, which goes to /admin/sheets",
       () =>
         postFile(

@@ -92,7 +92,9 @@ viewer|agent|admin [--service]` prints the first key once, so the first
   (`apps/web/cli/extract-eval.ts`, with the loading and scoring in
   `src/lib/eval-documents.ts`), printing a row per document, then the
   kinds and the fields right. Chrome
-  renders the invoices as PDFs and the letters and forms as images. Run it
+  renders the invoices as PDFs and the letters and forms as images, and
+  each is routed as production routes it, so a text PDF is read as its
+  text (`route` in `src/lib/extract.ts`). Run it
   after changing a document schema or the engine, and add each corrected
   document to it
 - `pnpm eval [--task chat|extract|triage|all] [--prompt name@version] [--runs n] [--only id|kind|source] [--smoke] [--judge route] [--gate] [--record] [--report file]`:

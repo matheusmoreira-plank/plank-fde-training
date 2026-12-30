@@ -11,7 +11,7 @@ import {
   InvoiceHeld,
 } from "@/lib/documents";
 import { NotAWordDocument } from "@/lib/docx";
-import type { Source } from "@/lib/extract";
+import { DocumentTooLong, type Source } from "@/lib/extract";
 import { documentTypeOf, FILE_TYPES } from "@/lib/files";
 import { TENANTS } from "@/lib/trace-model";
 import { withTrace } from "@/lib/tracing";
@@ -148,8 +148,9 @@ export async function POST(request: Request) {
   } catch (cause) {
     if (cause instanceof InvoiceHeld) return held(document, cause);
     if (cause instanceof ModelSetupError) return error(503, cause.message);
-    // A Word file whose text part doesn't unpack is the sender's to fix.
-    if (cause instanceof NotAWordDocument) {
+    // A Word file whose text part doesn't read, or is too long to read
+    // whole, is the sender's to fix.
+    if (cause instanceof NotAWordDocument || cause instanceof DocumentTooLong) {
       return error(400, "Invalid document", { document: [cause.message] });
     }
     // The model's record wasn't readable, or didn't make a valid request:

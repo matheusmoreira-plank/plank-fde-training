@@ -810,6 +810,8 @@ describe("the document approval workflow", () => {
       data: invoice,
       confidence: scores(["due"]),
       review: ["due"],
+      // Its bytes have no text layer to read, so it went as the file.
+      path: "file",
     });
     // Both steps had the model read the file itself, as a PDF.
     const asked = model.doGenerateCalls.map((call) =>

@@ -115,10 +115,27 @@ const reconciles = (stated: number, sum: number) =>
 
 const round = (value: number) => Math.round(value * 1e6) / 1e6;
 
-// Reads the first worksheet. The header is the first of the top rows whose
-// cells are all distinct text, which passes over a title merged across the
-// top; blank rows are dropped; and a last row labeled Total leaves the data,
-// each of its figures checked against its column's sum.
+// The most a sheet may hold, so a workbook can't make the reader build
+// more than a question's sandbox would load.
+export const MAX_SHEET_ROWS = 200_000;
+export const MAX_SHEET_COLUMNS = 200;
+
+// A cell's value. A formula's cached result is read from the cell itself,
+// as ExcelJS leaves a result of 0 or false out of its value; a merged cell
+// reads as the cell it was merged from.
+function cellValue(cell: ExcelJS.Cell): Value {
+  const source = cell.master ?? cell;
+  return source.type === ExcelJS.ValueType.Formula
+    ? valueOf(source.result as ExcelJS.CellValue | undefined)
+    : valueOf(source.value);
+}
+
+// Reads the first worksheet's populated cells only, so a stray value far
+// from the data costs nothing. The header is the first of the top rows
+// whose cells are all distinct text, which passes over a title merged
+// across the top; blank rows are dropped; and a last row whose first cell
+// is labeled Total, with only figures beside it, leaves the data, each
+// figure checked against its column's sum.
 export async function readSheet(bytes: Uint8Array): Promise<Sheet> {
   const book = new ExcelJS.Workbook();
   try {
@@ -128,19 +145,27 @@ export async function readSheet(bytes: Uint8Array): Promise<Sheet> {
   }
   const worksheet = book.worksheets[0];
   if (!worksheet) throw new SheetError("The workbook has no worksheet.");
-  const width = worksheet.columnCount;
-  const grid: Value[][] = [];
-  worksheet.eachRow({ includeEmpty: true }, (row, number) => {
-    grid[number - 1] = Array.from({ length: width }, (_, index) =>
-      valueOf(row.getCell(index + 1).value),
-    );
+  // Each populated row's cells, by column number.
+  const rows: Map<number, Value>[] = [];
+  worksheet.eachRow({ includeEmpty: false }, (row) => {
+    const cells = new Map<number, Value>();
+    row.eachCell({ includeEmpty: false }, (cell, column) => {
+      const value = cellValue(cell);
+      if (value !== null) cells.set(column, value);
+    });
+    if (cells.size > 0) rows.push(cells);
   });
-  const rows = Array.from(grid, (row) => row ?? []);
+  if (rows.length > MAX_SHEET_ROWS + HEADER_ROWS) {
+    throw new SheetError(
+      `The sheet has over ${MAX_SHEET_ROWS.toLocaleString("en-US")} rows, the most WorkBot reads.`,
+    );
+  }
+  const widest = Math.max(0, ...rows.map((row) => row.size));
 
   const headerAt = rows.slice(0, HEADER_ROWS).findIndex((row) => {
-    const named = row.filter((value) => value !== null);
+    const named = [...row.values()];
     return (
-      named.length >= Math.min(2, width) &&
+      named.length >= Math.min(2, widest) &&
       named.every((value) => typeof value === "string") &&
       new Set(named).size === named.length
     );
@@ -153,12 +178,17 @@ export async function readSheet(bytes: Uint8Array): Promise<Sheet> {
   const title =
     rows
       .slice(0, headerAt)
-      .flat()
+      .flatMap((row) => [...row.values()])
       .find((value) => typeof value === "string") ?? null;
   const taken = new Set<string>();
-  const positions = rows[headerAt].flatMap((value, index) =>
-    value === null ? [] : [{ index, header: String(value) }],
-  );
+  const positions = [...rows[headerAt]]
+    .sort(([a], [b]) => a - b)
+    .map(([index, header]) => ({ index, header: String(header) }));
+  if (positions.length > MAX_SHEET_COLUMNS) {
+    throw new SheetError(
+      `The sheet has over ${MAX_SHEET_COLUMNS} columns, the most WorkBot reads.`,
+    );
+  }
   const named = positions.map((position) => ({
     ...position,
     name: sqlName(position.header, taken),
@@ -166,14 +196,19 @@ export async function readSheet(bytes: Uint8Array): Promise<Sheet> {
 
   let data = rows
     .slice(headerAt + 1)
-    .map((row) => named.map(({ index }) => row[index] ?? null))
+    .map((row) => named.map(({ index }) => row.get(index) ?? null))
     .filter((row) => row.some((value) => value !== null));
+  // A totals row: its first value is the label, and every other is a
+  // figure, so an order with a customer named Total stays an order.
   const last = data.at(-1);
-  const totalsRow = last?.some(
-    (value) => typeof value === "string" && TOTAL.test(value.trim()),
-  )
-    ? last
-    : undefined;
+  const [label, ...figures] = (last ?? []).filter((value) => value !== null);
+  const totalsRow =
+    typeof label === "string" &&
+    TOTAL.test(label.trim()) &&
+    figures.length > 0 &&
+    figures.every((value) => typeof value === "number")
+      ? last
+      : undefined;
   if (totalsRow) data = data.slice(0, -1);
   if (data.length === 0) throw new SheetError("The sheet has no rows.");
 

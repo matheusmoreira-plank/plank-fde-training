@@ -11,7 +11,7 @@ import {
 import { z } from "zod";
 import type { Path } from "@/lib/document-model";
 import { docxText } from "@/lib/docx";
-import { DOCX, type FileType } from "@/lib/files";
+import { DOCX, type FileType, formatOf, XLSX } from "@/lib/files";
 import { pdfPages, scanned } from "@/lib/pdf";
 import type { Usage } from "@/lib/providers";
 import { extractText, type Fetch, fetchPage, pageText } from "@/lib/web";
@@ -31,20 +31,42 @@ export { FILE_TYPES, type FileType, isFileType } from "@/lib/files";
 // A document: text, a public web page, or a file: a PDF or an image, which
 // the model can read itself, or a Word document, read as its text.
 export type Source =
-  | { kind: "text"; text: string }
+  // whole: a routed document's own text, which goes whole up to
+  // MAX_DOCUMENT rather than cut at MAX_TEXT.
+  | { kind: "text"; text: string; whole?: boolean }
   | { kind: "url"; url: string }
   | { kind: "file"; data: Uint8Array; mediaType: FileType };
 
 // The most of a text or a page's text the model reads. A file goes whole,
 // and is billed by its tokens.
 export const MAX_TEXT = 20_000;
+// The most of a document's own text, a PDF's text layer or a Word file's,
+// the model reads: about 40,000 tokens. A longer PDF goes as the file, and
+// a longer Word file is turned down, as cutting it could drop its changes.
+export const MAX_DOCUMENT = 150_000;
 export const REVIEW_THRESHOLD = 0.7;
 export const MAX_ATTEMPTS = 3;
 
-function cap(text: string): string {
-  return text.length > MAX_TEXT
-    ? `${text.slice(0, MAX_TEXT)}\n[The document goes on; WorkBot read the first ${MAX_TEXT.toLocaleString("en-US")} characters.]`
+function cap(text: string, most = MAX_TEXT): string {
+  return text.length > most
+    ? `${text.slice(0, most)}\n[The document goes on; WorkBot read the first ${most.toLocaleString("en-US")} characters.]`
     : text;
+}
+
+export class DocumentTooLong extends Error {
+  constructor(length: number) {
+    super(
+      `The document's text is ${length.toLocaleString("en-US")} characters, and WorkBot reads up to ${MAX_DOCUMENT.toLocaleString("en-US")} without cutting it. Split it, and send each part.`,
+    );
+    this.name = "DocumentTooLong";
+  }
+}
+
+// A Word file's text, whole, or DocumentTooLong.
+function wordText(data: Uint8Array): string {
+  const text = docxText(data);
+  if (text.length > MAX_DOCUMENT) throw new DocumentTooLong(text.length);
+  return text;
 }
 
 // The source as message parts. A page is read through fetchPage, which
@@ -55,7 +77,12 @@ export async function content(
 ): Promise<Exclude<UserContent, string>> {
   switch (source.kind) {
     case "text":
-      return [{ type: "text", text: cap(source.text) }];
+      return [
+        {
+          type: "text",
+          text: cap(source.text, source.whole ? MAX_DOCUMENT : MAX_TEXT),
+        },
+      ];
     case "url": {
       const page = await fetchPage(source.url, { fetch: options.fetch });
       const { title, text } = pageText(page, MAX_TEXT);
@@ -70,7 +97,7 @@ export async function content(
       // No model reads Word, so a document that wasn't routed goes as its
       // text too.
       return source.mediaType === DOCX
-        ? [{ type: "text", text: cap(docxText(source.data)) }]
+        ? [{ type: "text", text: wordText(source.data) }]
         : [{ type: "file", data: source.data, mediaType: source.mediaType }];
   }
 }
@@ -90,7 +117,7 @@ export async function route(
   if (source.mediaType === DOCX) {
     return {
       path: "text",
-      source: { kind: "text", text: docxText(source.data) },
+      source: { kind: "text", text: wordText(source.data), whole: true },
     };
   }
   if (source.mediaType !== "application/pdf" || file) {
@@ -103,39 +130,28 @@ export async function route(
     return { path: "file", source };
   }
   if (scanned(pages)) return { path: "file", source };
-  return {
-    path: "text",
-    source: {
-      kind: "text",
-      text: pages
-        .map((page, index) => `Page ${index + 1}\n${page.trim()}`)
-        .join("\n\n"),
-    },
-  };
+  const text = pages
+    .map((page, index) => `Page ${index + 1}\n${page.trim()}`)
+    .join("\n\n");
+  // A text too long to send whole goes as the file, which goes whole.
+  if (text.length > MAX_DOCUMENT) return { path: "file", source };
+  return { path: "text", source: { kind: "text", text, whole: true } };
 }
 
-const FILE_EXTENSIONS: Record<string, FileType> = {
-  ".pdf": "application/pdf",
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".webp": "image/webp",
-  ".docx": DOCX,
-};
-
-// A file on disk as a source: a PDF, an image or a Word document whole, an
-// HTML page as its text, and anything else as text.
+// A file on disk as a source, by its bytes: a PDF, an image or a Word
+// document whole; a workbook turned down, as a sheet goes to
+// /admin/sheets; an HTML page as its text; and anything else as text.
 export async function fromPath(path: string): Promise<Source> {
   const extension = extname(path).toLowerCase();
-  const mediaType = FILE_EXTENSIONS[extension];
-  if (mediaType) {
-    return {
-      kind: "file",
-      data: new Uint8Array(await readFile(path)),
-      mediaType,
-    };
+  const data = new Uint8Array(await readFile(path));
+  const format = formatOf(data);
+  if (format === XLSX) {
+    throw new Error(
+      `${path} is a spreadsheet: upload it on /admin/sheets, where WorkBot answers questions about it in SQL.`,
+    );
   }
-  const text = await readFile(path, "utf8");
+  if (format) return { kind: "file", data, mediaType: format };
+  const text = new TextDecoder().decode(data);
   if (extension === ".html" || extension === ".htm") {
     const page = extractText(text, MAX_TEXT);
     return {

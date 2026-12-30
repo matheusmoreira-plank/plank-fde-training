@@ -11,8 +11,8 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 // terms there would need read too.
 
 export class NotAWordDocument extends Error {
-  constructor() {
-    super("The file isn't a Word document WorkBot can read.");
+  constructor(message = "The file isn't a Word document WorkBot can read.") {
+    super(message);
     this.name = "NotAWordDocument";
   }
 }
@@ -48,7 +48,12 @@ function documentXml(bytes: Uint8Array): string {
   }
   const xml = parts["word/document.xml"];
   if (!xml) throw new NotAWordDocument();
-  return strFromU8(xml);
+  const text = strFromU8(xml);
+  // A document part with no Word body is no Word document.
+  if (!/<w:body[\s>]/.test(text) || !/<\/w:body>/.test(text)) {
+    throw new NotAWordDocument();
+  }
+  return text;
 }
 
 // The document's text in one pass over its XML: a paragraph to a line, a
@@ -117,11 +122,13 @@ export function docxText(bytes: Uint8Array): string {
     }
   }
   if (line) lines.push(line);
-  return lines
+  const result = lines
     .map((each) => each.replace(/\[\+\+\]|\[--\]/g, "").trimEnd())
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+  if (!result) throw new NotAWordDocument("The Word document has no text.");
+  return result;
 }
 
 // A paragraph, or a table as its rows of cells.

@@ -15,7 +15,8 @@ import {
 import { classify, documentRequest, reviewOf } from "@/lib/documents";
 import type { Flag } from "@/lib/rules";
 import type { RuleChange } from "@/lib/ticket-model";
-import { extract, route, type Source } from "@/lib/extract";
+import { NotAWordDocument } from "@/lib/docx";
+import { DocumentTooLong, extract, route, type Source } from "@/lib/extract";
 import {
   attachRecord,
   claimRun,
@@ -56,7 +57,20 @@ async function routed(id: string): Promise<{ path: Path; source: Source }> {
   const file = await fileOf(id);
   // A retry can't bring back a document that isn't there.
   if (!file) throw new NonRetriableError(`Document ${id} is not in the inbox.`);
-  return route({ kind: "file", data: file.bytes, mediaType: file.mediaType });
+  try {
+    return await route({
+      kind: "file",
+      data: file.bytes,
+      mediaType: file.mediaType,
+    });
+  } catch (cause) {
+    // A Word file that doesn't read, or is too long to read whole, reads
+    // no better on a retry.
+    if (cause instanceof NotAWordDocument || cause instanceof DocumentTooLong) {
+      throw new NonRetriableError(cause.message);
+    }
+    throw cause;
+  }
 }
 
 async function source(id: string): Promise<Source> {
@@ -180,23 +194,31 @@ export const documentApproval = inngest.createFunction(
       return kind;
     });
 
+    // The path the reading took is part of the step's result, so a review
+    // that waits for days files the path the model read it by.
     const extraction = await step.run("extract", async () => {
       const kept = await getItem(id);
+      const { path, source: file } = await routed(id);
       if (kept?.data && kept.confidence) {
         await updateItem(id, { status: "extracted" });
         return {
           data: kept.data,
           confidence: kept.confidence,
           review: kept.review,
+          path,
         };
       }
-      const file = await source(id);
       const { data, confidence, review } = await withTrace(
         traceOf("extract"),
         () => extract(file, schemas[type], model()),
       );
       await updateItem(id, { status: "extracted", data, confidence, review });
-      return { data: data as Record<string, unknown>, confidence, review };
+      return {
+        data: data as Record<string, unknown>,
+        confidence,
+        review,
+        path,
+      };
     });
 
     let record = extraction.data;
@@ -393,7 +415,7 @@ export const documentApproval = inngest.createFunction(
     await step.run("attach", async () => {
       await attachRecord(id, {
         type,
-        path: (await routed(id)).path,
+        path: extraction.path,
         data: record,
         confidence: extraction.confidence,
         review,

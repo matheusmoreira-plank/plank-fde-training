@@ -519,8 +519,8 @@ New decisions go at the end with the next number.
   - **The text path loses layout**, and a typed cover on scanned pages
     sends the whole file as text: splitting a document by page is not
     built.
-  - **A long text PDF is cut** at 20,000 characters, where the file would
-    go whole.
+  - **A long document isn't read in parts:** past 150,000 characters of
+    text, a PDF goes as the file and a Word file is turned down.
   - **Each question rebuilds its database** from the stored file, about a
     second for 50,000 rows.
   - **Only word/document.xml and the first worksheet are read.**

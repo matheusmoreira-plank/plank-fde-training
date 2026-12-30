@@ -45,8 +45,13 @@ export async function labeledContracts(
     .parse(JSON.parse(await readFile(file, "utf8")));
 }
 
+const words = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
+
 // A contract's graded items, each field and each tracked change, and the
-// ones that came out wrong, scored with same as the extraction eval is.
+// ones that came out wrong. The fields are scored with same, as the
+// extraction eval scores them; the changes in order, each with its exact
+// text, so a deletion of 300 is no deletion of 30, and a change the record
+// adds, or repeats, counts as wrong too.
 export function scoreContract(
   expected: LabeledContract["expected"],
   record: Contract,
@@ -61,11 +66,29 @@ export function scoreContract(
     ["end", same(expected.end, record.end)],
     ["noticeDays", same(expected.noticeDays, record.termination.noticeDays)],
     ["governingLaw", same(expected.governingLaw, record.governingLaw)],
-    ...expected.changes.map((change): [string, boolean] => [
-      `${change.kind} "${change.text.trim()}"`,
-      record.changes.some((found) => same(change, found)),
-    ]),
   ];
+  // Each expected change matches the next change of its kind and text
+  // after the one before it matched.
+  let next = 0;
+  const matched = new Set<number>();
+  for (const change of expected.changes) {
+    const at = record.changes.findIndex(
+      (found, index) =>
+        index >= next &&
+        found.kind === change.kind &&
+        words(found.text) === words(change.text),
+    );
+    checks.push([`${change.kind} "${change.text.trim()}"`, at >= 0]);
+    if (at >= 0) {
+      matched.add(at);
+      next = at + 1;
+    }
+  }
+  record.changes.forEach((found, index) => {
+    if (!matched.has(index)) {
+      checks.push([`extra ${found.kind} "${found.text.trim()}"`, false]);
+    }
+  });
   return {
     scored: checks.length,
     wrong: checks.filter(([, right]) => !right).map(([name]) => name),

@@ -24,7 +24,9 @@ describe("readSheet", () => {
     const sheet = await readSheet(bytes);
     const ms = performance.now() - started;
 
-    expect(ms).toBeLessThan(1_000);
+    // About half a second alone, as pnpm formats prints it; the budget
+    // leaves room for a machine running the whole suite at once.
+    expect(ms).toBeLessThan(2_500);
     expect(sheet.title).toBe("Fieldstone Supply: orders, 2026");
     expect(sheet.rows).toHaveLength(50_000);
     expect(sheet.columns).toEqual([
@@ -80,6 +82,41 @@ describe("readSheet", () => {
     expect(sheet.totals).toEqual([
       { column: "amount", stated: 50, sum: 45.5, reconciled: false },
     ]);
+  });
+
+  test("keeps a formula's result of 0 or false, and a last row that is an order named Total", async () => {
+    const bytes = await book((sheet) => {
+      sheet.addRow(["Customer", "Order", "Refund", "Shipped"]);
+      sheet.addRow([
+        "Acme",
+        "SO-1",
+        { formula: "1-1", result: 0 },
+        { formula: "1=2", result: false },
+      ]);
+      sheet.addRow(["Total", "SO-2", 5, true]);
+    });
+
+    const sheet = await readSheet(bytes);
+
+    expect(sheet.rows).toEqual([
+      ["Acme", "SO-1", 0, false],
+      ["Total", "SO-2", 5, true],
+    ]);
+    expect(sheet.totals).toEqual([]);
+  });
+
+  test("reads only the populated cells, so a stray value far away costs nothing", async () => {
+    const bytes = await book((sheet) => {
+      sheet.addRow(["Region", "Revenue"]);
+      sheet.addRow(["North", 10]);
+      sheet.getCell("XFD900000").value = "a stray note";
+    });
+
+    const started = performance.now();
+    const sheet = await readSheet(bytes);
+
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(sheet.rows).toEqual([["North", 10]]);
   });
 
   test("turns down a sheet with no header in its top rows, and a file that isn't a workbook", async () => {

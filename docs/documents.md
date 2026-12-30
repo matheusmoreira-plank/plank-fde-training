@@ -71,7 +71,7 @@ files it built, to upload by hand. The run of 30 Dec 2026:
 | Invoices, text PDF | as its text                 | 10        | 59 of 59     | 20 of 20 files | 1,993                     | 707                        | $0.0006        |
 | Invoices, text PDF | as the file (forced)        | 10        | 59 of 59     |                | 3,587                     | 705                        | $0.0007        |
 | Invoices, scan     | as the file                 | 10        | 59 of 59     |                | 3,298                     | 725                        | $0.0007        |
-| Contracts, Word    | as its text, changes marked | 10        | 98 of 98     | 10 of 10       | 2,076                     | 942                        | $0.0007        |
+| Contracts, Word    | as its text, changes marked | 10        | 98 of 98     | 10 of 10       | 2,076                     | 881                        | $0.0006        |
 
 - **The invoices** are the extraction set's 10, 2 of them added today
   (`invoice-9` with a two-column header, `invoice-10` in Portuguese).
@@ -90,7 +90,9 @@ files it built, to upload by hand. The run of 30 Dec 2026:
 - **The contracts** are the 10 in `content/eval/contracts.json`, built as
   Word files with 1 to 4 tracked changes each (28 in all). Their title,
   each party, the dates, the notice, the governing law and every change
-  came out right.
+  came out right. The changes are scored in order, each with its exact
+  text, and a change the record adds or repeats counts as wrong; there
+  were none.
 - **The export** is 50,000 seeded orders over every day of 2026
   (`src/lib/sales-export.ts`), with a merged title, a blank row and a
   totals row of formulas. It read in 517 ms, with both totals reconciled.
@@ -138,8 +140,11 @@ in the sets.
 - **The model's cleaning plan for a sheet typed by hand**, one that stores
   dates as serial numbers or puts units in its header: today the types
   come from every value, in code.
-- **A long text PDF** is cut at 20,000 characters on the text path, with a
-  note saying so, where the file would go whole.
+- **Reading a long document in parts.** A document's own text goes whole
+  up to 150,000 characters, about 40,000 tokens. A longer text PDF goes as
+  the file, and a longer Word file is turned down with a 400, as cutting
+  it could drop its changes. Reading it in bounded sections would take
+  both.
 - **Idempotency by content hash.** A document uploaded twice is read twice.
   Keying its record by the file's hash and the prompt's version would make
   a second run of the same file change nothing, and would let a reprocess

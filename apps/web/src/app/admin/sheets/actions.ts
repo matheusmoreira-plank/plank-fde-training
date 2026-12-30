@@ -9,6 +9,7 @@ import { config } from "@/lib/config";
 import { documentName } from "@/lib/documents";
 import { formatOf, XLSX } from "@/lib/files";
 import { ModelSetupError, modelFor } from "@/lib/routing";
+import { settings } from "@/lib/settings";
 import { MAX_QUESTION } from "@/lib/sheet-model";
 import { ask } from "@/lib/sheet-questions";
 import { readSheet, saveSheet, SheetError, sheetBytes } from "@/lib/sheets";
@@ -74,7 +75,10 @@ export async function askSheet(
   }
   const bytes = await sheetBytes(id);
   if (!bytes) {
-    return { question, error: "This sheet is gone, past its 30 days." };
+    return {
+      question,
+      error: `This sheet is gone, past its ${settings().retention.sheets} days.`,
+    };
   }
   try {
     const sheet = await readSheet(bytes);

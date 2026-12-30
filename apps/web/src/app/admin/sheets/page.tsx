@@ -13,6 +13,7 @@ import { FileUpload } from "@/components/molecules/file-upload";
 import { uploadSheet } from "@/app/admin/sheets/actions";
 import { config } from "@/lib/config";
 import { Guarded } from "@/lib/guard";
+import { settings } from "@/lib/settings";
 import { listSheets } from "@/lib/sheets";
 
 export const metadata: Metadata = { title: "Sheets" };
@@ -23,10 +24,10 @@ function SheetsPage() {
       <div className="flex flex-col gap-1">
         <h1 className="text-2xl font-semibold tracking-tight">Sheets</h1>
         <p className="text-sm text-muted-foreground">
-          Excel exports, kept for 30 days. A sheet never enters a prompt:
-          WorkBot reads its first worksheet into typed columns, checks its
-          totals row against its rows, and answers questions about it in SQL,
-          which it shows under each answer.
+          Excel exports, kept for {settings().retention.sheets} days. A sheet
+          never enters a prompt: WorkBot reads its first worksheet into typed
+          columns, checks its totals row against its rows, and answers questions
+          about it in SQL, which it shows under each answer.
         </p>
       </div>
       <FileUpload

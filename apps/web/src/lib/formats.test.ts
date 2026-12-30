@@ -39,26 +39,40 @@ describe("the contracts set", () => {
     }
   });
 
-  test("scores a record field by field and change by change", async () => {
+  test("scores a record field by field, and its changes in order with their exact text", async () => {
     const [contract] = await labeledContracts();
     const { expected } = contract;
+    const record = {
+      title: expected.title,
+      parties: expected.parties.map((name) => ({ name, role: "party" })),
+      effective: expected.effective,
+      end: expected.end,
+      renewal: null,
+      obligations: [],
+      termination: { noticeDays: expected.noticeDays, causes: [] },
+      governingLaw: expected.governingLaw,
+      changes: expected.changes,
+    };
 
+    expect(scoreContract(expected, record)).toEqual({
+      scored: 7 + expected.changes.length,
+      wrong: [],
+    });
+    // 300 is not 30, and a change it adds counts against it.
     expect(
       scoreContract(expected, {
-        title: expected.title,
-        parties: expected.parties.map((name) => ({ name, role: "party" })),
-        effective: expected.effective,
-        end: expected.end,
-        renewal: null,
-        obligations: [],
-        termination: { noticeDays: expected.noticeDays, causes: [] },
+        ...record,
         governingLaw: "Delaware",
-        changes: expected.changes.slice(1),
-      }),
-    ).toEqual({
-      scored: 7 + expected.changes.length,
-      wrong: ["governingLaw", `deletion "${expected.changes[0].text}"`],
-    });
+        changes: [
+          { kind: "deletion", text: "300" },
+          ...expected.changes.slice(1),
+        ],
+      }).wrong,
+    ).toEqual([
+      "governingLaw",
+      `deletion "${expected.changes[0].text}"`,
+      'extra deletion "300"',
+    ]);
   });
 });
 

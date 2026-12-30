@@ -7,7 +7,14 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { z } from "zod";
 import { classify } from "@/lib/documents";
 import { docxFrom } from "@/lib/docx";
-import { content, extract, fromPath, MAX_TEXT, route } from "@/lib/extract";
+import {
+  content,
+  DocumentTooLong,
+  extract,
+  fromPath,
+  MAX_TEXT,
+  route,
+} from "@/lib/extract";
 import { DOCX } from "@/lib/files";
 import { pdfOf } from "@/lib/fixtures/pdf";
 import { pdfPages, scanned } from "@/lib/pdf";
@@ -191,13 +198,13 @@ describe("content", () => {
 });
 
 describe("fromPath", () => {
-  test("reads a PDF or an image as a file, an HTML page as its text, and the rest as text", async () => {
+  test("reads a PDF or an image as a file by its bytes, an HTML page as its text, and the rest as text", async () => {
     const pdf = join(folder, "invoice.pdf");
     const image = join(folder, "form.JPG");
     const page = join(folder, "posting.html");
     const email = join(folder, "email.txt");
     await writeFile(pdf, Buffer.from("%PDF-1.7"));
-    await writeFile(image, Buffer.from([0xff, 0xd8]));
+    await writeFile(image, Buffer.from([0xff, 0xd8, 0xff]));
     await writeFile(
       page,
       "<title>Warehouse associate</title><h1>Join us</h1><script>x()</script>",
@@ -302,7 +309,7 @@ describe("route", () => {
     expect(await route(image)).toEqual({ path: "file", source: image });
   });
 
-  test("sends a Word document as its text, with its changes marked", async () => {
+  test("sends a Word document as its text, with its changes marked, and turns down one too long to send whole", async () => {
     const data = docxFrom(["Governed by [-Delaware-][+California+] law."]);
 
     expect(await route({ kind: "file", data, mediaType: DOCX })).toEqual({
@@ -310,8 +317,13 @@ describe("route", () => {
       source: {
         kind: "text",
         text: "Governed by [-Delaware-][+California+] law.",
+        whole: true,
       },
     });
+    const long = docxFrom([`${"Term. ".repeat(30_000)}[-30-][+60+] days.`]);
+    await expect(
+      route({ kind: "file", data: long, mediaType: DOCX }),
+    ).rejects.toThrow(DocumentTooLong);
     // Unrouted, it still reaches the model as its text.
     expect(await content({ kind: "file", data, mediaType: DOCX })).toEqual([
       { type: "text", text: "Governed by [-Delaware-][+California+] law." },
