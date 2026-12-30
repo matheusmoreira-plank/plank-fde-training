@@ -2330,6 +2330,37 @@ describe("reconcileTickets", () => {
     ]);
   });
 
+  test("buries nothing for a missing answer about another issue", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.replace("list_issues", (args) => {
+      const page = github.original.list_issues(args) as {
+        issues: { number: number }[];
+      };
+      return {
+        ...page,
+        issues: page.issues.filter((issue) => issue.number !== 3),
+      };
+    });
+    // Asked for #3, GitHub says #4, or another repository's #3, is gone.
+    for (const address of [
+      "repos/fieldstone/tickets/issues/4",
+      "repos/fieldstone/archive/issues/3",
+    ]) {
+      github.replace("issue_read", () => {
+        throw new McpToolError(
+          "issue_read",
+          `failed to get issue: GET https://api.github.com/${address}: 404 Not Found []`,
+        );
+      });
+
+      await expect(
+        reconcileTickets(github.connection, FAKE_REPOSITORY),
+      ).rejects.toThrow(address);
+      expect(await query(`select id from ticket_tombstones`)).toEqual([]);
+    }
+  });
+
   test("drops nothing when GitHub fails as a row is checked", async () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);

@@ -749,8 +749,10 @@ export async function reconcileTickets(
 // response's status after the address it read, as in "failed to get
 // issue: GET https://api.github.com/repos/o/r/issues/3: 404 Not Found []"
 // (measured on 29 Dec), or 410 Gone, GitHub's answer for an issue
-// deleted; so a 503 for issue 404 isn't read as one.
-export const MISSING = /\/issues\/\d+: (404 Not Found|410 Gone)\b/;
+// deleted; so a 503 for issue 404 isn't read as one. It names the
+// repository and the number, which must be those asked about.
+export const MISSING =
+  /\/repos\/([^/]+)\/([^/]+)\/issues\/(\d+): (404 Not Found|410 Gone)\b/;
 
 // Reads a page of the repository's issues, which fails when the token
 // can't read it.
@@ -778,7 +780,14 @@ async function issueNow(
       issue_number: number,
     });
   } catch (error) {
-    if (error instanceof McpToolError && MISSING.test(error.message)) {
+    const missing =
+      error instanceof McpToolError ? MISSING.exec(error.message) : null;
+    if (
+      missing &&
+      `${missing[1]}/${missing[2]}`.toLowerCase() ===
+        `${repository.owner}/${repository.repo}`.toLowerCase() &&
+      Number(missing[3]) === number
+    ) {
       return undefined;
     }
     throw error;
