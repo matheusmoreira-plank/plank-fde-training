@@ -295,6 +295,10 @@ export function extensionOf(phone: string): string | null {
   return EXTENSION.exec(plainHyphens(phone))?.[1] ?? null;
 }
 
+// A trunk 0 in brackets right after a country's code, as in +44 (0)20,
+// and the code before it: a 0 in brackets anywhere else is the number's.
+const TRUNK = /^(\s*\(?\s*(?:\+|00)\s*\d{1,3}\s*\)?)\s*\(\s*0\s*\)/;
+
 // The hyphens a document's text may hold in a phone, as a non-breaking or
 // an en dash, each read as a plain one.
 const HYPHENS = /[\u2010-\u2015\u2212]/g;
@@ -302,14 +306,10 @@ export const plainHyphens = (text: string) => text.replace(HYPHENS, "-");
 
 export function e164(given: string): string | undefined {
   const phone = plainHyphens(given);
-  // A trunk 0 in brackets after a country's code, as in +44 (0)20, is
-  // dialed only at home; with no code, as (0)20 7946 0958, it names no
-  // country, and stays.
-  const coded = /^\s*\(?\s*(\+|00)/.test(phone);
-  const number = (coded ? phone.replace(/\(\s*0\s*\)/g, "") : phone).replace(
-    EXTENSION,
-    "",
-  );
+  // A trunk 0 in brackets right after a country's code, as in +44 (0)20,
+  // is dialed only at home; with no code, as (0)20 7946 0958, it names no
+  // country, and stays, as does a 0 in brackets past the code's place.
+  const number = phone.replace(TRUNK, "$1").replace(EXTENSION, "");
   if (/[^\d\s().+-]/.test(number)) return undefined;
   // A plus sign comes once, before the country's code, or the text holds
   // more than one phone.

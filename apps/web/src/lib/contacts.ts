@@ -272,15 +272,14 @@ const COLUMNS = `id, source, key, name, email, phone, company, applied,
     as "updatedAt"`;
 
 // A contact's phone without a trailing extension, or a trunk 0 in brackets
-// after a country's code, and its digits, as e164 reads them.
+// right after a country's code, and its digits, as e164 reads them.
 // A stored phone with a document's hyphens, as a non-breaking or an en
 // dash, read as plain ones, as plainHyphens reads them.
 const PLAIN = `translate(coalesce(phone, ''), '\u2010\u2011\u2012\u2013\u2014\u2015\u2212', '-------')`;
 
 const CLEAN = `regexp_replace(
-    case when ${PLAIN} ~ '^\\s*\\(?\\s*(\\+|00)'
-      then regexp_replace(${PLAIN}, '\\(\\s*0\\s*\\)', '', 'g')
-      else ${PLAIN} end,
+    regexp_replace(${PLAIN},
+      '^(\\s*\\(?\\s*(\\+|00)\\s*[0-9]{1,3}\\s*\\)?)\\s*\\(\\s*0\\s*\\)', '\\1'),
     '\\s*,?\\s*\\(?\\s*(ext\\.?|extension|x|#)\\s*[:.]?\\s*[0-9]{1,6}\\s*\\)?\\s*$', '',
     'i')`;
 const DIGITS = `regexp_replace(${CLEAN}, '[^0-9]', '', 'g')`;

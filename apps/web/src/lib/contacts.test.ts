@@ -757,6 +757,16 @@ describe("find_contact", () => {
     expect(await findContact.run({ words: "+1 207 946 0958" })).toBe(
       'No contact holds every word of "+1 207 946 0958".',
     );
+    // A 0 in brackets past a code's place is the number's, stored before
+    // the rule as after it.
+    await query(
+      `insert into contacts (id, source, key, name, phone)
+       values ($1, $2, 'uk-office', 'London office', '+44 20 7946 (0)958')`,
+      [`${WORKBOT}#uk-office`, WORKBOT],
+    );
+    expect(await findContact.run({ words: "+44 20 7946 0958" })).toBe(
+      "London office, phone +44 20 7946 (0)958",
+    );
     // A phone stored with no country is no other country's.
     await query(
       `insert into contacts (id, source, key, name, phone)

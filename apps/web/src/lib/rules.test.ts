@@ -252,6 +252,9 @@ describe("e164", () => {
   test("keeps a trunk 0 with no country's code before it", () => {
     expect(e164("(0)20 7946 0958")).toBeUndefined();
     expect(e164("+44 (0)20 7946 0958")).toBe("+442079460958");
+    expect(e164("(+44) (0)20 7946 0958")).toBe("+442079460958");
+    // A 0 in brackets past the code's place is a digit of the number.
+    expect(e164("+44 20 7946 (0)958")).toBe("+442079460958");
   });
 
   test("reads a document's hyphens as plain ones", () => {
