@@ -3,12 +3,14 @@ import { type Customer, customer } from "@/lib/customer";
 import { schemas } from "@/lib/document-model";
 import type { RuleChange } from "@/lib/ticket-model";
 // content/ sits beside src/, outside the @/ alias.
-import file from "../../content/rules.json";
+import { config } from "@/lib/config";
+import { CUSTOMER_RULES, PRODUCT_RULES } from "@/lib/generated/rules";
+import { parseRuleText } from "@/lib/rule-language";
 
 // Rules before the model: what has a right answer, such as a phone's form,
 // a company from an email's domain, a team from a title's words or an
 // invoice a person must see, is an ordered table of conditions and actions
-// in content/rules.json, which runs on a record before the model reads it.
+// in content/rules.rules and the customer's own, which runs on a record before the model reads it.
 // Each rule sees the record as the rules before it left it, and every
 // change it makes is kept with the record as its audit (RuleChange): the
 // rule, the field, and the value before and after. A rule that fires and
@@ -94,7 +96,7 @@ export type Rule = z.infer<typeof rule>;
 // ticket's and a contact's shapes (src/lib/unified.ts), and an invoice's
 // schema with its fields to check, review. A rule naming another, as a
 // misspelled totla, would never hold, and fails the parse.
-const FIELDS: Record<RuleTarget, readonly string[]> = {
+export const FIELDS: Record<RuleTarget, readonly string[]> = {
   ticket: [
     "source",
     "key",
@@ -319,15 +321,30 @@ export function parseRules(input: unknown, of: Customer = customer): Rule[] {
     })
     .safeParse(input);
   if (!parsed.success) {
-    throw new Error(
-      `content/rules.json doesn't parse:\n${z.prettifyError(parsed.error)}`,
-    );
+    throw new Error(`The rules don't parse:\n${z.prettifyError(parsed.error)}`);
   }
   return parsed.data.rules;
 }
 
+// A customer's rules: the product's, which name no team, then the
+// customer's own, read in the language and checked against its teams.
+export function loadRules(of: Customer, id: string): Rule[] {
+  return parseRules(
+    {
+      rules: [
+        ...parseRuleText(PRODUCT_RULES, "content/rules.rules"),
+        ...parseRuleText(
+          CUSTOMER_RULES[id] ?? "",
+          `content/customers/${id}.rules`,
+        ),
+      ],
+    },
+    of,
+  );
+}
+
 // This deployment's rules.
-export const rules: readonly Rule[] = parseRules(file);
+export const rules: readonly Rule[] = loadRules(customer, config.customer);
 
 // A phone in E.164: a plus sign, the country's code and the number, up to
 // 15 digits. One written with its country's code, after a + or 00, keeps

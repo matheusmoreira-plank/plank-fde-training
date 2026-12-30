@@ -76,7 +76,7 @@ function seeded() {
     assignees: ["rita"],
   });
   github.add({ title: "Lights flicker in the Tejo room" });
-  github.add({ title: "VPN drops for the support team" });
+  github.add({ title: "Payroll export is late for the support team" });
   return github;
 }
 

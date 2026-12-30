@@ -1,0 +1,19 @@
+# Fieldstone Supply's rules, run after the product's (content/rules.rules).
+# The rule language is described in docs/config.md.
+
+rule route-finance on ticket "A ticket without a team whose title names money goes to finance."
+  when team missing and title matches "\\b(invoices?|payments?|refunds?|budgets?|expenses?|reimburse\\w*|billing)\\b"
+  then set team "finance"
+
+rule route-support on ticket "A ticket without a team whose title names a customer goes to support."
+  when team missing and title matches "\\b(customers?|clients?|complaints?)\\b"
+  then set team "support"
+
+rule route-operations on ticket "A ticket without a team whose title names a place or its equipment goes to operations."
+  when team missing and title matches "\\b(printers?|scanners?|offices?|warehouses?|buildings?|facilit(?:y|ies)|deliver(?:y|ies)|equipment|lights?|heating|coffee)\\b"
+  then set team "operations"
+
+rule invoice-over-5000 on invoice "An invoice over $5,000 goes to a person before it is filed, for the finance lead: in US dollars, or in a currency read in no other currency's code, as US Dollars or a misread UDS, so a reading in doubt is held."
+  when currency in "USD" and total over 5000
+  then flag total for finance "over $5,000, which the finance lead approves"
+rule route-it on ticket "A ticket without a team whose title names the VPN, Wi-Fi or a badge reader goes to IT." when team missing and title matches "\\b(vpns?|wi-?fi|badge[- ]?readers?)\\b" then set team "it"
