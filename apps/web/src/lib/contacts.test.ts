@@ -562,6 +562,19 @@ describe("find_contact", () => {
     }
   });
 
+  test("finds a contact stored before the phone rule by its phone as typed", async () => {
+    await query(
+      `insert into contacts (id, source, key, name, email, phone)
+       values ($1, $2, 'ap@acme.example', 'Acme AP', 'ap@acme.example',
+         '(415) 555-0132')`,
+      [`${WORKBOT}#ap@acme.example`, WORKBOT],
+    );
+
+    expect(await findContact.run({ words: "(415) 555-0132" })).toBe(
+      "Acme AP, <ap@acme.example>, phone (415) 555-0132",
+    );
+  });
+
   test("finds a contact by an email whose name is a phone's digits", async () => {
     await upsertContacts([
       {

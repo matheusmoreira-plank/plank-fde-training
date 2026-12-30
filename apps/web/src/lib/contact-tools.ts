@@ -27,10 +27,15 @@ export const findContact = tool({
   }),
   async run({ words }) {
     const repository = githubEnabled() ? githubRepository() : undefined;
-    // A phone in the question in the form the contacts store it.
-    const contacts = await findContacts(phonesInE164(words), {
-      sources: repository ? [WORKBOT, sourceOf(repository)] : [WORKBOT],
-    });
+    const sources = repository ? [WORKBOT, sourceOf(repository)] : [WORKBOT];
+    // A phone in the question in the form the contacts store it, then as
+    // typed, for a contact stored before the phone rule that no mapping has
+    // written again.
+    const normal = phonesInE164(words);
+    let contacts = await findContacts(normal, { sources });
+    if (contacts.length === 0 && normal !== words) {
+      contacts = await findContacts(words, { sources });
+    }
     if (contacts.length === 0) {
       return `No contact holds every word of "${words}".`;
     }
