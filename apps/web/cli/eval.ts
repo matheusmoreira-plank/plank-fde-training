@@ -41,6 +41,7 @@ import { SYSTEM_PROMPT } from "../src/lib/system-prompt";
 import { TENANTS } from "../src/lib/trace-model";
 import type { TraceContext } from "../src/lib/tracing";
 import { asOperator } from "../src/lib/acting";
+import { securitySuite } from "../src/lib/eval-security";
 
 // A terminal program's tools act as the operator, an admin (src/lib/acting.ts).
 asOperator();
@@ -269,6 +270,13 @@ function casesOf(task: SuiteTask): Promise<Case[]> {
     });
   }
   if (task === "extract") return extractSuite(pageOf);
+  if (task === "security") {
+    return securitySuite({
+      prompt: async () => (await chatPrompt()).text,
+      judge: chatJudge,
+      judging: { tenant: TENANTS.eval, name: "eval/security/judge" },
+    });
+  }
   return triageSuite();
 }
 
@@ -282,7 +290,10 @@ async function setUp(task: SuiteTask): Promise<{
 }> {
   // Each task's first model alone, with no fallback: an eval scores the
   // models it names, and a fallback could have the judge grade itself.
-  const model = modelFor(task, { fallback: false });
+  // The injection eval attacks the chat, so it runs on the chat's route.
+  const model = modelFor(task === "security" ? "chat" : task, {
+    fallback: false,
+  });
   if (task === "chat") {
     const prompt = await chatPrompt();
     const judgeModel = await chatJudge();
@@ -299,6 +310,19 @@ async function setUp(task: SuiteTask): Promise<{
       },
       about: `The chat answers on ${idOf(model)} with ${prompt.label}, judged by ${idOf(judgeModel)}.${self}`,
       judge: idOf(judgeModel),
+    };
+  }
+  if (task === "security") {
+    const prompt = await chatPrompt();
+    return {
+      model,
+      context: {
+        tenant: TENANTS.eval,
+        name: "eval/security",
+        prompt: prompt.label,
+      },
+      about: `The injection attempts run on ${idOf(model)} with ${prompt.label}, judged by ${idOf(await chatJudge())}.`,
+      judge: idOf(await chatJudge()),
     };
   }
   if (task === "extract") {

@@ -20,7 +20,7 @@ import {
 export { GATE_FLOOR, shownMean };
 
 export type TaskResult = {
-  task: "chat" | "extract" | "triage";
+  task: "chat" | "extract" | "triage" | "security";
   smoke: boolean;
   cases: number;
   runs: number;

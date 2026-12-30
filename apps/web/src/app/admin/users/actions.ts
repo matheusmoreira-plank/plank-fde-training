@@ -25,6 +25,7 @@ export async function addUser(
 // Issues another key, so a service moves to it before the old one goes.
 export async function issueKeyFor(
   userId: string,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- useActionState passes it
   _state: ActionButtonState,
 ): Promise<ActionButtonState> {
   await requireUser("admin");
@@ -35,6 +36,7 @@ export async function issueKeyFor(
 
 export async function revokeKeyById(
   keyId: string,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- useActionState passes it
   _state: ActionButtonState,
 ): Promise<ActionButtonState> {
   await requireUser("admin");

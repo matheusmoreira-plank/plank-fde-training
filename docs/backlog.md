@@ -1522,3 +1522,37 @@ knowledge:index` rebuilds it.
 - `turbo.json` runs the check's 9 tasks, cached, and CI caches `.turbo`.
 - `docs/config.md` brings up a tenant, adds a rule and an entity, and says
   what the monorepo move waits for; D20 records the decision.
+
+### WB-123 Each customer's rows apart in Postgres
+
+- Every table has a customer column and a row-level security policy; the
+  app queries as `workbot_app` with `app.customer` set per query.
+- Tests: 2 customers on one database read only their own rows, a write as
+  another is refused, no customer reads nothing, and the role owns nothing.
+
+### WB-124 Sign-in, roles and keys
+
+- Users, keys and sessions (`src/lib/auth.ts`), `/sign-in`, `/admin/users`
+  and `pnpm users`; every protected page, action and route checks the role.
+- Tests: keys hashed, a second key beside the first, revocation and expiry
+  end a session, routes answer 401 and 403, the proxy redirects.
+
+### WB-125 Roles checked inside every tool
+
+- `tool()` requires `access`, and its run checks the caller's role;
+  `toolsFor(role)` offers the role's tools.
+- Test: a viewer's assistant obeys a planted order to comment, and the
+  comment is refused below the model.
+
+### WB-126 Sealed tokens, redacted traces, retention
+
+- AES-256-GCM sealing with rotation and reseal, a person's own GitHub
+  token, trace errors redacted, and a nightly retention job.
+- Tests: an unreadable token opens for its user, a reseal moves it, labels
+  replace personal data, and old rows go while new ones stay.
+
+### WB-127 20 injection attempts as an eval, and the note
+
+- `pnpm eval --task security` over `content/eval/injection.json`, with 5
+  smoke cases in CI's gate; `docs/security.md` answers a questionnaire.
+- Tests with scripted models that obey show each check catching a breach.

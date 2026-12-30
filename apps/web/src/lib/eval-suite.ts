@@ -28,7 +28,7 @@ import { type TraceContext, withTrace } from "@/lib/tracing";
 // traced under the context it is given, and scores itself: from 0 to 1,
 // with a reason, and whether a check in code failed it, a hard failure.
 
-export const SUITE_TASKS = ["chat", "extract", "triage"] as const;
+export const SUITE_TASKS = ["chat", "extract", "triage", "security"] as const;
 export type SuiteTask = (typeof SUITE_TASKS)[number];
 
 const EVAL = path.join(process.cwd(), "content", "eval");

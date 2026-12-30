@@ -18,6 +18,11 @@ Run from the repo root (pnpm workspace, pnpm only):
   the indexes of the customers' files and the rule files. `--check` fails on
   a file that differs or has no description; edit the description, never a
   file that starts with "Written by pnpm generate" (`docs/config.md`)
+- `pnpm users add|key|revoke|list|connect|disconnect|reseal`: the people
+  and services who sign in (`apps/web/cli/users.ts`). `add <name> --role
+viewer|agent|admin [--service]` prints the first key once, so the first
+  admin is made here; `connect <user-id> github` seals a person's own token,
+  read from stdin
 - `pnpm rule "<what the rule should do>" [--approve]`: the model proposes
   one rule in the rule language, the parser checks it, and it runs alone on
   up to 100 stored records to show what it would change; `--approve` asks
@@ -635,6 +640,22 @@ record)` runs a kind's rules in order, each on the record as the ones
   Cloud, whose Vercel integration sets `INNGEST_EVENT_KEY` and
   `INNGEST_SIGNING_KEY` and syncs the functions on each deploy; the README's
   Deploy section has the steps.
+- **Security below the model** (`docs/security.md`, D21). Every page's
+  content sits in `Guarded`, every server action starts with
+  `requireUser(role)`, and every route with `authorized(request, role)`
+  (`src/lib/auth.ts`); the proxy only sends a request with no session to
+  `/sign-in`. Every tool names its `access`, and its run checks the
+  caller's role (`src/lib/acting.ts`), so a context with no role is the
+  public's; terminal programs call `asOperator()`, and a test of a role's
+  limits uses `actingAs`. Postgres keeps each customer's rows apart: a new
+  table gets its customer column and policy from `separation` in
+  `src/lib/schema.ts` on the next start, and the app queries as
+  `workbot_app`; a test that changes the schema runs it through
+  `ownerQuery`. A person's integration token is sealed
+  (`src/lib/secrets.ts`), and a trace's error is redacted
+  (`src/lib/redact.ts`). Retention windows live in `content/defaults.json`.
+  `pnpm eval --task security` runs the 20 injection attempts, and a change
+  to a prompt, a tool or a model runs its smoke cases in the gate.
 - **Tools in one registry.** A tool the model can call lives in
   `src/lib/tools.ts`, with a Zod input schema and a description that says when
   to call it, since the model chooses from those words. Its implementation gets

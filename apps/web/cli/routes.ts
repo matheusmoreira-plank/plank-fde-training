@@ -52,8 +52,12 @@ asOperator();
 // back from the traces. A provider with no key reads "no key"; any other
 // failure fails the run.
 
-const EVAL_TASKS = SUITE_TASKS;
-type EvalTask = SuiteTask;
+// The tasks with a route of their own: the injection eval runs on the
+// chat's.
+const EVAL_TASKS = SUITE_TASKS.filter(
+  (task): task is Exclude<SuiteTask, "security"> => task !== "security",
+);
+type EvalTask = Exclude<SuiteTask, "security">;
 const CONCURRENCY = 4;
 
 function fail(message: string): never {

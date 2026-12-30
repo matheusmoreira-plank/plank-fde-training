@@ -9,7 +9,7 @@ import { z } from "zod";
 export const scoreLine = z.object({
   at: z.iso.datetime(),
   commit: z.string(),
-  task: z.enum(["chat", "extract", "triage"]),
+  task: z.enum(["chat", "extract", "triage", "security"]),
   // Whether it ran the smoke subset, which a full run's mean doesn't compare
   // with.
   smoke: z.boolean(),

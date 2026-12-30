@@ -43,7 +43,7 @@ describe("pnpm eval's arguments", () => {
     const result = evalWith("--task", "summarize");
     expect(result.status).toBe(1);
     expect(result.stderr).toMatch(
-      /^Error: --task is chat, extract, triage or all, not "summarize"/,
+      /^Error: --task is chat, extract, triage, security or all, not "summarize"/,
     );
   });
 
@@ -73,7 +73,7 @@ describe("pnpm eval's arguments", () => {
     const result = evalWith("--task", "all", "--only", "no-such-case");
     expect(result.status).toBe(1);
     expect(result.stderr).toMatch(
-      /^Error: No case matches --only no-such-case in chat, extract, triage\./,
+      /^Error: No case matches --only no-such-case in chat, extract, triage, security\./,
     );
   });
 

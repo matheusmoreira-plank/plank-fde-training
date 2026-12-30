@@ -40,6 +40,14 @@ WorkBot runs on 3 hosted services, each set up once:
 - **Postgres with pgvector**, such as Neon, holds the data. The app runs its
   schema when it first connects, so a new database needs no step of its own.
 
+WorkBot's employee pages need a sign-in from Day 30. Make the first admin
+from a terminal that holds the database, with `pnpm users add "<name>"
+--role admin`, which prints a key once, then sign in at `/sign-in` and add
+the others on `/admin/users`. Set `SECRETS_KEY`, 32 random bytes in base64
+(`openssl rand -base64 32`), on Vercel, so people can connect their own
+integration tokens; [`docs/security.md`](docs/security.md) is the note for
+a customer's security review.
+
 A deployment serves one customer: the file `CUSTOMER` names in
 `apps/web/content/customers/`, `fieldstone-supply` by default. It is read at
 build, so a second tenant, such as `harbor-dental`, is a second Vercel
