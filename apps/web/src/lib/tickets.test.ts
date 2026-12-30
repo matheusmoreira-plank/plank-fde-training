@@ -1946,8 +1946,10 @@ describe("reconcileTickets", () => {
         issues: page.issues.filter((issue) => issue.number !== 3),
       };
     });
+    // #3 is #1 in the repository it moved to, on that one's page.
     github.replace("issue_read", (args) => ({
       ...(github.original.issue_read(args) as object),
+      number: 1,
       html_url: "https://github.com/fieldstone/archive/issues/1",
     }));
 
@@ -2076,6 +2078,30 @@ describe("reconcileTickets", () => {
     await expect(
       reconcileTickets(github.connection, FAKE_REPOSITORY),
     ).rejects.toThrow("GitHub answered #3 with #2");
+    expect(await query(`select id from ticket_tombstones`)).toEqual([]);
+  });
+
+  test("buries nothing for an answer whose page names another number", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.replace("list_issues", (args) => {
+      const page = github.original.list_issues(args) as {
+        issues: { number: number }[];
+      };
+      return {
+        ...page,
+        issues: page.issues.filter((issue) => issue.number !== 3),
+      };
+    });
+    // #3, on another repository's page of #4: no move it can rest on.
+    github.replace("issue_read", (args) => ({
+      ...(github.original.issue_read(args) as object),
+      html_url: "https://github.com/fieldstone/archive/issues/4",
+    }));
+
+    await expect(
+      reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).rejects.toThrow("is #3 on the page of #4");
     expect(await query(`select id from ticket_tombstones`)).toEqual([]);
   });
 

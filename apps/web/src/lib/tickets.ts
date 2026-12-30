@@ -781,9 +781,15 @@ async function issueNow(
       `GitHub's answer for #${number} names no issue's page: "${place ?? ""}"`,
     );
   }
+  // The page names the issue it holds, or the answer contradicts itself.
+  const [, owner, repo, pageNumber] = page;
+  if (Number(pageNumber) !== issue.number) {
+    throw new Error(
+      `GitHub's answer for #${number} is #${issue.number} on the page of #${pageNumber}.`,
+    );
+  }
   // A move is to another repository: in this one, the page is the issue's
   // own, and another number fails below.
-  const [, owner, repo] = page;
   if (
     `${owner}/${repo}`.toLowerCase() !==
     `${repository.owner}/${repository.repo}`.toLowerCase()
@@ -801,7 +807,7 @@ async function issueNow(
 }
 
 // An issue's page on GitHub, as a moved issue's answer names its new one.
-const ISSUE_PAGE = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/issues\/\d+$/i;
+const ISSUE_PAGE = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/issues\/(\d+)$/i;
 
 async function reconcileHeld(
   mcp: McpConnection,
