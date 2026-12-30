@@ -158,7 +158,7 @@ export async function review(
     refresh();
     return {};
   }
-  await markReviewSent(id);
+  await markReviewSent(id, round);
   refresh();
   return {};
 }

@@ -411,6 +411,24 @@ describe("a review's rounds", () => {
       decision: "reject",
     });
   });
+
+  test("mark a round's answer sent, and no later round's", async () => {
+    const item = await waiting();
+    await reopenReview(item.id, {
+      from: 1,
+      data: { total: 6000 },
+      review: ["total"],
+      held: [],
+    });
+
+    // Word of round 1's answer comes late.
+    await markReviewSent(item.id, 1);
+    expect(await getItem(item.id)).toMatchObject({ reviewSentAt: null });
+    await markReviewSent(item.id, 2);
+    expect(await getItem(item.id)).toMatchObject({
+      reviewSentAt: expect.any(String),
+    });
+  });
 });
 
 describe("the outbox", () => {

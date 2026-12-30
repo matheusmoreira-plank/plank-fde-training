@@ -309,10 +309,16 @@ export async function reopenReview(
   return row ? inboxItem.parse(row) : getItem(id);
 }
 
-// Records that a reviewer's answer reached the engine.
-export async function markReviewSent(id: string): Promise<void> {
+// Records that a reviewer's answer reached the engine, the answer of the
+// round given alone, so a late word of one round's answer marks no later
+// round's.
+export async function markReviewSent(id: string, round = 1): Promise<void> {
   if (!isItemId(id)) return;
-  await query(`update inbox set review_sent_at = now() where id = $1`, [id]);
+  await query(
+    `update inbox set review_sent_at = now()
+     where id = $1 and review_round = $2`,
+    [id, round],
+  );
 }
 
 const answerRow = inboxItem.pick({ decision: true, corrections: true });
