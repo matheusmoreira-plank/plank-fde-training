@@ -1684,6 +1684,25 @@ describe("reconcileTickets", () => {
     ).toMatchObject({ backfill: true, missed: 1, listed: 3 });
   });
 
+  test("keeps a chain a backfill to its end, though a pull fills the copy meanwhile", async () => {
+    const github = seeded();
+    // A chain begins on an empty copy, and stops after a page.
+    let found = await reconcileTickets(github.connection, FAKE_REPOSITORY, {
+      perPage: 1,
+      budgetMs: 0,
+    });
+    // A pull ends its backfill before the chain reads on.
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    for (let run = 0; run < 10 && !found.complete; run += 1) {
+      found = await reconcileTickets(github.connection, FAKE_REPOSITORY, {
+        perPage: 1,
+        budgetMs: 0,
+      });
+    }
+
+    expect(found).toMatchObject({ complete: true, backfill: true });
+  });
+
   test("logs no drift on a copy no pull has filled, which it fills", async () => {
     const github = seeded();
 

@@ -504,6 +504,10 @@ export const schema: readonly string[] = [
   `alter table syncs add column if not exists reconcile_after text`,
   `alter table syncs add column if not exists reconcile_began timestamptz`,
   `alter table syncs add column if not exists reconcile_chain text`,
+  // Whether the chain began on a copy no chain of pulls had filled, kept
+  // to its end, so its counts keep one meaning though a pull fills the
+  // copy while it runs.
+  `alter table syncs add column if not exists reconcile_backfill boolean`,
   `create table if not exists reconcile_seen (
     source text not null,
     chain text not null,

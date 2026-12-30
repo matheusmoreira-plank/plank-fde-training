@@ -418,6 +418,7 @@ test("the tables resource lists each table with its columns", async () => {
         "reconcile_after text",
         "reconcile_began timestamp with time zone",
         "reconcile_chain text",
+        "reconcile_backfill boolean",
       ],
     },
     {

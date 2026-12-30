@@ -818,6 +818,7 @@ async function reconcileHeld(
   const [record] = await query(
     `select read_from is not null as filled, reconcile_state as state,
        reconcile_after as after, reconcile_chain as chain,
+       reconcile_backfill as backfill,
        to_char(reconcile_began at time zone 'UTC',
          'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as began
      from syncs where source = $1`,
@@ -830,6 +831,7 @@ async function reconcileHeld(
       after: z.string().nullable(),
       began: z.string().nullable(),
       chain: z.string().nullable(),
+      backfill: z.boolean().nullable(),
     })
     .parse(record);
   // A chain stopped at a limit reads on from its place; else one begins.
@@ -837,6 +839,10 @@ async function reconcileHeld(
     stored.state !== null && stored.began !== null && stored.chain !== null;
   const began = resumed && stored.began ? stored.began : at;
   const chain = resumed && stored.chain ? stored.chain : randomUUID();
+  // A chain counts drift as it began: on a copy no chain of pulls had
+  // filled, an issue it lacks is the backfill's, to the chain's end.
+  const drift =
+    resumed && stored.backfill !== null ? !stored.backfill : stored.filled;
   let state: ReconcileState = resumed && stored.state ? stored.state : "OPEN";
   let after = resumed ? (stored.after ?? undefined) : undefined;
   const deadline = Date.now() + (options.budgetMs ?? PULL_BUDGET_MS);
@@ -845,10 +851,20 @@ async function reconcileHeld(
     const [saved] = await query(
       `update syncs set reconcile_state = $3, reconcile_after = $4,
          reconcile_began = $5::text::timestamptz, reconcile_chain = $7,
+         reconcile_backfill = $8,
          lease_until = now() + make_interval(secs => $6)
        where source = $1 and lease = $2
        returning source`,
-      [source, lease, next, cursor ?? null, began, LEASE_SECONDS, chain],
+      [
+        source,
+        lease,
+        next,
+        cursor ?? null,
+        began,
+        LEASE_SECONDS,
+        chain,
+        !drift,
+      ],
     );
     if (!saved) throw new LeaseLost(source);
   };
@@ -882,7 +898,7 @@ async function reconcileHeld(
           page.issues.map((issue) =>
             rowOf(fromIssue(repository, issue, issue.raw)),
           ),
-          stored.filled,
+          drift,
         );
         const next = page.next
           ? { state, after: page.next }
@@ -960,25 +976,19 @@ async function reconcileHeld(
         chain,
         still.map((issue) => rowOf(fromIssue(repository, issue, issue.raw))),
         // Missed too, when the copy had it older: no listing showed it.
-        stored.filled,
+        drift,
       );
     }
     const done = !spent && keys.length <= MAX_CHECKS;
     return finish(
       source,
       lease,
-      { began, chain, backfill: !stored.filled },
+      { began, chain, backfill: !drift },
       gone,
       done,
     );
   }
-  return finish(
-    source,
-    lease,
-    { began, chain, backfill: !stored.filled },
-    [],
-    false,
-  );
+  return finish(source, lease, { began, chain, backfill: !drift }, [], false);
 }
 
 // Writes the issues a listing gave, through the version check, logs each
@@ -1121,7 +1131,9 @@ async function finish(
          reconcile_began = case when $5::boolean then null
            else reconcile_began end,
          reconcile_chain = case when $5::boolean then null
-           else reconcile_chain end
+           else reconcile_chain end,
+         reconcile_backfill = case when $5::boolean then null
+           else reconcile_backfill end
        where source = $1 and exists (select 1 from leased)
      )
      select exists (select 1 from leased) as held, counts.* from counts`,
