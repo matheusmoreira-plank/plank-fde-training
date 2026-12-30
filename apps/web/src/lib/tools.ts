@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { asOf, cached } from "@/lib/cache";
+import { PAGE_KEY } from "@/lib/cache-model";
 import { calculate } from "@/lib/calculator";
 import { config } from "@/lib/config";
 import { githubConnect, githubEnabled } from "@/lib/github";
@@ -25,17 +27,32 @@ const calculator = tool({
   },
 });
 
+// How long read_url keeps a page for the tenant that read it, and serves it
+// stale for as long again while it reads it anew (src/lib/cache.ts).
+export const PAGE_MAX_AGE_MS = 60 * 60_000;
+
+const pageSchema = z.object({
+  url: z.string(),
+  title: z.string(),
+  text: z.string(),
+});
+
 const readUrl = tool({
   name: "read_url",
   description:
-    "Fetches a web page and returns its title and text, up to 8,000 characters. Call it to read a page before you rely on what it says, when you have its URL from the person or from web_search. It can't read pages on private networks.",
+    "Fetches a web page and returns its title and text, up to 8,000 characters, after the time WorkBot read it, as it keeps a page for an hour. Call it to read a page before you rely on what it says, when you have its URL from the person or from web_search, and say when the page was read when you answer from it. It can't read pages on private networks.",
   input: z.object({
     url: z.string().describe("An http or https URL"),
   }),
   async run({ url }) {
-    const page = await readPage(url);
+    const { value: page, fetchedAt } = await cached(
+      `${PAGE_KEY}${url}`,
+      PAGE_MAX_AGE_MS,
+      () => readPage(url),
+      pageSchema,
+    );
     const heading = page.title ? `# ${page.title}\n` : "";
-    return `${heading}${page.url}\n\n${page.text}`;
+    return `${asOf(fetchedAt)}:\n${heading}${page.url}\n\n${page.text}`;
   },
 });
 

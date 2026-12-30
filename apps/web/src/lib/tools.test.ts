@@ -1,9 +1,17 @@
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { query } from "@/lib/db";
 import { listNotes } from "@/lib/notes";
 import { z } from "zod";
 import { inputSchema, runTool, type Tool, tool } from "@/lib/tool";
 import { customerTools, employeeTools } from "@/lib/tools";
+import { withTrace } from "@/lib/tracing";
+import { readPage } from "@/lib/web";
+
+// read_url's reads, which a test answers itself.
+vi.mock("@/lib/web", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/web")>()),
+  readPage: vi.fn(),
+}));
 
 function find(tools: Tool[], name: string): Tool {
   const found = tools.find((tool) => tool.name === name);
@@ -13,6 +21,8 @@ function find(tools: Tool[], name: string): Tool {
 
 beforeEach(async () => {
   await query("delete from notes");
+  await query("delete from cache_entries");
+  vi.mocked(readPage).mockReset();
 });
 
 describe("employeeTools and customerTools", () => {
@@ -86,6 +96,35 @@ describe("employeeTools and customerTools", () => {
     const [saved] = await listNotes();
     expect(result).toBe(`Saved note ${saved.id} "Laptop".`);
     expect(saved.body).toBe("Ask IT about the cracked screen.");
+  });
+
+  test("read_url keeps a page an hour for its tenant, and says when it read it", async () => {
+    vi.mocked(readPage).mockResolvedValue({
+      url: "https://example.com/",
+      title: "Example Domain",
+      text: "This domain is for use in examples.",
+    });
+    const readUrl = find(customerTools(), "read_url");
+    const read = (tenant: string) =>
+      withTrace({ tenant, name: "chat" }, () =>
+        readUrl.run({ url: "https://example.com" }),
+      );
+
+    const first = await read("visitor-a");
+    const second = await read("visitor-a");
+
+    expect(first).toMatch(
+      /^As of \d\d:\d\d UTC:\n# Example Domain\nhttps:\/\/example\.com\/\n\nThis domain is for use in examples\.$/,
+    );
+    expect(second).toBe(first);
+    expect(readPage).toHaveBeenCalledTimes(1);
+    await read("visitor-b");
+    expect(readPage).toHaveBeenCalledTimes(2);
+    const [kept] = await query(
+      `select key, stale_until - fetched_at = interval '2 hours' as kept
+       from cache_entries where tenant = 'visitor-a'`,
+    );
+    expect(kept).toEqual({ key: "page:https://example.com", kept: true });
   });
 });
 
