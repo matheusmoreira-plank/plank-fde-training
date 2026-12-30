@@ -4,7 +4,8 @@ import { appendFile, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import type { LanguageModel } from "ai";
-import { type Browser, chromium, type Page } from "playwright-core";
+import type { Browser, Page } from "playwright-core";
+import { openBrowser } from "../src/lib/browser";
 import { z } from "zod";
 import { config } from "../src/lib/config";
 import { closeDatabase, query } from "../src/lib/db";
@@ -243,7 +244,7 @@ let chrome: Promise<Browser> | undefined;
 let page: Promise<Page> | undefined;
 const pageOf = () =>
   (page ??= (async () => {
-    chrome ??= chromium.launch({ channel: "chrome", headless: true });
+    chrome ??= openBrowser().then(({ browser }) => browser);
     return (await chrome).newPage({ viewport: { width: 800, height: 600 } });
   })());
 
@@ -577,8 +578,10 @@ const SCOREBOARD = join(
   "../content/eval/scoreboard.jsonl",
 );
 
-// The commit that ran the sets, which is their version.
+// The commit that ran the sets, which is their version: the image's
+// COMMIT_SHA first, as no image holds git, then git's.
 function commitOf(): string {
+  if (config.commit !== "local") return config.commit;
   try {
     return execFileSync("git", ["rev-parse", "--short", "HEAD"], {
       encoding: "utf8",

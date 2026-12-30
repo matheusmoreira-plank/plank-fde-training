@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "vitest";
 import WebSocket from "ws";
+import { reopeningSocket } from "@/lib/socket";
 import {
   memoryBackplane,
   staffToken,
@@ -111,5 +112,59 @@ describe("the realtime server across 2 instances", () => {
         SECRET,
       ),
     ).toBeUndefined();
+  });
+});
+
+describe("long connections", () => {
+  test("a socket that stops answering pings is ended", async () => {
+    const server = await startRealtime({
+      port: 0,
+      backplane: memoryBackplane(),
+      secret: SECRET,
+      pingMs: 50,
+    });
+    servers.push(server);
+    const quiet = new WebSocket(
+      `ws://127.0.0.1:${server.port}/?room=${crypto.randomUUID()}`,
+      { autoPong: false },
+    );
+    sockets.push(quiet);
+    const answering = await connect(server.port, `room=${crypto.randomUUID()}`);
+
+    await new Promise((resolve) => quiet.once("close", resolve));
+    expect(answering.socket.readyState).toBe(WebSocket.OPEN);
+  });
+
+  test("a page's socket reopens at the same address after the server restarts", async () => {
+    const backplane = memoryBackplane();
+    const first = await startRealtime({ port: 0, backplane, secret: SECRET });
+    const port = first.port;
+    const room = crypto.randomUUID();
+    const received: string[] = [];
+    const states: string[] = [];
+    const page = reopeningSocket(
+      `ws://127.0.0.1:${port}/?room=${room}`,
+      {
+        message: (data) => received.push(data),
+        state: (state) => states.push(state),
+      },
+      { reopenMs: 50 },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await first.close();
+    const second = await startRealtime({ port, backplane, secret: SECRET });
+    servers.push(second);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    page.send(
+      JSON.stringify({ kind: "turn", from: "caller", text: "Still here?" }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    page.close();
+
+    expect(states).toEqual(["open", "closed", "open"]);
+    expect(received.map((data) => JSON.parse(data).text)).toEqual([
+      "Still here?",
+    ]);
   });
 });

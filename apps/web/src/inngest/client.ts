@@ -11,5 +11,6 @@ export const inngest = new Inngest({
   id: "workbot",
   eventKey: config.inngest.eventKey,
   signingKey: config.inngest.signingKey,
+  baseUrl: config.inngest.baseUrl,
   isDev: !config.inngest.signingKey,
 });

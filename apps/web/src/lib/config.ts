@@ -1,6 +1,7 @@
 // The only module that reads process.env (ESLint enforces this). Vercel sets
-// VERCEL_ENV and VERCEL_GIT_COMMIT_SHA at build time and at runtime; locally
-// neither is set, so both fall back to values that say "not deployed".
+// VERCEL_ENV and VERCEL_GIT_COMMIT_SHA at build time and at runtime, and an
+// image sets APP_ENV and COMMIT_SHA; locally none is set, so they fall back
+// to values that say "not deployed".
 // DATABASE_URL is a postgres:// URL, memory:// in the tests, or unset for the
 // embedded database (see src/lib/db.ts). Without POSTHOG_KEY, a PostHog
 // project key, analytics sends nothing (see src/lib/analytics.tsx).
@@ -16,9 +17,29 @@ function readEnvironment(value: string | undefined): Environment {
 }
 
 export const config = {
-  environment: readEnvironment(process.env.VERCEL_ENV),
-  commit: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) || "local",
-  databaseUrl: process.env.DATABASE_URL || undefined,
+  // A container sets APP_ENV, as it has no VERCEL_ENV.
+  environment: readEnvironment(process.env.VERCEL_ENV || process.env.APP_ENV),
+  // The commit the build came from: COMMIT_SHA, which an image is built
+  // with (Dockerfile), then Vercel's own.
+  commit:
+    (process.env.COMMIT_SHA || process.env.VERCEL_GIT_COMMIT_SHA)?.slice(
+      0,
+      7,
+    ) || "local",
+  // A direct connection first, where a platform sets a pooled one beside
+  // it: WorkBot sets its tenant and role per session, takes advisory locks
+  // and listens for notifications, which a transaction pooler carries none
+  // of (docs/deploy.md).
+  databaseUrl:
+    process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL || undefined,
+  // A Playwright browser server to connect to, such as ws://browser:3000/,
+  // in place of the machine's Chrome, which no container or function has
+  // (src/lib/browser.ts).
+  browserUrl: process.env.BROWSER_URL || undefined,
+  // The parent domain the session cookie covers, such as workbot.example,
+  // when the realtime server has a host of its own; without it, the cookie
+  // goes back only to the host that set it.
+  cookieDomain: process.env.COOKIE_DOMAIN || undefined,
   // Which customer this deployment serves: its file in content/customers/.
   // next.config.ts inlines it at build, so the browser and the server read
   // the same one.
@@ -118,6 +139,9 @@ export const config = {
   inngest: {
     eventKey: process.env.INNGEST_EVENT_KEY || undefined,
     signingKey: process.env.INNGEST_SIGNING_KEY || undefined,
+    // A self-hosted engine's address, such as http://inngest:8288; Inngest
+    // Cloud's without it.
+    baseUrl: process.env.INNGEST_BASE_URL || undefined,
   },
   // The model spend over a day, in dollars, past which the hourly watch
   // (src/inngest/watch.ts) alerts ops.

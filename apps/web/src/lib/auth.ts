@@ -1,3 +1,4 @@
+import { config } from "@/lib/config";
 import { createHash, randomBytes } from "node:crypto";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -184,6 +185,9 @@ export async function setSessionCookie(token: string, expiresAt: Date) {
     secure: true,
     path: "/",
     expires: expiresAt,
+    // A parent domain, when the realtime server has a host of its own, so
+    // its handshake carries the cookie too (COOKIE_DOMAIN).
+    ...(config.cookieDomain ? { domain: config.cookieDomain } : {}),
   });
 }
 
