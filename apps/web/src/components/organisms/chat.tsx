@@ -77,6 +77,9 @@ export function Chat({
     id,
     messages: initialMessages,
     transport,
+    // A reply under way when the page loaded, as after a reload mid-reply,
+    // is asked for and replayed (GET /api/chat/<id>/stream).
+    resume: true,
     // Markdown is parsed again on every update, so updates come at most
     // every 50 ms rather than once per token.
     throttle: 50,
@@ -137,6 +140,9 @@ export function Chat({
     const state = unsaved.current;
     state.onMessages = onMessages;
     if (busy) {
+      // The conversation is kept as soon as a message is sent, so a reload
+      // mid-reply opens it again and resumes its reply.
+      if (!state.messages) onMessages?.(messages);
       state.messages = messages;
     } else if (state.messages) {
       state.messages = null;

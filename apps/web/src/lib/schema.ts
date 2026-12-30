@@ -887,6 +887,93 @@ export const schema: readonly string[] = [
     value jsonb not null,
     expires_at timestamptz
   )`,
+  // Day 33: the documents API keeps pasted text and a page's address in the
+  // inbox beside files, for the workflow to read.
+  `do $$
+  begin
+    if not exists (select 1 from pg_constraint
+      where conname = 'inbox_media_type_check'
+        and pg_get_constraintdef(oid) like '%text/uri-list%') then
+      alter table inbox drop constraint if exists inbox_media_type_check,
+        add constraint inbox_media_type_check check (media_type in
+          ('application/pdf', 'image/png', 'image/jpeg', 'image/webp',
+           'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+           'text/plain', 'text/uri-list'));
+    end if;
+  end $$`,
+  // A job that gave up (src/lib/dead-letters.ts): which function or
+  // consumer, whose work it was, the event to send back and the error. It
+  // is sent back once, by an admin.
+  `create table if not exists dead_letters (
+    id uuid primary key default gen_random_uuid(),
+    source text not null,
+    owner text,
+    event jsonb not null,
+    error text not null,
+    created_at timestamptz not null default now(),
+    sent_back_at timestamptz,
+    sent_back_by text
+  )`,
+  // Domain events (src/lib/events.ts), each with the transaction that
+  // wrote it, so a consumer reads only what every earlier transaction has
+  // committed, in transaction order: ids are handed out before commit, so 2
+  // requests filed at once can commit out of order.
+  `create table if not exists events (
+    id bigint generated always as identity primary key,
+    topic text not null,
+    version integer not null,
+    key text not null,
+    payload jsonb not null,
+    xid xid8 not null default pg_current_xact_id(),
+    created_at timestamptz not null default now()
+  )`,
+  `create index if not exists events_order on events (xid, id)`,
+  // Each consumer's position, and the tries of an event that failed.
+  // A consumer's position is its customer's: on a database 2 customers
+  // share, each has its own, as its events are its own.
+  `create table if not exists event_offsets (
+    customer text not null
+      default nullif(current_setting('app.customer', true), ''),
+    consumer text not null,
+    xid xid8 not null default '0',
+    id bigint not null default 0,
+    updated_at timestamptz not null default now(),
+    primary key (customer, consumer)
+  )`,
+  `create table if not exists event_attempts (
+    consumer text not null,
+    event_id bigint not null,
+    attempts integer not null default 0,
+    error text,
+    primary key (consumer, event_id)
+  )`,
+  // Every request, however it is filed, writes its request.created event
+  // in the same transaction as the request: an outbox, so the event is
+  // never lost and never invented.
+  `create or replace function workbot_request_created() returns trigger
+   language plpgsql as $$
+   begin
+     insert into events (topic, version, key, payload)
+     values ('request.created', 1, new.id::text, jsonb_build_object(
+       'id', new.id, 'title', new.title, 'team', new.team,
+       'priority', new.priority, 'status', new.status));
+     return new;
+   end $$`,
+  `create or replace trigger requests_created after insert on requests
+   for each row execute function workbot_request_created()`,
+  // A chat reply's stream, kept in parts as it is written
+  // (src/lib/resumable.ts), so a page reloaded mid-reply replays it.
+  `create table if not exists stream_parts (
+    stream uuid not null,
+    conversation text not null,
+    seq integer not null,
+    chunk text not null,
+    done boolean not null default false,
+    created_at timestamptz not null default now(),
+    primary key (stream, seq)
+  )`,
+  `create index if not exists stream_parts_conversation
+    on stream_parts (conversation, created_at)`,
 ];
 
 // Every table's customer, kept apart by Postgres (Day 30), applied by the

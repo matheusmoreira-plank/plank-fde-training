@@ -24,6 +24,8 @@
     "extract:eval": "node --env-file-if-exists=.env.local --import tsx cli/extract-eval.ts",
     "formats": "node --env-file-if-exists=.env.local --import tsx cli/formats.ts",
     "channels": "node --env-file-if-exists=.env.local --import tsx cli/channels.ts",
+    "realtime": "node --env-file-if-exists=.env.local --import tsx cli/realtime.ts",
+    "load": "node --env-file-if-exists=.env.local --import tsx cli/load.ts",
     "eval": "node --env-file-if-exists=.env.local --import tsx cli/eval.ts",
     "routes": "node --env-file-if-exists=.env.local --import tsx cli/routes.ts",
     "eval:generate": "node --env-file-if-exists=.env.local --import tsx cli/eval-generate.ts",
@@ -74,6 +76,7 @@
     "remark-gfm": "^4.0.1",
     "undici": "^7.30.5",
     "unpdf": "^3.1.1",
+    "ws": "^8.23.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -84,6 +87,7 @@
     "@types/pg": "^8.15.6",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/ws": "^8.18.2",
     "eslint": "^10",
     "eslint-config-next": "16.5.1",
     "inngest-cli": "^1.59.0",

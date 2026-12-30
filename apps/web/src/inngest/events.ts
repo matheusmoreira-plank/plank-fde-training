@@ -9,8 +9,10 @@ import { REVIEW_DECISIONS } from "@/lib/inbox-model";
 // bytes.
 
 // A document is in the inbox, waiting for its run (src/lib/inbox.ts).
+// sender is whoever sent it, by their user or visitor id, which shares the
+// workers fairly between senders (src/inngest/document-approval.ts).
 export const documentReceived = eventType("document/received", {
-  schema: z.object({ id: z.uuid() }),
+  schema: z.object({ id: z.uuid(), sender: z.string().optional() }),
 });
 
 // A reviewer answered a document that was waiting: approve it, with any
@@ -61,4 +63,10 @@ export const channelMessageReceived = eventType("channel/message.received", {
     // workflow runs.
     receivedAt: z.iso.datetime().optional(),
   }),
+});
+
+// Someone asked for the domain events' delivery now, rather than at the
+// next 5 minutes (/admin/jobs).
+export const eventsDeliverRequested = eventType("events/deliver.requested", {
+  schema: z.object({}),
 });

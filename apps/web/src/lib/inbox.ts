@@ -2,7 +2,7 @@ import { io } from "next/cache";
 import { z } from "zod";
 import { query } from "@/lib/db";
 import type { DocumentKind, Path } from "@/lib/document-model";
-import { FILE_TYPES, type FileType } from "@/lib/files";
+import { INBOX_TYPES, type InboxType } from "@/lib/files";
 import {
   type HeldFlag,
   type InboxItem,
@@ -44,7 +44,7 @@ function isItemId(id: string): boolean {
 
 export type ReceivedFile = {
   name: string;
-  mediaType: FileType;
+  mediaType: InboxType;
   bytes: Uint8Array;
   // The flags a path that files at once raised when it kept it here, the
   // rules' changes that raised them, as its audit, and the reading that
@@ -115,7 +115,7 @@ export async function discard(ids: readonly string[]): Promise<string[]> {
 
 const fileRow = z.object({
   name: z.string(),
-  mediaType: z.enum(FILE_TYPES),
+  mediaType: z.enum(INBOX_TYPES),
   bytes: z.instanceof(Uint8Array),
 });
 

@@ -32,7 +32,10 @@ export async function queueDocuments(
   const start = () =>
     inngest.send(
       ids.map((id) =>
-        documentReceived.create({ id }, { id: `received-${id}` }),
+        documentReceived.create(
+          { id, sender: uploader ?? "anonymous" },
+          { id: `received-${id}` },
+        ),
       ),
     );
   let received: InboxItem[];

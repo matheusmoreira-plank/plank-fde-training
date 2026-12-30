@@ -1,6 +1,7 @@
 import { serve } from "inngest/next";
 import { inngest } from "@/inngest/client";
 import { channelReply } from "@/inngest/channel-reply";
+import { deliverEventsJob } from "@/inngest/deliver-events";
 import { documentApproval } from "@/inngest/document-approval";
 import { reconcile } from "@/inngest/reconcile-tickets";
 import { reminders } from "@/inngest/reminders";
@@ -22,5 +23,6 @@ export const { GET, POST, PUT } = serve({
     reconcile,
     retention,
     channelReply,
+    deliverEventsJob,
   ],
 });

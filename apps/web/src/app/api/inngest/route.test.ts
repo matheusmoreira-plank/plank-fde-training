@@ -14,5 +14,5 @@ test("GET describes the app and the functions it serves", async () => {
 
   expect(response.status).toBe(200);
   const body = await response.json();
-  expect(body).toMatchObject({ mode: "dev", function_count: 8 });
+  expect(body).toMatchObject({ mode: "dev", function_count: 10 });
 });

@@ -121,7 +121,11 @@ test("schema returns the columns and constraints of each table", async () => {
     "contacts",
     "conversations",
     "credentials",
+    "dead_letters",
     "documents",
+    "event_attempts",
+    "event_offsets",
+    "events",
     "filings",
     "inbox",
     "keys",
@@ -139,6 +143,7 @@ test("schema returns the columns and constraints of each table", async () => {
     "requests",
     "sessions",
     "sheets",
+    "stream_parts",
     "syncs",
     "ticket_log",
     "ticket_tombstones",
@@ -217,7 +222,7 @@ describe("describe-table", () => {
 
     expect(result.isError).toBe(true);
     expect(result.text).toContain(
-      "Tables: cache_entries, cache_reads, channels, chat_state, chunks, contacts, conversations, credentials, documents, filings, inbox, keys, link_codes, locations, memories, notes, notifications, outbound, prompts, reconcile_seen, reconciliations, recordings, reports, requests, sessions, sheets, syncs, ticket_log, ticket_tombstones, tickets, traces, users, vendors.",
+      "Tables: cache_entries, cache_reads, channels, chat_state, chunks, contacts, conversations, credentials, dead_letters, documents, event_attempts, event_offsets, events, filings, inbox, keys, link_codes, locations, memories, notes, notifications, outbound, prompts, reconcile_seen, reconciliations, recordings, reports, requests, sessions, sheets, stream_parts, syncs, ticket_log, ticket_tombstones, tickets, traces, users, vendors.",
     );
     expect(await query("select count(*)::int as count from requests")).toEqual([
       { count: 3 },
@@ -340,6 +345,20 @@ test("the tables resource lists each table with its columns", async () => {
       ],
     },
     {
+      name: "dead_letters",
+      columns: [
+        "id uuid",
+        "source text",
+        "owner text",
+        "event jsonb",
+        "error text",
+        "created_at timestamp with time zone",
+        "sent_back_at timestamp with time zone",
+        "sent_back_by text",
+        "customer text",
+      ],
+    },
+    {
       name: "documents",
       columns: [
         "id uuid",
@@ -352,6 +371,39 @@ test("the tables resource lists each table with its columns", async () => {
         "review jsonb",
         "created_at timestamp with time zone",
         "path text",
+        "customer text",
+      ],
+    },
+    {
+      name: "event_attempts",
+      columns: [
+        "consumer text",
+        "event_id bigint",
+        "attempts integer",
+        "error text",
+        "customer text",
+      ],
+    },
+    {
+      name: "event_offsets",
+      columns: [
+        "customer text",
+        "consumer text",
+        "xid xid8",
+        "id bigint",
+        "updated_at timestamp with time zone",
+      ],
+    },
+    {
+      name: "events",
+      columns: [
+        "id bigint",
+        "topic text",
+        "version integer",
+        "key text",
+        "payload jsonb",
+        "xid xid8",
+        "created_at timestamp with time zone",
         "customer text",
       ],
     },
@@ -587,6 +639,18 @@ test("the tables resource lists each table with its columns", async () => {
         "columns jsonb",
         "totals jsonb",
         "uploader text",
+        "created_at timestamp with time zone",
+        "customer text",
+      ],
+    },
+    {
+      name: "stream_parts",
+      columns: [
+        "stream uuid",
+        "conversation text",
+        "seq integer",
+        "chunk text",
+        "done boolean",
         "created_at timestamp with time zone",
         "customer text",
       ],

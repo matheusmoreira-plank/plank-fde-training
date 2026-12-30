@@ -1,13 +1,15 @@
 import { z } from "zod";
-import { storedDocument } from "@/lib/document-model";
-import { workRequest } from "@/lib/request-model";
+import { INBOX_STATUSES } from "@/lib/inbox-model";
+import { DOCUMENT_KINDS } from "@/lib/document-model";
 import { checkUrl } from "@/lib/web";
 
 // The contract of /api/documents: a document to file, as JSON text or a
 // public page's address, or a file under "document" as form data, which the
-// route checks itself. The response is the request it filed and the
-// document's record, or, for an invoice the rules flag, the inbox item it
-// waits in.
+// route checks itself. Reading it takes 2 model calls and their retries,
+// which is a job's work, not a request's (docs/execution.md): the route
+// keeps it in the inbox and answers 202 with the address that reports it,
+// GET /api/documents/<id>, until it is filed, waits for a reviewer, or
+// fails.
 
 function isPublicAddress(url: string): boolean {
   try {
@@ -38,22 +40,17 @@ export const documentBody = z
   });
 export type DocumentBody = z.infer<typeof documentBody>;
 
-export const documentResponse = z.object({
-  request: workRequest,
-  document: storedDocument,
+// A document's state, as the address to follow reports it.
+export const documentState = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  status: z.enum(INBOX_STATUSES),
+  type: z.enum(DOCUMENT_KINDS).nullable(),
+  requestId: z.uuid().nullable(),
+  error: z.string().nullable(),
+  href: z.string(),
 });
-export type DocumentResponse = z.infer<typeof documentResponse>;
-
-// An invoice the rules flag for a person, sent as a file: kept in the inbox,
-// where it waits for a reviewer before it is filed, and why.
-export const heldResponse = z.object({
-  held: z.object({
-    id: z.uuid(),
-    name: z.string(),
-    reason: z.string(),
-  }),
-});
-export type HeldResponse = z.infer<typeof heldResponse>;
+export type DocumentState = z.infer<typeof documentState>;
 
 export const errorResponse = z.object({
   error: z.string(),

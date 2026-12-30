@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { VoiceLine } from "@/components/organisms/voice-line";
+import { config } from "@/lib/config";
 
 export const metadata: Metadata = {
   title: "Voice line",
@@ -18,7 +19,9 @@ export default function VoicePage() {
           Chrome; you can cut in while it speaks, or type instead.
         </p>
       </div>
-      <VoiceLine />
+      {/* With a realtime server, the team can follow the call and say
+          something into it (/admin/calls). */}
+      <VoiceLine realtimeUrl={config.realtime.url} />
     </main>
   );
 }

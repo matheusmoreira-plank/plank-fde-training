@@ -33,6 +33,13 @@ export const FILE_TYPES = [
 ] as const;
 export type FileType = (typeof FILE_TYPES)[number];
 
+// What the inbox keeps (Day 33): a file, or text pasted into the documents
+// API, or a page's address, which the workflow reads.
+export const PASTED_TEXT = "text/plain";
+export const PAGE_ADDRESS = "text/uri-list";
+export const INBOX_TYPES = [...FILE_TYPES, PASTED_TEXT, PAGE_ADDRESS] as const;
+export type InboxType = (typeof INBOX_TYPES)[number];
+
 export function isFileType(type: string): type is FileType {
   return (FILE_TYPES as readonly string[]).includes(type);
 }

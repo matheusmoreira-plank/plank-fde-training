@@ -77,7 +77,7 @@ describe("uploadDocuments", () => {
       [...items].reverse().map((item) =>
         expect.objectContaining({
           name: "document/received",
-          data: { id: item.id },
+          data: { id: item.id, sender: visitor },
           id: `received-${item.id}`,
         }),
       ),

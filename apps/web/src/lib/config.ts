@@ -79,6 +79,16 @@ export const config = {
       "",
     ),
   },
+  // Live calls over WebSockets (src/lib/realtime.ts, pnpm realtime), on a
+  // server of their own: its port, its public address for the pages, as
+  // ws://localhost:3301, and the secret that signs a staff member's token
+  // for it. Without the address, the voice line publishes nothing and
+  // /admin/calls says the server isn't configured.
+  realtime: {
+    port: Number(process.env.PORT || 3301),
+    url: process.env.REALTIME_URL || undefined,
+    secret: process.env.REALTIME_SECRET || undefined,
+  },
   // Slack through the Chat SDK (src/lib/bot.ts): the bot's token and the
   // app's signing secret. Without both, /api/webhooks/slack answers 503.
   slack: {

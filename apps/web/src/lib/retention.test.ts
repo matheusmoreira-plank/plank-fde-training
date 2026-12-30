@@ -56,6 +56,7 @@ describe("applyRetention", () => {
       measurements: 2,
       documentBytes: 1,
       sheets: 1,
+      streamParts: 0,
       sessions: 0,
     });
     expect(
@@ -79,6 +80,7 @@ describe("applyRetention", () => {
       measurements: 0,
       documentBytes: 0,
       sheets: 0,
+      streamParts: 0,
       sessions: 0,
     });
   });
