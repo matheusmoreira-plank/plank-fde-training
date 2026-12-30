@@ -1717,6 +1717,37 @@ describe("reconcileTickets", () => {
       author: "fieldstone-desk",
       login: "Fieldstone-Desk",
     });
+    // Logged with no lag, as the issues' times didn't move.
+    expect((await logged()).map((entry) => entry.lag_seconds)).toEqual([
+      null,
+      null,
+      null,
+    ]);
+  });
+
+  test("counts an author's renamed login as missed, with no lag", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.replace("list_issues", (args) => {
+      const page = github.original.list_issues(args) as {
+        issues: { number: number; user: { login: string } }[];
+      };
+      return {
+        ...page,
+        issues: page.issues.map((issue) =>
+          issue.number === 1
+            ? { ...issue, user: { login: "Fieldstone-Desk" } }
+            : issue,
+        ),
+      };
+    });
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ missed: 1 });
+    expect(await logged()).toEqual([
+      expect.objectContaining({ key: "1", kind: "missed", lag_seconds: null }),
+    ]);
   });
 
   test("gives the rows stored before it their assignees from their record", async () => {
@@ -2635,7 +2666,8 @@ describe("copyFreshness", () => {
        values ($1, '1', 'webhook', 'change', 2), ($1, '2', 'webhook', 'change', 4),
          ($1, '3', 'webhook', 'change', 30), ($1, '1', 'pull', 'change', 80),
          ($1, '2', 'webhook', 'gone', null),
-         ($1, '3', 'pull', 'change', 9000)`,
+         ($1, '3', 'pull', 'change', 9000),
+         ($1, '2', 'pull', 'change', null)`,
       [SOURCE],
     );
     // A change older than a day counts no more.

@@ -297,13 +297,22 @@ const LABELS = (labels: string) => `(select
 // row has no record yet, as Day 27 left one, which filling is no change.
 // A change the copy measures, a pull's lag or a reconciliation's drift,
 // is one this marks.
-const ISSUE_CHANGED = `((tickets.title, tickets.body, tickets.state,
+const SHAPE_CHANGED = `(tickets.title, tickets.body, tickets.state,
     tickets.assignee, ${LABELS("tickets.labels")}, tickets.team)
   is distinct from (incoming.title, incoming.body, incoming.state,
-    incoming.assignee, ${LABELS("incoming.labels")}, incoming.team)
+    incoming.assignee, ${LABELS("incoming.labels")}, incoming.team)`;
+const ISSUE_CHANGED = `(${SHAPE_CHANGED}
   or (tickets.raw not in ('{}'::jsonb, '{"unlisted": true}'::jsonb)
     and (tickets.assignees, tickets.author)
       is distinct from (incoming.assignees, incoming.author)))`;
+
+// Whether GitHub's clock timed a change ISSUE_CHANGED marks: a row the copy
+// lacked, a newer version, or one of the row's own second whose shape
+// changed. A renamed login, an author's or an assignee's, changes no time,
+// so its lag, counted from the issue's last change, would say nothing of
+// the path: it is logged with none.
+const TIMED = `(tickets.id is null or tickets.updated_at < incoming.updated_at
+  or ${SHAPE_CHANGED})`;
 
 // A version at the stored one's time that still changes the ticket, as
 // GitHub's times are to the second, read on tickets and the incoming row:
@@ -647,7 +656,8 @@ async function pullHeld(
      logged as (
        insert into ticket_log (source, key, path, kind, lag_seconds)
        select $1, changed.key, 'pull', 'change',
-         ${LAG("changed.updated_at", "changed.synced_at")}
+         case when ${TIMED}
+           then ${LAG("changed.updated_at", "changed.synced_at")} end
        from changed
        join incoming on incoming.id = changed.id
        left join tickets on tickets.id = changed.id
@@ -1114,7 +1124,8 @@ async function writeListed(
      -- change within the second counts, and a row that only took its
      -- record doesn't.
      missed as (
-       select incoming.key, incoming.updated_at, changed.synced_at
+       select incoming.key, incoming.updated_at, changed.synced_at,
+         ${TIMED} as timed
        from changed
        join incoming on incoming.id = changed.id
        left join tickets on tickets.id = changed.id
@@ -1128,7 +1139,8 @@ async function writeListed(
      ),
      logged as (
        insert into ticket_log (source, key, path, kind, lag_seconds, chain)
-       select $1, key, 'reconcile', 'missed', ${LAG("updated_at")}, $5
+       select $1, key, 'reconcile', 'missed',
+         case when timed then ${LAG("updated_at")} end, $5
        from missed where exists (select 1 from leased)
      ),
      -- The keys listed, kept apart from the rows, which a delivery may drop
@@ -1284,6 +1296,7 @@ const FRESHNESS = (source: string, workbot: string) => `jsonb_build_object(
             count(*)::int as changes
           from ticket_log
           where source = ${source} and kind <> 'gone'
+            and lag_seconds is not null
             and logged_at > now() - interval '1 day'
           group by path) lags),
   'dropped', (select coalesce(jsonb_object_agg(path, drops), '{}'::jsonb)
