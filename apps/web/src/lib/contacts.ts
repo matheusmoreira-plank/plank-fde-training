@@ -273,10 +273,14 @@ const COLUMNS = `id, source, key, name, email, phone, company, applied,
 
 // A contact's phone without a trailing extension, or a trunk 0 in brackets
 // after a country's code, and its digits, as e164 reads them.
+// A stored phone with a document's hyphens, as a non-breaking or an en
+// dash, read as plain ones, as plainHyphens reads them.
+const PLAIN = `translate(coalesce(phone, ''), '\u2010\u2011\u2012\u2013\u2014\u2015\u2212', '-------')`;
+
 const CLEAN = `regexp_replace(
-    case when coalesce(phone, '') ~ '^\\s*\\(?\\s*(\\+|00)'
-      then regexp_replace(phone, '\\(\\s*0\\s*\\)', '', 'g')
-      else coalesce(phone, '') end,
+    case when ${PLAIN} ~ '^\\s*\\(?\\s*(\\+|00)'
+      then regexp_replace(${PLAIN}, '\\(\\s*0\\s*\\)', '', 'g')
+      else ${PLAIN} end,
     '\\s*,?\\s*\\(?\\s*(ext\\.?|extension|x|#)\\s*[:.]?\\s*[0-9]{1,6}\\s*\\)?\\s*$', '',
     'i')`;
 const DIGITS = `regexp_replace(${CLEAN}, '[^0-9]', '', 'g')`;
@@ -344,8 +348,7 @@ export async function findContacts(
     // stored with another; one stored with none is the switchboard's.
     conditions.push(
       `((${PHONE_DIGITS} = $${n - 3}
-          or (${PHONE_DIGITS} is null
-            and coalesce(phone, '') ~* $${n - 2})
+          or (${PHONE_DIGITS} is null and ${PLAIN} ~* $${n - 2})
           or lower(name) = lower($${n - 1}))
         and ($${n}::text is null or ${EXTENSION} is null
           or ${EXTENSION} = $${n}))`,

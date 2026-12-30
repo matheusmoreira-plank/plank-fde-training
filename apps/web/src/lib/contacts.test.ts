@@ -556,6 +556,8 @@ describe("find_contact", () => {
       "(415) 555-0132 ext. 42",
       "(+1) 415 555 0132",
       "(+1 415 555 0132)",
+      // With a non-breaking hyphen, as copied from a document.
+      "+1 (415) 555\u20110132",
       "( 415 ) 555-0132",
       "( +1 ) 415 555 0132",
       // More words as typed than a search takes, one in E.164.
@@ -685,6 +687,15 @@ describe("find_contact", () => {
 
     expect(await findContact.run({ words: "(415) 555-0132" })).toBe(
       "Acme AP, <ap@acme.example>, phone (415) 555-0132",
+    );
+    // One stored with a document's hyphen is found by a plain one.
+    await query(
+      `insert into contacts (id, source, key, name, phone)
+       values ($1, $2, 'copied', 'Copied line', '(212) 555\u20110175')`,
+      [`${WORKBOT}#copied`, WORKBOT],
+    );
+    expect(await findContact.run({ words: "(212) 555-0175" })).toBe(
+      "Copied line, phone (212) 555\u20110175",
     );
     // A contact the rule wrote shares the number: both are found.
     await upsertContacts([

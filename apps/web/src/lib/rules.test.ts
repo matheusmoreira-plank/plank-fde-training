@@ -254,6 +254,11 @@ describe("e164", () => {
     expect(e164("+44 (0)20 7946 0958")).toBe("+442079460958");
   });
 
+  test("reads a document's hyphens as plain ones", () => {
+    expect(e164("+1 (415) 555\u20110132")).toBe("+14155550132");
+    expect(e164("415\u2013555\u20130132")).toBe("+14155550132");
+  });
+
   test("gives no form to a number that names no country", () => {
     expect(
       ["912 345 678", "0212 345 678", "555-0132", "+12", "+0 123 4567"].map(

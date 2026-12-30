@@ -292,10 +292,16 @@ const EXTENSION =
 
 // A phone's extension, or none.
 export function extensionOf(phone: string): string | null {
-  return EXTENSION.exec(phone)?.[1] ?? null;
+  return EXTENSION.exec(plainHyphens(phone))?.[1] ?? null;
 }
 
-export function e164(phone: string): string | undefined {
+// The hyphens a document's text may hold in a phone, as a non-breaking or
+// an en dash, each read as a plain one.
+const HYPHENS = /[\u2010-\u2015\u2212]/g;
+export const plainHyphens = (text: string) => text.replace(HYPHENS, "-");
+
+export function e164(given: string): string | undefined {
+  const phone = plainHyphens(given);
   // A trunk 0 in brackets after a country's code, as in +44 (0)20, is
   // dialed only at home; with no code, as (0)20 7946 0958, it names no
   // country, and stays.
@@ -393,7 +399,7 @@ export function phonesIn(text: string): {
       typed.push(found.typed);
       return ` ${before} ${TAKEN} ${take(found.after)} `;
     });
-  const rest = text
+  const rest = plainHyphens(text)
     .split(/(\S*@\S*)/)
     .map((part, index) => (index % 2 === 1 ? part : take(part)))
     .join("");
@@ -497,7 +503,7 @@ function outcome(
     if (!normal || typeof value !== "string") return [];
     // An extension, which E.164 has no place for, stays after the number,
     // so lines on one switchboard stay apart.
-    const extension = EXTENSION.exec(value)?.[1];
+    const extension = extensionOf(value);
     return [
       [act.normalizePhone, extension ? `${normal} ext. ${extension}` : normal],
     ];
