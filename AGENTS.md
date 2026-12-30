@@ -94,6 +94,16 @@ viewer|agent|admin [--service]` prints the first key once, so the first
   the web shows it, the hand-off it filed and each reply's fate; with no
   Twilio account, every reply fails with that reason. Run it with
   `DATABASE_URL=memory://`; it costs about a cent
+- `docker compose up -d --build`: WorkBot on a stack shaped like a major
+  cloud (`compose.yaml`, `Dockerfile`): the `web` image, 2 realtime
+  instances from the `tools` image, Postgres with pgvector, a self-hosted
+  Inngest and a Playwright browser server, the model's key read by Compose
+  from `apps/web/.env.local`. The operator's commands run from the `tools`
+  image, as `docker compose run --rm tools node --import tsx cli/<command>.ts`,
+  such as `cli/eval.ts --task all --smoke --gate` or
+  `cli/load.ts --url http://web:3000`. `docs/deploy.md` has the steps for a
+  real account, and `docs/hosting.md` the costs and the recommendations
+  (D25)
 - `pnpm realtime`: the WebSocket server for live calls
   (`apps/web/cli/realtime.ts`, `src/lib/realtime.ts`), on `PORT` (3301 by
   default), with Postgres's LISTEN and NOTIFY as the backplane, so several
@@ -356,8 +366,10 @@ a customer's system, Composio, Nango and the vendor's MCP server, and why
 the ticketing system takes the last (D19), `docs/documents.md` gives
 each format's path to the model, measured (D22), `docs/channels.md`
 puts the assistant on SMS, WhatsApp and Slack, with what going live needs
-(D23), and `docs/execution.md` gives every operation its kind, request,
-stream, job or workflow, where it runs, and the serverless limits (D24).
+(D23), `docs/execution.md` gives every operation its kind, request,
+stream, job or workflow, where it runs, and the serverless limits (D24),
+and `docs/hosting.md` and `docs/deploy.md` say where WorkBot runs on each
+cloud, what it costs, and how to deploy it (D25).
 `docs/agentic-development.md` is how the 3 coding
 agents work on the repository, from issue to merged pull request.
 `docs/design/` holds designs for other companies' systems,
