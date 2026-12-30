@@ -426,7 +426,10 @@ record)` runs a kind's rules in order, each on the record as the ones
   it the same way; only North America's number length is known, so a
   number right after another country's phone in a question, as the 54 in
   +351 912 345 678 54 Studio, is read into it, which each country's
-  lengths, from a phone library such as libphonenumber-js, would end; a company from a domain is a label, so
+  lengths, from a phone library such as libphonenumber-js, would end; a
+  stored phone with other text, as +44 2079460958 option 4, has no E.164
+  form and is matched as typed, so the same digits typed as another
+  country's number can find it, which parsing its phone part would end; a company from a domain is a label, so
   cascadiamillwork.com gives Cascadiamillwork; the invoice flag reads US
   dollars alone, as another currency needs a rate; and the routing words
   restate what each team owns in `content/customer.json` in a second form,
