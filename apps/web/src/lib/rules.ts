@@ -214,6 +214,9 @@ function phoneOf(
   const words = span.trim().split(/\s+/);
   for (let length = words.length; length > 0; length -= 1) {
     for (let start = 0; start + length <= words.length; start += 1) {
+      // A number led by 0 before the run is a trunk prefix, as in 0 20 7946
+      // 0958, a home number with no country: the run is part of it.
+      if (/^\(?0[\d()]*$/.test(words[start - 1] ?? "")) continue;
       const typed = words.slice(start, start + length).join(" ");
       const phone = e164(typed);
       if (!phone) continue;

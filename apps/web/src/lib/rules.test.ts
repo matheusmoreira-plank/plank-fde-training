@@ -287,6 +287,11 @@ describe("phonesIn", () => {
     });
   });
 
+  test("reads no phone in a home number led by its trunk 0", () => {
+    expect(read("0 20 7946 0958")).toMatchObject({ phones: [] });
+    expect(read("(0) 20 7946 0958")).toMatchObject({ phones: [] });
+  });
+
   test("leaves a number before or after a phone its own", () => {
     expect(read("Studio 54 (415) 555-0132")).toMatchObject({
       phones: ["+14155550132"],
