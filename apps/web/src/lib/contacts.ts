@@ -282,9 +282,10 @@ const PHONE_DIGITS = `regexp_replace(regexp_replace(regexp_replace(
 // The contacts whose name, email, phone or company holds every word, and
 // whose phone is each phone given, in E.164, by name: an exact search, as
 // find_ticket's is, of the given sources, or of every source given none. A
-// phone matches by its digits, a North American one without its 1 too, so
-// one stored before the phone rule is found, and no other phone holding
-// the same digits in another order.
+// phone matches by its digits, a North American one without its 1 too
+// against one stored with no country's code, so one stored before the
+// phone rule is found, and no other phone holding the same digits in
+// another order.
 export async function findContacts(
   words: string,
   options: {
@@ -306,8 +307,13 @@ export async function findContacts(
   for (const phone of phones) {
     const digits = phone.replace(/\D/g, "");
     params.push(digits, phone.startsWith("+1") ? digits.slice(1) : digits);
+    // Without its 1, only a phone stored with no country's code, as
+    // (415) 555-0132: one stored with its own, as +65 6234 5678, is that
+    // country's.
     conditions.push(
-      `${PHONE_DIGITS} in ($${params.length - 1}, $${params.length})`,
+      `(${PHONE_DIGITS} = $${params.length - 1}
+        or (${PHONE_DIGITS} = $${params.length}
+          and coalesce(phone, '') !~ '^\\s*\\(?\\s*(\\+|00)'))`,
     );
   }
   const rows = await query(

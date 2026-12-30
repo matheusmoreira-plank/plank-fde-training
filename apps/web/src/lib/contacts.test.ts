@@ -613,7 +613,12 @@ describe("find_contact", () => {
       contact("ap@brightline-retail.com", "Brightline AP", "(415) 555-0132"),
       contact("ops@other.example", "Other ops", "+1 555 415 0132"),
       contact("desk@studio54.example", "Studio 54", "415-555-0132"),
+      // Singapore's, whose digits are a North American one's without its 1.
+      contact("sg@other.example", "Singapore desk", "+65 6234 5678"),
     ]);
+    expect(await findContact.run({ words: "+1 656 234 5678" })).toBe(
+      'No contact holds every word of "+1 656 234 5678".',
+    );
 
     expect(
       (await findContact.run({ words: "415 555 0132" })).split("\n"),
