@@ -114,7 +114,7 @@ export async function reconcileNow(): Promise<ActionButtonState> {
   const read = `Read ${found.listed} ${found.listed === 1 ? "issue" : "issues"}`;
   if (found.backfill) {
     return {
-      done: `${read} into the copy, which no pull had filled yet, so none counts as missed.${rest}`,
+      done: `${read} into the copy, which no pull had filled yet, so an issue it lacked isn't counted as missed: ${found.missed} missed and ${found.gone} gone, now fixed.${rest}`,
     };
   }
   return {

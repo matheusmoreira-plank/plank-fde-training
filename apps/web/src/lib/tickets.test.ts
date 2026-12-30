@@ -1617,6 +1617,23 @@ describe("reconcileTickets", () => {
     expect(await logged()).toEqual([]);
   });
 
+  test("counts a row a delivery stored, then GitHub changed, as missed before any pull", async () => {
+    const github = seeded();
+    // A delivery stored #1 before any pull, and GitHub changed it since,
+    // with no delivery of the change.
+    const [first] = github.issues;
+    if (!first) throw new Error("No #1");
+    await upsertTickets(
+      [fromIssue(FAKE_REPOSITORY, githubIssue.parse(first), first)],
+      { path: "webhook" },
+    );
+    github.edit(1, { title: "Label printer fixed" });
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ backfill: true, missed: 1, listed: 3 });
+  });
+
   test("logs no drift on a copy no pull has filled, which it fills", async () => {
     const github = seeded();
 

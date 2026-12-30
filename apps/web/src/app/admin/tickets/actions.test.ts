@@ -214,7 +214,7 @@ describe("reconcileNow", () => {
     vi.mocked(githubConnect).mockResolvedValue(github.connection);
 
     expect((await reconcileNow()).done).toBe(
-      "Read 1 issue into the copy, which no pull had filled yet, so none counts as missed.",
+      "Read 1 issue into the copy, which no pull had filled yet, so an issue it lacked isn't counted as missed: 0 missed and 0 gone, now fixed.",
     );
   });
 

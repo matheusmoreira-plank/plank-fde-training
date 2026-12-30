@@ -970,14 +970,16 @@ async function writeListed(
        select incoming.key, incoming.updated_at from changed
        join incoming on incoming.id = changed.id
        left join tickets on tickets.id = changed.id
-       where $4::boolean
-         and (tickets.id is null
-           or tickets.updated_at < incoming.updated_at
+       -- On a copy no chain of pulls filled, an issue it lacked is the
+       -- backfill's, and no drift; one it held older still is.
+       where (tickets.id is null and $4::boolean)
+         or (tickets.id is not null
+           and (tickets.updated_at < incoming.updated_at
            or (tickets.title, tickets.body, tickets.state, tickets.assignee,
                tickets.assignees, tickets.labels, tickets.team, tickets.link)
              is distinct from (incoming.title, incoming.body, incoming.state,
                incoming.assignee, incoming.assignees, incoming.labels,
-               incoming.team, incoming.link))
+               incoming.team, incoming.link)))
      ),
      logged as (
        insert into ticket_log (source, key, path, kind, lag_seconds, chain)
