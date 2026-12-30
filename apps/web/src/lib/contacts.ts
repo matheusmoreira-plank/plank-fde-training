@@ -277,13 +277,13 @@ const CLEAN = `regexp_replace(
     case when coalesce(phone, '') ~ '^\\s*\\(?\\s*(\\+|00)'
       then regexp_replace(phone, '\\(\\s*0\\s*\\)', '', 'g')
       else coalesce(phone, '') end,
-    '\\s*(ext\\.?|extension|x|#)\\s*[:.]?\\s*[0-9]{1,6}\\s*\\)?\\s*$', '',
+    '\\s*\\(?\\s*(ext\\.?|extension|x|#)\\s*[:.]?\\s*[0-9]{1,6}\\s*\\)?\\s*$', '',
     'i')`;
 const DIGITS = `regexp_replace(${CLEAN}, '[^0-9]', '', 'g')`;
 
 // A stored phone's extension, as extensionOf reads one, or none.
 const EXTENSION = `substring(coalesce(phone, '')
-  from '(?i)(?:ext\\.?|extension|x|#)\\s*[:.]?\\s*([0-9]{1,6})\\s*\\)?\\s*$')`;
+  from '(?i)\\(?\\s*(?:ext\\.?|extension|x|#)\\s*[:.]?\\s*([0-9]{1,6})\\s*\\)?\\s*$')`;
 
 // Those digits with their country's code, as e164 gives it: one written
 // after a + or 00 keeps it, a North American one takes its 1, with or

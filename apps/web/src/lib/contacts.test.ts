@@ -593,6 +593,7 @@ describe("find_contact", () => {
       "(415) 555-0132 ext. 42",
       "(415 555 0132 ext. 42)",
       "(415 555 0132) ext. 42",
+      "415 555 0132 (ext. 42)",
     ]) {
       expect(await findContact.run({ words })).toBe(
         "Ana Costa, <ana@acme.example>, phone +14155550132 ext. 42, at Acme",
