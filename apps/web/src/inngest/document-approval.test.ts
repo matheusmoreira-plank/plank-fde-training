@@ -513,6 +513,50 @@ describe("the document approval workflow", () => {
     ).toBe(false);
   });
 
+  test("keeps the corrections of a review a run filed before the rules came", async () => {
+    const item = await received();
+    // The reader doubted the total, a reviewer corrected it to $6,200, and
+    // the run filed that before the rules; it replays now.
+    const filed = await fileRequest(
+      item.id,
+      documentRequest(
+        { type: "invoice", data: { ...invoice, total: 6200 } },
+        item.name,
+      ),
+    );
+    if (!filed.ok) throw new Error("Not filed");
+
+    const { result } = await engine().execute({
+      events: event(item.id),
+      steps: [
+        { id: "claim", handler: () => true },
+        ...modelSteps(["total"], { total: 900 }),
+        { id: "ask-for-review", handler: () => undefined },
+        {
+          id: "file",
+          handler: () => ({
+            id: filed.request.id,
+            title: filed.request.title,
+            team: filed.request.team,
+          }),
+        },
+      ],
+      transformCtx: answering({
+        name: "document/reviewed",
+        data: {
+          id: item.id,
+          decision: "approve",
+          corrections: { total: 6200 },
+        },
+      }),
+    });
+
+    expect(result).toMatchObject({ status: "stored" });
+    const [document] = await listDocuments(filed.request.id);
+    expect(document?.data).toMatchObject({ total: 6200 });
+    expect(await getItem(item.id)).toMatchObject({ reviewRound: 1 });
+  });
+
   test("files nothing when the reviewer rejects it, or no one answers", async () => {
     const rejected = await received();
     const expired = await received();

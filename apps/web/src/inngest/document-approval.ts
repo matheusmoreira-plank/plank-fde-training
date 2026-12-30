@@ -189,8 +189,15 @@ export const documentApproval = inngest.createFunction(
     const ruled = await step.run("rules", async () => {
       const kept = await getItem(id);
       // A document filed before the rules came, by a run that replays
-      // now, stays filed: its request stands, and no review reopens it.
-      if (kept?.requestId) return { review: [], flags: [] as Flag[] };
+      // now, stays as filed: its review replays as it was, the reader's
+      // fields with their corrections, and no flag reopens it.
+      if (kept?.requestId) {
+        return {
+          review: extraction.review,
+          flags: [] as Flag[],
+          filed: true,
+        };
+      }
       const own = reviewOf(type, extraction.data, extraction.review);
       const held = kept?.held ?? [];
       const flags = [
@@ -211,7 +218,7 @@ export const documentApproval = inngest.createFunction(
         ]),
       ];
       await updateItem(id, { review: fields, held: flags });
-      return { review: fields, flags };
+      return { review: fields, flags, filed: false };
     });
     let review = ruled.review;
     // The flags a reviewer has been shown, and those to show: a correction
@@ -309,12 +316,15 @@ export const documentApproval = inngest.createFunction(
       record = corrected(type, record, decision.corrections);
       const corrections = record;
       const raised = await step.run(`rules-${round + 1}`, () =>
-        reviewOf(type, corrections, []).flags.filter(
-          (flag) =>
-            !shown.some(
-              (kept) => kept.rule === flag.rule && kept.field === flag.field,
+        ruled.filed
+          ? []
+          : reviewOf(type, corrections, []).flags.filter(
+              (flag) =>
+                !shown.some(
+                  (kept) =>
+                    kept.rule === flag.rule && kept.field === flag.field,
+                ),
             ),
-        ),
       );
       flags = raised;
       review = [
