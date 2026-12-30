@@ -387,11 +387,11 @@ test("the tables resource lists each table with its columns", async () => {
     {
       name: "event_offsets",
       columns: [
+        "customer text",
         "consumer text",
         "xid xid8",
         "id bigint",
         "updated_at timestamp with time zone",
-        "customer text",
       ],
     },
     {

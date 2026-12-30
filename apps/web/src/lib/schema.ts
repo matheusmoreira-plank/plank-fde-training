@@ -929,11 +929,16 @@ export const schema: readonly string[] = [
   )`,
   `create index if not exists events_order on events (xid, id)`,
   // Each consumer's position, and the tries of an event that failed.
+  // A consumer's position is its customer's: on a database 2 customers
+  // share, each has its own, as its events are its own.
   `create table if not exists event_offsets (
-    consumer text primary key,
+    customer text not null
+      default nullif(current_setting('app.customer', true), ''),
+    consumer text not null,
     xid xid8 not null default '0',
     id bigint not null default 0,
-    updated_at timestamptz not null default now()
+    updated_at timestamptz not null default now(),
+    primary key (customer, consumer)
   )`,
   `create table if not exists event_attempts (
     consumer text not null,

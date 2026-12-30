@@ -31,19 +31,27 @@ export async function record(
   let seq = 0;
   let buffer = "";
   let last = Date.now();
+  // A part that can't be written stays in the buffer and goes with the
+  // next, so the parts never have a gap a replay would wait at; the last
+  // is tried 3 times.
   const write = async (done: boolean) => {
     if (!buffer && !done) return;
-    const chunk = buffer;
-    buffer = "";
-    seq += 1;
-    try {
-      await query(
-        `insert into stream_parts (stream, conversation, seq, chunk, done)
-         values ($1, $2, $3, $4, $5)`,
-        [id, key, seq, chunk, done],
-      );
-    } catch (error) {
-      console.error("WorkBot couldn't keep a part of the reply:", error);
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await query(
+          `insert into stream_parts (stream, conversation, seq, chunk, done)
+           values ($1, $2, $3, $4, $5)`,
+          [id, key, seq + 1, buffer, done],
+        );
+        seq += 1;
+        buffer = "";
+        return;
+      } catch (error) {
+        if (!done || attempt >= 3) {
+          console.error("WorkBot couldn't keep a part of the reply:", error);
+          return;
+        }
+      }
     }
   };
   const reader = stream.getReader();

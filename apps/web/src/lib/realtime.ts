@@ -91,6 +91,10 @@ const MAX_PAYLOAD = 7_900;
 export function postgresBackplane(url: string, tenant: string): Backplane {
   const channel = `realtime_${tenant.replace(/[^a-z0-9]/gi, "_").toLowerCase()}`;
   const pool = new pg.Pool({ connectionString: url, max: 2 });
+  // An idle connection the server drops is replaced on the next publish.
+  pool.on("error", (error) => {
+    console.error("The realtime backplane lost a connection:", error.message);
+  });
   return {
     async publish(published) {
       let payload = JSON.stringify(published);
@@ -103,19 +107,42 @@ export function postgresBackplane(url: string, tenant: string): Backplane {
       await pool.query("select pg_notify($1, $2)", [channel, payload]);
     },
     async listen(deliver) {
-      const client = new pg.Client({ connectionString: url });
-      await client.connect();
-      client.on("notification", (message) => {
-        try {
-          const parsed = frame.safeParse(JSON.parse(message.payload ?? ""));
-          if (parsed.success) deliver(parsed.data);
-        } catch {
-          // Not a frame: ignored.
-        }
-      });
-      await client.query(`listen "${channel}"`);
+      let stopped = false;
+      let client: pg.Client | undefined;
+      // The listener reconnects after a dropped connection, a second later;
+      // what was sent meanwhile is missed, as NOTIFY keeps nothing.
+      const connect = async (): Promise<void> => {
+        const next = new pg.Client({ connectionString: url });
+        next.on("notification", (message) => {
+          try {
+            const parsed = frame.safeParse(JSON.parse(message.payload ?? ""));
+            if (parsed.success) deliver(parsed.data);
+          } catch {
+            // Not a frame: ignored.
+          }
+        });
+        const retry = (error?: Error) => {
+          if (stopped) return;
+          if (error) {
+            console.error("The realtime listener dropped:", error.message);
+          }
+          next.removeAllListeners("end");
+          next.end().catch(() => {});
+          setTimeout(() => {
+            if (!stopped)
+              void connect().catch((cause: unknown) => retry(cause as Error));
+          }, 1_000);
+        };
+        next.on("error", retry);
+        next.on("end", () => retry());
+        await next.connect();
+        await next.query(`listen "${channel}"`);
+        client = next;
+      };
+      await connect();
       return async () => {
-        await client.end().catch(() => {});
+        stopped = true;
+        await client?.end().catch(() => {});
         await pool.end().catch(() => {});
       };
     },
@@ -180,26 +207,30 @@ export async function startRealtime({
       const at = new Date().toISOString();
       if (parsed.data.kind === "turn") {
         if (!socket.room) return tell(ws, "Staff send notes, not turns.");
-        void backplane.publish({
-          room: socket.room,
-          kind: "turn",
-          from: parsed.data.from,
-          text: parsed.data.text.slice(0, MAX_FRAME_TEXT),
-          at,
-        });
+        void backplane
+          .publish({
+            room: socket.room,
+            kind: "turn",
+            from: parsed.data.from,
+            text: parsed.data.text.slice(0, MAX_FRAME_TEXT),
+            at,
+          })
+          .catch(() => tell(ws, "That turn couldn't be relayed to the team."));
         return;
       }
       if (!socket.staff || !permits(socket.staff.role, "agent")) {
         return tell(ws, "A viewer can watch the call but not speak into it.");
       }
-      void backplane.publish({
-        room: parsed.data.room,
-        kind: "note",
-        from: "team",
-        by: socket.staff.name,
-        text: parsed.data.text,
-        at,
-      });
+      void backplane
+        .publish({
+          room: parsed.data.room,
+          kind: "note",
+          from: "team",
+          by: socket.staff.name,
+          text: parsed.data.text,
+          at,
+        })
+        .catch(() => tell(ws, "That note couldn't be relayed to the call."));
     });
   });
 

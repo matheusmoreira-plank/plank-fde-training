@@ -93,8 +93,10 @@ export async function streamChat(
       // page does.
       consumeSseStream: options.resumeKey
         ? ({ stream }) => {
-            const key = options.resumeKey ?? "";
-            after(() => record(key, stream));
+            // The copy is read as the reply is written, from now; after()
+            // only keeps the function alive until it ends.
+            const recording = record(options.resumeKey ?? "", stream);
+            after(() => recording);
           }
         : undefined,
       stream: toUIMessageStream({

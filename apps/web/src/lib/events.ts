@@ -95,7 +95,7 @@ const COLUMNS = `id, topic, version, key, payload, xid::text as xid`;
 async function advance(consumer: string, event: DomainEvent): Promise<void> {
   await query(
     `insert into event_offsets (consumer, xid, id) values ($1, $2::xid8, $3)
-     on conflict (consumer) do update
+     on conflict (customer, consumer) do update
        set xid = excluded.xid, id = excluded.id, updated_at = now()
        where (event_offsets.xid, event_offsets.id)
          < (excluded.xid, excluded.id)`,

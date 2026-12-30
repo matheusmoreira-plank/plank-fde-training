@@ -48,14 +48,27 @@ export async function recordDeadLetter(input: {
   return deadLetter.parse(row);
 }
 
-export async function listDeadLetters(): Promise<DeadLetter[]> {
+// Every letter still to look at, by source and owner, then the latest
+// ones sent back, so no history hides an outstanding one.
+export async function listDeadLetters(): Promise<{
+  outstanding: DeadLetter[];
+  sentBack: DeadLetter[];
+}> {
   await io();
-  const rows = await query(
-    `select ${COLUMNS} from dead_letters
-     order by source, owner nulls last, created_at desc
-     limit 500`,
-  );
-  return rows.map((row) => deadLetter.parse(row));
+  const [outstanding, sentBack] = await Promise.all([
+    query(
+      `select ${COLUMNS} from dead_letters where sent_back_at is null
+       order by source, owner nulls last, created_at desc`,
+    ),
+    query(
+      `select ${COLUMNS} from dead_letters where sent_back_at is not null
+       order by sent_back_at desc limit 50`,
+    ),
+  ]);
+  return {
+    outstanding: outstanding.map((row) => deadLetter.parse(row)),
+    sentBack: sentBack.map((row) => deadLetter.parse(row)),
+  };
 }
 
 // Claims a letter to send back, once: the second claim of the same letter

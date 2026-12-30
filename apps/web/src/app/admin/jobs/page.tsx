@@ -82,7 +82,11 @@ async function Consumers() {
 }
 
 async function Letters() {
-  const [letters, user] = await Promise.all([listDeadLetters(), currentUser()]);
+  const [{ outstanding, sentBack }, user] = await Promise.all([
+    listDeadLetters(),
+    currentUser(),
+  ]);
+  const letters = [...outstanding, ...sentBack];
   const admin = user ? permits(user.role, "admin") : false;
   return (
     <section className="flex flex-col gap-2" aria-labelledby="letters">

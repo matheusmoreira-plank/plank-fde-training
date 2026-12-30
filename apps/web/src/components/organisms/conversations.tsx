@@ -44,13 +44,17 @@ export function Conversations({
   const [unsaved, setUnsaved] = useState<Record<string, Conversation>>({});
   // A page opens on a new conversation, unless the newest one ends on a
   // question, as after a reload mid-reply: that one opens, so its reply
-  // resumes. Once the visitor chooses, their choice holds.
+  // resumes, and stays open once the reply is saved. The choice is made
+  // once, when the browser's conversations first arrive; once the visitor
+  // chooses, their choice holds.
   const [fresh] = useState(() => crypto.randomUUID());
   const [chosen, setActiveId] = useState<string | null>(null);
-  const newest = stored[0];
-  const pending =
-    newest?.messages.at(-1)?.role === "user" ? newest.id : undefined;
-  const activeId = chosen ?? pending ?? fresh;
+  const [opened, setOpened] = useState<string | null | undefined>(undefined);
+  if (opened === undefined && stored.length > 0) {
+    const newest = stored[0];
+    setOpened(newest.messages.at(-1)?.role === "user" ? newest.id : null);
+  }
+  const activeId = chosen ?? opened ?? fresh;
 
   const conversations = [
     ...Object.values(unsaved),

@@ -24,17 +24,34 @@ export async function sendBack(
   try {
     const data = (letter.event.data ?? {}) as Record<string, unknown>;
     if (letter.source === "document-approval") {
-      await query(
+      // A failed document is made claimable again, its request kept when
+      // it was filed already, as when only attaching its record or the
+      // last notice failed: the new run finds the request and files nothing
+      // twice. A document no longer failed sends nothing back.
+      const [reset] = await query(
         `update inbox set run_id = null, status = 'received', error = null,
            updated_at = now()
-         where id = $1 and status = 'failed' and request_id is null`,
+         where id = $1 and status = 'failed'
+         returning id`,
         [data.id],
       );
-      await inngest.send(
-        documentReceived.create(documentReceived.schema.parse(data), {
-          id: `received-${String(data.id)}:back-${letter.id}`,
-        }),
-      );
+      if (!reset) throw new Error("That document isn't failed any more.");
+      try {
+        await inngest.send(
+          documentReceived.create(documentReceived.schema.parse(data), {
+            id: `received-${String(data.id)}:back-${letter.id}`,
+          }),
+        );
+      } catch (cause) {
+        // No run will come: the document is failed again, as it was,
+        // unless a run claimed it meanwhile.
+        await query(
+          `update inbox set status = 'failed', error = $2, updated_at = now()
+           where id = $1 and status = 'received' and run_id is null`,
+          [data.id, letter.error],
+        );
+        throw cause;
+      }
     } else if (letter.source === "channel-reply") {
       await inngest.send(
         channelMessageReceived.create(

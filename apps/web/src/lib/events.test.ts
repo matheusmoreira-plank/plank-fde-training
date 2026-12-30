@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { query } from "@/lib/db";
+import { query, withCustomer } from "@/lib/db";
 import {
   type Consumer,
   deliverEvents,
@@ -86,6 +86,25 @@ describe("domain events", () => {
     expect(sent.map((row) => row.message)).toEqual([
       expect.stringContaining("Second"),
     ]);
+  });
+
+  test("2 customers on one database each keep their own position", async () => {
+    await file("Fieldstone's request");
+    await withCustomer("harbor-dental", () =>
+      createRequest({
+        title: "Harbor's request",
+        team: "finance",
+        priority: "normal",
+      }),
+    );
+
+    expect(await deliverEvents(notifications)).toMatchObject({ delivered: 1 });
+    expect(
+      await withCustomer("harbor-dental", () => deliverEvents(notifications)),
+    ).toMatchObject({ delivered: 1 });
+    expect(
+      await withCustomer("harbor-dental", () => deliverEvents(notifications)),
+    ).toMatchObject({ delivered: 0 });
   });
 
   test("each consumer reads in order from its own position", async () => {
