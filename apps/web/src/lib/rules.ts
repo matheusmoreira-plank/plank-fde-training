@@ -349,9 +349,10 @@ export function extensionOf(phone: string): string | null {
   return EXTENSION.exec(plainHyphens(phone))?.[1] ?? null;
 }
 
-// A trunk 0 in brackets right after a country's code, as in +44 (0)20,
-// and the code before it: a 0 in brackets anywhere else is the number's.
-const TRUNK = /^(\s*\(?\s*(?:\+|00)\s*\d{1,3}\s*\)?)\s*\(\s*0\s*\)/;
+// A trunk 0 in brackets right after a country's code, as in +44 (0)20 or
+// +44-(0)20, and the code before it: a 0 in brackets anywhere else is the
+// number's.
+const TRUNK = /^(\s*\(?\s*(?:\+|00)\s*\d{1,3}\s*\)?)[\s.-]*\(\s*0\s*\)/;
 
 // The hyphens a document's text may hold in a phone, as a non-breaking or
 // an en dash, each read as a plain one.

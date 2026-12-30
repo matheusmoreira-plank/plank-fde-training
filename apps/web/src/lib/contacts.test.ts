@@ -767,6 +767,15 @@ describe("find_contact", () => {
     expect(await findContact.run({ words: "+44 20 7946 0958" })).toBe(
       "London office, phone +44 20 7946 (0)958",
     );
+    // A trunk 0 after a dash, stored before the rule, is dropped too.
+    await query(
+      `insert into contacts (id, source, key, name, phone)
+       values ($1, $2, 'uk-desk-2', 'Leeds desk', '+44-(0)113-496-0000')`,
+      [`${WORKBOT}#uk-desk-2`, WORKBOT],
+    );
+    expect(await findContact.run({ words: "+44 113 496 0000" })).toBe(
+      "Leeds desk, phone +44-(0)113-496-0000",
+    );
     // A phone stored with no country is no other country's.
     await query(
       `insert into contacts (id, source, key, name, phone)
