@@ -5,6 +5,8 @@ import { FiledAt } from "@/components/molecules/filed-at";
 import { CopyFreshness } from "@/components/organisms/copy-freshness";
 import { TicketsTable } from "@/components/organisms/tickets-table";
 import { reconcileNow, syncNow } from "@/app/admin/tickets/actions";
+import { cacheSummary } from "@/lib/cache";
+import { PAGE_KEY } from "@/lib/cache-model";
 import { githubEnabled, githubRepository } from "@/lib/github";
 import { sourceOf, ticketsView } from "@/lib/tickets";
 import { WORKBOT } from "@/lib/unified";
@@ -21,6 +23,7 @@ export default function TicketsPage() {
           searches, in one shape whatever the system: pulled from GitHub&apos;s
           MCP server every 15 minutes, pushed by its webhook as each issue
           changes, and reconciled every night against every issue GitHub lists.
+          The last card is the cache of the web pages WorkBot reads.
         </p>
       </div>
       {/* Each pull changes the copy, so it renders at request time and the
@@ -39,12 +42,15 @@ async function Tickets() {
   // The configured system's tickets and WorkBot's requests, or, with no
   // system, every source's.
   const sources = repository ? [sourceOf(repository), WORKBOT] : undefined;
-  // The table and the cards from one statement, so a write between them
-  // can't make them disagree.
-  const { tickets, total, syncs, freshness } = await ticketsView({
-    sources,
-    freshness: repository ? sourceOf(repository) : undefined,
-  });
+  // The table and the copy's cards from one statement, so a write between
+  // them can't make them disagree; the page cache's card from its own.
+  const [{ tickets, total, syncs, freshness }, cache] = await Promise.all([
+    ticketsView({
+      sources,
+      freshness: repository ? sourceOf(repository) : undefined,
+    }),
+    cacheSummary(PAGE_KEY),
+  ]);
   return (
     <>
       <section
@@ -90,7 +96,7 @@ async function Tickets() {
           </div>
         )}
       </section>
-      {freshness && <CopyFreshness freshness={freshness} />}
+      <CopyFreshness freshness={freshness} cache={cache} />
       <TicketsTable tickets={tickets} total={total} />
     </>
   );

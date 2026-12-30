@@ -6,6 +6,7 @@ import {
   CardTitle,
 } from "@/components/atoms/card";
 import { FiledAt } from "@/components/molecules/filed-at";
+import type { CacheSummary } from "@/lib/cache-model";
 import {
   type CopyFreshness as Freshness,
   formatLag,
@@ -37,12 +38,69 @@ function lagCard(
   };
 }
 
-// How fresh the copy of the ticketing system is, at a glance: its size, how
-// far behind the webhook and the pull left it over the last day, each as
-// its changes' median lag, and what the day's last reconciliation found.
-export function CopyFreshness({ freshness }: { freshness: Freshness }) {
+type StatCard = { label: string; value: string; note: ReactNode };
+
+// The page cache's last day (src/lib/cache.ts): the share of reads it
+// answered fresh, how the reads ended, and the median age of what it
+// served, fresh or stale.
+function cacheCard(cache: CacheSummary): StatCard {
+  if (cache.reads === 0) {
+    return {
+      label: "Page cache",
+      value: "–",
+      note: "No page read in the last day; read_url keeps a page an hour.",
+    };
+  }
+  const served =
+    cache.medianAge === null
+      ? " None came from the cache."
+      : ` The median age served was ${formatLag(cache.medianAge)}.`;
+  return {
+    label: "Page cache",
+    // Rounded down, so 100% means every read was a hit.
+    value: `${Math.floor((cache.hits / cache.reads) * 100)}% hits`,
+    note: `Over ${count(cache.reads, "read", "reads")} in the last day: ${cache.hits} fresh, ${cache.stale} stale and ${count(cache.misses, "miss", "misses")}.${served}`,
+  };
+}
+
+// How fresh WorkBot's copies are, at a glance. The ticketing system's, when
+// one is configured: its size, how far behind the webhook and the pull left
+// it over the last day, each as its changes' median lag, and what the day's
+// last reconciliation found. Then the page cache's, whatever the system.
+export function CopyFreshness({
+  freshness,
+  cache,
+}: {
+  freshness: Freshness | null;
+  cache: CacheSummary;
+}) {
+  const cards = [...(freshness ? copyCards(freshness) : []), cacheCard(cache)];
+  return (
+    <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+      {cards.map((card) => (
+        <li key={card.label}>
+          <Card size="sm" className="h-full">
+            <CardHeader>
+              <CardTitle className="text-sm font-normal text-muted-foreground">
+                {card.label}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-1">
+              <p className="text-2xl font-semibold tabular-nums">
+                {card.value}
+              </p>
+              <p className="text-xs text-muted-foreground">{card.note}</p>
+            </CardContent>
+          </Card>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function copyCards(freshness: Freshness): StatCard[] {
   const { reconciliation } = freshness;
-  const cards: { label: string; value: string; note: ReactNode }[] = [
+  return [
     {
       label: "The copy",
       value: count(freshness.issues, "issue", "issues"),
@@ -80,25 +138,4 @@ export function CopyFreshness({ freshness }: { freshness: Freshness }) {
           note: "None in the last day; it runs every night at 04:00 UTC.",
         },
   ];
-  return (
-    <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-      {cards.map((card) => (
-        <li key={card.label}>
-          <Card size="sm" className="h-full">
-            <CardHeader>
-              <CardTitle className="text-sm font-normal text-muted-foreground">
-                {card.label}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-1">
-              <p className="text-2xl font-semibold tabular-nums">
-                {card.value}
-              </p>
-              <p className="text-xs text-muted-foreground">{card.note}</p>
-            </CardContent>
-          </Card>
-        </li>
-      ))}
-    </ul>
-  );
 }
