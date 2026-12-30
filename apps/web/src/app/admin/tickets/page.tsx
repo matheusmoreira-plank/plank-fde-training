@@ -6,7 +6,7 @@ import { CopyFreshness } from "@/components/organisms/copy-freshness";
 import { TicketsTable } from "@/components/organisms/tickets-table";
 import { reconcileNow, syncNow } from "@/app/admin/tickets/actions";
 import { githubEnabled, githubRepository } from "@/lib/github";
-import { copyFreshness, sourceOf, ticketsView } from "@/lib/tickets";
+import { sourceOf, ticketsView } from "@/lib/tickets";
 import { WORKBOT } from "@/lib/unified";
 
 export const metadata: Metadata = { title: "Tickets" };
@@ -39,10 +39,12 @@ async function Tickets() {
   // The configured system's tickets and WorkBot's requests, or, with no
   // system, every source's.
   const sources = repository ? [sourceOf(repository), WORKBOT] : undefined;
-  const [{ tickets, total, syncs }, freshness] = await Promise.all([
-    ticketsView({ sources }),
-    repository ? copyFreshness(sourceOf(repository)) : undefined,
-  ]);
+  // The table and the cards from one statement, so a write between them
+  // can't make them disagree.
+  const { tickets, total, syncs, freshness } = await ticketsView({
+    sources,
+    freshness: repository ? sourceOf(repository) : undefined,
+  });
   return (
     <>
       <section

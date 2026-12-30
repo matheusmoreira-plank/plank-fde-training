@@ -1197,38 +1197,42 @@ export async function dropTicket(
 // day, a reconciliation's being that of the rows it found missed, and the
 // last day's latest reconciliation.
 export async function copyFreshness(source: string): Promise<CopyFreshness> {
-  const [row] = await query(
-    `select
-       (select count(*)::int from tickets where source = $1) as issues,
-       (select count(*)::int from tickets where source = $2) as requests,
-       (select coalesce(jsonb_object_agg(path,
-          jsonb_build_object('median', median, 'changes', changes)),
-          '{}'::jsonb)
-        from (select path,
-                percentile_cont(0.5) within group (order by lag_seconds)
-                  as median,
-                count(*)::int as changes
-              from ticket_log
-              where source = $1 and kind <> 'gone'
-                and logged_at > now() - interval '1 day'
-              group by path) lags) as lags,
-       (select coalesce(jsonb_object_agg(path, drops), '{}'::jsonb)
-        from (select path, count(*)::int as drops from ticket_log
-              where source = $1 and kind = 'gone'
-                and logged_at > now() - interval '1 day'
-              group by path) drops) as dropped,
-       (select to_jsonb(latest) from (
-          select to_char(reconciled_at at time zone 'UTC',
-              'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "reconciledAt",
-            listed, missed, gone, complete
-          from reconciliations
-          where source = $1 and reconciled_at > now() - interval '1 day'
-          order by reconciled_at desc, id desc limit 1) latest)
-         as reconciliation`,
-    [source, WORKBOT],
-  );
-  return copyFreshnessSchema.parse(row);
+  const [row] = await query(`select ${FRESHNESS("$1", "$2")} as freshness`, [
+    source,
+    WORKBOT,
+  ]);
+  return z.object({ freshness: copyFreshnessSchema }).parse(row).freshness;
 }
+
+// copyFreshness's numbers as one jsonb object, on the parameters that name
+// the source and WorkBot's own, so /admin/tickets reads them in the
+// statement that reads its table (ticketsView).
+const FRESHNESS = (source: string, workbot: string) => `jsonb_build_object(
+  'issues', (select count(*)::int from tickets where source = ${source}),
+  'requests', (select count(*)::int from tickets where source = ${workbot}),
+  'lags', (select coalesce(jsonb_object_agg(path,
+      jsonb_build_object('median', median, 'changes', changes)),
+      '{}'::jsonb)
+    from (select path,
+            percentile_cont(0.5) within group (order by lag_seconds)
+              as median,
+            count(*)::int as changes
+          from ticket_log
+          where source = ${source} and kind <> 'gone'
+            and logged_at > now() - interval '1 day'
+          group by path) lags),
+  'dropped', (select coalesce(jsonb_object_agg(path, drops), '{}'::jsonb)
+    from (select path, count(*)::int as drops from ticket_log
+          where source = ${source} and kind = 'gone'
+            and logged_at > now() - interval '1 day'
+          group by path) drops),
+  'reconciliation', (select to_jsonb(latest) from (
+      select to_char(reconciled_at at time zone 'UTC',
+          'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "reconciledAt",
+        listed, missed, gone, complete
+      from reconciliations
+      where source = ${source} and reconciled_at > now() - interval '1 day'
+      order by reconciled_at desc, id desc limit 1) latest))`;
 
 // A ticket's columns but its body, which a list leaves out.
 const SUMMARY_COLUMNS = `id, source, key, title, state, assignee, labels,
@@ -1404,11 +1408,18 @@ export async function signedInCopy(
 // without their bodies, how many the copy holds of them, and the last pull
 // of each source it reads.
 export async function ticketsView(
-  options: { sources?: readonly string[]; limit?: number } = {},
+  options: {
+    sources?: readonly string[];
+    limit?: number;
+    // The source whose freshness to read too, as copyFreshness gives it,
+    // from the same moment as the table.
+    freshness?: string;
+  } = {},
 ): Promise<{
   tickets: TicketSummary[];
   total: number;
   syncs: TicketSync[];
+  freshness: CopyFreshness | null;
 }> {
   const [row] = await query(
     `select
@@ -1420,14 +1431,22 @@ export async function ticketsView(
        (select count(*)::int from tickets where ${IN_SOURCES(1)}) as total,
        (select coalesce(jsonb_agg(s order by s.source), '[]'::jsonb)
         from (select ${SYNC_COLUMNS} from syncs
-              where pulled_at is not null and ${IN_SOURCES(1)}) s) as syncs`,
-    [sourcesParam(options.sources), options.limit ?? 200],
+              where pulled_at is not null and ${IN_SOURCES(1)}) s) as syncs,
+       case when $3::text is null then null
+         else ${FRESHNESS("$3", "$4")} end as freshness`,
+    [
+      sourcesParam(options.sources),
+      options.limit ?? 200,
+      options.freshness ?? null,
+      WORKBOT,
+    ],
   );
   return z
     .object({
       tickets: z.array(ticketSummary),
       total: z.number().int(),
       syncs: z.array(ticketSync),
+      freshness: copyFreshnessSchema.nullable(),
     })
     .parse(row);
 }

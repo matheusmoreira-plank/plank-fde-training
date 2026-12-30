@@ -1162,7 +1162,12 @@ describe("ticketsView", () => {
   });
 
   test("reads an empty copy", async () => {
-    expect(await ticketsView()).toEqual({ tickets: [], total: 0, syncs: [] });
+    expect(await ticketsView()).toEqual({
+      tickets: [],
+      total: 0,
+      syncs: [],
+      freshness: null,
+    });
   });
 });
 
@@ -2245,6 +2250,17 @@ describe("copyFreshness", () => {
         complete: true,
       },
     });
+  });
+
+  test("comes with the tickets' view, in one statement, when asked", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    const view = await ticketsView({ sources: [SOURCE], freshness: SOURCE });
+
+    expect(view.freshness).toEqual(await copyFreshness(SOURCE));
+    expect(view.freshness?.issues).toBe(view.total);
+    expect((await ticketsView({ sources: [SOURCE] })).freshness).toBeNull();
   });
 
   test("gives no lag and no reconciliation before any", async () => {
