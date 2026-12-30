@@ -1,7 +1,15 @@
+import type { UIMessage } from "ai";
 import { z } from "zod";
 import { actingAs } from "@/lib/acting";
 import { userOf } from "@/lib/auth";
 import { CHAT_RATE_LIMIT, chatPrompt, chatTools, streamChat } from "@/lib/chat";
+import { handOffTool } from "@/lib/handoff";
+import {
+  isConversationId,
+  loadConversation,
+  mergeConversation,
+  saveConversation,
+} from "@/lib/history";
 import { toolsFor } from "@/lib/tools";
 import { allow } from "@/lib/rate-limit";
 import { TENANTS } from "@/lib/trace-model";
@@ -72,25 +80,72 @@ export async function POST(request: Request) {
     );
   }
   const prompt = await chatPrompt(tenant);
+  // The conversation lives on the server too (src/lib/history.ts), so a
+  // turn taken on another channel, such as WhatsApp, is part of the next
+  // answer: the server's copy comes first, then what the browser sent that
+  // it lacks. A caller with no cookie keeps nothing there.
+  const { id } = parsed.data;
+  const person = caller
+    ? `user:${caller.id}`
+    : visitor
+      ? `visitor:${visitor}`
+      : undefined;
+  const browser = parsed.data.messages;
+  const stored =
+    person && isConversationId(id)
+      ? await loadConversation(id, person).catch((cause: unknown) => {
+          console.error("WorkBot couldn't read the conversation:", cause);
+          return undefined;
+        })
+      : undefined;
+  const messages = stored
+    ? mergeConversation(stored, browser.filter(isMessage))
+    : browser;
   const result = await withTrace(
     { tenant, name: "chat", prompt: prompt.label },
     () =>
       actingAs(
         role,
         () =>
-          streamChat(parsed.data.messages, {
+          streamChat(messages, {
             abortSignal: request.signal,
             // No ticket write: the web chat has no way yet to ask the person
             // before one, which every write needs.
-            tools: chatTools(
-              toolsFor(role).filter((tool) => !TICKET_WRITES.has(tool.name)),
-            ),
+            tools: chatTools([
+              ...toolsFor(role).filter((tool) => !TICKET_WRITES.has(tool.name)),
+              handOffTool({
+                channel: "web",
+                conversation: id,
+                transcript: () => messages.filter(isMessage),
+              }),
+            ]),
             visitor,
             system: prompt.text,
+            save:
+              person && isConversationId(id)
+                ? (all) =>
+                    saveConversation(id, person, all).catch((cause: unknown) =>
+                      console.error(
+                        "WorkBot couldn't keep the conversation:",
+                        cause,
+                      ),
+                    )
+                : undefined,
           }),
         caller?.id,
       ),
   );
   if (!result.ok) return error(result.status, result.error);
   return result.response;
+}
+
+// A message as the browser sends it, enough to merge by id; the turn checks
+// it fully.
+function isMessage(value: unknown): value is UIMessage {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as { id?: unknown }).id === "string" &&
+    Array.isArray((value as { parts?: unknown }).parts)
+  );
 }

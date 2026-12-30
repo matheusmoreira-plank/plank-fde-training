@@ -64,7 +64,15 @@ export function Chat({
   onMessages,
   className,
 }: ChatProps) {
-  const { messages, sendMessage, status, stop, error, regenerate } = useChat({
+  const {
+    messages,
+    sendMessage,
+    setMessages,
+    status,
+    stop,
+    error,
+    regenerate,
+  } = useChat({
     id,
     messages: initialMessages,
     transport,
@@ -74,6 +82,37 @@ export function Chat({
   });
   const list = useRef<HTMLDivElement>(null);
   const following = useRef(true);
+
+  // The server's copy holds the turns taken on another channel, such as
+  // WhatsApp (src/lib/history.ts), so a conversation opens from it when it
+  // has messages this browser lacks, and the store keeps it.
+  const opened = useRef({ onMessages, setMessages, initialMessages });
+  useEffect(() => {
+    if (!id) return;
+    const controller = new AbortController();
+    fetch(`/api/conversations/${encodeURIComponent(id)}`, {
+      signal: controller.signal,
+    })
+      .then((response) => (response.ok ? response.json() : undefined))
+      .then((body: { messages?: UIMessage[] } | undefined) => {
+        const server = body?.messages;
+        const {
+          onMessages: save,
+          setMessages: show,
+          initialMessages: local,
+        } = opened.current;
+        const known = new Set((local ?? []).map((message) => message.id));
+        if (!server || server.every((message) => known.has(message.id))) {
+          return;
+        }
+        show(server);
+        save?.(server);
+      })
+      .catch(() => {
+        // No server copy: the browser's own goes on.
+      });
+    return () => controller.abort();
+  }, [id]);
 
   useEffect(() => {
     const element = list.current;

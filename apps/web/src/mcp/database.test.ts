@@ -115,17 +115,22 @@ test("schema returns the columns and constraints of each table", async () => {
   expect(tables.map((table: { name: string }) => table.name)).toEqual([
     "cache_entries",
     "cache_reads",
+    "channels",
+    "chat_state",
     "chunks",
     "contacts",
+    "conversations",
     "credentials",
     "documents",
     "filings",
     "inbox",
     "keys",
+    "link_codes",
     "locations",
     "memories",
     "notes",
     "notifications",
+    "outbound",
     "prompts",
     "reconcile_seen",
     "reconciliations",
@@ -142,7 +147,9 @@ test("schema returns the columns and constraints of each table", async () => {
     "users",
     "vendors",
   ]);
-  const requests = tables[18];
+  const named = (name: string) =>
+    tables.find((table: { name: string }) => table.name === name);
+  const requests = named("requests");
   expect(requests.columns[0]).toMatchObject({
     name: "id",
     type: "uuid",
@@ -167,7 +174,7 @@ test("schema returns the columns and constraints of each table", async () => {
     ),
   ).toHaveLength(2);
   // A report's foreign key shows how it relates to its request.
-  expect(tables[17].constraints).toContainEqual({
+  expect(named("reports").constraints).toContainEqual({
     name: "reports_request_id_fkey",
     type: "foreign key",
     definition:
@@ -210,7 +217,7 @@ describe("describe-table", () => {
 
     expect(result.isError).toBe(true);
     expect(result.text).toContain(
-      "Tables: cache_entries, cache_reads, chunks, contacts, credentials, documents, filings, inbox, keys, locations, memories, notes, notifications, prompts, reconcile_seen, reconciliations, recordings, reports, requests, sessions, sheets, syncs, ticket_log, ticket_tombstones, tickets, traces, users, vendors.",
+      "Tables: cache_entries, cache_reads, channels, chat_state, chunks, contacts, conversations, credentials, documents, filings, inbox, keys, link_codes, locations, memories, notes, notifications, outbound, prompts, reconcile_seen, reconciliations, recordings, reports, requests, sessions, sheets, syncs, ticket_log, ticket_tombstones, tickets, traces, users, vendors.",
     );
     expect(await query("select count(*)::int as count from requests")).toEqual([
       { count: 3 },
@@ -253,6 +260,29 @@ test("the tables resource lists each table with its columns", async () => {
       ],
     },
     {
+      name: "channels",
+      columns: [
+        "channel text",
+        "address text",
+        "person text",
+        "conversation uuid",
+        "last_inbound_at timestamp with time zone",
+        "opted_out boolean",
+        "linked_at timestamp with time zone",
+        "created_at timestamp with time zone",
+        "customer text",
+      ],
+    },
+    {
+      name: "chat_state",
+      columns: [
+        "key text",
+        "value jsonb",
+        "expires_at timestamp with time zone",
+        "customer text",
+      ],
+    },
+    {
       name: "chunks",
       columns: [
         "id bigint",
@@ -281,6 +311,17 @@ test("the tables resource lists each table with its columns", async () => {
         "company text",
         "raw jsonb",
         "applied jsonb",
+        "updated_at timestamp with time zone",
+        "customer text",
+      ],
+    },
+    {
+      name: "conversations",
+      columns: [
+        "id uuid",
+        "person text",
+        "messages jsonb",
+        "created_at timestamp with time zone",
         "updated_at timestamp with time zone",
         "customer text",
       ],
@@ -372,6 +413,18 @@ test("the tables resource lists each table with its columns", async () => {
       ],
     },
     {
+      name: "link_codes",
+      columns: [
+        "hash text",
+        "person text",
+        "conversation uuid",
+        "expires_at timestamp with time zone",
+        "used_at timestamp with time zone",
+        "created_at timestamp with time zone",
+        "customer text",
+      ],
+    },
+    {
       name: "locations",
       columns: [
         "id uuid",
@@ -418,6 +471,24 @@ test("the tables resource lists each table with its columns", async () => {
         "message text",
         "link text",
         "created_at timestamp with time zone",
+        "customer text",
+      ],
+    },
+    {
+      name: "outbound",
+      columns: [
+        "id uuid",
+        "key text",
+        "channel text",
+        "address text",
+        "body text",
+        "status text",
+        "provider_id text",
+        "template text",
+        "error text",
+        "attempts integer",
+        "created_at timestamp with time zone",
+        "updated_at timestamp with time zone",
         "customer text",
       ],
     },

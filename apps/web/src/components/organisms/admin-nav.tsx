@@ -9,6 +9,7 @@ const links: { href: string; label: string; role?: Role }[] = [
   { href: "/admin/evals", label: "Evals" },
   { href: "/admin/tickets", label: "Tickets" },
   { href: "/admin/sheets", label: "Sheets" },
+  { href: "/admin/channels", label: "Channels", role: "agent" },
   { href: "/admin/prompts", label: "Prompts", role: "admin" },
   { href: "/admin/assistant", label: "Assistant" },
   { href: "/admin/settings", label: "Settings", role: "admin" },

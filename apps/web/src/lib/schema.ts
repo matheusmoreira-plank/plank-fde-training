@@ -821,6 +821,69 @@ export const schema: readonly string[] = [
     uploader text,
     created_at timestamptz not null default now()
   )`,
+  // Day 32: one store of conversations behind every channel
+  // (src/lib/history.ts). person is who owns it: user:<id>, visitor:<id>,
+  // or a channel's sender who never linked, such as whatsapp:+15105550142.
+  // Its messages are UI messages, each marked with the channel it came by.
+  `create table if not exists conversations (
+    id uuid primary key,
+    person text not null,
+    messages jsonb not null default '[]',
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+  )`,
+  // A one-time code that links a sender on another channel to a person
+  // and their conversation (src/lib/channels.ts): its SHA-256, valid 10
+  // minutes and used once.
+  `create table if not exists link_codes (
+    hash text primary key,
+    person text not null,
+    conversation uuid not null,
+    expires_at timestamptz not null,
+    used_at timestamptz,
+    created_at timestamptz not null default now()
+  )`,
+  // Each sender on each channel: the person behind it, the conversation it
+  // continues, when it last wrote, which opens WhatsApp's 24-hour window,
+  // and whether it sent STOP.
+  `create table if not exists channels (
+    channel text not null check (channel in ('sms', 'whatsapp', 'slack')),
+    address text not null,
+    person text not null,
+    conversation uuid not null,
+    last_inbound_at timestamptz,
+    opted_out boolean not null default false,
+    linked_at timestamptz,
+    created_at timestamptz not null default now(),
+    primary key (channel, address)
+  )`,
+  // Each reply a channel sends (src/lib/outbound.ts), keyed by the message
+  // it answers, so a retry never queues it twice, with the provider's id
+  // once the provider took it, so it is never sent twice, and the
+  // provider's word on it.
+  `create table if not exists outbound (
+    id uuid primary key default gen_random_uuid(),
+    key text not null unique,
+    channel text not null check (channel in ('sms', 'whatsapp', 'slack')),
+    address text not null,
+    body text not null,
+    status text not null default 'queued' check (status in ('queued',
+      'accepted', 'sent', 'delivered', 'undelivered', 'failed')),
+    provider_id text unique,
+    template text,
+    error text,
+    attempts integer not null default 0,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+  )`,
+  // The Chat SDK's state (src/lib/chat-state.ts): the threads it follows,
+  // a lock per thread, deduplication keys, lists and queues, each a key
+  // with a value and an expiry, kept apart by customer like every table.
+  `create table if not exists chat_state (
+    key text primary key,
+    value jsonb not null,
+    expires_at timestamptz
+  )`,
 ];
 
 // Every table's customer, kept apart by Postgres (Day 30), applied by the

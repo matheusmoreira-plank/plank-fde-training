@@ -61,6 +61,30 @@ export const config = {
   // one can connect a token of their own.
   secretsKey: process.env.SECRETS_KEY || undefined,
   secretsKeyPrevious: process.env.SECRETS_KEY_PREVIOUS || undefined,
+  // SMS and WhatsApp through Twilio (src/lib/twilio.ts): the account and its
+  // auth token, which signs each webhook and authenticates each send; the
+  // numbers WorkBot writes from, as +15105550100 and whatsapp:+15105550100;
+  // the approved template for WhatsApp outside its 24-hour window, as a
+  // Content SID; and the API's host, which a regional host or a stand-in for
+  // the tests replaces. Without the account, a reply fails at once, with
+  // that reason on /admin/channels.
+  twilio: {
+    accountSid: process.env.TWILIO_ACCOUNT_SID || undefined,
+    authToken: process.env.TWILIO_AUTH_TOKEN || undefined,
+    smsFrom: process.env.TWILIO_SMS_FROM || undefined,
+    whatsappFrom: process.env.TWILIO_WHATSAPP_FROM || undefined,
+    whatsappTemplate: process.env.TWILIO_WHATSAPP_TEMPLATE || undefined,
+    apiUrl: (process.env.TWILIO_API_URL || "https://api.twilio.com").replace(
+      /\/+$/,
+      "",
+    ),
+  },
+  // Slack through the Chat SDK (src/lib/bot.ts): the bot's token and the
+  // app's signing secret. Without both, /api/webhooks/slack answers 503.
+  slack: {
+    botToken: process.env.SLACK_BOT_TOKEN || undefined,
+    signingSecret: process.env.SLACK_SIGNING_SECRET || undefined,
+  },
   // Overrides of the routing table (src/lib/routing.ts), as
   // task=provider/size pairs such as "chat=anthropic/small", each in place of
   // its task's first route.
