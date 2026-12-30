@@ -399,9 +399,7 @@ const PHONE_SPAN =
 // Studio 54 (415) 555-0132, or (415) 555-0132 54 Studio, so each run of
 // its words is tried, the longest first, from the start. A bracket the
 // phone closes goes with it; one it never opened stays.
-function phoneOf(
-  span: string,
-):
+function phoneOf(span: string):
   | {
       phone: string;
       typed: string;
