@@ -141,8 +141,9 @@ export const rules: readonly Rule[] = parseRules(file);
 // else beside its digits, spaces, dots, dashes and brackets, or a plus sign
 // past its start, has no form either, rather than one made of what it
 // holds: a slash, as in +1 415 555 0132 / 0133, may join 2 numbers.
-// An extension after a phone's number, as ext. 42, x7 or #3.
-const EXTENSION = /\s*(?:ext\.?|extension|x|#)\s*[:.]?\s*(\d{1,6})\s*$/i;
+// An extension after a phone's number, as ext. 42, x7 or #3, a closing
+// bracket after it too, as in (415 555 0132 ext. 42).
+const EXTENSION = /\s*(?:ext\.?|extension|x|#)\s*[:.]?\s*(\d{1,6})\s*\)?\s*$/i;
 
 // A phone's extension, or none.
 export function extensionOf(phone: string): string | null {

@@ -252,6 +252,7 @@ describe("phonesIn", () => {
 
   test("takes an extension with its number, as the stored phone has none", () => {
     for (const text of [
+      "(415 555 0132 ext. 42)",
       "(415) 555-0132 ext. 42",
       "415 555 0132 x7",
       "+1 (415) 555-0132 ext: 42",
