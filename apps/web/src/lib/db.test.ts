@@ -119,6 +119,20 @@ describe("schema", () => {
     ).toEqual([{ tablename: "documents" }, { tablename: "requests" }]);
   });
 
+  test("indexes a reconciliation's log rows by its chain", async () => {
+    expect(
+      await query(
+        `select indexdef from pg_indexes where indexname = 'ticket_log_chain'`,
+      ),
+    ).toEqual([
+      {
+        indexdef: expect.stringContaining(
+          "(source, chain, kind) WHERE (chain IS NOT NULL)",
+        ),
+      },
+    ]);
+  });
+
   test("indexes the tickets still without their record by source", async () => {
     expect(
       await query(

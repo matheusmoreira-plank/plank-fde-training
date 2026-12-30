@@ -636,4 +636,8 @@ export const schema: readonly string[] = [
     end if;
   end`,
   ),
+  // A chain's counts read its own log rows, by source, chain and kind,
+  // so finishing a run reads that chain's drift, not every change logged.
+  `create index if not exists ticket_log_chain
+    on ticket_log (source, chain, kind) where chain is not null`,
 ];
