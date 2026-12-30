@@ -581,6 +581,11 @@ export const schema: readonly string[] = [
     if exists (select 1 from ticket_tombstones where id = new.id) then
       return null;
     end if;
+    -- When the write lands, after the lock, not when its transaction
+    -- began, which now() gives: a write that waited on the lock carries
+    -- the time a reconciliation's drop compares (an update takes it too,
+    -- through excluded).
+    new.synced_at := clock_timestamp();
     return new;
   end`,
   ),

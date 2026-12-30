@@ -1426,6 +1426,24 @@ describe("the lag log", () => {
     expect(row?.count).toBe(20_000);
   });
 
+  test("times an issue's write when it lands, after its lock", async () => {
+    const before = new Date().toISOString();
+    // A write whose transaction began long ago, as one that waited.
+    await query(
+      `insert into tickets (id, source, key, number, title, state, link,
+         updated_at, synced_at)
+       values ($1, $2, '7', 7, 'Lights flicker', 'open', 'l', now(),
+         '2026-01-01T00:00:00Z')`,
+      [`${SOURCE}#7`, SOURCE],
+    );
+
+    const [row] = await query(
+      `select synced_at >= $1::text::timestamptz as landed from tickets`,
+      [before],
+    );
+    expect(row?.landed).toBe(true);
+  });
+
   test("keeps a delivered deletion though the copy has no row yet", async () => {
     expect(await dropTicket(SOURCE, "5")).toBe(false);
 
