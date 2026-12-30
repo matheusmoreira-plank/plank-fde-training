@@ -430,7 +430,9 @@ record)` runs a kind's rules in order, each on the record as the ones
   lengths, from a phone library such as libphonenumber-js, would end; a
   1 right before a North American phone in a question, as in Studio 1 (415)
   555-0132, is read as its code, as 1 (415) 555-0132 is that phone written
-  whole; a
+  whole, and a number before one, as Studio 2024 (415) 555 0132, can be
+  read into it as the first run of 10 digits that has a phone's shape,
+  which knowing each grouping a country writes would end; a
   stored phone with other text, as +44 2079460958 option 4, has no E.164
   form and is matched as typed, so the same digits typed as another
   country's number can find it, which parsing its phone part would end; a company from a domain is a label, so
