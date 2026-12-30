@@ -23,6 +23,11 @@ import {
 // The most runs a night takes, each up to 2 minutes of reading.
 const MAX_RUNS = 20;
 
+// How long the night waits for a pull that holds the source, a minute or
+// 2 of reading, and how many times, past the lease's 5 minutes.
+const WAIT = "2m";
+const MAX_WAITS = 5;
+
 export const reconcile = inngest.createFunction(
   {
     id: "reconcile-tickets",
@@ -35,15 +40,34 @@ export const reconcile = inngest.createFunction(
       return { skipped: "No ticketing system is configured." };
     }
     let found: Reconciliation | undefined;
-    for (let run = 1; run <= MAX_RUNS && !found?.complete; run += 1) {
-      found = await step.run(`reconcile-${run}`, () => reconcileOnce());
+    let runs = 0;
+    let waits = 0;
+    for (let step_ = 1; runs < MAX_RUNS && !found?.complete; step_ += 1) {
+      const result = await step.run(`reconcile-${step_}`, () =>
+        reconcileOnce(),
+      );
+      if ("busy" in result) {
+        // A pull holds the source: the night waits for it, rather than
+        // spend the engine's retries while it runs.
+        waits += 1;
+        if (waits > MAX_WAITS) {
+          throw new NonRetriableError(
+            `${result.busy} The reconciliation waited ${MAX_WAITS} times, and the next night reads again.`,
+          );
+        }
+        await step.sleep(`wait-for-pull-${waits}`, WAIT);
+        continue;
+      }
+      runs += 1;
+      found = result;
     }
     return found;
   },
 );
 
-// One run of the reconciliation on a reader's connection.
-async function reconcileOnce(): Promise<Reconciliation> {
+// One run of the reconciliation on a reader's connection, or what holds
+// the source when a pull does.
+async function reconcileOnce(): Promise<Reconciliation | { busy: string }> {
   try {
     return await withMcp(
       () => githubConnect({ readOnly: true }),
@@ -56,12 +80,7 @@ async function reconcileOnce(): Promise<Reconciliation> {
         { cause: error },
       );
     }
-    if (error instanceof PullRunning) {
-      throw new Error(
-        `${error.message} The reconciliation runs once it ends.`,
-        { cause: error },
-      );
-    }
+    if (error instanceof PullRunning) return { busy: error.message };
     throw error;
   }
 }

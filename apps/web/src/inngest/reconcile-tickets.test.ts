@@ -1,4 +1,4 @@
-import { InngestTestEngine } from "@inngest/test";
+import { InngestTestEngine, mockCtx } from "@inngest/test";
 import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { reconcile } from "@/inngest/reconcile-tickets";
@@ -7,6 +7,7 @@ import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
 import { githubConnect, githubEnabled } from "@/lib/github";
 import {
   listTickets,
+  PullRunning,
   pullTickets,
   reconcileTickets,
   sourceOf,
@@ -44,7 +45,16 @@ beforeEach(async () => {
     .mockImplementation(actual.reconcileTickets);
 });
 
-const run = () => new InngestTestEngine({ function: reconcile }).execute();
+// A night's run, with its waits for a pull stubbed: in @inngest/test
+// 1.0.0 a sleep doesn't resolve by itself. mockCtx keeps the other spies.
+const run = () =>
+  new InngestTestEngine({ function: reconcile }).execute({
+    transformCtx: (ctx) => {
+      const mocked = mockCtx(ctx);
+      mocked.step.sleep = vi.fn(async () => undefined) as never;
+      return mocked;
+    },
+  });
 
 describe("reconcile", () => {
   test("skips without a ticketing system", async () => {
@@ -112,20 +122,33 @@ describe("reconcile", () => {
     expect((error as Error).message).toContain("replace GITHUB_TOKEN");
   });
 
-  test("leaves a running pull's source to the engine's retries", async () => {
+  test("waits for a pull that holds the source, then runs", async () => {
+    const github = fakeGithub();
+    github.add({ title: "Label printer jams" });
+    vi.mocked(githubEnabled).mockReturnValue(true);
+    vi.mocked(githubConnect).mockResolvedValue(github.connection);
+    vi.mocked(reconcileTickets).mockRejectedValueOnce(
+      new PullRunning(sourceOf(FAKE_REPOSITORY)),
+    );
+
+    const { result, ctx } = await run();
+
+    expect(ctx.step.sleep).toHaveBeenCalledWith("wait-for-pull-1", "2m");
+    expect(result).toMatchObject({ listed: 1, complete: true });
+  });
+
+  test("stops for the night after waiting 5 times", async () => {
     vi.mocked(githubEnabled).mockReturnValue(true);
     vi.mocked(githubConnect).mockResolvedValue(fakeGithub().connection);
-    await query(
-      `insert into syncs (source, lease, lease_until)
-       values ($1, 'another', now() + interval '1 minute')`,
-      [sourceOf(FAKE_REPOSITORY)],
+    vi.mocked(reconcileTickets).mockRejectedValue(
+      new PullRunning(sourceOf(FAKE_REPOSITORY)),
     );
 
     const { error } = await run();
 
-    expect(error).not.toMatchObject({ name: "NonRetriableError" });
+    expect(error).toMatchObject({ name: "NonRetriableError" });
     expect((error as Error).message).toBe(
-      `Another pull of ${sourceOf(FAKE_REPOSITORY)} is running. The reconciliation runs once it ends.`,
+      `Another pull of ${sourceOf(FAKE_REPOSITORY)} is running. The reconciliation waited 5 times, and the next night reads again.`,
     );
   });
 });
