@@ -310,6 +310,14 @@ describe("invoice-over-5000", () => {
     expect(flags).toEqual([FLAG]);
   });
 
+  test("reads US dollars in any case, as $, and with space around", () => {
+    for (const currency of ["usd", "USD ", " US$", "$"]) {
+      expect(
+        applyRules("invoice", invoice({ total: 6000, currency })).flags,
+      ).toHaveLength(1);
+    }
+  });
+
   test("leaves one at $5,000 or under, or in another currency", () => {
     for (const fields of [{ total: 5000 }, { total: 9000, currency: "EUR" }]) {
       expect(applyRules("invoice", invoice(fields))).toMatchObject({

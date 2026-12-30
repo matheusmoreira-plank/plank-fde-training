@@ -220,9 +220,11 @@ function holds(test: Condition, record: Record<string, unknown>): boolean {
   const value = record[test.field];
   if ("missing" in test) return missing(value);
   if ("over" in test) return typeof value === "number" && value > test.over;
+  // A value is matched as written, less the space around it, as a model's
+  // reading can leave some.
   return (
     (typeof value === "string" || typeof value === "number") &&
-    new RegExp(test.matches, "i").test(String(value))
+    new RegExp(test.matches, "i").test(String(value).trim())
   );
 }
 
