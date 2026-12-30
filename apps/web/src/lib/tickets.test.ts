@@ -1686,6 +1686,9 @@ describe("reconcileTickets", () => {
   test("gives the rows stored before it their assignees from their record", async () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);
+    // As a database from before them, which has neither the columns nor
+    // the trigger that fills them.
+    await query(`drop trigger tickets_people on tickets`);
     await query(`alter table tickets drop column assignees`);
     await query(`alter table tickets drop column author`);
     const added = schema.find(
@@ -1695,6 +1698,11 @@ describe("reconcileTickets", () => {
     if (!added) throw new Error("No block adds the assignees");
 
     await query(added);
+    for (const statement of schema.filter((text) =>
+      text.includes("tickets_people"),
+    )) {
+      await query(statement);
+    }
 
     expect(
       await query(`select key, assignees, author from tickets order by key`),
@@ -1760,6 +1768,48 @@ describe("reconcileTickets", () => {
     expect(await query(`select chain from reconcile_seen`)).toEqual([
       { chain: "a-newer-chain" },
     ]);
+  });
+
+  test("counts no drift after WB-113's pull writes a row's record alone", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // GitHub gives #1 a second assignee and files #4, and WB-113's pull, on
+    // the database previews share, writes each as it does: the fields and
+    // the whole record, but neither the author nor the assignees.
+    github.edit(1, { assignees: ["rita", "Ana"] });
+    github.add({ title: "Badge reader rejects cards", assignees: ["Rita"] });
+    const actual = await vi.importActual<typeof import("@/lib/db")>("@/lib/db");
+    let stripped = 0;
+    vi.mocked(query).mockImplementation(async (text, params) => {
+      const asBefore = text
+        .replace(/assignee,\s+assignees, author, labels/, "assignee, labels")
+        .replace(/incoming\.assignees, incoming\.author,/, "")
+        .replace(
+          /assignees = excluded\.assignees,\s+author = excluded\.author,/,
+          "",
+        );
+      if (asBefore !== text) stripped += 1;
+      return actual.query(asBefore, params);
+    });
+    try {
+      await pullTickets(github.connection, FAKE_REPOSITORY);
+    } finally {
+      vi.mocked(query).mockImplementation(actual.query);
+    }
+
+    expect(stripped).toBeGreaterThan(0);
+    expect(
+      await query(
+        `select key, assignees, author from tickets
+         where key in ('1', '4') order by key`,
+      ),
+    ).toEqual([
+      { key: "1", assignees: ["ana", "rita"], author: "fieldstone-bot" },
+      { key: "4", assignees: ["rita"], author: "fieldstone-bot" },
+    ]);
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ missed: 0 });
   });
 
   test("counts no drift after Day 27's pull writes a filled row", async () => {

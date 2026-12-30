@@ -55,6 +55,26 @@ function rowTrigger(name: string, table: string, when: string): string {
   end $install$`;
 }
 
+// A login as assigneesIn and authorIn in src/lib/unified.ts read one: a
+// string, or an object's login when it is a string.
+const loginOf = (person: string) => `case jsonb_typeof(${person})
+  when 'string' then ${person} #>> '{}'
+  when 'object' then case jsonb_typeof(${person} -> 'login')
+    when 'string' then ${person} ->> 'login' end end`;
+
+// An issue's assignees from its record, lower-cased and sorted as the code
+// sorts them, and its author, lower-cased, or none.
+const assigneesOf = (raw: string) => `coalesce((
+  select jsonb_agg(person order by person collate "C")
+  from (
+    select lower(${loginOf("entry")}) as person
+    from jsonb_array_elements(case jsonb_typeof(${raw} -> 'assignees')
+      when 'array' then ${raw} -> 'assignees' else '[]'::jsonb end) entry
+  ) people
+  where person is not null), '[]'::jsonb)`;
+const authorOf = (raw: string) =>
+  `nullif(lower(${loginOf(`${raw} -> 'user'`)}), '')`;
+
 export const schema: readonly string[] = [
   // seq records the order requests were filed in. Several requests can share
   // a created_at, because the embedded database's clock counts milliseconds.
@@ -538,11 +558,9 @@ export const schema: readonly string[] = [
   // author changes no time (assigneesIn and authorIn in
   // src/lib/unified.ts): added once, with each row's taken from its
   // record, in the order the code sorts them, so the first check after it
-  // finds no change where none was made. Day 27's pull, deployed on the
-  // database previews share, writes neither, but every change it makes
-  // empties the row's record (tickets_keyed), and a row with no record is
-  // compared on Day 27's fields alone, so neither column is ever stale
-  // beside a whole record.
+  // finds no change where none was made. After it, tickets_people derives
+  // both from the record on every write, as the older pulls on the
+  // database previews share write neither.
   `do $$ begin
     -- Under the schema's lock, so 2 starts at once take turns, and the
     -- second finds the column the first added.
@@ -553,20 +571,31 @@ export const schema: readonly string[] = [
                      and column_name = 'assignees') then
       alter table tickets add column assignees jsonb not null
         default '[]'::jsonb;
-      update tickets set assignees = coalesce((
-        select jsonb_agg(person order by person collate "C")
-        from (
-          select lower(coalesce(entry ->> 'login', entry #>> '{}')) as person
-          from jsonb_array_elements(case jsonb_typeof(raw -> 'assignees')
-            when 'array' then raw -> 'assignees' else '[]'::jsonb end) entry
-          where jsonb_typeof(entry) = 'string' or entry ? 'login'
-        ) people), '[]'::jsonb);
+      update tickets set assignees = ${assigneesOf("raw")};
       alter table tickets add column author text;
-      update tickets set author = lower(case jsonb_typeof(raw -> 'user')
-        when 'object' then raw -> 'user' ->> 'login'
-        when 'string' then raw ->> 'user' end);
+      update tickets set author = ${authorOf("raw")};
     end if;
   end $$`,
+  // An issue's author and assignees, from its record, on every insert and
+  // update, as assigneesIn and authorIn give them, so a writer that
+  // doesn't set them leaves them right beside its record: WB-113's pull,
+  // on the database previews share, writes a whole record and neither.
+  // Day 27's changes empty the record (tickets_keyed, which runs first, as
+  // a row's triggers run in their names' order), and leave neither. A
+  // request has neither.
+  triggerFunction(
+    "tickets_people",
+    `
+  begin
+    if new.source not like 'github:%' then
+      return new;
+    end if;
+    new.assignees := ${assigneesOf("new.raw")};
+    new.author := ${authorOf("new.raw")};
+    return new;
+  end`,
+  ),
+  rowTrigger("tickets_people", "tickets", "before insert or update"),
   // A drop and an insert of one ticket take turns on a lock of the
   // ticket's, each reading only after it holds it: a statement's check
   // reads the moment the statement began, so a drop committed while an
