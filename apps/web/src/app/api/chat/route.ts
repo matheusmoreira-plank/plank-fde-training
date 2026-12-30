@@ -55,7 +55,7 @@ export async function POST(request: Request) {
     );
   }
 
-  // Closing the page aborts the request, which stops the model too.
+  // The reply runs to its end even if the page closes (src/lib/resumable.ts).
   // A request without the visitor cookie, such as a curl, gets no memory,
   // and its model calls are charged to anonymous.
   // The system prompt's version comes from the tenant's bucket, so the same
@@ -108,7 +108,10 @@ export async function POST(request: Request) {
         role,
         () =>
           streamChat(messages, {
-            abortSignal: request.signal,
+            // The reply runs to its end even when the page closes or
+            // reloads, so a reloaded page can pick it up again
+            // (src/lib/resumable.ts); Stop stops the page's copy.
+            resumeKey: person ? `${person}:${id}` : undefined,
             // No ticket write: the web chat has no way yet to ask the person
             // before one, which every write needs.
             tools: chatTools([

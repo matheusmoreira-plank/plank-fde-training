@@ -15,6 +15,7 @@ import {
 import { SYSTEM_PROMPT_NAME } from "@/lib/prompt-model";
 import { type LivePrompt, promptOf } from "@/lib/prompts";
 import { SYSTEM_PROMPT } from "@/lib/system-prompt";
+import { record } from "@/lib/resumable";
 import { withTrace } from "@/lib/tracing";
 
 export {
@@ -73,6 +74,9 @@ export async function streamChat(
   messages: unknown,
   options: ChatOptions & {
     save?(messages: UIMessage[]): Promise<unknown>;
+    // The key a copy of the reply's stream is kept under, so a page that
+    // reloads mid-reply can replay it (src/lib/resumable.ts).
+    resumeKey?: string;
   } = {},
 ): Promise<ChatResult> {
   const prepared = await prepare(messages, options);
@@ -84,6 +88,15 @@ export async function streamChat(
   return {
     ok: true,
     response: createUIMessageStreamResponse({
+      // A copy of the stream, kept in parts while the reply is written;
+      // after() keeps the function running until it ends, whatever the
+      // page does.
+      consumeSseStream: options.resumeKey
+        ? ({ stream }) => {
+            const key = options.resumeKey ?? "";
+            after(() => record(key, stream));
+          }
+        : undefined,
       stream: toUIMessageStream({
         stream: withoutCustomParts(result.stream),
         tools: turn.tools,
