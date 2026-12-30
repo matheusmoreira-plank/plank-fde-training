@@ -302,11 +302,12 @@ const CHANGED_AT_SAME_TIME = `((tickets.title, tickets.body, tickets.state,
   or (tickets.raw in ('{}'::jsonb, '{"unlisted": true}'::jsonb)
     and excluded.raw <> tickets.raw))`;
 
-// How far behind the copy was when a change landed, in whole seconds: the
-// time since the issue changed, as GitHub's clock says, or none when the
-// clocks disagree the other way.
-const LAG = (changedAt: string) =>
-  `greatest(0, round(extract(epoch from now() - ${changedAt})))::int`;
+// How far behind the copy was when a change landed, in whole seconds: from
+// when the issue changed, as GitHub's clock says, to when the write landed,
+// its synced_at, which the insert trigger sets after the ticket's lock,
+// so a wait for it counts; none when the clocks disagree the other way.
+const LAG = (changedAt: string, landedAt = "synced_at") =>
+  `greatest(0, round(extract(epoch from ${landedAt} - ${changedAt})))::int`;
 
 // When an incoming version replaces the stored row: when it is newer, or
 // at the same time when it changes something. It is read at the conflict,
@@ -369,7 +370,7 @@ export async function upsertTickets(
        on conflict (id) do update set ${OVERWRITTEN}
        where case when $2::text = 'webhook' then (${DELIVERED_NEWER})
          else (${NEWER}) end
-       returning source, key, updated_at
+       returning source, key, updated_at, synced_at
      ),
      logged as (
        insert into ticket_log (source, key, path, kind, lag_seconds)
@@ -617,7 +618,7 @@ async function pullHeld(
        where exists (select 1 from leased)
        on conflict (id) do update set ${OVERWRITTEN}
        where ${NEWER}
-       returning id, key, updated_at
+       returning id, key, updated_at, synced_at
      ),
      -- Each change's lag, but a chain's that reads every issue, a
      -- backfill, whose issues' age says nothing of the path.
@@ -1060,14 +1061,15 @@ async function writeListed(
        where exists (select 1 from leased)
        on conflict (id) do update set ${OVERWRITTEN}
        where ${NEWER}
-       returning id
+       returning id, synced_at
      ),
      -- The rows it wrote whose copy was missing, older or of another shape,
      -- as of the statement's start, which tickets still reads here: a
      -- change within the second counts, and a row that only took its
      -- record doesn't.
      missed as (
-       select incoming.key, incoming.updated_at from changed
+       select incoming.key, incoming.updated_at, changed.synced_at
+       from changed
        join incoming on incoming.id = changed.id
        left join tickets on tickets.id = changed.id
        -- On a copy no chain of pulls filled, an issue it lacked is the
