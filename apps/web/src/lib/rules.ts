@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { type Customer, customer } from "@/lib/customer";
+import { schemas } from "@/lib/document-model";
 import type { RuleChange } from "@/lib/ticket-model";
 // content/ sits beside src/, outside the @/ alias.
 import file from "../../content/rules.json";
@@ -80,6 +81,43 @@ const rule = z.strictObject({
 });
 export type Rule = z.infer<typeof rule>;
 
+// The fields a kind of record has, which a rule reads and writes: a
+// ticket's and a contact's shapes (src/lib/unified.ts), and an invoice's
+// schema with its fields to check, review. A rule naming another, as a
+// misspelled totla, would never hold, and fails the parse.
+const FIELDS: Record<RuleTarget, readonly string[]> = {
+  ticket: [
+    "source",
+    "key",
+    "title",
+    "body",
+    "state",
+    "assignee",
+    "labels",
+    "team",
+    "link",
+    "updatedAt",
+  ],
+  contact: ["source", "key", "name", "email", "phone", "company"],
+  invoice: [...Object.keys(schemas.invoice.shape), "review"],
+};
+
+// The fields a rule's conditions and actions name.
+function fieldsOf(entry: Rule): string[] {
+  return [
+    ...entry.when.map((test) => test.field),
+    ...entry.then.flatMap((act) =>
+      "set" in act
+        ? Object.keys(act.set)
+        : "normalizePhone" in act
+          ? [act.normalizePhone]
+          : "companyFromEmail" in act
+            ? [act.companyFromEmail.from, act.companyFromEmail.to]
+            : [act.flag.field],
+    ),
+  ];
+}
+
 // The teams a rule's actions name: a team it sets, and the one a flag is
 // for.
 function teamsOf(entry: Rule): { team: string; at: number }[] {
@@ -110,6 +148,15 @@ export function parseRules(input: unknown, of: Customer = customer): Rule[] {
           });
         }
         seen.add(entry.id);
+        for (const name of fieldsOf(entry)) {
+          if (!FIELDS[entry.on].includes(name)) {
+            context.addIssue({
+              code: "custom",
+              path: ["rules", index],
+              message: `"${entry.id}" names "${name}", a field no ${entry.on} has; its fields are ${FIELDS[entry.on].join(", ")}.`,
+            });
+          }
+        }
         for (const { team, at } of teamsOf(entry)) {
           if (!ids.includes(team)) {
             context.addIssue({

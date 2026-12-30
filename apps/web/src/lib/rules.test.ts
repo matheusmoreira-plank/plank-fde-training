@@ -87,6 +87,17 @@ describe("the rule table", () => {
     ).toThrow(
       `"invoice-over-5000" changes an invoice, whose rules only flag a field.`,
     );
+    // A field a kind has no field of, as a misspelled total, fails.
+    expect(() =>
+      parseRules({
+        rules: [
+          {
+            ...file.rules[5],
+            when: [{ field: "totla", over: 5000 }],
+          },
+        ],
+      }),
+    ).toThrow(`"invoice-over-5000" names "totla", a field no invoice has`);
     // Only an invoice has a review for a flag to join.
     expect(() =>
       parseRules({
