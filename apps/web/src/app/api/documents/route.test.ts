@@ -234,7 +234,11 @@ describe("POST /api/documents", () => {
       reason:
         "Its total is flagged for Finance: over $5,000, which the finance lead approves. A reviewer checks it before it is filed.",
     });
-    expect(await getItem(held.id)).toMatchObject({ status: "received" });
+    // Its flag goes with it, for the run to ask a reviewer whatever.
+    expect(await getItem(held.id)).toMatchObject({
+      status: "received",
+      held: [expect.objectContaining({ rule: "invoice-over-5000" })],
+    });
     expect(send).toHaveBeenCalledExactlyOnceWith([
       expect.objectContaining({
         name: "document/received",

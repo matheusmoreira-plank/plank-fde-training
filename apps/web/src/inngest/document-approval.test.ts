@@ -282,6 +282,47 @@ describe("the document approval workflow", () => {
     );
   });
 
+  test("asks a reviewer about a document a path held, whatever its second reading finds", async () => {
+    const [item] = await receive(
+      [
+        {
+          name: "invoice-9.pdf",
+          mediaType: "application/pdf",
+          bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
+          held: [FLAG],
+        },
+      ],
+      uploader,
+    );
+    if (!item) throw new Error("No item");
+
+    // This reading finds a total under $5,000, and another kind.
+    await engine().executeStep("review", {
+      events: event(item.id),
+      steps: [
+        { id: "classify", handler: () => "letter" },
+        {
+          id: "extract",
+          handler: () => ({
+            data: { from: "Acme", subject: "Invoice" },
+            confidence: {},
+            review: [],
+          }),
+        },
+      ],
+    });
+
+    expect(await getItem(item.id)).toMatchObject({
+      status: "awaiting_review",
+      review: [],
+      held: [FLAG],
+    });
+    expect(await listRequests()).toEqual([]);
+    expect((await outbox())[0]?.message).toBe(
+      "invoice-9.pdf needs a review. Total is flagged for Finance: over $5,000, which the finance lead approves.",
+    );
+  });
+
   test("goes on as its recorded rules said, though the rules have changed since", async () => {
     const item = await received();
 

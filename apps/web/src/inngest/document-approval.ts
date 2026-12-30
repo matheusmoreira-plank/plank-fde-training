@@ -164,13 +164,34 @@ export const documentApproval = inngest.createFunction(
     });
 
     let record = extraction.data;
-    // The fields the reader doubted, and those the invoice rules flag for a
-    // person, as an invoice over $5,000: a step, so a rule changed while
-    // the run waits changes nothing it has asked; the fields go on the row.
+    // The fields the reader doubted and those the invoice rules flag for a
+    // person, as an invoice over $5,000, beside the flags a path that files
+    // at once kept on the row when it held the document (holdForReview), so
+    // a second reading never files what a first one held. A step, so a rule
+    // changed while the run waits changes nothing it has asked; the flags
+    // and the fields go on the row.
     const ruled = await step.run("rules", async () => {
       const own = reviewOf(type, extraction.data, extraction.review);
-      await updateItem(id, { review: own.review });
-      return own;
+      const held = (await getItem(id))?.held ?? [];
+      const flags = [
+        ...held,
+        ...own.flags.filter(
+          (flag) =>
+            !held.some(
+              (kept) => kept.rule === flag.rule && kept.field === flag.field,
+            ),
+        ),
+      ];
+      const fields = [
+        ...new Set([
+          ...own.review,
+          ...flags
+            .map((flag) => flag.field)
+            .filter((field) => field in extraction.data),
+        ]),
+      ];
+      await updateItem(id, { review: fields, held: flags });
+      return { review: fields, flags };
     });
     let review = ruled.review;
     if (review.length > 0 || ruled.flags.length > 0) {

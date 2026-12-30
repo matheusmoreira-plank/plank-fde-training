@@ -42,6 +42,16 @@ export const INBOX_STATUS_LABELS: Record<InboxStatus, string> = {
 export const REVIEW_DECISIONS = ["approve", "reject"] as const;
 export type ReviewDecision = (typeof REVIEW_DECISIONS)[number];
 
+// A field the rules flagged for a person (src/lib/rules.ts): the rule, the
+// team it is for and why.
+export const heldFlag = z.object({
+  rule: z.string(),
+  field: z.string(),
+  for: z.string(),
+  reason: z.string(),
+});
+export type HeldFlag = z.infer<typeof heldFlag>;
+
 export const inboxItem = z.object({
   id: z.uuid(),
   name: z.string(),
@@ -53,6 +63,8 @@ export const inboxItem = z.object({
   data: z.record(z.string(), z.unknown()).nullable(),
   confidence: z.record(z.string(), z.number()).nullable(),
   review: z.array(z.string()),
+  // The flags that make a reviewer see it before it is filed.
+  held: z.array(heldFlag),
   requestId: z.uuid().nullable(),
   error: z.string().nullable(),
   waitingSince: z.iso.datetime().nullable(),

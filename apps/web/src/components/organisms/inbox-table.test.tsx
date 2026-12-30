@@ -15,6 +15,7 @@ const item = (overrides: Partial<InboxItem>): InboxItem => ({
   data: null,
   confidence: null,
   review: [],
+  held: [],
   requestId: null,
   error: null,
   waitingSince: null,
@@ -85,6 +86,34 @@ describe("InboxTable", () => {
     expect(html).toContain(">Failed<");
     expect(html).toContain("23 Dec 2026, 18:05");
     expect(html).not.toContain("Approve");
+  });
+
+  test("says why the rules flagged a document that waits", () => {
+    const html = renderToStaticMarkup(
+      <InboxTable
+        items={[
+          item({
+            status: "awaiting_review",
+            type: "invoice",
+            data: invoice,
+            review: ["total"],
+            held: [
+              {
+                rule: "invoice-over-5000",
+                field: "total",
+                for: "finance",
+                reason: "over $5,000, which the finance lead approves",
+              },
+            ],
+          }),
+        ]}
+        review={answer}
+      />,
+    );
+
+    expect(html).toContain(
+      "Total is flagged for Finance: over $5,000, which the finance lead approves.",
+    );
   });
 
   test("puts a review under a document that waits, and the answer once given", () => {

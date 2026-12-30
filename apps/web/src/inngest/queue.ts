@@ -2,7 +2,7 @@ import { inngest } from "@/inngest/client";
 import { documentReceived } from "@/inngest/events";
 import { isFileType, type Source } from "@/lib/extract";
 import { discard, type ReceivedFile, receive } from "@/lib/inbox";
-import type { InboxItem } from "@/lib/inbox-model";
+import type { HeldFlag, InboxItem } from "@/lib/inbox-model";
 
 // Keeps documents in the inbox and sends one document/received event for
 // each, so the engine starts a run per document, in parallel, which reads
@@ -37,19 +37,22 @@ export async function queueDocuments(
 }
 
 // A document a path that files at once may not file, as an invoice the
-// rules flag for a person: a file is kept in the inbox, whose run reads it
-// again and files it once a reviewer approves it. Text or a page, which
-// the inbox can't hold, isn't kept.
+// rules flag for a person: a file is kept in the inbox with its flags,
+// whose run reads it again and files it once a reviewer approves it. Text
+// or a page, which the inbox can't hold, isn't kept.
 export async function holdForReview(
   source: Source,
   name: string,
   uploader: string | undefined,
+  flags: readonly HeldFlag[],
 ): Promise<{ item: InboxItem } | { notAFile: true } | { failure: string }> {
   if (source.kind !== "file" || !isFileType(source.mediaType)) {
     return { notAFile: true };
   }
+  // Its flags go with it, so the run asks a reviewer whatever its own
+  // reading finds.
   const { kept, failure } = await queueDocuments(
-    [{ name, mediaType: source.mediaType, bytes: source.data }],
+    [{ name, mediaType: source.mediaType, bytes: source.data, held: flags }],
     uploader,
   );
   const [item] = kept;

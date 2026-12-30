@@ -108,7 +108,12 @@ async function held(
   document: { source: Source; name: string },
   cause: InvoiceHeld,
 ): Promise<Response> {
-  const hold = await holdForReview(document.source, document.name, undefined);
+  const hold = await holdForReview(
+    document.source,
+    document.name,
+    undefined,
+    cause.flags,
+  );
   if ("item" in hold) {
     return Response.json(
       heldResponse.parse({

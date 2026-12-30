@@ -4,6 +4,7 @@ import { query } from "@/lib/db";
 import type { DocumentKind } from "@/lib/document-model";
 import type { FileType } from "@/lib/extract";
 import {
+  type HeldFlag,
   type InboxItem,
   type InboxStatus,
   inboxItem,
@@ -27,7 +28,7 @@ const at = (column: string) =>
 
 // Every column but the bytes, in the shape InboxItem expects.
 const COLUMNS = `id, name, media_type as "mediaType", uploader, status, type,
-  data, confidence, review, request_id as "requestId", error,
+  data, confidence, review, held, request_id as "requestId", error,
   ${at("waiting_since")} as "waitingSince", decision, corrections,
   ${at("review_sent_at")} as "reviewSentAt",
   (status = 'awaiting_review' and decision is not null
@@ -43,6 +44,8 @@ export type ReceivedFile = {
   name: string;
   mediaType: FileType;
   bytes: Uint8Array;
+  // The flags a path that files at once raised when it kept it here.
+  held?: readonly HeldFlag[];
 };
 
 // Keeps a batch of documents, in one statement, so a batch is kept whole or
@@ -54,12 +57,17 @@ export async function receive(
   if (files.length === 0) return [];
   const params: unknown[] = [uploader ?? null];
   const values = files.map((file) => {
-    params.push(file.name, file.mediaType, file.bytes);
+    params.push(
+      file.name,
+      file.mediaType,
+      file.bytes,
+      JSON.stringify(file.held ?? []),
+    );
     const n = params.length;
-    return `($${n - 2}, $${n - 1}, $${n}::bytea, $1)`;
+    return `($${n - 3}, $${n - 2}, $${n - 1}::bytea, $1, $${n}::text::jsonb)`;
   });
   const rows = await query(
-    `insert into inbox (name, media_type, bytes, uploader)
+    `insert into inbox (name, media_type, bytes, uploader, held)
      values ${values.join(", ")}
      returning ${COLUMNS}`,
     params,
@@ -152,6 +160,7 @@ export type InboxUpdate = {
   data?: object;
   confidence?: Record<string, number>;
   review?: readonly string[];
+  held?: readonly HeldFlag[];
   error?: string;
 };
 
@@ -172,6 +181,7 @@ export async function updateItem(
        confidence = coalesce($5::text::jsonb, confidence),
        review = coalesce($6::text::jsonb, review),
        error = coalesce($7, error),
+       held = coalesce($8::text::jsonb, held),
        waiting_since = case when $2 = 'awaiting_review' then now()
          else waiting_since end,
        updated_at = now()
@@ -185,6 +195,7 @@ export async function updateItem(
       json(update.confidence),
       json(update.review),
       update.error ?? null,
+      json(update.held),
     ],
   );
   return row ? inboxItem.parse(row) : undefined;

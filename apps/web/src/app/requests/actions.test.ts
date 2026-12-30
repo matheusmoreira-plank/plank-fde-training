@@ -193,6 +193,7 @@ describe("submitDocument", () => {
       name: "invoice-1.pdf",
       status: "received",
       uploader: visitor,
+      held: [expect.objectContaining({ rule: "invoice-over-5000" })],
     });
     expect(send).toHaveBeenCalledExactlyOnceWith([
       expect.objectContaining({ data: { id: item?.id } }),
