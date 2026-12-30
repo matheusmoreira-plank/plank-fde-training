@@ -177,7 +177,7 @@ export function phonesInE164(text: string): string {
       index % 2 === 1
         ? part
         : part.replace(
-            /(?<![\w@.+(])\(?\+?\(?\d[\d\s()./-]{5,}\d(?:\s*(?:ext\.?|extension|x|#)\s*[:.]?\s*\d{1,6})?\)?(?![\w@])/gi,
+            /(?<![\w@.+(])\(?\s*\+?\s*\(?\s*\d[\d\s()./-]{5,}\d(?:\s*(?:ext\.?|extension|x|#)\s*[:.]?\s*\d{1,6})?\)?(?![\w@])/gi,
             (span) => {
               const normal = e164(span);
               if (!normal) return span;
