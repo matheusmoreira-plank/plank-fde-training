@@ -826,6 +826,14 @@ describe("find_contact", () => {
     }
   });
 
+  test("finds a name with a document's hyphen as copied", async () => {
+    await upsertContacts([fromLogin(WORKBOT, "Smith\u2013Jones")]);
+
+    expect(await findContact.run({ words: "Smith\u2013Jones" })).toBe(
+      "Smith\u2013Jones",
+    );
+  });
+
   test("finds a contact by an email whose name is a phone's digits", async () => {
     await upsertContacts([
       {

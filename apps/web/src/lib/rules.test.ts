@@ -330,6 +330,13 @@ describe("phonesIn", () => {
     }
   });
 
+  test("keeps a document's hyphen outside a phone as typed", () => {
+    expect(read("Smith\u2013Jones +1 (415) 555\u20110132")).toMatchObject({
+      phones: ["+14155550132"],
+      rest: "Smith\u2013Jones",
+    });
+  });
+
   test("keeps punctuation a phone didn't leave", () => {
     expect(read("Smith & Jones")).toMatchObject({
       phones: [],

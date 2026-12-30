@@ -337,7 +337,7 @@ export function e164(given: string): string | undefined {
 // joined to one by a hyphen, as a login's agent-4155550132 or
 // 4155550132-agent, with an extension after it.
 const PHONE_SPAN =
-  /(?<![\w@.+(-])\(?\s*\+?\s*\(?\s*\d[\d\s().-]{5,}\d\)?(?:\s*,?\s*\(?\s*(?:ext\.?|extension|x|#)\s*[:.]?\s*\d{1,6})?\)?(?![\w@]|-\w)/gi;
+  /(?<![\w@.+(\u2010-\u2015\u2212-])\(?\s*\+?\s*\(?\s*\d[\d\s().\u2010-\u2015\u2212-]{5,}\d\)?(?:\s*,?\s*\(?\s*(?:ext\.?|extension|x|#)\s*[:.]?\s*\d{1,6})?\)?(?![\w@]|[\u2010-\u2015\u2212-]\w)/giu;
 
 // A span's phone in E.164, and the words around it that aren't the
 // phone's: a span may hold a number of its own before it or after it, as
@@ -353,7 +353,9 @@ function phoneOf(
       // A number led by 0 before the run is a trunk prefix, as in 0 20 7946
       // 0958, a home number with no country: the run is part of it.
       if (/^\(?0[\d()]*$/.test(words[start - 1] ?? "")) continue;
-      const typed = words.slice(start, start + length).join(" ");
+      // As typed, its document's hyphens read as plain, as a stored phone
+      // is matched with them.
+      const typed = plainHyphens(words.slice(start, start + length).join(" "));
       const phone = e164(typed);
       if (!phone) continue;
       const unopened =
@@ -399,7 +401,7 @@ export function phonesIn(text: string): {
       typed.push(found.typed);
       return ` ${before} ${TAKEN} ${take(found.after)} `;
     });
-  const rest = plainHyphens(text)
+  const rest = text
     .split(/(\S*@\S*)/)
     .map((part, index) => (index % 2 === 1 ? part : take(part)))
     .join("");
