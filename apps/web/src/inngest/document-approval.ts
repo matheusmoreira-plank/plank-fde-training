@@ -13,6 +13,7 @@ import {
 } from "@/lib/document-model";
 import { classify, documentRequest, reviewOf } from "@/lib/documents";
 import type { Flag } from "@/lib/rules";
+import type { RuleChange } from "@/lib/ticket-model";
 import { extract, type Source } from "@/lib/extract";
 import {
   attachRecord,
@@ -207,6 +208,7 @@ export const documentApproval = inngest.createFunction(
         return {
           review: extraction.review,
           flags: [] as Flag[],
+          changes: [] as RuleChange[],
           filed: true,
         };
       }
@@ -231,7 +233,7 @@ export const documentApproval = inngest.createFunction(
         held: flags,
         applied: own.changes,
       });
-      return { review: fields, flags, filed: false };
+      return { review: fields, flags, changes: own.changes, filed: false };
     });
     let review = ruled.review;
     // The flags a reviewer has been shown, and those to show: a correction
@@ -242,6 +244,9 @@ export const documentApproval = inngest.createFunction(
     // before rounds, as a run waiting when they came, says nothing, so its
     // flags have a round of their own.
     let shown: Flag[] = [];
+    // The rules' changes, each round's, from the steps that made them: each
+    // step writes the whole audit, so one run again writes the same.
+    let audit: RuleChange[] = ruled.changes;
     let flags = ruled.flags;
     for (let round = 1; review.length > 0 || flags.length > 0; round += 1) {
       const suffix = round === 1 ? "" : `-${round}`;
@@ -328,18 +333,23 @@ export const documentApproval = inngest.createFunction(
       // but a flag the correction raised, which no one was shown.
       record = corrected(type, record, decision.corrections);
       const corrections = record;
-      const raised = await step.run(`rules-${round + 1}`, async () => {
-        if (ruled.filed) return [];
+      const before = audit;
+      const later = await step.run(`rules-${round + 1}`, async () => {
+        if (ruled.filed) return { flags: [] as Flag[], changes: [] };
         const found = reviewOf(type, corrections, []);
-        // Its changes join the record's audit, beside the rounds' before.
+        // Its changes join the record's audit, after the rounds' before.
         if (found.changes.length > 0) {
-          const kept = (await getItem(id))?.applied ?? [];
-          await updateItem(id, { applied: [...kept, ...found.changes] });
+          await updateItem(id, { applied: [...before, ...found.changes] });
         }
-        return found.flags.filter(
-          (flag) => !shown.some((kept) => sameFlag(kept, flag)),
-        );
+        return {
+          flags: found.flags.filter(
+            (flag) => !shown.some((kept) => sameFlag(kept, flag)),
+          ),
+          changes: found.changes,
+        };
       });
+      audit = [...audit, ...(later.changes as RuleChange[])];
+      const raised = later.flags as Flag[];
       flags = raised;
       review = [
         ...new Set(

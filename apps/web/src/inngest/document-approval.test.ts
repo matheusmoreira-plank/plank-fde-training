@@ -601,6 +601,41 @@ describe("the document approval workflow", () => {
     );
   });
 
+  test("writes a later round's audit once, though its step runs again", async () => {
+    const item = await received();
+    const approved = {
+      name: "document/reviewed",
+      data: { id: item.id, decision: "approve", corrections: { total: 6000 } },
+    };
+    // The step that wrote the rules' changes ran, and its result was lost,
+    // so the engine runs it again: twice over, as each pass replays it.
+    for (let pass = 0; pass < 2; pass += 1) {
+      await engine().executeStep("review-2", {
+        events: event(item.id),
+        steps: [
+          { id: "claim", handler: () => true },
+          ...modelSteps(["total"], { total: 4000 }),
+          // The steps before it, as recorded.
+          {
+            id: "rules",
+            handler: () => ({
+              review: ["total"],
+              flags: [],
+              changes: [],
+              filed: false,
+            }),
+          },
+          { id: "ask-for-review", handler: () => [] },
+        ],
+        transformCtx: answeringFirst(approved),
+      });
+    }
+
+    expect((await getItem(item.id))?.applied).toEqual([
+      expect.objectContaining({ field: "review", to: ["total"] }),
+    ]);
+  });
+
   test("files nothing when the reviewer rejects it, or no one answers", async () => {
     const rejected = await received();
     const expired = await received();
