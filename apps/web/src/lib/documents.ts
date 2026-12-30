@@ -188,8 +188,21 @@ export class DocumentFilingError extends Error {}
 
 // An invoice the rules flag for a person, which isn't filed until a
 // reviewer has seen it: the inbox's run does that (/admin/inbox).
+// A document's reading: its kind, its record, how sure the reader was of
+// each field, and the fields to check.
+export type Reading = {
+  type: DocumentKind;
+  data: object;
+  confidence: Record<string, number>;
+  review: readonly string[];
+};
+
 export class InvoiceHeld extends Error {
-  constructor(readonly flags: readonly Flag[]) {
+  constructor(
+    readonly flags: readonly Flag[],
+    // The reading that raised them, which the reviewer checks.
+    readonly reading: Reading,
+  ) {
     super(
       `${flags
         .map(
@@ -215,7 +228,14 @@ export async function ingest(
   const type = await classify(source, model, options);
   const extraction = await extract(source, schemas[type], model, options);
   const { flags } = reviewOf(type, extraction.data, extraction.review);
-  if (flags.length > 0) throw new InvoiceHeld(flags);
+  if (flags.length > 0) {
+    throw new InvoiceHeld(flags, {
+      type,
+      data: extraction.data,
+      confidence: extraction.confidence,
+      review: extraction.review,
+    });
+  }
   const filed = await fileDocument(
     documentRequest({ type, data: extraction.data } as DocumentRecord, name),
     {

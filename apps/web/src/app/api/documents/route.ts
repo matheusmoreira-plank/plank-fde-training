@@ -103,7 +103,7 @@ async function read(
 }
 
 // An invoice the rules flag waits for a reviewer in the inbox, whose run
-// reads it again and files it once approved (holdForReview).
+// files it once approved (holdForReview).
 async function held(
   document: { source: Source; name: string },
   cause: InvoiceHeld,
@@ -112,7 +112,7 @@ async function held(
     document.source,
     document.name,
     undefined,
-    cause.flags,
+    cause,
   );
   if ("item" in hold) {
     return Response.json(

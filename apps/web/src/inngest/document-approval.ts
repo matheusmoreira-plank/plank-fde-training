@@ -144,7 +144,12 @@ export const documentApproval = inngest.createFunction(
     const claimed = await step.run("claim", () => claimRun(id, runId));
     if (!claimed) return { status: "duplicate" as const };
 
+    // A document a path that files at once held for a reviewer comes with
+    // its reading (holdForReview), which the run takes as its own, so the
+    // reviewer checks what was flagged, and no model reads it twice.
     const type = await step.run("classify", async () => {
+      const kept = await getItem(id);
+      if (kept?.type) return kept.type;
       const file = await source(id);
       const kind = await withTrace(traceOf("classify"), () =>
         classify(file, model()),
@@ -154,6 +159,15 @@ export const documentApproval = inngest.createFunction(
     });
 
     const extraction = await step.run("extract", async () => {
+      const kept = await getItem(id);
+      if (kept?.data && kept.confidence) {
+        await updateItem(id, { status: "extracted" });
+        return {
+          data: kept.data,
+          confidence: kept.confidence,
+          review: kept.review,
+        };
+      }
       const file = await source(id);
       const { data, confidence, review } = await withTrace(
         traceOf("extract"),

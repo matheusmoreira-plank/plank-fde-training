@@ -44,8 +44,15 @@ export type ReceivedFile = {
   name: string;
   mediaType: FileType;
   bytes: Uint8Array;
-  // The flags a path that files at once raised when it kept it here.
+  // The flags a path that files at once raised when it kept it here, and
+  // the reading that raised them, which the run takes as its own.
   held?: readonly HeldFlag[];
+  read?: {
+    type: DocumentKind;
+    data: object;
+    confidence: Record<string, number>;
+    review: readonly string[];
+  };
 };
 
 // Keeps a batch of documents, in one statement, so a batch is kept whole or
@@ -62,12 +69,19 @@ export async function receive(
       file.mediaType,
       file.bytes,
       JSON.stringify(file.held ?? []),
+      file.read?.type ?? null,
+      file.read ? JSON.stringify(file.read.data) : null,
+      file.read ? JSON.stringify(file.read.confidence) : null,
+      JSON.stringify(file.read?.review ?? []),
     );
     const n = params.length;
-    return `($${n - 3}, $${n - 2}, $${n - 1}::bytea, $1, $${n}::text::jsonb)`;
+    return `($${n - 7}, $${n - 6}, $${n - 5}::bytea, $1,
+      $${n - 4}::text::jsonb, $${n - 3}, $${n - 2}::text::jsonb,
+      $${n - 1}::text::jsonb, $${n}::text::jsonb)`;
   });
   const rows = await query(
-    `insert into inbox (name, media_type, bytes, uploader, held)
+    `insert into inbox (name, media_type, bytes, uploader, held, type, data,
+       confidence, review)
      values ${values.join(", ")}
      returning ${COLUMNS}`,
     params,

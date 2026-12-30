@@ -323,6 +323,43 @@ describe("the document approval workflow", () => {
     );
   });
 
+  test("takes the reading a path held a document with, read by no model again", async () => {
+    const [item] = await receive(
+      [
+        {
+          name: "invoice-9.pdf",
+          mediaType: "application/pdf",
+          bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
+          held: [FLAG],
+          read: {
+            type: "invoice",
+            data: { ...invoice, total: 6200 },
+            confidence: scores(),
+            review: [],
+          },
+        },
+      ],
+      uploader,
+    );
+    if (!item) throw new Error("No item");
+    // A model would answer another kind, if any were asked.
+    scripted.model = new MockLanguageModelV4({
+      doGenerate: async () => {
+        throw new Error("No model reads a held document again.");
+      },
+    });
+
+    await engine().executeStep("review", { events: event(item.id) });
+
+    expect(await getItem(item.id)).toMatchObject({
+      status: "awaiting_review",
+      type: "invoice",
+      data: { ...invoice, total: 6200 },
+      review: ["total"],
+    });
+    expect(await listRequests()).toEqual([]);
+  });
+
   test("goes on as its recorded rules said, though the rules have changed since", async () => {
     const item = await received();
 

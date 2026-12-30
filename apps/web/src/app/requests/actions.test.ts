@@ -175,14 +175,22 @@ describe("submitDocument", () => {
 
   test("keeps an invoice the rules flag in the inbox, then opens the inbox", async () => {
     vi.mocked(ingest).mockRejectedValue(
-      new InvoiceHeld([
+      new InvoiceHeld(
+        [
+          {
+            rule: "invoice-over-5000",
+            field: "total",
+            for: "finance",
+            reason: "over $5,000, which the finance lead approves",
+          },
+        ],
         {
-          rule: "invoice-over-5000",
-          field: "total",
-          for: "finance",
-          reason: "over $5,000, which the finance lead approves",
+          type: "invoice",
+          data: { currency: "USD", total: 6200 },
+          confidence: { currency: 0.95, total: 0.95 },
+          review: [],
         },
-      ]),
+      ),
     );
 
     await expect(submitDocument({}, upload(pdf()))).rejects.toMatchObject({
@@ -194,6 +202,9 @@ describe("submitDocument", () => {
       status: "received",
       uploader: visitor,
       held: [expect.objectContaining({ rule: "invoice-over-5000" })],
+      // With the reading that raised the flag, for the run to take.
+      type: "invoice",
+      data: { currency: "USD", total: 6200 },
     });
     expect(send).toHaveBeenCalledExactlyOnceWith([
       expect.objectContaining({ data: { id: item?.id } }),

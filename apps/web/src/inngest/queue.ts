@@ -1,5 +1,6 @@
 import { inngest } from "@/inngest/client";
 import { documentReceived } from "@/inngest/events";
+import type { Reading } from "@/lib/documents";
 import { isFileType, type Source } from "@/lib/extract";
 import { discard, type ReceivedFile, receive } from "@/lib/inbox";
 import type { HeldFlag, InboxItem } from "@/lib/inbox-model";
@@ -37,22 +38,30 @@ export async function queueDocuments(
 }
 
 // A document a path that files at once may not file, as an invoice the
-// rules flag for a person: a file is kept in the inbox with its flags,
-// whose run reads it again and files it once a reviewer approves it. Text
-// or a page, which the inbox can't hold, isn't kept.
+// rules flag for a person: a file is kept in the inbox with its flags and
+// its reading, which the run takes and files once a reviewer approves it.
+// Text or a page, which the inbox can't hold, isn't kept.
 export async function holdForReview(
   source: Source,
   name: string,
   uploader: string | undefined,
-  flags: readonly HeldFlag[],
+  held: { flags: readonly HeldFlag[]; reading: Reading },
 ): Promise<{ item: InboxItem } | { notAFile: true } | { failure: string }> {
   if (source.kind !== "file" || !isFileType(source.mediaType)) {
     return { notAFile: true };
   }
-  // Its flags go with it, so the run asks a reviewer whatever its own
-  // reading finds.
+  // Its flags and the reading that raised them go with it: the run takes
+  // the reading as its own, so the reviewer checks what was flagged.
   const { kept, failure } = await queueDocuments(
-    [{ name, mediaType: source.mediaType, bytes: source.data, held: flags }],
+    [
+      {
+        name,
+        mediaType: source.mediaType,
+        bytes: source.data,
+        held: held.flags,
+        read: held.reading,
+      },
+    ],
     uploader,
   );
   const [item] = kept;

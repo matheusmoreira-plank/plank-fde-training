@@ -92,12 +92,7 @@ export async function submitDocument(
     // An invoice the rules flag waits for a reviewer in the inbox, which
     // the uploader is taken to.
     if (cause instanceof InvoiceHeld) {
-      const hold = await holdForReview(
-        source,
-        name,
-        await visitorId(),
-        cause.flags,
-      );
+      const hold = await holdForReview(source, name, await visitorId(), cause);
       if ("item" in hold) redirect("/admin/inbox");
       return {
         error: `${cause.message} WorkBot couldn't keep ${name} for the reviewer: ${"failure" in hold ? hold.failure : "it isn't a file"}`,

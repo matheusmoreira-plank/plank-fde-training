@@ -234,22 +234,24 @@ describe("ingest", () => {
       ],
     });
 
-    await expect(
-      ingest(
-        { kind: "text", text: "Acme Supplies Co. Invoice INV-4471…" },
-        "invoice-1.pdf",
-        model,
-      ),
-    ).rejects.toThrow(
-      new InvoiceHeld([
-        {
-          rule: "invoice-over-5000",
-          field: "total",
-          for: "finance",
-          reason: "over $5,000, which the finance lead approves",
-        },
-      ]),
-    );
+    const held = await ingest(
+      { kind: "text", text: "Acme Supplies Co. Invoice INV-4471…" },
+      "invoice-1.pdf",
+      model,
+    ).catch((error: unknown) => error);
+
+    expect(held).toBeInstanceOf(InvoiceHeld);
+    expect(held).toMatchObject({
+      message:
+        "Its total is flagged for Finance: over $5,000, which the finance lead approves. A reviewer checks it before it is filed.",
+      flags: [expect.objectContaining({ rule: "invoice-over-5000" })],
+      // The reading that raised it, for the reviewer.
+      reading: {
+        type: "invoice",
+        data: { ...invoice, total: 6200 },
+        review: [],
+      },
+    });
     expect(await listRequests()).toEqual([]);
   });
 });

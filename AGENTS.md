@@ -415,7 +415,8 @@ record)` runs a kind's rules in order, each on the record as the ones
   reviewer, its notice saying why. The paths that file at once, the upload
   on `/requests` and `/api/documents`, file no such invoice: `ingest`
   throws `InvoiceHeld`, and `holdForReview` (`src/inngest/queue.ts`) keeps
-  a file in the inbox, whose run reads it again, and turns down text or a
+  a file in the inbox with its flags and its reading, which the run takes
+  as its own, so the reviewer checks what was flagged, and turns down text or a
   page, which the inbox can't hold; `find_contact` writes a phone in the
   question in E.164 before it searches. Known limits: a phone with no
   country to read, as 912 345 678, stays as written, so a search must type
