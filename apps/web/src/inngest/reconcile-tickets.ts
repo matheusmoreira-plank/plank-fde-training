@@ -61,6 +61,12 @@ export const reconcile = inngest.createFunction(
       runs += 1;
       found = result;
     }
+    // A repository too big for a night's runs: a new run, started by its
+    // event, reads on from the chain's place, rather than the night end
+    // as done with the chain unfinished.
+    if (found && !found.complete) {
+      await step.sendEvent("read-on", ticketsReconcileRequested.create({}));
+    }
     return found;
   },
 );

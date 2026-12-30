@@ -59,6 +59,7 @@ const runAtOnce = () =>
     transformCtx: (ctx) => {
       const mocked = mockCtx(ctx);
       mocked.step.sleep = vi.fn(async () => undefined) as never;
+      mocked.step.sendEvent = vi.fn(async () => ({ ids: [] })) as never;
       return mocked;
     },
   });
@@ -115,6 +116,28 @@ describe("reconcile", () => {
 
     expect(result).toMatchObject({ listed: 1, complete: true });
     expect(reconcileTickets).toHaveBeenCalledTimes(3);
+  });
+
+  test("starts a new run to read on when its runs end before the chain", async () => {
+    vi.mocked(githubEnabled).mockReturnValue(true);
+    vi.mocked(githubConnect).mockResolvedValue(fakeGithub().connection);
+    vi.mocked(reconcileTickets).mockResolvedValue({
+      source: sourceOf(FAKE_REPOSITORY),
+      listed: 100,
+      missed: 0,
+      gone: 0,
+      complete: false,
+      backfill: false,
+    });
+
+    const { result, ctx } = await run();
+
+    expect(reconcileTickets).toHaveBeenCalledTimes(20);
+    expect(result).toMatchObject({ complete: false });
+    expect(ctx.step.sendEvent).toHaveBeenCalledWith(
+      "read-on",
+      expect.objectContaining({ name: "tickets/reconcile.requested" }),
+    );
   });
 
   test("fails without retrying when GitHub refuses the token", async () => {
