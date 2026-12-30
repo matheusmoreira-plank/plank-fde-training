@@ -538,7 +538,11 @@ export const schema: readonly string[] = [
   // author changes no time (assigneesIn and authorIn in
   // src/lib/unified.ts): added once, with each row's taken from its
   // record, in the order the code sorts them, so the first check after it
-  // finds no change where none was made.
+  // finds no change where none was made. Day 27's pull, deployed on the
+  // database previews share, writes neither, but every change it makes
+  // empties the row's record (tickets_keyed), and a row with no record is
+  // compared on Day 27's fields alone, so neither column is ever stale
+  // beside a whole record.
   `do $$ begin
     -- Under the schema's lock, so 2 starts at once take turns, and the
     -- second finds the column the first added.

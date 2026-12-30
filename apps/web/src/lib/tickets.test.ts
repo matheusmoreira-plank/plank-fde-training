@@ -1750,6 +1750,43 @@ describe("reconcileTickets", () => {
     ]);
   });
 
+  test("counts no drift after Day 27's pull writes a filled row", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // GitHub gives #1 a new assignee, and Day 27's pull, on the database
+    // previews share, writes it as it did: the fields, with no record nor
+    // author or assignees.
+    github.edit(1, { assignees: ["ana"] });
+    const listed = github.issues.find((issue) => issue.number === 1);
+    await query(
+      `insert into tickets (id, source, number, title, body, state, assignee,
+         labels, link, updated_at, synced_at)
+       values ('fieldstone/tickets#1', $1, 1, $2, $3, 'open', 'ana', $4, $5,
+         $6, now())
+       on conflict (id) do update set assignee = excluded.assignee,
+         updated_at = excluded.updated_at`,
+      [
+        SOURCE,
+        listed?.title,
+        listed?.body,
+        JSON.stringify(listed?.labels ?? []),
+        linkOf(FAKE_REPOSITORY, 1),
+        listed?.updated_at,
+      ],
+    );
+    // Its record goes, as the trigger empties one Day 27 changes.
+    const [row] = await query(`select raw from tickets where key = '1'`);
+    expect(row?.raw).toEqual({});
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ missed: 0 });
+    const [filled] = await query(
+      `select assignees, author from tickets where key = '1'`,
+    );
+    expect(filled).toEqual({ assignees: ["ana"], author: "fieldstone-bot" });
+  });
+
   test("counts no drift in filling a Day 27 row's author and assignees", async () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);
