@@ -626,19 +626,23 @@ record)` runs a kind's rules in order, each on the record as the ones
   NUL, never fails the read. An entry younger than `maxAgeMs` is a hit. For as
   long again (`staleMs`), it is stale: it is served while one refresh replaces
   it, which the read claims in the same statement and doesn't wait for, and
-  `after()` keeps running past the response. Older, or refused by its schema,
-  it is a miss, which waits for the fetch. A fetch stores its value only over
-  the entry its read found or an older one, so a refresh begun earlier never
-  overwrites a later fetch. Each read is logged in `cache_reads` with its
-  outcome and the age it found, and `/admin/tickets` shows the last day's page
-  reads, the share of fresh hits and the median age served (`cacheSummary`).
-  `read_url` keeps a page an hour, under `page:` and the address as given, and
-  its answer begins "As of 14:02 UTC:", with the day when it wasn't today, so
-  the model and the person reading it know the page's age. The terminal chat
-  runs its turns under `terminal`, so its pages are its own. A refresh that
-  fails leaves the stale entry, and the next read a minute later tries again.
-  A known limit: the age is per source, not per field, as a CRM's records
-  would want.
+  `after()` keeps running past the response, or, outside a request,
+  `closeDatabase` waits for (`holdOpenFor` in `src/lib/db.ts`). Older, or
+  refused by its schema, it is a miss, which waits for the fetch. A fetch
+  stores its value only over the entry its read found or an older one, so a
+  refresh begun earlier never overwrites a later fetch. A key starts with its
+  source and a colon, and each read is logged in `cache_reads` with its
+  source, never its key, its outcome and the age it found, for a week, and
+  `/admin/tickets` shows the last day's page reads, the share of fresh hits
+  and the median age served (`cacheSummary`). `read_url` keeps a page an hour,
+  under `page:` and the address as given, and its answer begins "As of 14:02
+  UTC:", with the day when it wasn't today, so the model and the person
+  reading it know the page's age. The terminal chat runs its turns under
+  `terminal`, so its pages are its own. The framework comparison's own
+  `read_url` reads anew each time, so no framework runs on pages another
+  fetched. A refresh that fails leaves the stale entry, and the next read a
+  minute later tries again. A known limit: the age is per source, not per
+  field, as a CRM's records would want.
 - **Other systems through their vendor's MCP server.** WorkBot reaches a
   customer's system through the server its vendor keeps, where there is one,
   and a platform for the long tail (`docs/integrations.md`, D19): Composio
