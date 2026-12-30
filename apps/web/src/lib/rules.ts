@@ -207,6 +207,10 @@ function phoneOf(
 // without them, for a search that matches each phone whole and the rest
 // as words. An email stays whole, a phone's digits before its @ too, so
 // each is split off first and the rest read for phones.
+// Where a phone was taken out of a text, so the punctuation it left after
+// it, and only that, goes too.
+const TAKEN = "\u0000";
+
 export function phonesIn(text: string): {
   phones: string[];
   typed: string[];
@@ -224,20 +228,24 @@ export function phonesIn(text: string): {
       const before = take(found.before);
       phones.push(found.phone);
       typed.push(found.typed);
-      return ` ${before} ${take(found.after)} `;
+      return ` ${before} ${TAKEN} ${take(found.after)} `;
     });
   const rest = text
     .split(/(\S*@\S*)/)
     .map((part, index) => (index % 2 === 1 ? part : take(part)))
     .join("");
-  // Words of punctuation alone, as a phone's full stop or brackets leave,
-  // aren't searched for.
+  // Punctuation alone that a phone left after it, as its full stop or a
+  // bracket, isn't searched for; any other word is, as typed.
+  const words = rest.split(/\s+/).filter(Boolean);
   return {
     phones,
     typed,
-    rest: rest
-      .split(/\s+/)
-      .filter((word) => /[\p{L}\p{N}]/u.test(word))
+    rest: words
+      .filter(
+        (word, index) =>
+          word !== TAKEN &&
+          !(!/[\p{L}\p{N}]/u.test(word) && words[index - 1] === TAKEN),
+      )
       .join(" "),
   };
 }

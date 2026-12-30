@@ -252,6 +252,17 @@ describe("phonesIn", () => {
     }
   });
 
+  test("keeps punctuation a phone didn't leave", () => {
+    expect(read("Smith & Jones")).toMatchObject({
+      phones: [],
+      rest: "Smith & Jones",
+    });
+    expect(read("_ (415) 555-0132.")).toMatchObject({
+      phones: ["+14155550132"],
+      rest: "_",
+    });
+  });
+
   test("takes 2 phones side by side, each whole", () => {
     expect(read("415 555 0132 555 415 0132")).toMatchObject({
       phones: ["+14155550132", "+15554150132"],
