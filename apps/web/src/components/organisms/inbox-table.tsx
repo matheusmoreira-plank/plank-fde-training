@@ -62,7 +62,9 @@ function Answer({
           {TEAM_LABELS[flag.for] ?? flag.for}: {flag.reason}.
         </p>
       ))}
+      {/* A new round's form starts anew, from the record as it stands. */}
       <ReviewForm
+        key={item.reviewRound}
         action={review}
         id={item.id}
         round={item.reviewRound}
