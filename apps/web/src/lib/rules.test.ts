@@ -108,6 +108,17 @@ describe("the rule table", () => {
     ).toThrow(
       `"route-finance" writes "team", which this action can't write on a ticket.`,
     );
+    // A currency is a real one's code, or the rule would never hold.
+    expect(() =>
+      parseRules({
+        rules: [
+          {
+            ...file.rules[5],
+            when: [{ field: "currency", currency: "UDS" }],
+          },
+        ],
+      }),
+    ).toThrow("Not a currency's ISO 4217 code.");
     // A field a kind has no field of, as a misspelled total, fails.
     expect(() =>
       parseRules({

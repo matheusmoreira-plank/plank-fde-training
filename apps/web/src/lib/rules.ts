@@ -45,7 +45,16 @@ const condition = z.union([
   z.strictObject({ field, matches: pattern }),
   z.strictObject({ field, missing: z.literal(true) }),
   z.strictObject({ field, over: z.number() }),
-  z.strictObject({ field, currency: z.string().length(3) }),
+  z.strictObject({
+    field,
+    currency: z
+      .string()
+      .refine(
+        (code) =>
+          Intl.supportedValuesOf("currency").includes(code.toUpperCase()),
+        "Not a currency's ISO 4217 code.",
+      ),
+  }),
 ]);
 
 // Fields set to values; a phone in E.164; a company from an email's domain,
