@@ -14,3 +14,9 @@ coverage/
 # The agent fleet's state (scripts/fleet.mjs)
 .fleet.json
 .fleet.lock
+
+# Terraform's working files; state is remote (infra/*/main.tf)
+.terraform/
+*.tfstate
+*.tfstate.*
+.terraform.tfstate.lock.info

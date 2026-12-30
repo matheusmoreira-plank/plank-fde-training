@@ -104,6 +104,17 @@ viewer|agent|admin [--service]` prints the first key once, so the first
   `cli/load.ts --url http://web:3000`. `docs/deploy.md` has the steps for a
   real account, and `docs/hosting.md` the costs and the recommendations
   (D25)
+- `infra/kubernetes/up.sh <tag>` and `down.sh`: make or destroy a whole
+  environment on kind, from nothing: the cluster, the platform in
+  Terraform (`infra/kubernetes`, state in the Postgres
+  `workbot_tfstate`), then the release. `infra/release.sh <tag>` releases
+  the chart (`infra/chart`), migrating first, waiting for the new pods,
+  restoring the previous release if they never start, and running the
+  smoke suite as a helm test, which costs its model calls. `infra/gcp` and
+  `infra/azure` are Terraform roots for Cloud Run and a hardened VM, each
+  with `terraform test` on mocked providers, and `infra.yml` and
+  `release.yml` run them once an account is connected
+  (`docs/infrastructure.md`, D26)
 - `pnpm realtime`: the WebSocket server for live calls
   (`apps/web/cli/realtime.ts`, `src/lib/realtime.ts`), on `PORT` (3301 by
   default), with Postgres's LISTEN and NOTIFY as the backplane, so several
@@ -960,6 +971,7 @@ apps/web/content/         # the customer (customer.json), its knowledge base and
 apps/site/                # the public site (workbot-site): static, no data
 packages/                 # shared packages (none yet)
 brain/                    # the company brain: notes agents read by path
+infra/                    # Terraform per target, the Helm chart and the release scripts
 scripts/                  # the repository's own tooling and its tests
 .github/                  # CI, the task issue form and the pull request template
 ```

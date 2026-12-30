@@ -1,0 +1,12 @@
+# A kind cluster, a local Kubernetes in Docker, that stands in for a clean
+# account (Day 35). Traefik's entry point is the node's port 30080, which
+# reaches the host's 8080.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: workbot
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - containerPort: 30080
+        hostPort: 8080
+        protocol: TCP

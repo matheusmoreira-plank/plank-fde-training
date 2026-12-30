@@ -1,0 +1,332 @@
+# WorkBot on Google Cloud (Day 35, docs/infrastructure.md): a network,
+# Cloud SQL on a private address, Secret Manager, the image registry, the
+# web and realtime services from one module, and a load balancer that
+# serves /realtime on the app's host. Staging and production are the same
+# root with different variables (staging.tfvars, production.tfvars), each
+# with its state under its own prefix in one bucket, the one thing made by
+# hand before Terraform runs:
+#
+#   terraform init -backend-config=bucket=<state bucket> -backend-config=prefix=workbot/staging
+#   terraform plan -var-file=staging.tfvars
+#
+# No API key passes through Terraform: it makes their secrets empty, and
+# the account owner adds each value outside it. The database password is
+# ephemeral, written through write-only arguments, so no plan and no state
+# holds it.
+
+terraform {
+  required_version = ">= 1.11"
+  required_providers {
+    google = { source = "hashicorp/google", version = "~> 8.12" }
+    random = { source = "hashicorp/random", version = "~> 3.9" }
+  }
+  backend "gcs" {}
+}
+
+provider "google" {
+  project = var.project
+  region  = var.region
+}
+
+locals {
+  # What differs between the environments, and nothing else.
+  settings = {
+    staging = {
+      db_tier             = "db-custom-1-3840"
+      availability        = "ZONAL"
+      deletion_protection = false
+      web_min             = 0
+      web_max             = 4
+    }
+    production = {
+      db_tier             = "db-custom-2-7680"
+      availability        = "REGIONAL"
+      deletion_protection = true
+      web_min             = 1
+      web_max             = 20
+    }
+  }
+  env    = local.settings[var.environment]
+  name   = "workbot-${var.environment}"
+  labels = { app = "workbot", env = var.environment, tier = "app" }
+  # The secrets the services read; Terraform makes them empty, except the
+  # database's address, which it writes itself.
+  api_secrets = [
+    "anthropic-api-key",
+    "realtime-secret",
+    "inngest-event-key",
+    "inngest-signing-key",
+  ]
+}
+
+# The network, and a private range for Cloud SQL.
+resource "google_compute_network" "this" {
+  name                    = local.name
+  auto_create_subnetworks = false
+}
+
+resource "google_compute_subnetwork" "this" {
+  name          = local.name
+  network       = google_compute_network.this.id
+  region        = var.region
+  ip_cidr_range = "10.10.0.0/24"
+}
+
+resource "google_compute_global_address" "sql" {
+  name          = "${local.name}-sql"
+  purpose       = "VPC_PEERING"
+  address_type  = "INTERNAL"
+  prefix_length = 16
+  network       = google_compute_network.this.id
+}
+
+resource "google_service_networking_connection" "sql" {
+  network                 = google_compute_network.this.id
+  service                 = "servicenetworking.googleapis.com"
+  reserved_peering_ranges = [google_compute_global_address.sql.name]
+}
+
+# Postgres, with no public address; a standby and deletion protection in
+# production alone.
+resource "google_sql_database_instance" "this" {
+  name                = local.name
+  database_version    = "POSTGRES_17"
+  region              = var.region
+  deletion_protection = local.env.deletion_protection
+  depends_on          = [google_service_networking_connection.sql]
+
+  settings {
+    edition                     = "ENTERPRISE"
+    tier                        = local.env.db_tier
+    availability_type           = local.env.availability
+    deletion_protection_enabled = local.env.deletion_protection
+    user_labels                 = local.labels
+
+    ip_configuration {
+      ipv4_enabled    = false
+      private_network = google_compute_network.this.id
+    }
+
+    backup_configuration {
+      enabled                        = true
+      point_in_time_recovery_enabled = true
+      start_time                     = "03:00"
+    }
+  }
+}
+
+resource "google_sql_database" "workbot" {
+  name     = "workbot"
+  instance = google_sql_database_instance.this.name
+}
+
+# The password exists only during a run: written through password_wo and
+# secret_data_wo, never stored. Bump db_password_version to rotate it.
+ephemeral "random_password" "db" {
+  length  = 32
+  special = false
+}
+
+resource "google_sql_user" "workbot" {
+  name                = "workbot"
+  instance            = google_sql_database_instance.this.name
+  password_wo         = ephemeral.random_password.db.result
+  password_wo_version = var.db_password_version
+}
+
+resource "google_secret_manager_secret" "database_url" {
+  secret_id = "${local.name}-database-url"
+  labels    = local.labels
+  replication {
+    auto {}
+  }
+}
+
+resource "google_secret_manager_secret_version" "database_url" {
+  secret                 = google_secret_manager_secret.database_url.id
+  secret_data_wo         = "postgres://workbot:${ephemeral.random_password.db.result}@${google_sql_database_instance.this.private_ip_address}:5432/workbot"
+  secret_data_wo_version = var.db_password_version
+}
+
+# The API keys' secrets, made empty: their values never pass through
+# Terraform.
+resource "google_secret_manager_secret" "api" {
+  for_each  = toset(local.api_secrets)
+  secret_id = "${local.name}-${each.value}"
+  labels    = local.labels
+  replication {
+    auto {}
+  }
+}
+
+# Each API secret starts with a placeholder version, as Cloud Run resolves
+# a secret's latest version when a revision starts, and the placeholder
+# image ignores it. The account owner adds the real value as a later
+# version, which becomes latest; Terraform never writes this one again.
+resource "google_secret_manager_secret_version" "placeholder" {
+  for_each               = google_secret_manager_secret.api
+  secret                 = each.value.id
+  secret_data_wo         = "unset"
+  secret_data_wo_version = 1
+}
+
+# One identity for the services: it reads their secrets and nothing else.
+resource "google_service_account" "run" {
+  account_id   = "${local.name}-run"
+  display_name = "WorkBot ${var.environment} services"
+}
+
+resource "google_secret_manager_secret_iam_member" "read" {
+  for_each  = merge({ "database-url" = google_secret_manager_secret.database_url.id }, { for name, secret in google_secret_manager_secret.api : name => secret.id })
+  secret_id = each.value
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.run.email}"
+}
+
+resource "google_artifact_registry_repository" "images" {
+  repository_id = local.name
+  location      = var.region
+  format        = "DOCKER"
+  labels        = local.labels
+}
+
+locals {
+  secret_env = {
+    DATABASE_URL        = google_secret_manager_secret.database_url.secret_id
+    REALTIME_SECRET     = google_secret_manager_secret.api["realtime-secret"].secret_id
+    INNGEST_EVENT_KEY   = google_secret_manager_secret.api["inngest-event-key"].secret_id
+    INNGEST_SIGNING_KEY = google_secret_manager_secret.api["inngest-signing-key"].secret_id
+  }
+}
+
+module "web" {
+  source = "../modules/cloud-run-service"
+  # A revision starts only once every secret it reads has a version and
+  # the services' identity may read it.
+  depends_on = [
+    google_secret_manager_secret_version.database_url,
+    google_secret_manager_secret_version.placeholder,
+    google_secret_manager_secret_iam_member.read,
+  ]
+  name                = "${local.name}-web"
+  project             = var.project
+  region              = var.region
+  service_account     = google_service_account.run.email
+  network             = google_compute_network.this.id
+  subnet              = google_compute_subnetwork.this.id
+  port                = 3000
+  cpu                 = "1"
+  memory              = "1Gi"
+  min_instances       = local.env.web_min
+  max_instances       = local.env.web_max
+  health_path         = "/api/health"
+  labels              = local.labels
+  deletion_protection = local.env.deletion_protection
+  env = {
+    APP_ENV      = "production"
+    APP_URL      = "https://${var.domain}"
+    REALTIME_URL = "wss://${var.domain}/realtime"
+  }
+  secrets = merge(local.secret_env, {
+    ANTHROPIC_API_KEY = google_secret_manager_secret.api["anthropic-api-key"].secret_id
+  })
+}
+
+module "realtime" {
+  source = "../modules/cloud-run-service"
+  # A revision starts only once every secret it reads has a version and
+  # the services' identity may read it.
+  depends_on = [
+    google_secret_manager_secret_version.database_url,
+    google_secret_manager_secret_version.placeholder,
+    google_secret_manager_secret_iam_member.read,
+  ]
+  name                = "${local.name}-realtime"
+  project             = var.project
+  region              = var.region
+  service_account     = google_service_account.run.email
+  network             = google_compute_network.this.id
+  subnet              = google_compute_subnetwork.this.id
+  port                = 3301
+  cpu                 = "1"
+  memory              = "512Mi"
+  min_instances       = 2
+  max_instances       = 4
+  cpu_idle            = false
+  session_affinity    = true
+  timeout_seconds     = 3600
+  labels              = local.labels
+  deletion_protection = local.env.deletion_protection
+  env                 = { APP_ENV = "production" }
+  secrets = {
+    DATABASE_URL    = local.secret_env.DATABASE_URL
+    REALTIME_SECRET = local.secret_env.REALTIME_SECRET
+  }
+}
+
+# The load balancer: the app's host, with /realtime on the realtime
+# service, so the session cookie reaches both with no wider domain.
+resource "google_compute_region_network_endpoint_group" "service" {
+  for_each              = { web = module.web.name, realtime = module.realtime.name }
+  name                  = "${local.name}-${each.key}"
+  region                = var.region
+  network_endpoint_type = "SERVERLESS"
+  cloud_run {
+    service = each.value
+  }
+}
+
+resource "google_compute_backend_service" "service" {
+  for_each              = google_compute_region_network_endpoint_group.service
+  name                  = "${local.name}-${each.key}"
+  load_balancing_scheme = "EXTERNAL_MANAGED"
+  protocol              = "HTTPS"
+  backend {
+    group = each.value.id
+  }
+}
+
+resource "google_compute_url_map" "this" {
+  name            = local.name
+  default_service = google_compute_backend_service.service["web"].id
+
+  host_rule {
+    hosts        = [var.domain]
+    path_matcher = "app"
+  }
+
+  path_matcher {
+    name            = "app"
+    default_service = google_compute_backend_service.service["web"].id
+    path_rule {
+      paths   = ["/realtime", "/realtime/*"]
+      service = google_compute_backend_service.service["realtime"].id
+    }
+  }
+}
+
+resource "google_compute_managed_ssl_certificate" "this" {
+  name = local.name
+  managed {
+    domains = [var.domain]
+  }
+}
+
+resource "google_compute_target_https_proxy" "this" {
+  name             = local.name
+  url_map          = google_compute_url_map.this.id
+  ssl_certificates = [google_compute_managed_ssl_certificate.this.id]
+}
+
+resource "google_compute_global_address" "lb" {
+  name = "${local.name}-lb"
+}
+
+resource "google_compute_global_forwarding_rule" "https" {
+  name                  = local.name
+  target                = google_compute_target_https_proxy.this.id
+  ip_address            = google_compute_global_address.lb.address
+  port_range            = "443"
+  load_balancing_scheme = "EXTERNAL_MANAGED"
+  labels                = local.labels
+}

@@ -32,10 +32,12 @@ async function main() {
   process.on("SIGINT", () => void server.close().then(() => process.exit(0)));
 }
 
-// tsx runs this file as CommonJS, which has no top-level await.
+// tsx runs this file as CommonJS, which has no top-level await. A server
+// that can't start exits, so its platform restarts it, rather than linger
+// with a pool open and no socket listening.
 main().catch((error: unknown) => {
   console.error(
     `Error: ${error instanceof Error ? error.message : String(error)}`,
   );
-  process.exitCode = 1;
+  process.exit(1);
 });

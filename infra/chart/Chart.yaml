@@ -1,0 +1,6 @@
+apiVersion: v2
+name: workbot
+description: WorkBot's web tier, realtime server, job engine, browser and, for a cluster that stands alone, its Postgres (Day 35, docs/infrastructure.md)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

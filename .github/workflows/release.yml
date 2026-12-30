@@ -1,0 +1,81 @@
+# A release (Day 35, docs/infrastructure.md): a v* tag builds the 2 images
+# once, tagged by the commit, and runs the release script of each connected
+# target: Cloud Run when Google Cloud is connected (the 5 variables of
+# infra.yml), and a cluster when IMAGE_REPO and CLUSTER_VALUES are set. Each
+# script migrates first, runs the smoke suite, and rolls back on failure.
+# Promotion is the same images released again to the next environment.
+
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  cloud-run:
+    if: vars.GCP_PROJECT != ''
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      PROJECT: ${{ vars.GCP_PROJECT }}
+      REGION: us-central1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - run: gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+      - name: Build and push the images, by the commit
+        run: |
+          tag=$(git rev-parse --short HEAD)
+          registry="$REGION-docker.pkg.dev/$PROJECT/workbot-production"
+          for target in web tools; do
+            docker build --platform linux/amd64 --target "$target" --build-arg COMMIT_SHA="$tag" -t "$registry/$target:$tag" .
+            docker push "$registry/$target:$tag"
+          done
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+      - run: infra/gcp/release.sh "$TAG" production
+
+  cluster:
+    # A cluster pulls the images from a registry: IMAGE_REPO, such as
+    # ghcr.io/<owner>/workbot, with REGISTRY_USERNAME and REGISTRY_PASSWORD
+    # as secrets, and KUBE_CONFIG for the cluster itself. CLUSTER_VALUES is
+    # the environment's values file, as YAML: at least env.APP_URL and
+    # env.REALTIME_URL on its public host, and, for a managed database,
+    # postgres.enabled false.
+    if: vars.IMAGE_REPO != '' && vars.CLUSTER_VALUES != ''
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v4.3.3
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ vars.IMAGE_REPO }}
+          username: ${{ secrets.REGISTRY_USERNAME }}
+          password: ${{ secrets.REGISTRY_PASSWORD }}
+      - name: Build and push the images, by the commit
+        run: |
+          tag=$(git rev-parse --short HEAD)
+          for target in web tools; do
+            docker build --target "$target" --build-arg COMMIT_SHA="$tag" -t "${{ vars.IMAGE_REPO }}/$target:$tag" .
+            docker push "${{ vars.IMAGE_REPO }}/$target:$tag"
+          done
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+      - name: Write the cluster's config
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+        run: mkdir -p ~/.kube && printf '%s' "$KUBE_CONFIG" > ~/.kube/config && chmod 600 ~/.kube/config
+      - name: Write the environment's values
+        env:
+          CLUSTER_VALUES: ${{ vars.CLUSTER_VALUES }}
+        run: printf '%s\n' "$CLUSTER_VALUES" > "$RUNNER_TEMP/values.yaml"
+      - run: KUBE_CONTEXT=$(kubectl config current-context) IMAGE_REPO=${{ vars.IMAGE_REPO }} VALUES="$RUNNER_TEMP/values.yaml" infra/release.sh "$TAG"

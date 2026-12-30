@@ -614,3 +614,37 @@ New decisions go at the end with the next number.
     available.
 - **To reverse:** Vercel's own build still deploys the app as before;
   the images and `compose.yaml` can be dropped without touching the code.
+
+## D26. Infrastructure as code, on 3 targets in order of preference
+
+- **Status:** active, since 2026-12-30 (Day 35).
+- **Decided:** WorkBot's infrastructure is code a machine applies
+  ([`docs/infrastructure.md`](../../docs/infrastructure.md)), with the
+  same 2 images on each target, preferred in this order:
+  1. **Managed containers:** Cloud Run and Cloud SQL in Terraform
+     (`infra/gcp`), with staging and production from one root.
+  2. **Kubernetes,** where the customer's platform team runs a cluster:
+     the platform in Terraform (`infra/kubernetes`) and WorkBot as a
+     Helm chart (`infra/chart`), with the Gateway API and KEDA.
+  3. **A VM,** where policy demands one: hardened, with no SSH, keyed
+     from Key Vault (`infra/azure`).
+  - **State is remote and locked,** one per environment, and no secret
+    passes through a plan or a state: passwords are ephemeral and
+    write-only, and API keys are set outside Terraform.
+  - **A release migrates forward first,** then waits for the new
+    version, runs the smoke suite, and restores the previous release on
+    a failure.
+- **Why:** on kind, the cluster target was destroyed and recreated from
+  nothing in one command. It scaled on the queue and back, and a broken
+  release never took traffic. The mocked plans hold each environment's
+  differences to one map.
+- **Costs:**
+  - **Neither cloud was applied:** the plans run on mocked providers
+    until an account is connected.
+  - **Each target runs its own add-ons,** such as Traefik, KEDA and the
+    Gateway API's resource types on a cluster, and each needs its own
+    upgrades.
+  - **The in-cluster smoke suite** costs a model call per case on every
+    release.
+- **To reverse:** Day 34's steps in `docs/deploy.md` still deploy by
+  hand, and `infra/` can be dropped without touching the app.

@@ -109,8 +109,9 @@ export function postgresBackplane(url: string, tenant: string): Backplane {
     async listen(deliver) {
       let stopped = false;
       let client: pg.Client | undefined;
-      // The listener reconnects after a dropped connection, a second later;
-      // what was sent meanwhile is missed, as NOTIFY keeps nothing.
+      // One connection listens at a time. It reconnects after a drop, a
+      // second later, and again each second until it holds; what was sent
+      // meanwhile is missed, as NOTIFY keeps nothing.
       const connect = async (): Promise<void> => {
         const next = new pg.Client({ connectionString: url });
         next.on("notification", (message) => {
@@ -121,25 +122,60 @@ export function postgresBackplane(url: string, tenant: string): Backplane {
             // Not a frame: ignored.
           }
         });
-        const retry = (error?: Error) => {
-          if (stopped) return;
+        // Until it holds, a failure is the caller's, through connect's
+        // promise, so no second reconnect starts beside the caller's.
+        const quiet = () => {};
+        next.on("error", quiet);
+        try {
+          await next.connect();
+          await next.query(`listen "${channel}"`);
+        } catch (error) {
+          await next.end().catch(() => {});
+          throw error;
+        }
+        if (stopped) {
+          await next.end().catch(() => {});
+          return;
+        }
+        let dropped = false;
+        const drop = (error?: Error) => {
+          if (dropped || stopped) return;
+          dropped = true;
           if (error) {
             console.error("The realtime listener dropped:", error.message);
           }
-          next.removeAllListeners("end");
           next.end().catch(() => {});
-          setTimeout(() => {
-            if (!stopped)
-              void connect().catch((cause: unknown) => retry(cause as Error));
-          }, 1_000);
+          later();
         };
-        next.on("error", retry);
-        next.on("end", () => retry());
-        await next.connect();
-        await next.query(`listen "${channel}"`);
+        next.off("error", quiet);
+        next.on("error", drop);
+        next.on("end", () => drop());
         client = next;
       };
-      await connect();
+      const later = () => {
+        setTimeout(() => {
+          if (stopped) return;
+          connect().catch((error: unknown) => {
+            console.error(
+              "The realtime listener couldn't reconnect:",
+              (error as Error).message,
+            );
+            later();
+          });
+        }, 1_000);
+      };
+      // The first connection is tried again for a minute, as the database
+      // may still be starting, as on a fresh cluster where Compose's start
+      // order no longer holds.
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await connect();
+          break;
+        } catch (error) {
+          if (attempt >= 30) throw error;
+          await new Promise((resolve) => setTimeout(resolve, 2_000));
+        }
+      }
       return async () => {
         stopped = true;
         await client?.end().catch(() => {});
