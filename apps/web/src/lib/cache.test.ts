@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 import { asOf, cached, cacheSummary } from "@/lib/cache";
@@ -224,6 +225,17 @@ describe("cached", () => {
       { tenant: "visitor-a", key: "page:https://kept.example/" },
       { tenant: "visitor-b", key: "page:https://example.com/" },
     ]);
+  });
+
+  test("keeps a key past the length an index entry holds", async () => {
+    // Random, so the index can't compress it under its limit.
+    const key = `page:https://example.com/?q=${randomBytes(6000).toString("base64")}`;
+
+    await read(fetcher("first"), "visitor-a", key);
+
+    expect((await read(fetcher(), "visitor-a", key)).outcome).toBe("hit");
+    const [entry] = await query(`select key from cache_entries`);
+    expect(entry).toEqual({ key });
   });
 
   test("outside any trace, a read fetches and opens no database", async () => {

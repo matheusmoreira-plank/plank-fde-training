@@ -223,6 +223,7 @@ test("the tables resource lists each table with its columns", async () => {
       name: "cache_entries",
       columns: [
         "tenant text",
+        "digest text",
         "key text",
         "value jsonb",
         "fetched_at timestamp with time zone",

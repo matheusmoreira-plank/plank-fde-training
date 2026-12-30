@@ -702,15 +702,18 @@ export const schema: readonly string[] = [
   // The cache of reads from sources WorkBot doesn't copy, such as public
   // pages (src/lib/cache.ts): an entry per tenant and key, with when it was
   // fetched, when it stops being served at all, and until when a refresh
-  // of it, once stale, holds it, so 2 reads don't both refresh it.
+  // of it, once stale, holds it, so 2 reads don't both refresh it. It is
+  // keyed by the key's SHA-256, as a key such as an address has no length
+  // limit and an index entry has one.
   `create table if not exists cache_entries (
     tenant text not null,
+    digest text not null,
     key text not null,
     value jsonb not null,
     fetched_at timestamptz not null,
     stale_until timestamptz not null,
     refreshing_until timestamptz,
-    primary key (tenant, key)
+    primary key (tenant, digest)
   )`,
   `create index if not exists cache_entries_expired
     on cache_entries (stale_until)`,

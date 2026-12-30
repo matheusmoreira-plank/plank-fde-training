@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { after } from "next/server";
 import { z } from "zod";
 import {
@@ -71,16 +72,17 @@ export async function cached<T>(
     return { value: await fetch(), fetchedAt, outcome: "miss" };
   }
 
+  const digest = createHash("sha256").update(key).digest("hex");
   // The entry, with what it is worth now, and the refresh of a stale one
   // claimed in the same statement, so 2 reads can't both claim it.
   const [found] = await query(
     `with entry as (
        select value, fetched_at from cache_entries
-       where tenant = $1 and key = $2
+       where tenant = $1 and digest = $2
      ),
      claim as (
        update cache_entries set refreshing_until = now() + interval '${REFRESH_HOLD}'
-       where tenant = $1 and key = $2
+       where tenant = $1 and digest = $2
          and fetched_at <= now() - ${MS("$3")}
          and fetched_at > now() - ${MS("($3 + $4)")}
          and (refreshing_until is null or refreshing_until <= now())
@@ -98,7 +100,7 @@ export async function cached<T>(
        end as age,
        exists (select 1 from claim) as claimed
      from (select 1) one left join entry on true`,
-    [tenant, key, maxAgeMs, staleMs],
+    [tenant, digest, maxAgeMs, staleMs],
   );
   const entry = entryRow.parse(found);
   const stored =
@@ -112,6 +114,7 @@ export async function cached<T>(
 
   const slot: Slot = {
     tenant,
+    digest,
     key,
     fetchedAt: entry.readAt,
     keepMs: maxAgeMs + staleMs,
@@ -135,6 +138,7 @@ export async function cached<T>(
 
 type Slot = {
   tenant: string;
+  digest: string;
   key: string;
   // When the fetch began, on the database's clock, as the entry's age
   // counts from then.
@@ -175,26 +179,28 @@ async function write<T>(slot: Slot, value: T): Promise<void> {
        -- an entry a refresh renewed meanwhile, which the delete waits for,
        -- is kept.
        delete from cache_entries
-       where stale_until < now() and (tenant, key) in (
-         select tenant, key from cache_entries
-         where stale_until < now() and not (tenant = $1 and key = $2)
+       where stale_until < now() and (tenant, digest) in (
+         select tenant, digest from cache_entries
+         where stale_until < now() and not (tenant = $1 and digest = $2)
          limit ${PRUNED_PER_WRITE})
      )
-     insert into cache_entries (tenant, key, value, fetched_at, stale_until)
-     values ($1, $2, $3::text::jsonb, $4::timestamptz,
+     insert into cache_entries
+       (tenant, digest, key, value, fetched_at, stale_until)
+     values ($1, $2, $7, $3::text::jsonb, $4::timestamptz,
        $4::timestamptz + ${MS("$5")})
-     on conflict (tenant, key) do update set
+     on conflict (tenant, digest) do update set
        value = excluded.value, fetched_at = excluded.fetched_at,
        stale_until = excluded.stale_until, refreshing_until = null
      where cache_entries.fetched_at < excluded.fetched_at
        or cache_entries.fetched_at = $6::timestamptz`,
     [
       slot.tenant,
-      slot.key,
+      slot.digest,
       JSON.stringify(value),
       slot.fetchedAt,
       slot.keepMs,
       slot.replaces,
+      slot.key,
     ],
   );
 }
