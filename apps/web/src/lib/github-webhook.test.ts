@@ -20,6 +20,9 @@ describe("signedBy", () => {
     ).toBe(false);
     expect(signedBy(body, signature.slice(0, -2), "secret")).toBe(false);
     expect(signedBy(body, null, "secret")).toBe(false);
+    // A right signature with a suffix the decoding would drop.
+    expect(signedBy(body, `${signature}zz`, "secret")).toBe(false);
+    expect(signedBy(body, `${signature}0`, "secret")).toBe(false);
   });
 });
 

@@ -46,11 +46,16 @@ export function signedBy(
   signature: string | null,
   secret: string,
 ): boolean {
-  if (!signature?.startsWith("sha256=")) return false;
+  // Exactly 64 hex digits, as Buffer's hex decoding stops silently at a
+  // character it can't read, or drops an odd last digit.
+  if (!signature || !SIGNATURE.test(signature)) return false;
   const given = Buffer.from(signature.slice("sha256=".length), "hex");
   const expected = createHmac("sha256", secret).update(body).digest();
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
+
+// A signature as GitHub writes it: sha256= and the HMAC in hex.
+const SIGNATURE = /^sha256=[0-9a-f]{64}$/i;
 
 // The signature GitHub would send for a body, as the live test signs a copy
 // of a real issue.
