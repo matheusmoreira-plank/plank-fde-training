@@ -279,19 +279,21 @@ const CLEAN = `regexp_replace(
 const DIGITS = `regexp_replace(${CLEAN}, '[^0-9]', '', 'g')`;
 
 // Those digits with their country's code, as e164 gives it: one written
-// after a + or 00 keeps it, a North American one of 10 digits takes its 1,
-// and any other names no country, and stays as it is. So a phone stored
+// after a + or 00 keeps it, a North American one takes its 1, with or
+// without it, and any other names no country, so has none to
+// compare, as 45 20 12 34 56 is no Danish +45 number. So a phone stored
 // before the phone rule, as (415) 555-0132, compares with one in E.164,
 // and (656) 234-5678 is North America's, not Singapore's +65 6234 5678. A
 // phone e164 gives no form, with other text or a plus past its start, has
-// none to compare.
+// none either: such a phone is matched as typed.
 const PHONE_DIGITS = `case
     when ${CLEAN} ~ '[^0-9\\s().+-]'
       or regexp_replace(${CLEAN}, '^\\s*\\(?\\s*\\+', '') ~ '\\+' then null
     when coalesce(phone, '') ~ '^\\s*\\(?\\s*00' then regexp_replace(${DIGITS}, '^00', '')
     when coalesce(phone, '') ~ '^\\s*\\(?\\s*\\+' then ${DIGITS}
     when ${DIGITS} ~ '^[2-9][0-9]{2}[2-9][0-9]{6}$' then '1' || ${DIGITS}
-    else ${DIGITS} end`;
+    when ${DIGITS} ~ '^1[2-9][0-9]{2}[2-9][0-9]{6}$' then ${DIGITS}
+    else null end`;
 
 // The contacts whose name, email, phone or company holds every word, and
 // whose phone is each phone given, in E.164, by name: an exact search, as

@@ -668,6 +668,15 @@ describe("find_contact", () => {
     expect(await findContact.run({ words: "+65 6234 5678" })).toBe(
       "Singapore desk, <sg@other.example>, phone +6562345678, at Other",
     );
+    // A phone stored with no country is no other country's.
+    await query(
+      `insert into contacts (id, source, key, name, phone)
+       values ($1, $2, 'dk-desk', 'Local desk', '45 20 12 34 56')`,
+      [`${WORKBOT}#dk-desk`, WORKBOT],
+    );
+    expect(await findContact.run({ words: "+45 20 12 34 56" })).toBe(
+      'No contact holds every word of "+45 20 12 34 56".',
+    );
     // A North American number typed whole holds Singapore's as text: no
     // match, as Singapore's has its own form.
     expect(await findContact.run({ words: "6562345678" })).toBe(
