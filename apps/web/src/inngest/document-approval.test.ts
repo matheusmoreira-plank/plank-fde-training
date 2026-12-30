@@ -557,6 +557,37 @@ describe("the document approval workflow", () => {
     expect(await getItem(item.id)).toMatchObject({ reviewRound: 1 });
   });
 
+  test("shows a flag whose reason changed since it was shown", async () => {
+    // A path held the invoice with the rule's reason as it was then.
+    const [item] = await receive(
+      [
+        {
+          name: "invoice-9.pdf",
+          mediaType: "application/pdf",
+          bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
+          held: [{ ...FLAG, reason: "over $5,000" }],
+        },
+      ],
+      uploader,
+    );
+    if (!item) throw new Error("No item");
+
+    // The reader reads $6,200: the rule's flag now has another reason,
+    // which no one was shown, so the review shows it beside the old one.
+    await engine().executeStep("review", {
+      events: event(item.id),
+      steps: modelSteps([], { total: 6200 }),
+    });
+
+    expect(await getItem(item.id)).toMatchObject({
+      status: "awaiting_review",
+      held: [{ ...FLAG, reason: "over $5,000" }, FLAG],
+    });
+    expect((await outbox()).at(-1)?.message).toContain(
+      "Total is flagged for Finance: over $5,000, which the finance lead approves.",
+    );
+  });
+
   test("files nothing when the reviewer rejects it, or no one answers", async () => {
     const rejected = await received();
     const expired = await received();

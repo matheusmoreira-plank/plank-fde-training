@@ -116,6 +116,18 @@ export async function markFailed(id: string, error: Error): Promise<void> {
   }
 }
 
+// Whether 2 flags are one: the rule, its field, its team and its reason,
+// so a flag whose team or reason changed while a run waited is a new one
+// to show.
+function sameFlag(a: Flag, b: Flag): boolean {
+  return (
+    a.rule === b.rule &&
+    a.field === b.field &&
+    a.for === b.for &&
+    a.reason === b.reason
+  );
+}
+
 export const documentApproval = inngest.createFunction(
   {
     id: "document-approval",
@@ -203,10 +215,7 @@ export const documentApproval = inngest.createFunction(
       const flags = [
         ...held,
         ...own.flags.filter(
-          (flag) =>
-            !held.some(
-              (kept) => kept.rule === flag.rule && kept.field === flag.field,
-            ),
+          (flag) => !held.some((kept) => sameFlag(kept, flag)),
         ),
       ];
       const fields = [
@@ -319,11 +328,7 @@ export const documentApproval = inngest.createFunction(
         ruled.filed
           ? []
           : reviewOf(type, corrections, []).flags.filter(
-              (flag) =>
-                !shown.some(
-                  (kept) =>
-                    kept.rule === flag.rule && kept.field === flag.field,
-                ),
+              (flag) => !shown.some((kept) => sameFlag(kept, flag)),
             ),
       );
       flags = raised;
