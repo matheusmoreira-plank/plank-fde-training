@@ -1,0 +1,82 @@
+{{/* Every service from one template: a Deployment and a Service each, from values.yaml's services. */}}
+{{- range $name, $service := .Values.services }}
+{{- $own := hasKey $.Values.image $service.image }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels: { app.kubernetes.io/name: {{ $name }}, app.kubernetes.io/part-of: workbot }
+spec:
+  {{- if not (and (eq $name "web") $.Values.scaling.enabled) }}
+  replicas: {{ $service.replicas }}
+  {{- end }}
+  selector:
+    matchLabels: { app.kubernetes.io/name: {{ $name }} }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: {{ $name }}, app.kubernetes.io/part-of: workbot }
+    spec:
+      # Kubernetes would give each pod a variable per service, and the
+      # inngest service's INNGEST_PORT=tcp://… reads as Inngest's port.
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 10
+      containers:
+        - name: {{ $name }}
+          image: {{ include "workbot.image" (list $.Values $service.image) }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          {{- with $service.command }}
+          command: {{ toJson . }}
+          {{- end }}
+          ports:
+            - containerPort: {{ $service.port }}
+          env:
+            {{- if $own }}
+            {{- include "workbot.env" $ | nindent 12 }}
+            {{- else }}
+            {{- range $key := list "INNGEST_EVENT_KEY" "INNGEST_SIGNING_KEY" }}
+            - name: {{ $key }}
+              valueFrom:
+                secretKeyRef: { name: {{ $.Values.keysSecret }}, key: {{ $key }} }
+            {{- end }}
+            {{- end }}
+            {{- range $key, $value := $service.env }}
+            - name: {{ $key }}
+              value: {{ $value | quote }}
+            {{- end }}
+          {{- if $service.health }}
+          readinessProbe:
+            httpGet: { path: {{ $service.health }}, port: {{ $service.port }} }
+            periodSeconds: 3
+            failureThreshold: 3
+          {{- else }}
+          readinessProbe:
+            tcpSocket: { port: {{ $service.port }} }
+            periodSeconds: 3
+          {{- end }}
+          resources: {{ toJson $service.resources }}
+          {{- if $own }}
+          securityContext:
+            {{- include "workbot.securityContext" $ | nindent 12 }}
+          volumeMounts:
+            # A read-only root: Next's cache and tsx's go to scratch space.
+            - { name: tmp, mountPath: /tmp }
+            - { name: cache, mountPath: /app/apps/web/.next/cache }
+          {{- end }}
+      {{- if $own }}
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        - { name: cache, emptyDir: {} }
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: { app.kubernetes.io/name: {{ $name }}, app.kubernetes.io/part-of: workbot }
+spec:
+  selector: { app.kubernetes.io/name: {{ $name }} }
+  ports:
+    - port: {{ $service.port }}
+      targetPort: {{ $service.port }}
+{{- end }}

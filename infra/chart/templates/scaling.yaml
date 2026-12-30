@@ -1,0 +1,37 @@
+{{/* KEDA scales the web tier on the documents still waiting to be read, not CPU: the workers spend their time waiting on a model. It hands the scaling to the horizontal pod autoscaler, which waits through 5 minutes of lower readings before it scales down. */}}
+{{- if .Values.scaling.enabled }}
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: workbot-queue
+spec:
+  secretTargetRef:
+    - parameter: password
+      name: {{ .Values.keysSecret }}
+      key: POSTGRES_PASSWORD
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: web
+spec:
+  scaleTargetRef:
+    name: web
+  minReplicaCount: {{ .Values.scaling.min }}
+  maxReplicaCount: {{ .Values.scaling.max }}
+  pollingInterval: 5
+  triggers:
+    - type: postgresql
+      metadata:
+        # KEDA reads the queue from its own namespace, so the database's
+        # full name.
+        host: postgres.{{ .Release.Namespace }}.svc.cluster.local
+        port: "5432"
+        userName: workbot
+        dbName: workbot
+        sslmode: disable
+        query: "select count(*) from inbox where status = 'received'"
+        targetQueryValue: {{ .Values.scaling.perReplica | quote }}
+      authenticationRef:
+        name: workbot-queue
+{{- end }}

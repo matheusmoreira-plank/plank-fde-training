@@ -1,0 +1,95 @@
+# WorkBot on Kubernetes (Day 35). Every service comes from one template
+# (templates/services.yaml) that loops over services below. The images are
+# the Dockerfile's 2, by the commit's tag, which a release sets.
+
+image:
+  web: workbot-web
+  tools: workbot-tools
+  tag: local
+  pullPolicy: IfNotPresent
+
+# The Secret the platform root makes (infra/kubernetes), with the model's
+# key, the realtime secret, the engine's keys and the database's password.
+keysSecret: workbot-keys
+
+# A cluster that stands alone runs its own Postgres; one with a managed
+# database turns it off and puts DATABASE_URL in the keys' Secret.
+postgres:
+  enabled: true
+  image: pgvector/pgvector:pg17
+  storage: 2Gi
+
+env:
+  APP_ENV: production
+  APP_URL: http://localhost:8080
+  REALTIME_URL: ws://localhost:8080/realtime
+  INNGEST_BASE_URL: http://inngest:8288
+  BROWSER_URL: ws://browser:3000/
+
+services:
+  web:
+    image: web
+    port: 3000
+    replicas: 1
+    health: /api/health
+    resources:
+      requests: { cpu: 250m, memory: 512Mi }
+      limits: { memory: 1Gi }
+  realtime:
+    image: tools
+    command: ["node", "--import", "tsx", "cli/realtime.ts"]
+    port: 3301
+    replicas: 2
+    env: { PORT: "3301" }
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { memory: 768Mi }
+  inngest:
+    image: inngest/inngest:v1.60.0
+    command:
+      - sh
+      - -c
+      - exec inngest start --sdk-url=http://web:3000/api/inngest --event-key="$INNGEST_EVENT_KEY" --signing-key="$INNGEST_SIGNING_KEY"
+    port: 8288
+    replicas: 1
+    root: true
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+  browser:
+    # Pinned to package.json's playwright-core, as the 2 must share a major
+    # and minor version.
+    image: mcr.microsoft.com/playwright:v1.66.1-noble
+    command:
+      [
+        "npx",
+        "-y",
+        "playwright@1.66.1",
+        "run-server",
+        "--port",
+        "3000",
+        "--host",
+        "0.0.0.0",
+      ]
+    port: 3000
+    replicas: 1
+    root: true
+    resources:
+      requests: { cpu: 250m, memory: 512Mi }
+
+gateway:
+  className: traefik
+  # Traefik's entry point for plain HTTP, which kind maps to the host's 8080.
+  port: 8000
+
+# One web replica per 20 documents still waiting to be read, from 1 to 4.
+# The web tier is the worker, as Inngest calls it for each step, and
+# Inngest runs 10 steps at once, so replicas past 4 would add nothing.
+scaling:
+  enabled: true
+  min: 1
+  max: 4
+  perReplica: 20
+
+tests:
+  # The eval smoke suite of Day 25, as helm test: about 20 cents a run.
+  evals: true

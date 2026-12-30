@@ -1,0 +1,28 @@
+{{/* The migration, forward only, before the new version serves traffic: a pre-upgrade hook, after the templates render and before any resource changes, so a failed migration fails the release. On a first install, the chart's own Postgres doesn't exist before the release, so it runs after; the app applies the schema on its first query anyway, under a lock. */}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  annotations:
+    helm.sh/hook: post-install,pre-upgrade
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 6
+  template:
+    spec:
+      enableServiceLinks: false
+      restartPolicy: OnFailure
+      containers:
+        - name: migrate
+          image: {{ include "workbot.image" (list .Values "tools") }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["node", "--import", "tsx", "cli/migrate.ts"]
+          env:
+            {{- include "workbot.env" . | nindent 12 }}
+          securityContext:
+            {{- include "workbot.securityContext" . | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: tmp, emptyDir: {} }

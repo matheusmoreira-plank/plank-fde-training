@@ -1,0 +1,32 @@
+{{/* helm test: the eval smoke suite of Day 25 inside the cluster, which a release runs after its pods are ready; and the load test of Day 33, run alone with helm test --filter name=load. */}}
+{{- $tests := dict "evals" (list "node" "--import" "tsx" "cli/eval.ts" "--task" "all" "--smoke" "--gate") "load" (list "node" "--import" "tsx" "cli/load.ts" "--url" "http://web:3000" "--minutes" "15") }}
+{{- range $name, $command := $tests }}
+{{- if or (ne $name "evals") $.Values.tests.evals }}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ $name }}
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  enableServiceLinks: false
+  restartPolicy: Never
+  containers:
+    - name: {{ $name }}
+      image: {{ include "workbot.image" (list $.Values "tools") }}
+      imagePullPolicy: {{ $.Values.image.pullPolicy }}
+      command: {{ toJson $command }}
+      env:
+        {{- include "workbot.env" $ | nindent 8 }}
+        # The cluster touches nothing outside itself.
+        - { name: POSTHOG_KEY, value: "" }
+      securityContext:
+        {{- include "workbot.securityContext" $ | nindent 8 }}
+      volumeMounts:
+        - { name: tmp, mountPath: /tmp }
+  volumes:
+    - { name: tmp, emptyDir: {} }
+{{- end }}
+{{- end }}
