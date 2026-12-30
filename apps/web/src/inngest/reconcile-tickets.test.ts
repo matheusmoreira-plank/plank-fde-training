@@ -121,7 +121,7 @@ describe("reconcile", () => {
     expect(reconcileTickets).toHaveBeenCalledTimes(3);
   });
 
-  test("pulls between its runs once the last pull is 15 minutes old", async () => {
+  test("pulls after its runs once the last pull is 15 minutes old", async () => {
     const github = fakeGithub();
     github.add({ title: "Label printer jams" });
     vi.mocked(githubEnabled).mockReturnValue(true);
@@ -158,6 +158,32 @@ describe("reconcile", () => {
       "2",
     ]);
     expect(ctx.step.run).toHaveBeenCalledWith("pull-1", expect.any(Function));
+  });
+
+  test("pulls after a night of one run too, once a pull is due", async () => {
+    const github = fakeGithub();
+    github.add({ title: "Label printer jams" });
+    vi.mocked(githubEnabled).mockReturnValue(true);
+    vi.mocked(githubConnect).mockResolvedValue(github.connection);
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.add({ title: "Lights flicker" });
+    await query(`update syncs set pulled_at = now() - interval '15 minutes'`);
+    // A chain that only had its checks left, which lists nothing new.
+    vi.mocked(reconcileTickets).mockResolvedValueOnce({
+      source: sourceOf(FAKE_REPOSITORY),
+      listed: 1,
+      missed: 0,
+      gone: 0,
+      complete: true,
+      backfill: false,
+    });
+
+    await run();
+
+    expect((await listTickets()).map((ticket) => ticket.key).sort()).toEqual([
+      "1",
+      "2",
+    ]);
   });
 
   test("starts a new run to read on when its runs end before the chain", async () => {

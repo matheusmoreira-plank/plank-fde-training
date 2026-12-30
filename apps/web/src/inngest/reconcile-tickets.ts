@@ -32,9 +32,9 @@ const MAX_RUNS = 20;
 const MAX_READ_ONS = 4;
 
 // How often the scheduled pull runs (src/inngest/sync-tickets.ts), which
-// skips while a run holds the source: between its runs, the night pulls
-// itself once the last pull is this old, so a long night keeps the copy's
-// 15 minutes.
+// skips while a run holds the source: after each of its runs, the night
+// pulls itself once the last pull is this old, so a night, long or not,
+// keeps the copy's 15 minutes.
 const PULL_EVERY_MS = 15 * 60_000;
 
 // How long the night waits for a pull that holds the source, a minute or
@@ -78,9 +78,9 @@ export const reconcile = inngest.createFunction(
       }
       runs += 1;
       found = result;
-      if (!result.complete && runs < MAX_RUNS) {
-        await step.run(`pull-${runs}`, () => pullIfDue(result.source));
-      }
+      // After each run, the last too, as the night may have made the
+      // scheduled pull of its own minute skip.
+      await step.run(`pull-${runs}`, () => pullIfDue(result.source));
     }
     // A repository too big for a night's runs: a new run, started by its
     // event, reads on from the chain's place, rather than the night end
@@ -95,7 +95,7 @@ export const reconcile = inngest.createFunction(
   },
 );
 
-// The scheduled pull, between 2 of the night's runs, when the last pull is
+// The scheduled pull, after one of the night's runs, when the last pull is
 // PULL_EVERY_MS old; a pull that fails says why, and leaves the night to
 // read on, as the next scheduled one tries again.
 async function pullIfDue(
