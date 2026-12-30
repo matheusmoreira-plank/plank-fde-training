@@ -1,0 +1,57 @@
+import { inngest } from "@/inngest/client";
+import { documentReceived } from "@/inngest/events";
+import { isFileType, type Source } from "@/lib/extract";
+import { discard, type ReceivedFile, receive } from "@/lib/inbox";
+import type { InboxItem } from "@/lib/inbox-model";
+
+// Keeps documents in the inbox and sends one document/received event for
+// each, so the engine starts a run per document, in parallel, which reads
+// it, asks a reviewer when one is needed, and files it. It returns before
+// any model call. When the send fails, the documents no run has claimed
+// are discarded, so none waits for a run that won't come: it gives the
+// ones kept, and why the send failed.
+export async function queueDocuments(
+  files: readonly ReceivedFile[],
+  uploader: string | undefined,
+): Promise<{ received: InboxItem[]; kept: InboxItem[]; failure?: string }> {
+  const received = await receive(files, uploader);
+  try {
+    // Each event's id is the document's, so a send that is retried starts
+    // no second run.
+    await inngest.send(
+      received.map((item) =>
+        documentReceived.create({ id: item.id }, { id: `received-${item.id}` }),
+      ),
+    );
+    return { received, kept: received };
+  } catch (cause) {
+    // The engine may have taken some events anyway, as when its answer was
+    // lost on the way, and a run that has claimed its document keeps it.
+    const removed = new Set(await discard(received.map((item) => item.id)));
+    return {
+      received,
+      kept: received.filter((item) => !removed.has(item.id)),
+      failure: cause instanceof Error ? cause.message : String(cause),
+    };
+  }
+}
+
+// A document a path that files at once may not file, as an invoice the
+// rules flag for a person: a file is kept in the inbox, whose run reads it
+// again and files it once a reviewer approves it. Text or a page, which
+// the inbox can't hold, isn't kept.
+export async function holdForReview(
+  source: Source,
+  name: string,
+  uploader: string | undefined,
+): Promise<{ item: InboxItem } | { notAFile: true } | { failure: string }> {
+  if (source.kind !== "file" || !isFileType(source.mediaType)) {
+    return { notAFile: true };
+  }
+  const { kept, failure } = await queueDocuments(
+    [{ name, mediaType: source.mediaType, bytes: source.data }],
+    uploader,
+  );
+  const [item] = kept;
+  return item ? { item } : { failure: failure ?? "nothing was kept" };
+}

@@ -3,11 +3,22 @@ import { z } from "zod";
 import { track } from "@/lib/analytics";
 import { ModelSetupError, modelFor } from "@/lib/routing";
 import { config } from "@/lib/config";
-import { DocumentFilingError, documentName, ingest } from "@/lib/documents";
+import { holdForReview } from "@/inngest/queue";
+import {
+  DocumentFilingError,
+  documentName,
+  ingest,
+  InvoiceHeld,
+} from "@/lib/documents";
 import { FILE_TYPES, isFileType, type Source } from "@/lib/extract";
 import { TENANTS } from "@/lib/trace-model";
 import { withTrace } from "@/lib/tracing";
-import { documentBody, documentResponse, errorResponse } from "./types";
+import {
+  documentBody,
+  documentResponse,
+  errorResponse,
+  heldResponse,
+} from "./types";
 
 // Classifying and reading a document are 2 model calls, with a PDF or an
 // image in each.
@@ -91,6 +102,33 @@ async function read(
       };
 }
 
+// An invoice the rules flag waits for a reviewer in the inbox, whose run
+// reads it again and files it once approved (holdForReview).
+async function held(
+  document: { source: Source; name: string },
+  cause: InvoiceHeld,
+): Promise<Response> {
+  const hold = await holdForReview(document.source, document.name, undefined);
+  if ("item" in hold) {
+    return Response.json(
+      heldResponse.parse({
+        held: { id: hold.item.id, name: hold.item.name, reason: cause.message },
+      }),
+      { status: 202 },
+    );
+  }
+  if ("notAFile" in hold) {
+    return error(
+      409,
+      `${cause.message} Upload the invoice as a file to /admin/inbox, where it waits for the reviewer.`,
+    );
+  }
+  return error(
+    503,
+    `${cause.message} WorkBot couldn't keep it for the reviewer: ${hold.failure}`,
+  );
+}
+
 export async function POST(request: Request) {
   const document = await read(request);
   if (document instanceof Response) return document;
@@ -101,6 +139,7 @@ export async function POST(request: Request) {
       ingest(document.source, document.name, modelFor("extract")),
     );
   } catch (cause) {
+    if (cause instanceof InvoiceHeld) return held(document, cause);
     if (cause instanceof ModelSetupError) return error(503, cause.message);
     // The model's record wasn't readable, or didn't make a valid request:
     // the model's fault, not the sender's.

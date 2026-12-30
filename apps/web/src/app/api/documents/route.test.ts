@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { inngest } from "@/inngest/client";
 import { track } from "@/lib/analytics";
 import { config } from "@/lib/config";
 import { query } from "@/lib/db";
 import { listDocuments } from "@/lib/document-store";
+import { getItem } from "@/lib/inbox";
 import { listRequests } from "@/lib/requests";
 import { POST } from "./route";
-import { documentResponse, errorResponse } from "./types";
+import { documentResponse, errorResponse, heldResponse } from "./types";
 
 // The route runs on a mock small model, which gives the replies in
 // `replies` in turn and keeps each prompt, and the config has a key, so no
@@ -109,8 +111,13 @@ function postFile(file: File) {
   );
 }
 
+// No engine runs in the tests, so the client's send is a spy.
+const send = vi.spyOn(inngest, "send");
+
 beforeEach(async () => {
   await query("delete from requests");
+  await query("delete from inbox");
+  send.mockReset();
   replies = [];
   prompts.length = 0;
   vi.mocked(track).mockClear();
@@ -207,6 +214,49 @@ describe("POST /api/documents", () => {
     expect(response.status).toBe(400);
     errorResponse.parse(await response.json());
     expect(prompts).toEqual([]);
+    expect(await listRequests()).toEqual([]);
+  });
+
+  test("keeps an invoice the rules flag in the inbox for a reviewer, and files nothing", async () => {
+    replies = read("invoice", { ...invoice, total: 6200 });
+    send.mockResolvedValue({ ids: [] });
+
+    const response = await postFile(
+      new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], "invoice-9.pdf", {
+        type: "application/pdf",
+      }),
+    );
+
+    expect(response.status).toBe(202);
+    const { held } = heldResponse.parse(await response.json());
+    expect(held).toMatchObject({
+      name: "invoice-9.pdf",
+      reason:
+        "Its total is flagged for Finance: over $5,000, which the finance lead approves. A reviewer checks it before it is filed.",
+    });
+    expect(await getItem(held.id)).toMatchObject({ status: "received" });
+    expect(send).toHaveBeenCalledExactlyOnceWith([
+      expect.objectContaining({
+        name: "document/received",
+        data: { id: held.id },
+      }),
+    ]);
+    expect(await listRequests()).toEqual([]);
+    expect(track).not.toHaveBeenCalled();
+  });
+
+  test("turns down a flagged invoice sent as text with 409, as the inbox holds files", async () => {
+    replies = read("invoice", { ...invoice, total: 6200 });
+
+    const response = await postJson(
+      JSON.stringify({ text: "Acme Supplies Co. Invoice INV-4471, USD 6,200" }),
+    );
+
+    expect(response.status).toBe(409);
+    expect(errorResponse.parse(await response.json()).error).toBe(
+      "Its total is flagged for Finance: over $5,000, which the finance lead approves. A reviewer checks it before it is filed. Upload the invoice as a file to /admin/inbox, where it waits for the reviewer.",
+    );
+    expect(send).not.toHaveBeenCalled();
     expect(await listRequests()).toEqual([]);
   });
 

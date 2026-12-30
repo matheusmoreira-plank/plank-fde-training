@@ -1,6 +1,6 @@
 import type { LanguageModel } from "ai";
 import { z } from "zod";
-import { customer } from "@/lib/customer";
+import { customer, teamLabel } from "@/lib/customer";
 import {
   DOCUMENT_KINDS,
   type DocumentKind,
@@ -186,8 +186,26 @@ export function reviewOf(
 
 export class DocumentFilingError extends Error {}
 
+// An invoice the rules flag for a person, which isn't filed until a
+// reviewer has seen it: the inbox's run does that (/admin/inbox).
+export class InvoiceHeld extends Error {
+  constructor(readonly flags: readonly Flag[]) {
+    super(
+      `${flags
+        .map(
+          (flag) =>
+            `Its ${flag.field} is flagged for ${teamLabel(customer, flag.for)}: ${flag.reason}.`,
+        )
+        .join(" ")} A reviewer checks it before it is filed.`,
+    );
+    this.name = "InvoiceHeld";
+  }
+}
+
 // Reads a document and files it: names its kind, reads its record with that
-// kind's schema, files the request and keeps the record on it.
+// kind's schema, files the request and keeps the record on it. An invoice
+// the rules flag for a person is filed by no one here: it throws
+// InvoiceHeld, for the caller to hand to the inbox.
 export async function ingest(
   source: Source,
   name: string,
@@ -196,6 +214,8 @@ export async function ingest(
 ): Promise<{ request: WorkRequest; document: StoredDocument }> {
   const type = await classify(source, model, options);
   const extraction = await extract(source, schemas[type], model, options);
+  const { flags } = reviewOf(type, extraction.data, extraction.review);
+  if (flags.length > 0) throw new InvoiceHeld(flags);
   const filed = await fileDocument(
     documentRequest({ type, data: extraction.data } as DocumentRecord, name),
     {
@@ -203,7 +223,7 @@ export async function ingest(
       name,
       data: extraction.data,
       confidence: extraction.confidence,
-      review: reviewOf(type, extraction.data, extraction.review).review,
+      review: extraction.review,
     },
   );
   if (!filed.ok) {

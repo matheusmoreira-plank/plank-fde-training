@@ -8,11 +8,13 @@ import type {
 import { track } from "@/lib/analytics";
 import { modelFor } from "@/lib/routing";
 import { config } from "@/lib/config";
-import { documentName, ingest } from "@/lib/documents";
+import { holdForReview } from "@/inngest/queue";
+import { documentName, ingest, InvoiceHeld } from "@/lib/documents";
 import { isFileType } from "@/lib/extract";
 import { createRequest } from "@/lib/requests";
 import { TENANTS } from "@/lib/trace-model";
 import { withTrace } from "@/lib/tracing";
+import { visitorId } from "@/lib/visitor";
 
 export async function submitRequest(
   _state: RequestFormState,
@@ -75,19 +77,29 @@ export async function submitDocument(
   }
 
   let filed: Awaited<ReturnType<typeof ingest>>;
+  const name = documentName(file.name);
+  const source = {
+    kind: "file" as const,
+    data: new Uint8Array(await file.arrayBuffer()),
+    mediaType: file.type,
+  };
   try {
-    const source = {
-      kind: "file" as const,
-      data: new Uint8Array(await file.arrayBuffer()),
-      mediaType: file.type,
-    };
     filed = await withTrace(
       { tenant: TENANTS.admin, name: "requests/file-document" },
-      () => ingest(source, documentName(file.name), modelFor("extract")),
+      () => ingest(source, name, modelFor("extract")),
     );
   } catch (cause) {
+    // An invoice the rules flag waits for a reviewer in the inbox, which
+    // the uploader is taken to.
+    if (cause instanceof InvoiceHeld) {
+      const hold = await holdForReview(source, name, await visitorId());
+      if ("item" in hold) redirect("/admin/inbox");
+      return {
+        error: `${cause.message} WorkBot couldn't keep ${name} for the reviewer: ${"failure" in hold ? hold.failure : "it isn't a file"}`,
+      };
+    }
     return {
-      error: `WorkBot couldn't read ${documentName(file.name)}: ${cause instanceof Error ? cause.message : String(cause)}`,
+      error: `WorkBot couldn't read ${name}: ${cause instanceof Error ? cause.message : String(cause)}`,
     };
   }
 
