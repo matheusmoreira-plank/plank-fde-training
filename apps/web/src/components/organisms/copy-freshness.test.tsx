@@ -53,8 +53,10 @@ describe("CopyFreshness", () => {
       />,
     );
 
-    expect(html).toContain("No delivery changed the copy in the last day.");
-    expect(html).toContain("No pull changed the copy in the last day.");
+    expect(html).toContain("No delivery's lag measured in the last day.");
+    expect(html).toContain(
+      "No pull's lag measured in the last day; a backfill measures none.",
+    );
     expect(html).toContain(
       "None in the last day; it runs every night at 04:00 UTC.",
     );
