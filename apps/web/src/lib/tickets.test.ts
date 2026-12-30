@@ -1505,6 +1505,27 @@ describe("reconcileTickets", () => {
     ).resolves.toBeDefined();
   });
 
+  test("counts an issue missed once, though it closed between the listings", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // #1 changed behind the copy, and closes after the open listing.
+    github.edit(1, { title: "Label printer fixed" });
+    let closed = false;
+    github.replace("list_issues", (args) => {
+      if (args.state === "CLOSED" && !closed) {
+        closed = true;
+        github.close(1);
+      }
+      return github.original.list_issues(args);
+    });
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ listed: 3, missed: 1 });
+    // Both versions it wrote are logged, each with its lag.
+    expect(await logged()).toHaveLength(2);
+  });
+
   test("counts a change made within the second the copy has as missed", async () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);

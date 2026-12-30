@@ -1066,7 +1066,9 @@ async function finish(
        select
          (select count(*) from tickets
           where source = $1 and seen_by = $6)::int as listed,
-         (select count(*) from ticket_log
+         -- Each issue once, though it changed between the 2 listings and
+         -- was logged twice, a lag each.
+         (select count(distinct key) from ticket_log
           where source = $1 and chain = $6 and kind = 'missed')::int
            as missed,
          ((select count(*) from ticket_log
