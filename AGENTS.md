@@ -639,7 +639,10 @@ its 4 questions are answered with a count or a name.
   `reconciliations`. Once every issue is listed, it asks for each row it
   didn't see alone, so an issue closed and reopened between the 2 listings
   isn't lost, and drops as gone only one GitHub answers as missing or
-  moved, never one written since the chain began. `/admin/tickets`
+  moved, never one written since the chain began. A known limit: a row
+  GitHub always answers in a form the check can't read, as without its
+  page, holds the chain in its checks until the answer changes, and no
+  later night lists anew; nothing is dropped wrongly meanwhile. `/admin/tickets`
   shows the copy's size, the median lag by webhook and by pull over the
   day, and the day's last reconciliation (`copyFreshness`). WorkBot has no
   public address for real deliveries: the receiver is tested with signed
