@@ -55,6 +55,12 @@ export const config = {
   // owner/name. Without both, WorkBot has no ticket tools and syncs nothing.
   githubToken: process.env.GITHUB_TOKEN || undefined,
   githubRepo: process.env.GITHUB_REPO || undefined,
+  // The key that seals people's integration tokens at rest
+  // (src/lib/secrets.ts), 32 bytes in base64, and during a rotation the key
+  // before it, which still opens what it sealed. Without SECRETS_KEY, no
+  // one can connect a token of their own.
+  secretsKey: process.env.SECRETS_KEY || undefined,
+  secretsKeyPrevious: process.env.SECRETS_KEY_PREVIOUS || undefined,
   // Overrides of the routing table (src/lib/routing.ts), as
   // task=provider/size pairs such as "chat=anthropic/small", each in place of
   // its task's first route.

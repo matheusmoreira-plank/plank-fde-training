@@ -117,6 +117,7 @@ test("schema returns the columns and constraints of each table", async () => {
     "cache_reads",
     "chunks",
     "contacts",
+    "credentials",
     "documents",
     "filings",
     "inbox",
@@ -140,7 +141,7 @@ test("schema returns the columns and constraints of each table", async () => {
     "users",
     "vendors",
   ]);
-  const requests = tables[17];
+  const requests = tables[18];
   expect(requests.columns[0]).toMatchObject({
     name: "id",
     type: "uuid",
@@ -165,7 +166,7 @@ test("schema returns the columns and constraints of each table", async () => {
     ),
   ).toHaveLength(2);
   // A report's foreign key shows how it relates to its request.
-  expect(tables[16].constraints).toContainEqual({
+  expect(tables[17].constraints).toContainEqual({
     name: "reports_request_id_fkey",
     type: "foreign key",
     definition:
@@ -208,7 +209,7 @@ describe("describe-table", () => {
 
     expect(result.isError).toBe(true);
     expect(result.text).toContain(
-      "Tables: cache_entries, cache_reads, chunks, contacts, documents, filings, inbox, keys, locations, memories, notes, notifications, prompts, reconcile_seen, reconciliations, recordings, reports, requests, sessions, syncs, ticket_log, ticket_tombstones, tickets, traces, users, vendors.",
+      "Tables: cache_entries, cache_reads, chunks, contacts, credentials, documents, filings, inbox, keys, locations, memories, notes, notifications, prompts, reconcile_seen, reconciliations, recordings, reports, requests, sessions, syncs, ticket_log, ticket_tombstones, tickets, traces, users, vendors.",
     );
     expect(await query("select count(*)::int as count from requests")).toEqual([
       { count: 3 },
@@ -280,6 +281,19 @@ test("the tables resource lists each table with its columns", async () => {
         "raw jsonb",
         "applied jsonb",
         "updated_at timestamp with time zone",
+        "customer text",
+      ],
+    },
+    {
+      name: "credentials",
+      columns: [
+        "id uuid",
+        "user_id uuid",
+        "provider text",
+        "sealed text",
+        "fingerprint text",
+        "created_at timestamp with time zone",
+        "revoked_at timestamp with time zone",
         "customer text",
       ],
     },

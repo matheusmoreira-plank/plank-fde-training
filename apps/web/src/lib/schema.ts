@@ -764,6 +764,17 @@ export const schema: readonly string[] = [
     expires_at timestamptz not null,
     created_at timestamptz not null default now()
   )`,
+  // A person's integration tokens, sealed at rest (src/lib/credentials.ts),
+  // with the fingerprint of the key that sealed each, for a reseal.
+  `create table if not exists credentials (
+    id uuid primary key default gen_random_uuid(),
+    user_id uuid not null references users (id) on delete cascade,
+    provider text not null check (provider in ('github')),
+    sealed text not null,
+    fingerprint text not null,
+    created_at timestamptz not null default now(),
+    revoked_at timestamptz
+  )`,
 ];
 
 // Every table's customer, kept apart by Postgres (Day 30), applied by the

@@ -73,13 +73,16 @@ export async function POST(request: Request) {
   const result = await withTrace(
     { tenant, name: "chat", prompt: prompt.label },
     () =>
-      actingAs(role, () =>
-        streamChat(parsed.data.messages, {
-          abortSignal: request.signal,
-          tools: chatTools(toolsFor(role)),
-          visitor,
-          system: prompt.text,
-        }),
+      actingAs(
+        role,
+        () =>
+          streamChat(parsed.data.messages, {
+            abortSignal: request.signal,
+            tools: chatTools(toolsFor(role)),
+            visitor,
+            system: prompt.text,
+          }),
+        caller?.id,
       ),
   );
   if (!result.ok) return error(result.status, result.error);
