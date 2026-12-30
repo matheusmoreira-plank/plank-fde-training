@@ -353,13 +353,13 @@ const NEWER = `tickets.updated_at < excluded.updated_at
 // NEWER for a listing that began reading at listedAt: a version of the
 // stored one's second replaces it only when nobody wrote the row since,
 // as a delivery of a later edit in that second, which the listing may
-// have read before it; the next listing settles that second. A row
-// written in the very instant the listing began counts as before it.
+// have read before it; the next listing settles that second, a row
+// written in the very instant the listing began too.
 const LISTED_NEWER = (
   listedAt: string,
 ) => `tickets.updated_at < excluded.updated_at
   or (tickets.updated_at = excluded.updated_at
-    and tickets.synced_at <= ${listedAt}
+    and tickets.synced_at < ${listedAt}
     and ${CHANGED_AT_SAME_TIME})`;
 
 // When a delivered version replaces the stored row: only when it is

@@ -16,7 +16,7 @@ import {
   linkOf,
   listTickets,
   PullRunning,
-  pullTickets,
+  pullTickets as pullAtOnce,
   reconcileTickets as reconcileAtOnce,
   searchCopy,
   signature,
@@ -37,6 +37,12 @@ const aMoment = () => new Promise((resolve) => setTimeout(resolve, 3));
 const reconcileTickets: typeof reconcileAtOnce = async (...args) => {
   await aMoment();
   return reconcileAtOnce(...args);
+};
+// A pull too: a version of a row's own second replaces it only when the
+// row was written before the pull began.
+const pullTickets: typeof pullAtOnce = async (...args) => {
+  await aMoment();
+  return pullAtOnce(...args);
 };
 
 // The database as it is, but where a test steps between 2 statements.
@@ -317,6 +323,55 @@ describe("pullTickets", () => {
     });
 
     await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(delivered).toBe(true);
+    expect(
+      (await listTickets()).find((ticket) => ticket.key === "1")?.title,
+    ).toBe("Label printer fixed");
+  });
+
+  test("leaves a delivery stored in the very instant the pull began to the next listing", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.edit(1, { title: "Label printer jams at station 3" });
+    const [issue] = github.issues;
+    let delivered = false;
+    github.replace("list_issues", async (args) => {
+      const page = github.original.list_issues(args) as {
+        issues: { number: number }[];
+      };
+      if (
+        !delivered &&
+        issue &&
+        page.issues.some((listed) => listed.number === 1)
+      ) {
+        delivered = true;
+        issue.title = "Label printer fixed";
+        const raw = { ...issue, user: { login: "fieldstone-bot" } };
+        await upsertTickets(
+          [fromIssue(FAKE_REPOSITORY, githubIssue.parse(raw), raw)],
+          { path: "webhook" },
+        );
+      }
+      return page;
+    });
+    // The delivery's write lands in the instant the pull began, as the
+    // database's clock reads it: the pull's write takes that instant last.
+    const actual = await vi.importActual<typeof import("@/lib/db")>("@/lib/db");
+    vi.mocked(query).mockImplementation(async (text, params) => {
+      if (text.includes("resume_after = $3::text") && params?.[8]) {
+        await actual.query(
+          `update tickets set synced_at = $1::text::timestamptz where id = $2`,
+          [params[8], `${SOURCE}#1`],
+        );
+      }
+      return actual.query(text, params);
+    });
+    try {
+      await pullTickets(github.connection, FAKE_REPOSITORY);
+    } finally {
+      vi.mocked(query).mockImplementation(actual.query);
+    }
 
     expect(delivered).toBe(true);
     expect(
@@ -2173,8 +2228,18 @@ describe("reconcileTickets", () => {
       if (args.state === "CLOSED" && issue) issue.state = "CLOSED";
       return github.original.list_issues(args);
     });
-
-    await reconcileTickets(github.connection, FAKE_REPOSITORY);
+    // Each page's place is saved after its write, a moment later, as on a
+    // database whose clock reads microseconds.
+    const actual = await vi.importActual<typeof import("@/lib/db")>("@/lib/db");
+    vi.mocked(query).mockImplementation(async (text, params) => {
+      if (text.includes("update syncs set reconcile_state")) await aMoment();
+      return actual.query(text, params);
+    });
+    try {
+      await reconcileTickets(github.connection, FAKE_REPOSITORY);
+    } finally {
+      vi.mocked(query).mockImplementation(actual.query);
+    }
 
     expect(
       (await listTickets()).find((ticket) => ticket.key === "1"),
