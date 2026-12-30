@@ -257,8 +257,19 @@ export function phonesIn(text: string): {
 }
 
 // The labels of a domain that say whose it is: a country's second level,
-// as co.uk or com.br, names no one.
-const SECOND_LEVELS = new Set(["ac", "co", "com", "edu", "gov", "net", "org"]);
+// as co.uk, ltd.uk or com.br, names no one. A short list, not the public
+// suffix list, so a second level it lacks reads as the company.
+const SECOND_LEVELS = new Set([
+  "ac",
+  "co",
+  "com",
+  "edu",
+  "gov",
+  "ltd",
+  "net",
+  "org",
+  "plc",
+]);
 
 // A company's name from an email's domain, as a label, not a name: the
 // domain's own label, its words split at hyphens and capitalized, so

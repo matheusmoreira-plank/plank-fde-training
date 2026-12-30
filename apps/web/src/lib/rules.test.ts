@@ -331,10 +331,11 @@ describe("company-from-email", () => {
       [
         "ap@cascadiamillwork.com",
         "ana@billing.acme.co.uk",
+        "accounts@brightline.ltd.uk",
         "rui@mail.sapo.pt",
         "no-domain",
       ].map((email) => companyFromDomain(email, ["sapo.pt"])),
-    ).toEqual(["Cascadiamillwork", "Acme", undefined, undefined]);
+    ).toEqual(["Cascadiamillwork", "Acme", "Brightline", undefined, undefined]);
   });
 });
 
