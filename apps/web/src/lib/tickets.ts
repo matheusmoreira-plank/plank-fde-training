@@ -307,12 +307,15 @@ const ISSUE_CHANGED = `(${SHAPE_CHANGED}
       is distinct from (incoming.assignees, incoming.author)))`;
 
 // Whether GitHub's clock timed a change ISSUE_CHANGED marks: a row the copy
-// lacked, a newer version, or one of the row's own second whose shape
-// changed. A renamed login, an author's or an assignee's, changes no time,
-// so its lag, counted from the issue's last change, would say nothing of
-// the path: it is logged with none.
+// lacked, a newer version, or one of the row's own second whose title,
+// body or state changed, as each edit of those moves the issue's time. A
+// renamed login, an author's or an assignee's, a renamed label, or a team
+// the configuration gives anew changes no time, so its lag, counted from
+// the issue's last change, would say nothing of the path: it is logged
+// with none, as is a change of the second in those alone.
 const TIMED = `(tickets.id is null or tickets.updated_at < incoming.updated_at
-  or ${SHAPE_CHANGED})`;
+  or (tickets.title, tickets.body, tickets.state)
+    is distinct from (incoming.title, incoming.body, incoming.state))`;
 
 // A version at the stored one's time that still changes the ticket, as
 // GitHub's times are to the second, read on tickets and the incoming row:

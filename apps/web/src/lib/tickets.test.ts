@@ -1725,9 +1725,10 @@ describe("reconcileTickets", () => {
     ]);
   });
 
-  test("counts an author's renamed login as missed, with no lag", async () => {
+  test("counts a renamed login as missed, with no lag", async () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);
+    // #1's first assignee renames, and #2's author, which move no time.
     github.replace("list_issues", (args) => {
       const page = github.original.list_issues(args) as {
         issues: { number: number; user: { login: string } }[];
@@ -1736,18 +1737,32 @@ describe("reconcileTickets", () => {
         ...page,
         issues: page.issues.map((issue) =>
           issue.number === 1
-            ? { ...issue, user: { login: "Fieldstone-Desk" } }
-            : issue,
+            ? { ...issue, assignees: ["rita-lopes"] }
+            : issue.number === 2
+              ? { ...issue, user: { login: "Fieldstone-Desk" } }
+              : issue,
         ),
       };
     });
 
     expect(
       await reconcileTickets(github.connection, FAKE_REPOSITORY),
-    ).toMatchObject({ missed: 1 });
-    expect(await logged()).toEqual([
-      expect.objectContaining({ key: "1", kind: "missed", lag_seconds: null }),
-    ]);
+    ).toMatchObject({ missed: 2 });
+    expect(
+      (await logged()).map(({ key, kind, lag_seconds }) => ({
+        key,
+        kind,
+        lag_seconds,
+      })),
+    ).toEqual(
+      expect.arrayContaining([
+        { key: "1", kind: "missed", lag_seconds: null },
+        { key: "2", kind: "missed", lag_seconds: null },
+      ]),
+    );
+    expect(
+      (await listTickets()).find((ticket) => ticket.key === "1"),
+    ).toMatchObject({ assignee: "rita-lopes" });
   });
 
   test("gives the rows stored before it their assignees from their record", async () => {
