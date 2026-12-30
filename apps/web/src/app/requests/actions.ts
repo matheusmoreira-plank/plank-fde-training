@@ -95,7 +95,10 @@ export async function submitDocument(
       const hold = await holdForReview(source, name, await visitorId(), cause);
       if ("item" in hold) redirect("/admin/inbox");
       return {
-        error: `${cause.message} WorkBot couldn't keep ${name} for the reviewer: ${"failure" in hold ? hold.failure : "it isn't a file"}`,
+        error:
+          "unsure" in hold && hold.unsure
+            ? `${cause.message} WorkBot couldn't tell whether it kept ${name} for the reviewer (${hold.failure}): check /admin/inbox before uploading it again.`
+            : `${cause.message} WorkBot couldn't keep ${name} for the reviewer: ${"failure" in hold ? hold.failure : "it isn't a file"}`,
       };
     }
     return {

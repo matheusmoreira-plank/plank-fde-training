@@ -15,7 +15,14 @@ import type { RuleChange } from "@/lib/ticket-model";
 export async function queueDocuments(
   files: readonly ReceivedFile[],
   uploader: string | undefined,
-): Promise<{ received: InboxItem[]; kept: InboxItem[]; failure?: string }> {
+): Promise<{
+  received: InboxItem[];
+  kept: InboxItem[];
+  failure?: string;
+  // Whether which were kept can't be told, so the inbox is to be checked
+  // before they are sent again.
+  unsure?: true;
+}> {
   let received: InboxItem[];
   try {
     received = await receive(files, uploader);
@@ -45,11 +52,12 @@ export async function queueDocuments(
       removed = new Set(await discard(received.map((item) => item.id)));
     } catch (cleanup) {
       // Neither sent nor cleared: which are kept, as a run may have
-      // claimed one, can't be told, so none is said to be.
+      // claimed one, can't be told.
       return {
         received,
         kept: [],
-        failure: `${failure}, and WorkBot couldn't tell which it kept: ${cleanup instanceof Error ? cleanup.message : String(cleanup)}`,
+        failure: `${failure}, and the cleanup failed too: ${cleanup instanceof Error ? cleanup.message : String(cleanup)}`,
+        unsure: true,
       };
     }
     return {
@@ -73,13 +81,15 @@ export async function holdForReview(
     reading: Reading;
     changes?: readonly RuleChange[];
   },
-): Promise<{ item: InboxItem } | { notAFile: true } | { failure: string }> {
+): Promise<
+  { item: InboxItem } | { notAFile: true } | { failure: string; unsure?: true }
+> {
   if (source.kind !== "file" || !isFileType(source.mediaType)) {
     return { notAFile: true };
   }
   // Its flags and the reading that raised them go with it: the run takes
   // the reading as its own, so the reviewer checks what was flagged.
-  const { kept, failure } = await queueDocuments(
+  const { kept, failure, unsure } = await queueDocuments(
     [
       {
         name,
@@ -93,5 +103,8 @@ export async function holdForReview(
     uploader,
   );
   const [item] = kept;
-  return item ? { item } : { failure: failure ?? "nothing was kept" };
+  if (item) return { item };
+  return unsure
+    ? { failure: failure ?? "", unsure }
+    : { failure: failure ?? "nothing was kept" };
 }

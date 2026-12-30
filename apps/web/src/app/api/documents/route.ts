@@ -130,7 +130,9 @@ async function held(
   }
   return error(
     503,
-    `${cause.message} WorkBot couldn't keep it for the reviewer: ${hold.failure}`,
+    hold.unsure
+      ? `${cause.message} WorkBot couldn't tell whether it kept it for the reviewer (${hold.failure}): check /admin/inbox before sending it again.`
+      : `${cause.message} WorkBot couldn't keep it for the reviewer: ${hold.failure}`,
   );
 }
 

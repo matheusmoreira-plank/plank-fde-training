@@ -286,8 +286,9 @@ describe("POST /api/documents", () => {
     );
 
     expect(response.status).toBe(503);
+    // Whether it was kept can't be told: the inbox is to be checked first.
     expect(errorResponse.parse(await response.json()).error).toContain(
-      "The engine is down., and WorkBot couldn't tell which it kept: The database is down.",
+      "WorkBot couldn't tell whether it kept it for the reviewer (The engine is down., and the cleanup failed too: The database is down.): check /admin/inbox before sending it again.",
     );
     discard.mockRestore();
   });

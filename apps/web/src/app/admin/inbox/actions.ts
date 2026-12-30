@@ -56,6 +56,7 @@ export async function uploadDocuments(
     received: items,
     kept,
     failure,
+    unsure,
   } = await queueDocuments(
     await Promise.all(
       files.map(async (file) => ({
@@ -67,6 +68,12 @@ export async function uploadDocuments(
     await visitorId(),
   );
   if (failure !== undefined) {
+    if (unsure) {
+      refresh();
+      return {
+        error: `WorkBot couldn't tell whether it kept ${items.length === 1 ? "it" : "them"} (${failure}): check the inbox below before uploading again.`,
+      };
+    }
     if (kept.length === 0) {
       return {
         error: `WorkBot couldn't start reading ${items.length === 1 ? "it" : "them"}, so nothing was kept: ${failure}`,

@@ -6,6 +6,7 @@ import {
   uploadDocuments,
 } from "@/app/admin/inbox/actions";
 import { inngest } from "@/inngest/client";
+import * as inbox from "@/lib/inbox";
 import { query } from "@/lib/db";
 import {
   claimRun,
@@ -107,6 +108,19 @@ describe("uploadDocuments", () => {
     });
     expect(await listInbox()).toEqual([]);
     expect(send).not.toHaveBeenCalled();
+  });
+
+  test("says to check the inbox when the batch's cleanup fails too", async () => {
+    send.mockRejectedValue(new Error("The engine is down."));
+    const discard = vi
+      .spyOn(inbox, "discard")
+      .mockRejectedValueOnce(new Error("The database is down."));
+
+    expect(await uploadDocuments({}, upload(pdf("invoice-1.pdf")))).toEqual({
+      error:
+        "WorkBot couldn't tell whether it kept it (The engine is down., and the cleanup failed too: The database is down.): check the inbox below before uploading again.",
+    });
+    discard.mockRestore();
   });
 
   test("discards the batch when the engine can't be told", async () => {
