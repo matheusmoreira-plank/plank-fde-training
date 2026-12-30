@@ -15,9 +15,11 @@ const CATALOG_LOCK = `perform pg_advisory_xact_lock(hashtext('workbot schema'))`
 // issues holds 256 locks at most. Many ids share a bucket, which
 // serializes them for a moment; within a source only a pull and a
 // reconciliation hold many, and their lease keeps them apart, and 2
-// sources share no bucket, so no 2 statements wait on each other's.
+// sources share no bucket, so no 2 statements wait on each other's. The
+// bucket is the hash's last 8 bits, 0 to 255 for any hash, as abs() of
+// the least integer overflows.
 const TICKET_LOCK = (id: string) =>
-  `hashtext(split_part(${id}, '#', 1)), abs(hashtext(${id})) % 256`;
+  `hashtext(split_part(${id}, '#', 1)), hashtext(${id}) & 255`;
 
 // A PL/pgSQL function, given its arguments and result and its body,
 // installed under the lock, and replaced only when the body changed, so a
