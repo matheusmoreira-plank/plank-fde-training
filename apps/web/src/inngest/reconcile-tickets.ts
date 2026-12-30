@@ -23,6 +23,12 @@ import {
 // The most runs a night takes, each up to 2 minutes of reading.
 const MAX_RUNS = 20;
 
+// How many new runs a night starts to read on, each of up to MAX_RUNS, so
+// a chain that gets no further, as one whose saved cursor GitHub refuses
+// in every run, stops for the night rather than start runs forever: the
+// next night reads on from its place.
+const MAX_READ_ONS = 4;
+
 // How long the night waits for a pull that holds the source, a minute or
 // 2 of reading, and how many times, past the lease's 5 minutes.
 const WAIT = "2m";
@@ -35,7 +41,11 @@ export const reconcile = inngest.createFunction(
     retries: 3,
     triggers: [cron("0 4 * * *"), ticketsReconcileRequested],
   },
-  async ({ step }) => {
+  async ({ event, step }) => {
+    const readOns =
+      event.name === ticketsReconcileRequested.name
+        ? (event.data.readOns ?? 0)
+        : 0;
     if (!githubEnabled()) {
       return { skipped: "No ticketing system is configured." };
     }
@@ -63,9 +73,12 @@ export const reconcile = inngest.createFunction(
     }
     // A repository too big for a night's runs: a new run, started by its
     // event, reads on from the chain's place, rather than the night end
-    // as done with the chain unfinished.
-    if (found && !found.complete) {
-      await step.sendEvent("read-on", ticketsReconcileRequested.create({}));
+    // as done with the chain unfinished, up to MAX_READ_ONS times.
+    if (found && !found.complete && readOns < MAX_READ_ONS) {
+      await step.sendEvent(
+        "read-on",
+        ticketsReconcileRequested.create({ readOns: readOns + 1 }),
+      );
     }
     return found;
   },

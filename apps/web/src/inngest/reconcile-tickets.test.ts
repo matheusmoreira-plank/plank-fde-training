@@ -50,12 +50,15 @@ beforeEach(async () => {
 // A moment passes first, as the tests' database clock reads to the
 // millisecond, and a reconciliation keeps a row written in the millisecond
 // its chain began.
-const run = async () => {
+const run = async (data?: { readOns?: number }) => {
   await new Promise((resolve) => setTimeout(resolve, 3));
-  return runAtOnce();
+  return runAtOnce(data);
 };
-const runAtOnce = () =>
+const runAtOnce = (data?: { readOns?: number }) =>
   new InngestTestEngine({ function: reconcile }).execute({
+    ...(data
+      ? { events: [{ name: "tickets/reconcile.requested", data }] }
+      : {}),
     transformCtx: (ctx) => {
       const mocked = mockCtx(ctx);
       mocked.step.sleep = vi.fn(async () => undefined) as never;
@@ -136,8 +139,34 @@ describe("reconcile", () => {
     expect(result).toMatchObject({ complete: false });
     expect(ctx.step.sendEvent).toHaveBeenCalledWith(
       "read-on",
-      expect.objectContaining({ name: "tickets/reconcile.requested" }),
+      expect.objectContaining({
+        name: "tickets/reconcile.requested",
+        data: { readOns: 1 },
+      }),
     );
+  });
+
+  test("reads on 4 times a night at most, as for a chain that gets no further", async () => {
+    vi.mocked(githubEnabled).mockReturnValue(true);
+    vi.mocked(githubConnect).mockResolvedValue(fakeGithub().connection);
+    vi.mocked(reconcileTickets).mockResolvedValue({
+      source: sourceOf(FAKE_REPOSITORY),
+      listed: 0,
+      missed: 0,
+      gone: 0,
+      complete: false,
+      backfill: false,
+    });
+
+    const third = await run({ readOns: 3 });
+    const fourth = await run({ readOns: 4 });
+
+    expect(third.ctx.step.sendEvent).toHaveBeenCalledWith(
+      "read-on",
+      expect.objectContaining({ data: { readOns: 4 } }),
+    );
+    expect(fourth.result).toMatchObject({ complete: false });
+    expect(fourth.ctx.step.sendEvent).not.toHaveBeenCalled();
   });
 
   test("fails without retrying when GitHub refuses the token", async () => {
