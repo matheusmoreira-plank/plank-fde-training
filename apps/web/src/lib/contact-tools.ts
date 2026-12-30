@@ -28,14 +28,23 @@ export const findContact = tool({
   async run({ words }) {
     const repository = githubEnabled() ? githubRepository() : undefined;
     const sources = repository ? [WORKBOT, sourceOf(repository)] : [WORKBOT];
-    // A phone in the question in the form the contacts store it, then as
+    // A phone in the question in the form the contacts store it, and as
     // typed, for a contact stored before the phone rule that no mapping has
-    // written again.
+    // written again: both, each contact once, by name, up to 10.
     const normal = phonesInE164(words);
-    let contacts = await findContacts(normal, { sources });
-    if (contacts.length === 0 && normal !== words) {
-      contacts = await findContacts(words, { sources });
-    }
+    const found = [
+      ...(await findContacts(normal, { sources })),
+      ...(normal === words ? [] : await findContacts(words, { sources })),
+    ];
+    const contacts = [
+      ...new Map(found.map((entry) => [entry.id, entry])).values(),
+    ]
+      .sort(
+        (a, b) =>
+          a.name.toLowerCase().localeCompare(b.name.toLowerCase()) ||
+          (a.id < b.id ? -1 : 1),
+      )
+      .slice(0, 10);
     if (contacts.length === 0) {
       return `No contact holds every word of "${words}".`;
     }

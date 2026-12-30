@@ -574,6 +574,24 @@ describe("find_contact", () => {
     expect(await findContact.run({ words: "(415) 555-0132" })).toBe(
       "Acme AP, <ap@acme.example>, phone (415) 555-0132",
     );
+    // A contact the rule wrote shares the number: both are found.
+    await upsertContacts([
+      {
+        source: WORKBOT,
+        key: "front@acme.example",
+        name: "Acme front desk",
+        email: "front@acme.example",
+        phone: "(415) 555-0132",
+        company: "Acme",
+        raw: {},
+      },
+    ]);
+    expect(
+      (await findContact.run({ words: "(415) 555-0132" })).split("\n"),
+    ).toEqual([
+      "Acme AP, <ap@acme.example>, phone (415) 555-0132",
+      "Acme front desk, <front@acme.example>, phone +14155550132, at Acme",
+    ]);
   });
 
   test("finds a contact by an email whose name is a phone's digits", async () => {
