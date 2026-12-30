@@ -95,6 +95,14 @@ function modelSteps(doubtful: string[] = [], fields: Partial<Invoice> = {}) {
 
 const uploader = "0b7c3f7e-5a3b-4f6e-9a51-5d8c2f3b4a10";
 
+// The invoice rule's flag, as the rules raise it.
+const FLAG = {
+  rule: "invoice-over-5000",
+  field: "total",
+  for: "finance",
+  reason: "over $5,000, which the finance lead approves",
+};
+
 // A new engine for each run: one engine carried a run's mocks and state into
 // the next, and a test that passed alone failed after another.
 function engine() {
@@ -272,6 +280,23 @@ describe("the document approval workflow", () => {
     expect((await outbox())[0]?.message).toBe(
       "invoice-1.pdf needs a review of 1 field: Total. Total is flagged for Finance: over $5,000, which the finance lead approves.",
     );
+  });
+
+  test("goes on as its recorded rules said, though the rules have changed since", async () => {
+    const item = await received();
+
+    // The rules flagged the total when the run asked; a replay after a
+    // change to the table takes the recorded answer.
+    await engine().executeStep("review", {
+      events: event(item.id),
+      steps: [
+        ...modelSteps(),
+        { id: "rules", handler: () => ({ review: ["total"], flags: [FLAG] }) },
+      ],
+    });
+
+    expect(await getItem(item.id)).toMatchObject({ status: "awaiting_review" });
+    expect(await listRequests()).toEqual([]);
   });
 
   test("files nothing when the reviewer rejects it, or no one answers", async () => {

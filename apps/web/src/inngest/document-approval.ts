@@ -165,22 +165,30 @@ export const documentApproval = inngest.createFunction(
 
     let record = extraction.data;
     // The fields the reader doubted, and those the invoice rules flag for a
-    // person, as an invoice over $5,000: the rules only decide, so they run
-    // here, between the steps.
-    const ruled = reviewOf(type, extraction.data, extraction.review);
+    // person, as an invoice over $5,000: a step, so a rule changed while
+    // the run waits changes nothing it has asked; the fields go on the row.
+    const ruled = await step.run("rules", async () => {
+      const own = reviewOf(type, extraction.data, extraction.review);
+      await updateItem(id, { review: own.review });
+      return own;
+    });
     let review = ruled.review;
-    if (review.length > 0) {
+    if (review.length > 0 || ruled.flags.length > 0) {
       await step.run("ask-for-review", async () => {
-        await updateItem(id, { status: "awaiting_review", review });
+        await updateItem(id, { status: "awaiting_review" });
         const flags = ruled.flags
           .map(
             (flag) =>
               ` ${fieldLabel(flag.field)} is flagged for ${TEAM_LABELS[flag.for] ?? flag.for}: ${flag.reason}.`,
           )
           .join("");
+        const fields =
+          review.length > 0
+            ? ` of ${review.length} ${review.length === 1 ? "field" : "fields"}: ${list(review.map(fieldLabel))}`
+            : "";
         await notify(
           REVIEWERS,
-          `${item.name} needs a review of ${review.length} ${review.length === 1 ? "field" : "fields"}: ${list(review.map(fieldLabel))}.${flags}`,
+          `${item.name} needs a review${fields}.${flags}`,
           "/admin/inbox",
           `${id}:review`,
         );
