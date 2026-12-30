@@ -45,8 +45,18 @@ type Speech = { listener?: Listener; speaker?: Speaker };
 // while it thinks, and sends the turn once the caller pauses. The text field
 // feeds the same reducer, for a browser with no speech services, a refused
 // microphone, or a caller who'd rather type.
-export function VoiceLine() {
+export function VoiceLine({
+  realtimeUrl,
+}: {
+  // The realtime server's address (src/lib/realtime.ts), where the call
+  // publishes its turns and hears the team's notes; none publishes nothing.
+  realtimeUrl?: string;
+} = {}) {
   const [voice, dispatch] = useReducer(next, IDLE);
+  // The live call's room on the realtime server, and what the team said
+  // into it.
+  const room = useRef<{ socket: WebSocket; published: number } | null>(null);
+  const [notes, setNotes] = useState<{ by?: string; text: string }[]>([]);
   const [stream, setStream] = useState<MediaStream | null>(null);
   // The request the call filed. Once it is set, WorkBot's line is the
   // filing line, and the call ends after it.
@@ -66,6 +76,8 @@ export function VoiceLine() {
 
   const release = () => {
     live.current = 0;
+    room.current?.socket.close();
+    room.current = null;
     input.current?.cancel();
     speech.current?.listener?.stop();
     speech.current?.speaker?.stop();
@@ -89,6 +101,29 @@ export function VoiceLine() {
     };
     setFiled(null);
     setProblem(null);
+    setNotes([]);
+    if (realtimeUrl) {
+      // A room named by an id only this page holds.
+      const socket = new WebSocket(
+        `${realtimeUrl}/?room=${encodeURIComponent(crypto.randomUUID())}`,
+      );
+      socket.addEventListener("message", (event) => {
+        try {
+          const frame = JSON.parse(String(event.data)) as {
+            kind?: string;
+            by?: string;
+            text?: string;
+          };
+          if (frame.kind === "note" && frame.text) {
+            const text = frame.text;
+            setNotes((previous) => [...previous, { by: frame.by, text }]);
+          }
+        } catch {
+          // Not a frame.
+        }
+      });
+      room.current = { socket, published: 0 };
+    }
     const call = ++calls.current;
     live.current = call;
     const caller = callerInput(dispatch);
@@ -122,6 +157,22 @@ export function VoiceLine() {
       })
       .catch(() => {});
   };
+
+  // Each turn is published to the call's room, once, for the team watching.
+  useEffect(() => {
+    const live = room.current;
+    if (!live) return;
+    const publish = () => {
+      for (const turn of voice.turns.slice(live.published)) {
+        live.socket.send(
+          JSON.stringify({ kind: "turn", from: turn.role, text: turn.text }),
+        );
+      }
+      live.published = voice.turns.length;
+    };
+    if (live.socket.readyState === WebSocket.OPEN) publish();
+    else live.socket.addEventListener("open", publish, { once: true });
+  }, [voice.turns]);
 
   // While thinking, WorkBot's next line comes from the server. A call that
   // stops meanwhile drops the answer, but not a request the turn filed: the
@@ -258,6 +309,19 @@ export function VoiceLine() {
         <Alert>
           <AlertDescription>{problem}</AlertDescription>
         </Alert>
+      )}
+
+      {notes.length > 0 && (
+        <ul aria-label="From the team" className="flex flex-col gap-2">
+          {notes.map((note, index) => (
+            <li key={index} className="rounded-lg border px-3 py-2 text-sm">
+              <span className="font-medium">
+                {note.by ? `${note.by}, from the team` : "From the team"}:
+              </span>{" "}
+              {note.text}
+            </li>
+          ))}
+        </ul>
       )}
 
       <ol aria-label="Transcript" className="flex flex-col gap-3">

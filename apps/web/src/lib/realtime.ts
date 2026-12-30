@@ -1,0 +1,215 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { EventEmitter } from "node:events";
+import pg from "pg";
+import { type WebSocket, WebSocketServer } from "ws";
+import { permits, type StaffRole } from "@/lib/auth-model";
+import { type Frame, frame, MAX_FRAME_TEXT, sent } from "@/lib/realtime-model";
+
+// Live calls over WebSockets (Day 33), on a server of its own (pnpm
+// realtime): a connection lasts a call, longer than a function's, and the
+// backplane's listener needs a process that stays up. A voice call joins a
+// room named by an id only its page holds, and publishes each turn; staff,
+// signed with a token the app mints, watch every call, and one with the
+// agent role says something into one. A socket stays on the instance that
+// accepted it, so every frame goes through the backplane, a channel every
+// instance listens on, and each instance delivers it to the sockets it
+// holds: Postgres's LISTEN and NOTIFY, on a channel named for the tenant.
+// NOTIFY keeps nothing, so a supervisor who connects late sees calls from
+// then on, and an instance that drops its listener misses what was sent
+// meanwhile. The listener is the one connection outside src/lib/db.ts,
+// as LISTEN holds one for as long as it listens.
+
+export type Staff = { role: StaffRole; name: string };
+
+const sign = (data: string, secret: string) =>
+  createHmac("sha256", secret).update(data).digest("base64url");
+
+// A staff member's token for the realtime server, signed with the shared
+// secret, for 12 hours.
+export function staffToken(
+  staff: Staff,
+  secret: string,
+  now = Date.now(),
+): string {
+  const data = Buffer.from(
+    JSON.stringify({ ...staff, exp: now + 12 * 60 * 60 * 1000 }),
+  ).toString("base64url");
+  return `${data}.${sign(data, secret)}`;
+}
+
+export function verifyStaffToken(
+  token: string,
+  secret: string,
+  now = Date.now(),
+): Staff | undefined {
+  const [data, signature] = token.split(".");
+  if (!data || !signature) return undefined;
+  const expected = Buffer.from(sign(data, secret));
+  const given = Buffer.from(signature);
+  if (expected.length !== given.length || !timingSafeEqual(expected, given)) {
+    return undefined;
+  }
+  try {
+    const claims = JSON.parse(Buffer.from(data, "base64url").toString()) as {
+      role: StaffRole;
+      name: string;
+      exp: number;
+    };
+    if (claims.exp < now) return undefined;
+    return { role: claims.role, name: claims.name };
+  } catch {
+    return undefined;
+  }
+}
+
+export interface Backplane {
+  publish(frame: Frame): Promise<void>;
+  // Calls deliver with every frame any instance publishes; gives the stop.
+  listen(deliver: (frame: Frame) => void): Promise<() => Promise<void>>;
+}
+
+// One process's backplane, for the tests: every server made with the same
+// one hears the others.
+export function memoryBackplane(): Backplane {
+  const bus = new EventEmitter();
+  return {
+    async publish(published) {
+      bus.emit("frame", published);
+    },
+    async listen(deliver) {
+      bus.on("frame", deliver);
+      return async () => {
+        bus.off("frame", deliver);
+      };
+    },
+  };
+}
+
+// A NOTIFY payload holds at most 8,000 bytes.
+const MAX_PAYLOAD = 7_900;
+
+export function postgresBackplane(url: string, tenant: string): Backplane {
+  const channel = `realtime_${tenant.replace(/[^a-z0-9]/gi, "_").toLowerCase()}`;
+  const pool = new pg.Pool({ connectionString: url, max: 2 });
+  return {
+    async publish(published) {
+      let payload = JSON.stringify(published);
+      if (Buffer.byteLength(payload) > MAX_PAYLOAD) {
+        payload = JSON.stringify({
+          ...published,
+          text: `${published.text.slice(0, 500)}…`,
+        });
+      }
+      await pool.query("select pg_notify($1, $2)", [channel, payload]);
+    },
+    async listen(deliver) {
+      const client = new pg.Client({ connectionString: url });
+      await client.connect();
+      client.on("notification", (message) => {
+        try {
+          const parsed = frame.safeParse(JSON.parse(message.payload ?? ""));
+          if (parsed.success) deliver(parsed.data);
+        } catch {
+          // Not a frame: ignored.
+        }
+      });
+      await client.query(`listen "${channel}"`);
+      return async () => {
+        await client.end().catch(() => {});
+        await pool.end().catch(() => {});
+      };
+    },
+  };
+}
+
+const ROOM = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+type Socket = { ws: WebSocket; room?: string; staff?: Staff };
+
+export async function startRealtime({
+  port,
+  backplane,
+  secret,
+}: {
+  port: number;
+  backplane: Backplane;
+  secret?: string;
+}): Promise<{ port: number; close(): Promise<void> }> {
+  const sockets = new Set<Socket>();
+  const stop = await backplane.listen((published) => {
+    const text = JSON.stringify(published);
+    for (const socket of sockets) {
+      if (socket.staff || socket.room === published.room) socket.ws.send(text);
+    }
+  });
+  const server = new WebSocketServer({ port });
+  await new Promise<void>((resolve) => server.once("listening", resolve));
+
+  const tell = (ws: WebSocket, text: string) =>
+    ws.send(JSON.stringify({ kind: "notice", text }));
+
+  server.on("connection", (ws, request) => {
+    const url = new URL(request.url ?? "/", "http://realtime");
+    const token = url.searchParams.get("token");
+    const room = url.searchParams.get("room");
+    const staff = token && secret ? verifyStaffToken(token, secret) : undefined;
+    if (token && !staff) {
+      ws.close(4401, "That token isn't valid.");
+      return;
+    }
+    if (!staff && (!room || !ROOM.test(room))) {
+      ws.close(4400, "A call joins its room by its id.");
+      return;
+    }
+    const socket: Socket = {
+      ws,
+      room: staff ? undefined : (room ?? undefined),
+      staff,
+    };
+    sockets.add(socket);
+    ws.on("close", () => sockets.delete(socket));
+    ws.on("message", (data) => {
+      let message: unknown;
+      try {
+        message = JSON.parse(String(data));
+      } catch {
+        return tell(ws, "Send JSON.");
+      }
+      const parsed = sent.safeParse(message);
+      if (!parsed.success) return tell(ws, "That isn't a turn or a note.");
+      const at = new Date().toISOString();
+      if (parsed.data.kind === "turn") {
+        if (!socket.room) return tell(ws, "Staff send notes, not turns.");
+        void backplane.publish({
+          room: socket.room,
+          kind: "turn",
+          from: parsed.data.from,
+          text: parsed.data.text.slice(0, MAX_FRAME_TEXT),
+          at,
+        });
+        return;
+      }
+      if (!socket.staff || !permits(socket.staff.role, "agent")) {
+        return tell(ws, "A viewer can watch the call but not speak into it.");
+      }
+      void backplane.publish({
+        room: parsed.data.room,
+        kind: "note",
+        from: "team",
+        by: socket.staff.name,
+        text: parsed.data.text,
+        at,
+      });
+    });
+  });
+
+  const address = server.address();
+  return {
+    port: typeof address === "object" && address ? address.port : port,
+    async close() {
+      for (const socket of sockets) socket.ws.terminate();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await stop();
+    },
+  };
+}
