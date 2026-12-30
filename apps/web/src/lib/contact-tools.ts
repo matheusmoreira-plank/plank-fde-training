@@ -2,6 +2,7 @@ import { z } from "zod";
 import { findContacts } from "@/lib/contacts";
 import { githubEnabled, githubRepository } from "@/lib/github";
 import { phonesInE164 } from "@/lib/rules";
+import { MAX_TERMS } from "@/lib/tickets";
 import { tool } from "@/lib/tool";
 import { sourceOf, WORKBOT } from "@/lib/unified";
 
@@ -32,9 +33,14 @@ export const findContact = tool({
     // typed, for a contact stored before the phone rule that no mapping has
     // written again: both, each contact once, by name, up to 10.
     const normal = phonesInE164(words);
+    // A phone typed digit by digit is a word a digit as typed, past what a
+    // search takes: its E.164 form alone is searched then.
+    const typed =
+      normal !== words &&
+      words.split(/\s+/).filter(Boolean).length <= MAX_TERMS;
     const found = [
       ...(await findContacts(normal, { sources })),
-      ...(normal === words ? [] : await findContacts(words, { sources })),
+      ...(typed ? await findContacts(words, { sources }) : []),
     ];
     const contacts = [
       ...new Map(found.map((entry) => [entry.id, entry])).values(),

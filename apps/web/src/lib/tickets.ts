@@ -1396,7 +1396,7 @@ export async function listTickets(
 }
 
 // The most words a search takes.
-const MAX_TERMS = 12;
+export const MAX_TERMS = 12;
 
 // A search's words as patterns, each a parameter with its % and _
 // escaped, so it matches as written, and the condition, on $1 to $n, that
