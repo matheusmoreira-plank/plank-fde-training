@@ -423,7 +423,10 @@ record)` runs a kind's rules in order, each on the record as the ones
   and no other holding its digits in another order, and searches the rest
   as words. Known limits: a phone with no
   country to read, as 912 345 678, stays as written, so a search must type
-  it the same way; a company from a domain is a label, so
+  it the same way; only North America's number length is known, so a
+  number right after another country's phone in a question, as the 54 in
+  +351 912 345 678 54 Studio, is read into it, which each country's
+  lengths, from a phone library such as libphonenumber-js, would end; a company from a domain is a label, so
   cascadiamillwork.com gives Cascadiamillwork; the invoice flag reads US
   dollars alone, as another currency needs a rate; and the routing words
   restate what each team owns in `content/customer.json` in a second form,
