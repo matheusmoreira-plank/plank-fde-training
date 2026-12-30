@@ -21,7 +21,9 @@ before=$(helm history workbot "${helm[@]}" --max 1 -o json 2>/dev/null |
 
 echo "Releasing ${tag} over revision ${before}"
 helm upgrade --install workbot "$chart" "${helm[@]}" \
-  --set image.tag="$tag" ${EXTRA_SET:+--set "$EXTRA_SET"} \
+  --set image.tag="$tag" \
+  ${IMAGE_REPO:+--set image.web="$IMAGE_REPO/web" --set image.tools="$IMAGE_REPO/tools"} \
+  ${EXTRA_SET:+--set "$EXTRA_SET"} \
   --wait --rollback-on-failure --timeout "${TIMEOUT:-5m}"
 
 if ! helm test workbot "${helm[@]}" --filter name=evals --timeout 15m --logs; then

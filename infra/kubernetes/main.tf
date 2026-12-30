@@ -32,7 +32,7 @@ variable "namespace" {
 
 variable "gateway_api_version" {
   type    = string
-  default = "v1.3.0"
+  default = "v1.7.0"
 }
 
 # The keys, ephemeral: Terraform uses them during a run and never stores
@@ -64,7 +64,8 @@ provider "helm" {
 # Helm keeps in one Secret of at most 1 MiB, so the project's manifest is
 # applied directly.
 resource "terraform_data" "gateway_api" {
-  input = var.gateway_api_version
+  # A new version replaces it, as a provisioner runs only on create.
+  triggers_replace = var.gateway_api_version
   provisioner "local-exec" {
     command = "kubectl --context ${var.kube_context} apply --server-side -f https://github.com/kubernetes-sigs/gateway-api/releases/download/${var.gateway_api_version}/standard-install.yaml"
   }

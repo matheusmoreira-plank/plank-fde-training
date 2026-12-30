@@ -3,8 +3,6 @@
 # sequence (Day 35): a kind cluster, the 2 images loaded into it, the
 # platform applied by Terraform, and the tag released by infra/release.sh,
 # ending with the health check through the Gateway. down.sh destroys it.
-# The model's key is read from the app's env file into an ephemeral
-# variable, so it reaches the cluster's Secret and no state or plan.
 set -euo pipefail
 
 tag=${1:?usage: up.sh <tag>}
@@ -16,11 +14,7 @@ kind get clusters 2>/dev/null | grep -qx workbot ||
   kind create cluster --config "$here/kind.yaml" --wait 120s
 kind load docker-image --name workbot "workbot-web:${tag}" "workbot-tools:${tag}"
 
-TF_VAR_anthropic_api_key=$(cd "$root/apps/web" && node --env-file-if-exists=.env.local -e 'process.stdout.write(process.env.ANTHROPIC_API_KEY ?? "")')
-export TF_VAR_anthropic_api_key
-terraform -chdir="$here" init -input=false -reconfigure -backend-config="conn_str=${state}" >/dev/null
-terraform -chdir="$here" apply -input=false -auto-approve
-unset TF_VAR_anthropic_api_key
+"$here/platform.sh"
 
 "$root/infra/release.sh" "$tag"
 
