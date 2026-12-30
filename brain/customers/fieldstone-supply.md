@@ -19,7 +19,7 @@ with offices in Lisbon and Porto.
 
 The 5 teams that receive its requests and own its documents. WorkBot reads
 them, with what each owns, from the customer's configuration,
-[`content/customer.json`](../../apps/web/content/customer.json), with the
+[`content/customers/<id>.json`](../../apps/web/content/customers/fieldstone-supply.json), with the
 company, the assistant's name and the filing rules:
 
 | Team       | What WorkBot does for it                                                            |

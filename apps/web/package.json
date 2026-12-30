@@ -11,6 +11,7 @@
     "test": "vitest run",
     "test:live": "vitest run --config vitest.live.config.mts",
     "chat": "node --env-file-if-exists=.env.local --import tsx cli/chat.ts",
+    "rule": "node --env-file-if-exists=.env.local --import tsx cli/rule.ts",
     "explain": "node --import tsx cli/explain.ts",
     "knowledge:index": "node --env-file-if-exists=.env.local --import tsx cli/index-knowledge.ts",
     "compare:retrieval": "node --env-file-if-exists=.env.local --import tsx cli/compare-retrieval.ts",
@@ -25,7 +26,8 @@
     "eval:generate": "node --env-file-if-exists=.env.local --import tsx cli/eval-generate.ts",
     "eval:calibrate": "node --env-file-if-exists=.env.local --import tsx cli/eval-calibrate.ts",
     "frameworks": "node --env-file-if-exists=.env.local --import tsx cli/frameworks.ts",
-    "inngest": "inngest-cli dev --no-discovery --persist -u http://localhost:${PORT:-3000}/api/inngest"
+    "inngest": "inngest-cli dev --no-discovery --persist -u http://localhost:${PORT:-3000}/api/inngest",
+    "generate": "tsx cli/generate.ts"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.125",
@@ -51,6 +53,7 @@
     "inngest": "^4.28.1",
     "lucide-react": "^1.91.0",
     "next": "16.5.1",
+    "ohm-js": "^17.5.0",
     "openai": "^7.77.0",
     "pg": "^8.23.1",
     "playwright-core": "^1.66.1",

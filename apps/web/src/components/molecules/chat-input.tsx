@@ -26,10 +26,13 @@ export function isSendKey(event: {
 // The message box under a chat. It grows with its text, up to a few lines,
 // and while a reply is on its way, its button stops the reply instead.
 export function ChatInput({
+  assistant = "WorkBot",
   busy,
   onSend,
   onStop,
 }: {
+  // The assistant's name, from the customer's file.
+  assistant?: string;
   busy: boolean;
   onSend(text: string): void;
   onStop(): void;
@@ -52,8 +55,8 @@ export function ChatInput({
       }}
     >
       <Textarea
-        aria-label="Message WorkBot"
-        placeholder="Ask WorkBot anything. Shift+Enter adds a line."
+        aria-label={`Message ${assistant}`}
+        placeholder={`Ask ${assistant} anything. Shift+Enter adds a line.`}
         rows={1}
         value={text}
         onChange={(event) => setText(event.target.value)}

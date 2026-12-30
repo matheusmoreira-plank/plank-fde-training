@@ -1,0 +1,58 @@
+{
+  "company": {
+    "name": "Harbor Dental",
+    "about": "a group of 4 dental clinics in Boston"
+  },
+  "assistant": "Molar",
+  "teams": [
+    {
+      "id": "frontdesk",
+      "label": "Front desk",
+      "owns": "appointments, patient check-in, reminders, the clinics' phones and their buildings"
+    },
+    {
+      "id": "billing",
+      "label": "Billing",
+      "owns": "invoices, insurance claims, payments, refunds and supplier bills"
+    },
+    {
+      "id": "clinical",
+      "label": "Clinical",
+      "owns": "treatment questions, patient complaints, dental equipment and sterilization"
+    },
+    {
+      "id": "it",
+      "label": "IT",
+      "owns": "computers, the practice software, accounts, passwords, Wi-Fi and security incidents"
+    }
+  ],
+  "handles": {
+    "security": "it",
+    "hr": "frontdesk",
+    "customers": "clinical",
+    "research": ["billing", "clinical"]
+  },
+  "filing": {
+    "invoice": "billing",
+    "email": {
+      "complaint": "clinical",
+      "request": "frontdesk",
+      "question": "frontdesk",
+      "information": "frontdesk"
+    },
+    "letter": "frontdesk",
+    "job": "frontdesk"
+  },
+  "examples": {
+    "title": "Sterilizer in the Back Bay clinic shows an error code",
+    "team": "billing",
+    "document": "faq/refunds",
+    "section": "policies/customer-refunds#Refund approval limits",
+    "phrases": ["$500", "business days"]
+  },
+  "customerSections": ["faq", "policies"],
+  "settings": {
+    "routes": { "chat": ["anthropic/large", "anthropic/small"] },
+    "pageCacheMinutes": 30
+  }
+}

@@ -7,125 +7,130 @@ hours. "Screen" marks a ticket whose Figma frame belongs on the Linear issue.
 
 Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 
-| Id     | Title                                        | Size | Screen | Day | Status |
-| ------ | -------------------------------------------- | ---- | ------ | --- | ------ |
-| WB-1   | Scaffold the app, checks and CI              | M    |        | 1   | Done   |
-| WB-2   | Config module and health endpoint            | S    |        | 1   | Done   |
-| WB-3   | Settings page                                | S    | Yes    | 1   | Done   |
-| WB-4   | Landing page, header and footer              | S    | Yes    | 1   | Done   |
-| WB-5   | Request data model                           | S    |        | 3   | Done   |
-| WB-6   | Intake form                                  | M    | Yes    | 3   | Done   |
-| WB-7   | Requests list                                | S    | Yes    | 3   | Done   |
-| WB-8   | Requests API                                 | S    |        | 3   | Done   |
-| WB-9   | Admin layout with side navigation            | S    | Yes    | 3   | Done   |
-| WB-10  | Admin overview                               | S    | Yes    | 3   | Done   |
-| WB-11  | Move settings into the admin console         | S    |        | 3   | Done   |
-| WB-12  | Request detail page                          | S    | Yes    | 4   | Done   |
-| WB-13  | Change a request's status                    | S    | Yes    | 4   | Done   |
-| WB-14  | Filter the list by team and status           | S    | Yes    | 4   | Done   |
-| WB-15  | Company policies                             | M    | Yes    | 4   | Done   |
-| WB-16  | Public site as a second app                  | M    | Yes    | 4   | Done   |
-| WB-17  | Folder-level agent instructions              | S    |        | 4   | Done   |
-| WB-18  | Store requests in Postgres                   | M    |        | 5   | Done   |
-| WB-19  | Health check reports the database            | S    |        | 5   | Done   |
-| WB-20  | Database MCP server                          | M    |        | 5   | Done   |
-| WB-21  | Visitor cookie                               | S    |        | 5   | Done   |
-| WB-22  | Intake funnel analytics                      | M    |        | 5   | Done   |
-| WB-23  | PostHog MCP server                           | M    |        | 5   | Done   |
-| WB-24  | Close the funnel's analytics gaps            | S    |        | 5   | Done   |
-| WB-25  | Two model providers, one interface           | M    |        | 6   | Done   |
-| WB-26  | WorkBot's system prompt                      | S    |        | 6   | Done   |
-| WB-27  | Terminal chat                                | M    |        | 6   | Done   |
-| WB-28  | Live tests on the real API                   | S    |        | 6   | Done   |
-| WB-29  | Four tools in one registry                   | M    |        | 7   | Done   |
-| WB-30  | The tool loop on both providers              | M    |        | 7   | Done   |
-| WB-31  | A research chain with citations              | M    |        | 7   | Done   |
-| WB-32  | Stream chat from a route                     | M    |        | 8   | Done   |
-| WB-33  | The chat window                              | M    | Yes    | 8   | Done   |
-| WB-34  | Conversations in the browser                 | S    | Yes    | 8   | Done   |
-| WB-35  | The console assistant                        | S    | Yes    | 8   | Done   |
-| WB-36  | Deploy the chat                              | S    |        | 8   | Done   |
-| WB-37  | A catalog of generated components            | M    |        | 9   | Done   |
-| WB-38  | Stream a page from a route                   | M    |        | 9   | Done   |
-| WB-39  | Render the page as it streams                | M    | Yes    | 9   | Done   |
-| WB-40  | Edit pages and file requests                 | S    | Yes    | 9   | Done   |
-| WB-41  | Know who is asking                           | S    |        | 10  | Done   |
-| WB-42  | Extract and store memories                   | M    |        | 10  | Done   |
-| WB-43  | View and forget memories                     | S    | Yes    | 10  | Done   |
-| WB-44  | Fit long conversations to a budget           | M    |        | 10  | Done   |
-| WB-45  | The agent loop                               | M    |        | 11  | Done   |
-| WB-46  | Limits on steps, cost and time               | S    |        | 11  | Done   |
-| WB-47  | The investigation agent                      | M    |        | 11  | Done   |
-| WB-48  | Investigate from the terminal                | S    |        | 11  | Done   |
-| WB-49  | Share the knowledge tools                    | S    |        | 12  | Done   |
-| WB-50  | The intake workflow                          | M    |        | 12  | Done   |
-| WB-51  | Reply agents, hooks and guardrails           | M    |        | 12  | Done   |
-| WB-52  | Run and test the reply pipeline              | M    |        | 12  | Done   |
-| WB-53  | Write the knowledge base                     | M    |        | 13  | Done   |
-| WB-54  | Index and search the corpus                  | M    |        | 13  | Done   |
-| WB-55  | Knowledge tools scoped by section            | M    |        | 13  | Done   |
-| WB-56  | Compare top-5 retrieval with the agent       | S    |        | 13  | Done   |
-| WB-57  | Extract records with a schema                | M    |        | 14  | Done   |
-| WB-58  | Scrape real pages                            | S    |        | 14  | Done   |
-| WB-59  | A browser kept in bounds                     | M    |        | 14  | Done   |
-| WB-60  | The screenshot loop                          | M    |        | 14  | Done   |
-| WB-61  | Specialists as tools                         | M    |        | 15  | Done   |
-| WB-62  | The web specialist's fallback                | M    |        | 15  | Done   |
-| WB-63  | Logging and cost per agent                   | M    |        | 15  | Done   |
-| WB-64  | File the report on the ticket                | M    | Yes    | 15  | Done   |
-| WB-65  | The call as a state machine                  | S    |        | 16  | Done   |
-| WB-66  | The voice line                               | M    | Yes    | 16  | Done   |
-| WB-67  | A recording, frame by frame                  | M    |        | 16  | Done   |
-| WB-68  | Recordings on the request                    | M    | Yes    | 16  | Done   |
-| WB-69  | One schema, both providers                   | S    |        | 17  | Done   |
-| WB-70  | Validate, retry and score                    | M    |        | 17  | Done   |
-| WB-71  | Measure on 18 documents                      | M    |        | 17  | Done   |
-| WB-72  | Documents file their own requests            | M    | Yes    | 17  | Done   |
-| WB-73  | The workflow engine                          | S    |        | 18  | Done   |
-| WB-74  | The approval workflow                        | M    |        | 18  | Done   |
-| WB-75  | The document inbox                           | M    | Yes    | 18  | Done   |
-| WB-76  | Reminders on a schedule                      | S    |        | 18  | Done   |
-| WB-77  | Trace every model call                       | M    | Yes    | 19  | Done   |
-| WB-78  | Versioned prompts and an A/B split           | M    | Yes    | 19  | Done   |
-| WB-79  | Golden cases and a judge                     | M    |        | 19  | Done   |
-| WB-80  | Alerts, a rate limit and the deploy          | M    |        | 19  | Done   |
-| WB-81  | The architecture document                    | M    |        | 20  | Done   |
-| WB-82  | A design for a startup brief                 | M    |        | 20  | Done   |
-| WB-83  | The feature proposal and the pitch           | S    |        | 20  | Done   |
-| WB-84  | One agent policy and the company brain       | M    |        | 21  | Done   |
-| WB-85  | Issue and pull request templates             | S    |        | 21  | Done   |
-| WB-86  | A test for the 3 CLIs' configurations        | S    |        | 21  | Done   |
-| WB-87  | The agentic development guide                | S    |        | 21  | Done   |
-| WB-88  | Fifty tasks for the fleet                    | M    |        | 22  | Done   |
-| WB-89  | Dispatch to worktrees and the cloud          | M    |        | 22  | Done   |
-| WB-90  | Review and merge in batches                  | M    |        | 22  | Done   |
-| WB-91  | The fleet's numbers and retrospective        | S    |        | 22  | Done   |
-| WB-92  | Research tools for 3 frameworks              | S    |        | 23  | Done   |
-| WB-93  | The research agent on LangGraph.js           | M    |        | 23  | Done   |
-| WB-94  | The agent on the Claude and OpenAI SDKs      | M    |        | 23  | Done   |
-| WB-95  | Measure the frameworks, and choose           | S    |        | 23  | Done   |
-| WB-96  | One routing table per task                   | M    |        | 24  | Done   |
-| WB-97  | Fallbacks and a rehearsed outage             | M    |        | 24  | Done   |
-| WB-98  | Evals for every route                        | M    |        | 24  | Done   |
-| WB-99  | Choose the routing from the evals            | S    |        | 24  | Done   |
-| WB-100 | One case shape for every task                | M    |        | 25  | Done   |
-| WB-101 | Thirty cases per task                        | M    |        | 25  | Done   |
-| WB-102 | How far to trust the judge                   | M    |        | 25  | Done   |
-| WB-103 | The gate and the scoreboard                  | M    |        | 25  | Done   |
-| WB-104 | The fleet's eval tasks, and the gate's proof | M    |        | 25  | Done   |
-| WB-105 | Draw and score WorkBot                       | S    |        | 26  | Done   |
-| WB-106 | The customer in configuration                | M    |        | 26  | Done   |
-| WB-107 | One agent against several, measured          | M    |        | 26  | Done   |
-| WB-108 | The decision record and the principles       | S    |        | 26  | Done   |
-| WB-109 | A route per system, and an MCP client        | S    |        | 27  | Done   |
-| WB-110 | Tickets synced into Postgres                 | M    |        | 27  | Done   |
-| WB-111 | Ticket tools, once per key                   | M    |        | 27  | Done   |
-| WB-112 | The 3 routes compared, and the decision      | S    |        | 27  | Done   |
-| WB-113 | One shape for tickets and contacts           | M    |        | 28  | Done   |
-| WB-114 | A fresh copy, by 3 paths                     | M    |        | 28  | Done   |
-| WB-115 | Rules before the model                       | M    |        | 28  | Done   |
-| WB-116 | A cache that states its age                  | S    |        | 28  | Done   |
-| WB-117 | The data layer written up                    | S    |        | 28  | Todo   |
+| Id     | Title                                        | Size | Screen | Day | Status  |
+| ------ | -------------------------------------------- | ---- | ------ | --- | ------- |
+| WB-1   | Scaffold the app, checks and CI              | M    |        | 1   | Done    |
+| WB-2   | Config module and health endpoint            | S    |        | 1   | Done    |
+| WB-3   | Settings page                                | S    | Yes    | 1   | Done    |
+| WB-4   | Landing page, header and footer              | S    | Yes    | 1   | Done    |
+| WB-5   | Request data model                           | S    |        | 3   | Done    |
+| WB-6   | Intake form                                  | M    | Yes    | 3   | Done    |
+| WB-7   | Requests list                                | S    | Yes    | 3   | Done    |
+| WB-8   | Requests API                                 | S    |        | 3   | Done    |
+| WB-9   | Admin layout with side navigation            | S    | Yes    | 3   | Done    |
+| WB-10  | Admin overview                               | S    | Yes    | 3   | Done    |
+| WB-11  | Move settings into the admin console         | S    |        | 3   | Done    |
+| WB-12  | Request detail page                          | S    | Yes    | 4   | Done    |
+| WB-13  | Change a request's status                    | S    | Yes    | 4   | Done    |
+| WB-14  | Filter the list by team and status           | S    | Yes    | 4   | Done    |
+| WB-15  | Company policies                             | M    | Yes    | 4   | Done    |
+| WB-16  | Public site as a second app                  | M    | Yes    | 4   | Done    |
+| WB-17  | Folder-level agent instructions              | S    |        | 4   | Done    |
+| WB-18  | Store requests in Postgres                   | M    |        | 5   | Done    |
+| WB-19  | Health check reports the database            | S    |        | 5   | Done    |
+| WB-20  | Database MCP server                          | M    |        | 5   | Done    |
+| WB-21  | Visitor cookie                               | S    |        | 5   | Done    |
+| WB-22  | Intake funnel analytics                      | M    |        | 5   | Done    |
+| WB-23  | PostHog MCP server                           | M    |        | 5   | Done    |
+| WB-24  | Close the funnel's analytics gaps            | S    |        | 5   | Done    |
+| WB-25  | Two model providers, one interface           | M    |        | 6   | Done    |
+| WB-26  | WorkBot's system prompt                      | S    |        | 6   | Done    |
+| WB-27  | Terminal chat                                | M    |        | 6   | Done    |
+| WB-28  | Live tests on the real API                   | S    |        | 6   | Done    |
+| WB-29  | Four tools in one registry                   | M    |        | 7   | Done    |
+| WB-30  | The tool loop on both providers              | M    |        | 7   | Done    |
+| WB-31  | A research chain with citations              | M    |        | 7   | Done    |
+| WB-32  | Stream chat from a route                     | M    |        | 8   | Done    |
+| WB-33  | The chat window                              | M    | Yes    | 8   | Done    |
+| WB-34  | Conversations in the browser                 | S    | Yes    | 8   | Done    |
+| WB-35  | The console assistant                        | S    | Yes    | 8   | Done    |
+| WB-36  | Deploy the chat                              | S    |        | 8   | Done    |
+| WB-37  | A catalog of generated components            | M    |        | 9   | Done    |
+| WB-38  | Stream a page from a route                   | M    |        | 9   | Done    |
+| WB-39  | Render the page as it streams                | M    | Yes    | 9   | Done    |
+| WB-40  | Edit pages and file requests                 | S    | Yes    | 9   | Done    |
+| WB-41  | Know who is asking                           | S    |        | 10  | Done    |
+| WB-42  | Extract and store memories                   | M    |        | 10  | Done    |
+| WB-43  | View and forget memories                     | S    | Yes    | 10  | Done    |
+| WB-44  | Fit long conversations to a budget           | M    |        | 10  | Done    |
+| WB-45  | The agent loop                               | M    |        | 11  | Done    |
+| WB-46  | Limits on steps, cost and time               | S    |        | 11  | Done    |
+| WB-47  | The investigation agent                      | M    |        | 11  | Done    |
+| WB-48  | Investigate from the terminal                | S    |        | 11  | Done    |
+| WB-49  | Share the knowledge tools                    | S    |        | 12  | Done    |
+| WB-50  | The intake workflow                          | M    |        | 12  | Done    |
+| WB-51  | Reply agents, hooks and guardrails           | M    |        | 12  | Done    |
+| WB-52  | Run and test the reply pipeline              | M    |        | 12  | Done    |
+| WB-53  | Write the knowledge base                     | M    |        | 13  | Done    |
+| WB-54  | Index and search the corpus                  | M    |        | 13  | Done    |
+| WB-55  | Knowledge tools scoped by section            | M    |        | 13  | Done    |
+| WB-56  | Compare top-5 retrieval with the agent       | S    |        | 13  | Done    |
+| WB-57  | Extract records with a schema                | M    |        | 14  | Done    |
+| WB-58  | Scrape real pages                            | S    |        | 14  | Done    |
+| WB-59  | A browser kept in bounds                     | M    |        | 14  | Done    |
+| WB-60  | The screenshot loop                          | M    |        | 14  | Done    |
+| WB-61  | Specialists as tools                         | M    |        | 15  | Done    |
+| WB-62  | The web specialist's fallback                | M    |        | 15  | Done    |
+| WB-63  | Logging and cost per agent                   | M    |        | 15  | Done    |
+| WB-64  | File the report on the ticket                | M    | Yes    | 15  | Done    |
+| WB-65  | The call as a state machine                  | S    |        | 16  | Done    |
+| WB-66  | The voice line                               | M    | Yes    | 16  | Done    |
+| WB-67  | A recording, frame by frame                  | M    |        | 16  | Done    |
+| WB-68  | Recordings on the request                    | M    | Yes    | 16  | Done    |
+| WB-69  | One schema, both providers                   | S    |        | 17  | Done    |
+| WB-70  | Validate, retry and score                    | M    |        | 17  | Done    |
+| WB-71  | Measure on 18 documents                      | M    |        | 17  | Done    |
+| WB-72  | Documents file their own requests            | M    | Yes    | 17  | Done    |
+| WB-73  | The workflow engine                          | S    |        | 18  | Done    |
+| WB-74  | The approval workflow                        | M    |        | 18  | Done    |
+| WB-75  | The document inbox                           | M    | Yes    | 18  | Done    |
+| WB-76  | Reminders on a schedule                      | S    |        | 18  | Done    |
+| WB-77  | Trace every model call                       | M    | Yes    | 19  | Done    |
+| WB-78  | Versioned prompts and an A/B split           | M    | Yes    | 19  | Done    |
+| WB-79  | Golden cases and a judge                     | M    |        | 19  | Done    |
+| WB-80  | Alerts, a rate limit and the deploy          | M    |        | 19  | Done    |
+| WB-81  | The architecture document                    | M    |        | 20  | Done    |
+| WB-82  | A design for a startup brief                 | M    |        | 20  | Done    |
+| WB-83  | The feature proposal and the pitch           | S    |        | 20  | Done    |
+| WB-84  | One agent policy and the company brain       | M    |        | 21  | Done    |
+| WB-85  | Issue and pull request templates             | S    |        | 21  | Done    |
+| WB-86  | A test for the 3 CLIs' configurations        | S    |        | 21  | Done    |
+| WB-87  | The agentic development guide                | S    |        | 21  | Done    |
+| WB-88  | Fifty tasks for the fleet                    | M    |        | 22  | Done    |
+| WB-89  | Dispatch to worktrees and the cloud          | M    |        | 22  | Done    |
+| WB-90  | Review and merge in batches                  | M    |        | 22  | Done    |
+| WB-91  | The fleet's numbers and retrospective        | S    |        | 22  | Done    |
+| WB-92  | Research tools for 3 frameworks              | S    |        | 23  | Done    |
+| WB-93  | The research agent on LangGraph.js           | M    |        | 23  | Done    |
+| WB-94  | The agent on the Claude and OpenAI SDKs      | M    |        | 23  | Done    |
+| WB-95  | Measure the frameworks, and choose           | S    |        | 23  | Done    |
+| WB-96  | One routing table per task                   | M    |        | 24  | Done    |
+| WB-97  | Fallbacks and a rehearsed outage             | M    |        | 24  | Done    |
+| WB-98  | Evals for every route                        | M    |        | 24  | Done    |
+| WB-99  | Choose the routing from the evals            | S    |        | 24  | Done    |
+| WB-100 | One case shape for every task                | M    |        | 25  | Done    |
+| WB-101 | Thirty cases per task                        | M    |        | 25  | Done    |
+| WB-102 | How far to trust the judge                   | M    |        | 25  | Done    |
+| WB-103 | The gate and the scoreboard                  | M    |        | 25  | Done    |
+| WB-104 | The fleet's eval tasks, and the gate's proof | M    |        | 25  | Done    |
+| WB-105 | Draw and score WorkBot                       | S    |        | 26  | Done    |
+| WB-106 | The customer in configuration                | M    |        | 26  | Done    |
+| WB-107 | One agent against several, measured          | M    |        | 26  | Done    |
+| WB-108 | The decision record and the principles       | S    |        | 26  | Done    |
+| WB-109 | A route per system, and an MCP client        | S    |        | 27  | Done    |
+| WB-110 | Tickets synced into Postgres                 | M    |        | 27  | Done    |
+| WB-111 | Ticket tools, once per key                   | M    |        | 27  | Done    |
+| WB-112 | The 3 routes compared, and the decision      | S    |        | 27  | Done    |
+| WB-113 | One shape for tickets and contacts           | M    |        | 28  | Done    |
+| WB-114 | A fresh copy, by 3 paths                     | M    |        | 28  | Done    |
+| WB-115 | Rules before the model                       | M    |        | 28  | Done    |
+| WB-116 | A cache that states its age                  | S    |        | 28  | Done    |
+| WB-117 | The data layer written up                    | S    |        | 28  | Skipped |
+| WB-118 | Configuration in levels, and a second tenant | M    |        | 29  | Done    |
+| WB-119 | A language for the rules                     | M    |        | 29  | Done    |
+| WB-120 | Rules the model proposes                     | S    |        | 29  | Done    |
+| WB-121 | Entities from descriptions                   | M    |        | 29  | Done    |
+| WB-122 | The check as a task graph, and the write-up  | S    |        | 29  | Done    |
 
 ## Acceptance criteria
 
@@ -1478,3 +1483,42 @@ knowledge:index` rebuilds it.
   keeps what is built apart from what isn't.
 - A decision record in `brain/architecture/decisions.md`, and the README,
   the architecture document's data section and AGENTS.md describe the layer.
+
+### WB-118 Configuration in levels, and a second tenant
+
+- `content/defaults.json`, the customer's `settings` and `ROUTES` resolve in
+  one place (`src/lib/settings.ts`), and `CUSTOMER` picks the file in
+  `content/customers/`.
+- `CUSTOMER=harbor-dental pnpm build && pnpm start` serves Harbor Dental's
+  assistant and teams with no change to code. Tests cover each level's
+  precedence and a bad route or task.
+
+### WB-119 A language for the rules
+
+- An Ohm grammar (`src/lib/rule-language.ts`, the BNF in `docs/config.md`)
+  parses the rules into the Day 28 objects, fails with the line and column,
+  and prints them back; the product's and each customer's rules are files.
+- 20 tests: every production, the escapes, errors with positions, keywords
+  refused as names, the empty text, the round trip and the files.
+
+### WB-120 Rules the model proposes
+
+- `pnpm rule` gets one line from the model, sends a refused line back once
+  with its error, dry-runs it on stored records, and appends it after a
+  person's yes.
+- Scripted-model tests for the retry, the refusal, the dry run on 2 tickets
+  and the file one line longer.
+
+### WB-121 Entities from descriptions
+
+- `pnpm generate` turns `content/entities/*.json` into each entity's table,
+  module, API route with its test, and page with its form; `--check` fails
+  on a hand edit and runs first in `pnpm check`.
+- Vendors and locations exist from their descriptions alone, and their
+  generated tests run with the rest.
+
+### WB-122 The check as a task graph, and the write-up
+
+- `turbo.json` runs the check's 9 tasks, cached, and CI caches `.turbo`.
+- `docs/config.md` brings up a tenant, adds a rule and an entity, and says
+  what the monorepo move waits for; D20 records the decision.

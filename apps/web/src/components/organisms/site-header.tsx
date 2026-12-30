@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { Button } from "@/components/atoms/button";
 
-export function SiteHeader() {
+// The header, with the assistant's name, from the customer's file, which
+// the layout reads.
+export function SiteHeader({ name = "WorkBot" }: { name?: string }) {
   return (
     <header className="border-b">
       <div className="mx-auto flex h-14 w-full max-w-3xl items-center justify-between gap-2 px-3 sm:px-6">
         <Link href="/" className="font-semibold tracking-tight">
-          WorkBot
+          {name}
         </Link>
         {/* On a phone the links are tighter, so four fit at 320 px; on a
             narrower screen the links scroll rather than the page. Voice and

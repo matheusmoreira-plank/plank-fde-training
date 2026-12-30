@@ -20,7 +20,14 @@ import {
 // The chat with its conversations, kept in this browser: a list beside the
 // chat on a wide screen, or a select above it on a phone, with New chat. A
 // page opens on a new conversation; a saved one opens from the list.
-export function Conversations({ className }: { className?: string }) {
+export function Conversations({
+  assistant,
+  className,
+}: {
+  // The assistant's name, from the customer's file, which the page reads.
+  assistant?: string;
+  className?: string;
+}) {
   // A new conversation's id is random, so the build mustn't bake one into
   // the page: io() holds this component back while the page prerenders, and
   // the id is made for each visit. Render it inside <Suspense>.
@@ -93,6 +100,7 @@ export function Conversations({ className }: { className?: string }) {
         {/* Keyed by the id, so switching remounts the chat, and one useChat
             never holds two conversations. */}
         <Chat
+          assistant={assistant}
           key={activeId}
           id={activeId}
           initialMessages={active?.messages}

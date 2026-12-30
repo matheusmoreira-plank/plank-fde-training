@@ -40,6 +40,13 @@ WorkBot runs on 3 hosted services, each set up once:
 - **Postgres with pgvector**, such as Neon, holds the data. The app runs its
   schema when it first connects, so a new database needs no step of its own.
 
+A deployment serves one customer: the file `CUSTOMER` names in
+`apps/web/content/customers/`, `fieldstone-supply` by default. It is read at
+build, so a second tenant, such as `harbor-dental`, is a second Vercel
+project with its own `CUSTOMER` and its own database.
+[`docs/config.md`](docs/config.md) brings up a tenant, adds a rule and adds an
+entity.
+
 The customer's ticketing system is optional: GitHub issues in one repository,
 through GitHub's remote MCP server. Make a fine-grained token on that
 repository alone, and set it as `GITHUB_TOKEN` with `GITHUB_REPO` as

@@ -19,6 +19,12 @@ export const config = {
   environment: readEnvironment(process.env.VERCEL_ENV),
   commit: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) || "local",
   databaseUrl: process.env.DATABASE_URL || undefined,
+  // Which customer this deployment serves: its file in content/customers/.
+  // next.config.ts inlines it at build, so the browser and the server read
+  // the same one.
+  customer: process.env.CUSTOMER || "fieldstone-supply",
+  // The runtime a server's code runs in, nodejs or edge (src/instrumentation.ts).
+  nextRuntime: process.env.NEXT_RUNTIME,
   // WorkBot's own address, for a link read outside its pages, such as a
   // request's in a ticket search: APP_URL when set, as for a deployment
   // with a database of its own, else production's on Vercel, as every

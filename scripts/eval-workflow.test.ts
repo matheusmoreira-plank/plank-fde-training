@@ -53,7 +53,9 @@ describe("eval workflow", () => {
   it("watches the prompt, tool, model, knowledge and eval paths", () => {
     expect(paths).toContain("apps/web/src/lib/system-prompt.ts");
     for (const p of [
-      "apps/web/content/customer.json",
+      "apps/web/content/customers/**",
+      "apps/web/content/defaults.json",
+      "apps/web/src/lib/settings.ts",
       "apps/web/src/lib/customer.ts",
       "apps/web/src/lib/prompts.ts",
       "apps/web/src/lib/chat.ts",

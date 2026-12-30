@@ -1,0 +1,10 @@
+# The product's rules, which name no team: every customer's records run them first.
+# The rule language is described in docs/config.md.
+
+rule phone-e164 on contact "A phone of 7 digits or more in E.164, a 10-digit one taken as North American."
+  when phone matches "(?:\\d\\D*){7,}"
+  then normalize phone
+
+rule company-from-email on contact "A contact without a company gets one from its email's domain, unless the domain is a mail provider's."
+  when company missing and email matches "@"
+  then company from email except "aol.com", "gmail.com", "googlemail.com", "hotmail.com", "icloud.com", "live.com", "me.com", "msn.com", "outlook.com", "proton.me", "protonmail.com", "sapo.pt", "yahoo.com"

@@ -1,0 +1,14 @@
+# Harbor Dental's rules, run after the product's (content/rules.rules).
+# The rule language is described in docs/config.md.
+
+rule route-billing on ticket "A ticket without a team whose title names money or insurance goes to billing."
+  when team missing and title matches "\\b(invoices?|bills?|claims?|insurance|payments?|refunds?)\\b"
+  then set team "billing"
+
+rule route-frontdesk on ticket "A ticket without a team whose title names an appointment or a clinic goes to the front desk."
+  when team missing and title matches "\\b(appointments?|reminders?|check-?in|phones?|clinics?)\\b"
+  then set team "frontdesk"
+
+rule invoice-over-2000 on invoice "An invoice over $2,000 goes to a person before it is filed, for the billing lead."
+  when currency in "USD" and total over 2000
+  then flag total for billing "over $2,000, which the billing lead approves"

@@ -7,10 +7,13 @@ on:
       # A prompt and the tasks' own code, with the customer's configuration
       # they read.
       - apps/web/src/lib/system-prompt.ts
-      - apps/web/content/customer.json
+      - apps/web/content/customers/**
+      - apps/web/content/defaults.json
+      - apps/web/src/lib/settings.ts
       - apps/web/src/lib/customer.ts
       # The rules that run on a record before the model reads it.
-      - apps/web/content/rules.json
+      - apps/web/content/rules.rules
+      - apps/web/src/lib/rule-language.ts
       - apps/web/src/lib/rules.ts
       - apps/web/src/lib/prompts.ts
       - apps/web/src/lib/chat.ts

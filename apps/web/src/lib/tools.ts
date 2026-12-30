@@ -9,6 +9,7 @@ import { saveNote } from "@/lib/notes";
 import { findContact } from "@/lib/contact-tools";
 import { type Confirm, ticketTools } from "@/lib/ticket-tools";
 import { tool, type Tool } from "@/lib/tool";
+import { settings } from "@/lib/settings";
 import { readPage, searchWeb } from "@/lib/web";
 
 // WorkBot's tools: the calculator, page reading, notes and web search, and the
@@ -27,10 +28,6 @@ const calculator = tool({
   },
 });
 
-// How long read_url keeps a page for the tenant that read it, and serves it
-// stale for as long again while it reads it anew (src/lib/cache.ts).
-export const PAGE_MAX_AGE_MS = 60 * 60_000;
-
 const pageSchema = z.object({
   url: z.string(),
   title: z.string(),
@@ -47,7 +44,10 @@ const readUrl = tool({
   async run({ url }) {
     const { value: page, fetchedAt } = await cached(
       `${PAGE_SOURCE}:${url}`,
-      PAGE_MAX_AGE_MS,
+      // How long read_url keeps a page for the tenant that read it, and
+      // serves it stale for as long again while it reads it anew
+      // (src/lib/cache.ts), from the settings (src/lib/settings.ts).
+      settings().pageCacheMinutes * 60_000,
       () => readPage(url),
       pageSchema,
     );

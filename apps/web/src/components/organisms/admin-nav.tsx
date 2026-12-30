@@ -1,3 +1,4 @@
+import { ENTITY_PAGES } from "@/lib/generated/pages";
 import { NavLink } from "@/components/molecules/nav-link";
 
 const links = [
@@ -9,6 +10,8 @@ const links = [
   { href: "/admin/prompts", label: "Prompts" },
   { href: "/admin/assistant", label: "Assistant" },
   { href: "/admin/settings", label: "Settings" },
+  // The generated entities' pages (content/entities/, pnpm generate).
+  ...ENTITY_PAGES,
 ];
 
 // A row that wraps on a narrow screen, and a column from sm up.

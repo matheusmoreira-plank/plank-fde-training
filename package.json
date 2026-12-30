@@ -13,7 +13,8 @@
     "test": "vitest run",
     "test:live": "pnpm --filter web test:live",
     "chat": "pnpm --silent --filter web chat",
-    "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm build && pnpm --filter workbot-site check",
+    "rule": "pnpm --silent --filter web rule",
+    "check": "turbo run generate:check lint format:check typecheck test build",
     "explain": "pnpm --silent --filter web explain",
     "knowledge:index": "pnpm --silent --filter web knowledge:index",
     "compare:retrieval": "pnpm --silent --filter web compare:retrieval",
@@ -30,7 +31,9 @@
     "frameworks": "pnpm --silent --filter web frameworks",
     "inngest": "pnpm --filter web inngest",
     "sync:commands": "node scripts/sync-commands.mjs",
-    "fleet": "node scripts/fleet.mjs"
+    "fleet": "node scripts/fleet.mjs",
+    "generate": "pnpm --silent --filter web generate",
+    "generate:check": "pnpm --silent --filter web generate --check"
   },
   "packageManager": "pnpm@12.5.1",
   "devDependencies": {
@@ -42,6 +45,7 @@
     "prettier": "3.10.3",
     "smol-toml": "^1.9.1",
     "tsx": "^4.23.16",
+    "turbo": "^2.11.18",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.77.0",
     "vitest": "^5.1.2",

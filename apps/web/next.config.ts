@@ -1,6 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // The customer a build serves (src/lib/config.ts), inlined into the
+  // server's and the browser's code alike, so a tenant is a build.
+  env: { CUSTOMER: process.env.CUSTOMER || "fieldstone-supply" },
   cacheComponents: true,
   partialPrefetching: true,
   // A recording reaches attachRecording through a Server Action, whose body

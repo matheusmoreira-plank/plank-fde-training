@@ -10,6 +10,9 @@ export default defineConfig({
     // every machine and calls no model; a test that wants one of them stubs
     // it.
     env: {
+      // The tests run as the first customer, whatever CUSTOMER the shell
+      // has, as their fixtures are its (vitest.setup.ts).
+      CUSTOMER: "fieldstone-supply",
       DATABASE_URL: "memory://",
       ROUTES: "",
       FALLBACK: "",

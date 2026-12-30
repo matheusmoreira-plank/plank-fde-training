@@ -4,11 +4,14 @@ import {
   applyRules,
   companyFromDomain,
   e164,
+  loadRules,
   parseRules,
   phonesIn,
   rules,
 } from "@/lib/rules";
-import file from "../../content/rules.json";
+
+// The deployed table as objects, as the old JSON file held it.
+const file = { rules: structuredClone([...rules]) };
 
 // The deployed table, run on the tests' fixed customer, whose teams the
 // deployed customer's include (vitest.setup.ts).
@@ -23,7 +26,7 @@ const contact = (fields: Record<string, unknown>) => ({
 });
 
 describe("the rule table", () => {
-  test("holds 6 rules, each id once, each team the customer's", () => {
+  test("holds 7 rules, each id once, each team the customer's", () => {
     expect(rules.map((entry) => entry.id)).toEqual([
       "phone-e164",
       "company-from-email",
@@ -31,6 +34,8 @@ describe("the rule table", () => {
       "route-support",
       "route-operations",
       "invoice-over-5000",
+      // Proposed by the model with pnpm rule, and approved (Day 29).
+      "route-it",
     ]);
     expect(new Set(rules.map((entry) => entry.id)).size).toBe(rules.length);
   });
@@ -39,7 +44,7 @@ describe("the rule table", () => {
     const { customer: deployed } =
       await vi.importActual<typeof import("@/lib/customer")>("@/lib/customer");
 
-    expect(parseRules(file, deployed)).toHaveLength(6);
+    expect(loadRules(deployed, "fieldstone-supply")).toHaveLength(7);
   });
 
   // A team id is lowercase letters alone (src/lib/customer.ts), so one
@@ -519,8 +524,10 @@ describe("the routing rules", () => {
         .changes,
     ).toEqual([]);
     expect(
-      applyRules("ticket", ticket({ title: "VPN drops for the support team" }))
-        .changes,
+      applyRules(
+        "ticket",
+        ticket({ title: "Payroll export is late for the support team" }),
+      ).changes,
     ).toEqual([]);
   });
 

@@ -2,7 +2,8 @@ import { z } from "zod";
 import { EMAIL_INTENTS } from "@/lib/document-model";
 import { SECTIONS } from "@/lib/knowledge-model";
 // content/ sits beside src/, outside the @/ alias.
-import file from "../../content/customer.json";
+import { config } from "@/lib/config";
+import { CUSTOMER_FILES } from "@/lib/generated/customers";
 
 // What varies from one customer to the next, in one file the code reads:
 // content/customer.json. The prompts, triage, the request model and the
@@ -38,8 +39,8 @@ export const customerSchema = z
       // software company with 2 offices".
       about: z.string().min(1),
     }),
-    // The assistant's name, as the models are told it and its replies are
-    // labeled in their prompts. WorkBot's pages keep the product's name.
+    // The assistant's name, as the models are told it, its replies are
+    // labeled in their prompts and the pages show it.
     assistant: z.string().min(1),
     // The teams a request goes to, in the order the prompts name them, each
     // with what gets filed to it, as triage reads it.
@@ -87,6 +88,9 @@ export const customerSchema = z
     // The knowledge base's sections a customer may read, through the public
     // web chat.
     customerSections: z.array(z.enum(SECTIONS)).min(1),
+    // What the customer overrides of the product's settings
+    // (content/defaults.json), which src/lib/settings.ts parses and resolves.
+    settings: z.record(z.string(), z.unknown()).optional(),
   })
   .superRefine((customer, context) => {
     // A team, a research team or a section listed twice would be read
@@ -173,14 +177,26 @@ export function parseCustomer(input: unknown): Customer {
   const parsed = customerSchema.safeParse(input);
   if (!parsed.success) {
     throw new Error(
-      `content/customer.json doesn't parse:\n${z.prettifyError(parsed.error)}`,
+      `The customer's file doesn't parse:\n${z.prettifyError(parsed.error)}`,
     );
   }
   return parsed.data;
 }
 
-// This deployment's customer.
-export const customer: Customer = parseCustomer(file);
+// A customer's file in content/customers/, by its id, as CUSTOMER names it.
+export function customerFile(id: string): unknown {
+  const file = CUSTOMER_FILES[id];
+  if (file === undefined) {
+    throw new Error(
+      `CUSTOMER names "${id}", and content/customers/ holds ${Object.keys(CUSTOMER_FILES).join(", ")}.`,
+    );
+  }
+  return file;
+}
+
+// This deployment's customer: CUSTOMER's file, read when the app is built,
+// so a tenant is a build (next.config.ts).
+export const customer: Customer = parseCustomer(customerFile(config.customer));
 
 // Words in a list, as a sentence joins them: "a", "a and b", "a, b and c".
 export function phrase(words: readonly string[]): string {

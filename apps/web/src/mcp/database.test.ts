@@ -120,6 +120,7 @@ test("schema returns the columns and constraints of each table", async () => {
     "documents",
     "filings",
     "inbox",
+    "locations",
     "memories",
     "notes",
     "notifications",
@@ -134,8 +135,9 @@ test("schema returns the columns and constraints of each table", async () => {
     "ticket_tombstones",
     "tickets",
     "traces",
+    "vendors",
   ]);
-  const requests = tables[15];
+  const requests = tables[16];
   expect(requests.columns[0]).toMatchObject({
     name: "id",
     type: "uuid",
@@ -160,7 +162,7 @@ test("schema returns the columns and constraints of each table", async () => {
     ),
   ).toHaveLength(2);
   // A report's foreign key shows how it relates to its request.
-  expect(tables[14].constraints).toContainEqual({
+  expect(tables[15].constraints).toContainEqual({
     name: "reports_request_id_fkey",
     type: "foreign key",
     definition:
@@ -202,7 +204,7 @@ describe("describe-table", () => {
 
     expect(result.isError).toBe(true);
     expect(result.text).toContain(
-      "Tables: cache_entries, cache_reads, chunks, contacts, documents, filings, inbox, memories, notes, notifications, prompts, reconcile_seen, reconciliations, recordings, reports, requests, syncs, ticket_log, ticket_tombstones, tickets, traces.",
+      "Tables: cache_entries, cache_reads, chunks, contacts, documents, filings, inbox, locations, memories, notes, notifications, prompts, reconcile_seen, reconciliations, recordings, reports, requests, syncs, ticket_log, ticket_tombstones, tickets, traces, vendors.",
     );
     expect(await query("select count(*)::int as count from requests")).toEqual([
       { count: 3 },
@@ -327,6 +329,20 @@ test("the tables resource lists each table with its columns", async () => {
         "held jsonb",
         "review_round integer",
         "applied jsonb",
+      ],
+    },
+    {
+      name: "locations",
+      columns: [
+        "id uuid",
+        "seq bigint",
+        "name text",
+        "city text",
+        "address text",
+        "kind text",
+        "desks double precision",
+        "open boolean",
+        "created_at timestamp with time zone",
       ],
     },
     {
@@ -512,6 +528,19 @@ test("the tables resource lists each table with its columns", async () => {
         "ms integer",
         "ok boolean",
         "error text",
+      ],
+    },
+    {
+      name: "vendors",
+      columns: [
+        "id uuid",
+        "seq bigint",
+        "name text",
+        "email text",
+        "phone text",
+        "category text",
+        "preferred boolean",
+        "created_at timestamp with time zone",
       ],
     },
   ]);

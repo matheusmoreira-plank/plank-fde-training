@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Conversations } from "@/components/organisms/conversations";
+import { customer } from "@/lib/customer";
 
 export const metadata: Metadata = {
   title: "Chat",
@@ -13,7 +14,7 @@ export const metadata: Metadata = {
 export default function ChatPage() {
   return (
     <main className="mx-auto flex h-[calc(100dvh-3.5rem-1px)] w-full max-w-5xl flex-col px-6">
-      <h1 className="sr-only">Chat with WorkBot</h1>
+      <h1 className="sr-only">Chat with {customer.assistant}</h1>
       <Suspense
         fallback={
           <p className="py-6 text-sm text-muted-foreground">
@@ -21,7 +22,7 @@ export default function ChatPage() {
           </p>
         }
       >
-        <Conversations className="flex-1" />
+        <Conversations assistant={customer.assistant} className="flex-1" />
       </Suspense>
     </main>
   );
