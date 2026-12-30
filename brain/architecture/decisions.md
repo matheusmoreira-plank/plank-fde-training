@@ -497,3 +497,33 @@ New decisions go at the end with the next number.
 - **To reverse:** drop the policies and query as the owner (`src/lib/db.ts`).
   The sign-in can be lifted by having `requireUser` return an admin, though
   the pages would then be public again.
+
+## D22. Each format by its own path, chosen from the file's bytes
+
+- **Status:** active, since 2026-12-30 (Day 31).
+- **Decided:** a file's bytes decide its format (`src/lib/files.ts`), and
+  the format its path to the model:
+  - **A PDF with a text layer** goes as its pages' text.
+  - **A scan or an image** goes as the file.
+  - **A Word document** goes as its text, with tracked changes marked
+    `[+inserted+]` and `[-deleted-]`.
+  - **A spreadsheet** never enters a prompt: it loads into a sandboxed
+    DuckDB per question, and the small model answers in SQL that the page
+    shows.
+- **Why:** on 10 invoices, both PDF paths got every graded field, and the
+  text path cost under a third less; on 10 Word contracts, every field and
+  each of the 28 changes came out right; on the 50,000-row export, the
+  small model answered 5 of 5 at $0.0005 a question, as the large one did
+  at $0.0243 ([`docs/documents.md`](../../docs/documents.md)).
+- **Costs:**
+  - **The text path loses layout**, and a typed cover on scanned pages
+    sends the whole file as text: splitting a document by page is not
+    built.
+  - **A long text PDF is cut** at 20,000 characters, where the file would
+    go whole.
+  - **Each question rebuilds its database** from the stored file, about a
+    second for 50,000 rows.
+  - **Only word/document.xml and the first worksheet are read.**
+- **To reverse:** have `ingest` route with `file: true`, so every PDF
+  goes as the file. A spreadsheet has no path back to a prompt, as a
+  50,000-row export doesn't fit one.

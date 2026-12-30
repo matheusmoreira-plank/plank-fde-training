@@ -1,0 +1,359 @@
+[
+  {
+    "id": "subscription-lumen",
+    "blocks": [
+      "SUBSCRIPTION AGREEMENT",
+      "This Subscription Agreement (the \"Agreement\") is entered into by Fieldstone Supply, Lda. (the \"Customer\") and Lumen Analytics Inc. (the \"Provider\").",
+      "1. Term. This Agreement takes effect on 1 January 2027 and continues until 31 December 2027. It renews for further 1-year terms unless either party gives notice before the end of a term.",
+      "2. Obligations of the Provider. The Provider keeps the analytics service available 99.9% of each month and answers support requests within 1 business day.",
+      "3. Obligations of the Customer. The Customer pays each invoice within 30 days and keeps its users' credentials private.",
+      "4. Termination. Either party may end this Agreement by giving [-30-][+60+] days' written notice to the other. Either party may also end it at once if the other commits a material breach that remains unremedied for 30 days.",
+      "5. Governing law. This Agreement is governed by the laws of the State of [-Delaware-][+California+].",
+      "Signed for Fieldstone Supply, Lda. and for Lumen Analytics Inc.."
+    ],
+    "expected": {
+      "title": "Subscription Agreement",
+      "parties": ["Fieldstone Supply, Lda.", "Lumen Analytics Inc."],
+      "effective": "2027-01-01",
+      "end": "2027-12-31",
+      "noticeDays": 60,
+      "governingLaw": "California",
+      "changes": [
+        {
+          "kind": "deletion",
+          "text": "30"
+        },
+        {
+          "kind": "insertion",
+          "text": "60"
+        },
+        {
+          "kind": "deletion",
+          "text": "Delaware"
+        },
+        {
+          "kind": "insertion",
+          "text": "California"
+        }
+      ]
+    }
+  },
+  {
+    "id": "msa-brightwell",
+    "blocks": [
+      "MASTER SERVICES AGREEMENT",
+      "This Master Services Agreement (the \"Agreement\") is entered into by Fieldstone Supply, Lda. (the \"Client\") and Brightwell Commercial Cleaning Ltd (the \"Contractor\").",
+      [
+        ["Party", "Role"],
+        ["Fieldstone Supply, Lda.", "Client"],
+        ["Brightwell Commercial Cleaning Ltd", "Contractor"]
+      ],
+      "1. Term. This Agreement takes effect on 15 February 2027 and continues until 14 February 2029. It does not renew by itself.",
+      "2. Obligations of the Contractor. The Contractor cleans the Lisbon and Porto offices each working day and supplies its own equipment.",
+      "3. Obligations of the Client. The Client gives the Contractor's staff access to the offices from 18:00 to 22:00.",
+      "4. Termination. Either party may end this Agreement by giving 90 days' written notice to the other. Either party may end it at once if the other becomes insolvent.",
+      "5. Governing law. This Agreement is governed by the laws of [-England and Wales-][+Portugal+].",
+      "Signed for Fieldstone Supply, Lda. and for Brightwell Commercial Cleaning Ltd."
+    ],
+    "expected": {
+      "title": "Master Services Agreement",
+      "parties": [
+        "Fieldstone Supply, Lda.",
+        "Brightwell Commercial Cleaning Ltd"
+      ],
+      "effective": "2027-02-15",
+      "end": "2029-02-14",
+      "noticeDays": 90,
+      "governingLaw": "Portugal",
+      "changes": [
+        {
+          "kind": "deletion",
+          "text": "England and Wales"
+        },
+        {
+          "kind": "insertion",
+          "text": "Portugal"
+        }
+      ]
+    }
+  },
+  {
+    "id": "supply-northwind",
+    "blocks": [
+      "SUPPLY AGREEMENT",
+      "This Supply Agreement (the \"Agreement\") is entered into by Northwind Pallet Co. (the \"Supplier\") and Fieldstone Supply, Lda. (the \"Buyer\").",
+      "1. Term. This Agreement takes effect on 1 March 2027 and continues until [-28 February 2028-][+31 August 2028+]. It renews for 6-month terms unless either party gives notice.",
+      "2. Obligations of the Supplier. The Supplier delivers heat-treated pallets within [-10-][+5+] business days of each order.",
+      "3. Obligations of the Buyer. The Buyer orders at least 500 pallets each quarter.",
+      "4. Termination. Either party may end this Agreement by giving 45 days' written notice to the other. Either party may end it if the other fails to pay or deliver for 60 days.",
+      "5. Governing law. This Agreement is governed by the laws of the State of Ohio.",
+      "Signed for Northwind Pallet Co. and for Fieldstone Supply, Lda.."
+    ],
+    "expected": {
+      "title": "Supply Agreement",
+      "parties": ["Northwind Pallet Co.", "Fieldstone Supply, Lda."],
+      "effective": "2027-03-01",
+      "end": "2028-08-31",
+      "noticeDays": 45,
+      "governingLaw": "Ohio",
+      "changes": [
+        {
+          "kind": "deletion",
+          "text": "28 February 2028"
+        },
+        {
+          "kind": "insertion",
+          "text": "31 August 2028"
+        },
+        {
+          "kind": "deletion",
+          "text": "10"
+        },
+        {
+          "kind": "insertion",
+          "text": "5"
+        }
+      ]
+    }
+  },
+  {
+    "id": "license-kestrel",
+    "blocks": [
+      "SOFTWARE LICENSE AGREEMENT",
+      "This Software License Agreement (the \"Agreement\") is entered into by Kestrel Cloud Tools Ltd (the \"Licensor\") and Fieldstone Supply, Lda. (the \"Licensee\").",
+      "1. Term. This Agreement takes effect on 1 April 2027 and continues until 31 March 2030. It renews for 1-year terms unless either party gives notice.",
+      "2. Obligations of the Licensor. The Licensor provides updates and security fixes for the licensed software.",
+      "3. Obligations of the Licensee. The Licensee uses the software for its own business only and pays the yearly fee in advance.",
+      "4. Termination. Either party may end this Agreement by giving 60 days' written notice to the other. The Licensor may end it at once if the Licensee breaches the license's limits[+ and does not cure the breach within 15 days+].",
+      "5. Governing law. This Agreement is governed by the laws of England and Wales.",
+      "Signed for Kestrel Cloud Tools Ltd and for Fieldstone Supply, Lda.."
+    ],
+    "expected": {
+      "title": "Software License Agreement",
+      "parties": ["Kestrel Cloud Tools Ltd", "Fieldstone Supply, Lda."],
+      "effective": "2027-04-01",
+      "end": "2030-03-31",
+      "noticeDays": 60,
+      "governingLaw": "England and Wales",
+      "changes": [
+        {
+          "kind": "insertion",
+          "text": " and does not cure the breach within 15 days"
+        }
+      ]
+    }
+  },
+  {
+    "id": "nda-harbour",
+    "blocks": [
+      "MUTUAL NON-DISCLOSURE AGREEMENT",
+      "This Mutual Non-Disclosure Agreement (the \"Agreement\") is entered into by Harbour & Finch LLP (the \"Disclosing Party\") and Fieldstone Supply, Lda. (the \"Receiving Party\").",
+      "1. Term. This Agreement takes effect on 10 January 2027 and continues until 9 January 2029. It does not renew.",
+      "2. Obligations of the Receiving Party. The Receiving Party keeps the other's confidential information secret and uses it only to evaluate a partnership.",
+      "3. Termination. Either party may end this Agreement by giving [-14-][+30+] days' written notice to the other. Either party may also end it at once if the partnership talks end.",
+      "4. Governing law. This Agreement is governed by the laws of [-Scotland-][+England and Wales+].",
+      "Signed for Harbour & Finch LLP and for Fieldstone Supply, Lda.."
+    ],
+    "expected": {
+      "title": "Mutual Non-Disclosure Agreement",
+      "parties": ["Harbour & Finch LLP", "Fieldstone Supply, Lda."],
+      "effective": "2027-01-10",
+      "end": "2029-01-09",
+      "noticeDays": 30,
+      "governingLaw": "England and Wales",
+      "changes": [
+        {
+          "kind": "deletion",
+          "text": "14"
+        },
+        {
+          "kind": "insertion",
+          "text": "30"
+        },
+        {
+          "kind": "deletion",
+          "text": "Scotland"
+        },
+        {
+          "kind": "insertion",
+          "text": "England and Wales"
+        }
+      ]
+    }
+  },
+  {
+    "id": "lease-tejo",
+    "blocks": [
+      "WAREHOUSE LEASE AGREEMENT",
+      "This Warehouse Lease Agreement (the \"Agreement\") is entered into by Tejo Imobiliária, S.A. (the \"Landlord\") and Fieldstone Supply, Lda. (the \"Tenant\").",
+      [
+        ["Party", "Role"],
+        ["Tejo Imobiliária, S.A.", "Landlord"],
+        ["Fieldstone Supply, Lda.", "Tenant"]
+      ],
+      "1. Term. This Agreement takes effect on 1 May 2027 and continues until 30 April 2032. It renews for 5-year terms unless either party gives notice.",
+      "2. Obligations of the Landlord. The Landlord keeps the roof, structure and loading docks in repair.",
+      "3. Obligations of the Tenant. The Tenant pays the rent of EUR [-8,500-][+8,200+] on the first day of each month.",
+      "4. Termination. Either party may end this Agreement by giving 180 days' written notice to the other. The Landlord may end it if the rent is unpaid for 3 months.",
+      "5. Governing law. This Agreement is governed by the laws of Portugal.",
+      "Signed for Tejo Imobiliária, S.A. and for Fieldstone Supply, Lda.."
+    ],
+    "expected": {
+      "title": "Warehouse Lease Agreement",
+      "parties": ["Tejo Imobiliária, S.A.", "Fieldstone Supply, Lda."],
+      "effective": "2027-05-01",
+      "end": "2032-04-30",
+      "noticeDays": 180,
+      "governingLaw": "Portugal",
+      "changes": [
+        {
+          "kind": "deletion",
+          "text": "8,500"
+        },
+        {
+          "kind": "insertion",
+          "text": "8,200"
+        }
+      ]
+    }
+  },
+  {
+    "id": "consulting-okafor",
+    "blocks": [
+      "CONSULTING AGREEMENT",
+      "This Consulting Agreement (the \"Agreement\") is entered into by Okafor Advisory Ltd (the \"Consultant\") and Fieldstone Supply, Lda. (the \"Company\").",
+      "1. Term. This Agreement takes effect on 6 January 2027 and continues until 30 June 2027. It does not renew by itself.",
+      "2. Obligations of the Consultant. The Consultant reviews the Company's warehouse processes and delivers a written report by 31 May 2027.",
+      "3. Obligations of the Company. The Company pays a fee of GBP 400 a day, within 15 days of each invoice.",
+      "4. Termination. Either party may end this Agreement by giving 15 days' written notice to the other. Either party may end it at once for gross misconduct.",
+      "5. Governing law. This Agreement is governed by the laws of [-Ireland-][+England and Wales+].",
+      "Signed for Okafor Advisory Ltd and for Fieldstone Supply, Lda.."
+    ],
+    "expected": {
+      "title": "Consulting Agreement",
+      "parties": ["Okafor Advisory Ltd", "Fieldstone Supply, Lda."],
+      "effective": "2027-01-06",
+      "end": "2027-06-30",
+      "noticeDays": 15,
+      "governingLaw": "England and Wales",
+      "changes": [
+        {
+          "kind": "deletion",
+          "text": "Ireland"
+        },
+        {
+          "kind": "insertion",
+          "text": "England and Wales"
+        }
+      ]
+    }
+  },
+  {
+    "id": "maintenance-copperline",
+    "blocks": [
+      "EQUIPMENT MAINTENANCE AGREEMENT",
+      "This Equipment Maintenance Agreement (the \"Agreement\") is entered into by Copperline Industrial Services Inc. (the \"Service Provider\") and Fieldstone Supply, Lda. (the \"Customer\").",
+      "1. Term. This Agreement takes effect on 1 June 2027 and continues until 31 May 2028. It renews for 1-year terms unless either party gives notice.",
+      "2. Obligations of the Service Provider. The Service Provider services the forklifts every quarter and repairs a breakdown within [-48-][+24+] hours.",
+      "3. Obligations of the Customer. The Customer keeps a log of each breakdown.",
+      "4. Termination. Either party may end this Agreement by giving 30 days' written notice to the other. Either party may end it if the other breaches a material term.",
+      "5. Governing law. This Agreement is governed by the laws of the State of [-New York-][+Texas+].",
+      "Signed for Copperline Industrial Services Inc. and for Fieldstone Supply, Lda.."
+    ],
+    "expected": {
+      "title": "Equipment Maintenance Agreement",
+      "parties": [
+        "Copperline Industrial Services Inc.",
+        "Fieldstone Supply, Lda."
+      ],
+      "effective": "2027-06-01",
+      "end": "2028-05-31",
+      "noticeDays": 30,
+      "governingLaw": "Texas",
+      "changes": [
+        {
+          "kind": "deletion",
+          "text": "48"
+        },
+        {
+          "kind": "insertion",
+          "text": "24"
+        },
+        {
+          "kind": "deletion",
+          "text": "New York"
+        },
+        {
+          "kind": "insertion",
+          "text": "Texas"
+        }
+      ]
+    }
+  },
+  {
+    "id": "dpa-meridian",
+    "blocks": [
+      "DATA PROCESSING AGREEMENT",
+      "This Data Processing Agreement (the \"Agreement\") is entered into by Fieldstone Supply, Lda. (the \"Controller\") and Meridian Payroll GmbH (the \"Processor\").",
+      "1. Term. This Agreement takes effect on 1 February 2027 and continues until 31 January 2029. It renews with the main services agreement.",
+      "2. Obligations of the Processor. The Processor processes personal data only on the Controller's written instructions and reports a breach within [-72-][+48+] hours.",
+      "3. Obligations of the Controller. The Controller tells the Processor which data it may process.",
+      "4. Termination. Either party may end this Agreement by giving 90 days' written notice to the other. It ends at once when the main services agreement ends.",
+      "5. Governing law. This Agreement is governed by the laws of Germany.",
+      "Signed for Fieldstone Supply, Lda. and for Meridian Payroll GmbH."
+    ],
+    "expected": {
+      "title": "Data Processing Agreement",
+      "parties": ["Fieldstone Supply, Lda.", "Meridian Payroll GmbH"],
+      "effective": "2027-02-01",
+      "end": "2029-01-31",
+      "noticeDays": 90,
+      "governingLaw": "Germany",
+      "changes": [
+        {
+          "kind": "deletion",
+          "text": "72"
+        },
+        {
+          "kind": "insertion",
+          "text": "48"
+        }
+      ]
+    }
+  },
+  {
+    "id": "distribution-tipografia",
+    "blocks": [
+      "DISTRIBUTION AGREEMENT",
+      "This Distribution Agreement (the \"Agreement\") is entered into by Tipografia Moderna, Lda. (the \"Manufacturer\") and Fieldstone Supply, Lda. (the \"Distributor\").",
+      "1. Term. This Agreement takes effect on 1 July 2027 and continues until 30 June 2030. It renews for 2-year terms unless either party gives notice.",
+      "2. Obligations of the Distributor. The Distributor sells the Manufacturer's packaging in Spain[+ and France+] and reports its sales each month.",
+      "3. Obligations of the Manufacturer. The Manufacturer fills each order within 15 days.",
+      "4. Termination. Either party may end this Agreement by giving 120 days' written notice to the other. Either party may end it if the other is acquired by a competitor.",
+      "5. Governing law. This Agreement is governed by the laws of [-Spain-][+Portugal+].",
+      "Signed for Tipografia Moderna, Lda. and for Fieldstone Supply, Lda.."
+    ],
+    "expected": {
+      "title": "Distribution Agreement",
+      "parties": ["Tipografia Moderna, Lda.", "Fieldstone Supply, Lda."],
+      "effective": "2027-07-01",
+      "end": "2030-06-30",
+      "noticeDays": 120,
+      "governingLaw": "Portugal",
+      "changes": [
+        {
+          "kind": "insertion",
+          "text": " and France"
+        },
+        {
+          "kind": "deletion",
+          "text": "Spain"
+        },
+        {
+          "kind": "insertion",
+          "text": "Portugal"
+        }
+      ]
+    }
+  }
+]

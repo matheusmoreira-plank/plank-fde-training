@@ -133,6 +133,7 @@ test("schema returns the columns and constraints of each table", async () => {
     "reports",
     "requests",
     "sessions",
+    "sheets",
     "syncs",
     "ticket_log",
     "ticket_tombstones",
@@ -209,7 +210,7 @@ describe("describe-table", () => {
 
     expect(result.isError).toBe(true);
     expect(result.text).toContain(
-      "Tables: cache_entries, cache_reads, chunks, contacts, credentials, documents, filings, inbox, keys, locations, memories, notes, notifications, prompts, reconcile_seen, reconciliations, recordings, reports, requests, sessions, syncs, ticket_log, ticket_tombstones, tickets, traces, users, vendors.",
+      "Tables: cache_entries, cache_reads, chunks, contacts, credentials, documents, filings, inbox, keys, locations, memories, notes, notifications, prompts, reconcile_seen, reconciliations, recordings, reports, requests, sessions, sheets, syncs, ticket_log, ticket_tombstones, tickets, traces, users, vendors.",
     );
     expect(await query("select count(*)::int as count from requests")).toEqual([
       { count: 3 },
@@ -309,6 +310,7 @@ test("the tables resource lists each table with its columns", async () => {
         "confidence jsonb",
         "review jsonb",
         "created_at timestamp with time zone",
+        "path text",
         "customer text",
       ],
     },
@@ -498,6 +500,21 @@ test("the tables resource lists each table with its columns", async () => {
         "key_id uuid",
         "hash text",
         "expires_at timestamp with time zone",
+        "created_at timestamp with time zone",
+        "customer text",
+      ],
+    },
+    {
+      name: "sheets",
+      columns: [
+        "id uuid",
+        "seq bigint",
+        "name text",
+        "bytes bytea",
+        "row_count integer",
+        "columns jsonb",
+        "totals jsonb",
+        "uploader text",
         "created_at timestamp with time zone",
         "customer text",
       ],

@@ -59,6 +59,66 @@
       "paid": false
     }
   },
+  "invoice-6.html": {
+    "kind": "invoice",
+    "source": "synthetic",
+    "fields": {
+      "vendor": "Brightwell Commercial Cleaning",
+      "number": "BCC-0342",
+      "currency": "GBP",
+      "total": 2064,
+      "due": "2027-04-30",
+      "paid": false
+    }
+  },
+  "invoice-7.html": {
+    "kind": "invoice",
+    "source": "synthetic",
+    "fields": {
+      "vendor": "Kestrel Cloud Tools",
+      "number": "KCT-24518",
+      "currency": "GBP",
+      "total": 620.4,
+      "due": "2026-04-02",
+      "paid": false
+    }
+  },
+  "invoice-8.html": {
+    "kind": "invoice",
+    "source": "synthetic",
+    "fields": {
+      "vendor": "Harbourside Kitchen",
+      "number": "HK-2027-0118",
+      "currency": "GBP",
+      "total": 3030,
+      "due": "2027-03-05",
+      "paid": false
+    }
+  },
+  "invoice-9.html": {
+    "kind": "invoice",
+    "source": "synthetic",
+    "fields": {
+      "vendor": "Northwind Pallet",
+      "number": "NW-58210",
+      "currency": "USD",
+      "total": 2555.28,
+      "due": "2027-01-13",
+      "paid": false
+    }
+  },
+  "invoice-10.html": {
+    "kind": "invoice",
+    "source": "synthetic",
+    "fields": {
+      "vendor": "Gráfica Ribeira",
+      "number": "FT A/2026/1243",
+      "currency": "EUR",
+      "total": 1396.05,
+      "due": "2027-01-21",
+      "paid": false
+    }
+  },
   "email-1.txt": {
     "kind": "email",
     "source": "golden",
@@ -243,18 +303,6 @@
       ]
     }
   },
-  "invoice-6.html": {
-    "kind": "invoice",
-    "source": "synthetic",
-    "fields": {
-      "vendor": "Brightwell Commercial Cleaning",
-      "number": "BCC-0342",
-      "currency": "GBP",
-      "total": 2064,
-      "due": "2027-04-30",
-      "paid": false
-    }
-  },
   "email-6.txt": {
     "kind": "email",
     "source": "synthetic",
@@ -303,18 +351,6 @@
       "requirements": ["IOSH"]
     }
   },
-  "invoice-7.html": {
-    "kind": "invoice",
-    "source": "synthetic",
-    "fields": {
-      "vendor": "Kestrel Cloud Tools",
-      "number": "KCT-24518",
-      "currency": "GBP",
-      "total": 620.4,
-      "due": "2026-04-02",
-      "paid": false
-    }
-  },
   "email-7.txt": {
     "kind": "email",
     "source": "synthetic",
@@ -348,18 +384,6 @@
         "period": "hour"
       },
       "requirements": ["25 Mbps"]
-    }
-  },
-  "invoice-8.html": {
-    "kind": "invoice",
-    "source": "synthetic",
-    "fields": {
-      "vendor": "Harbourside Kitchen",
-      "number": "HK-2027-0118",
-      "currency": "GBP",
-      "total": 3030,
-      "due": "2027-03-05",
-      "paid": false
     }
   },
   "email-8.txt": {

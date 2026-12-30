@@ -438,7 +438,10 @@ const SUBJECTS = {
     "a senior accountant",
     "a frontend developer",
   ],
-} as const satisfies Record<(typeof GENERATED_KINDS)[number], readonly string[]>;
+} as const satisfies Record<
+  (typeof GENERATED_KINDS)[number],
+  readonly string[]
+>;
 
 async function extract(): Promise<string> {
   const labeled = await labeledDocuments();
