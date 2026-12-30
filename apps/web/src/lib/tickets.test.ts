@@ -1594,6 +1594,34 @@ describe("reconcileTickets", () => {
     expect(chains[0]).toEqual(expect.any(String));
   });
 
+  test("counts no change in the same labels listed in another order", async () => {
+    const github = fakeGithub();
+    github.add({
+      title: "Label printer jams",
+      labels: ["urgent", "facilities"],
+    });
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.replace("list_issues", (args) => {
+      const page = github.original.list_issues(args) as {
+        issues: { labels?: string[] }[];
+      };
+      return {
+        ...page,
+        issues: page.issues.map((issue) => ({
+          ...issue,
+          labels: [...(issue.labels ?? [])].reverse(),
+        })),
+      };
+    });
+
+    expect((await pullTickets(github.connection, FAKE_REPOSITORY)).pulled).toBe(
+      0,
+    );
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ missed: 0 });
+  });
+
   test("takes a second assignee added within the second the copy has", async () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);

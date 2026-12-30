@@ -284,6 +284,12 @@ const OVERWRITTEN = `number = excluded.number, source = excluded.source,
   applied = excluded.applied, updated_at = excluded.updated_at,
   synced_at = excluded.synced_at`;
 
+// A ticket's labels as a set, sorted, so 2 forms that list them in other
+// orders, a delivery's and a listing's, compare equal.
+const LABELS = (labels: string) => `(select
+    coalesce(jsonb_agg(label order by label collate "C"), '[]'::jsonb)
+  from jsonb_array_elements_text(${labels}) as label)`;
+
 // A version at the stored one's time that still changes the ticket, as
 // GitHub's times are to the second, read on tickets and the incoming row:
 // its shape, every assignee too, and its link, as a request's link under
@@ -294,11 +300,11 @@ const OVERWRITTEN = `number = excluded.number, source = excluded.source,
 // change seen only in a record within the second, such as a second
 // assignee, waits for the issue's next change.
 const CHANGED_AT_SAME_TIME = `((tickets.title, tickets.body, tickets.state,
-    tickets.assignee, tickets.assignees, tickets.author, tickets.labels,
-    tickets.team, tickets.link)
+    tickets.assignee, tickets.assignees, tickets.author,
+    ${LABELS("tickets.labels")}, tickets.team, tickets.link)
   is distinct from (excluded.title, excluded.body, excluded.state,
-    excluded.assignee, excluded.assignees, excluded.author, excluded.labels,
-    excluded.team, excluded.link)
+    excluded.assignee, excluded.assignees, excluded.author,
+    ${LABELS("excluded.labels")}, excluded.team, excluded.link)
   or (tickets.raw in ('{}'::jsonb, '{"unlisted": true}'::jsonb)
     and excluded.raw <> tickets.raw))`;
 
@@ -1087,9 +1093,9 @@ async function writeListed(
          or (tickets.id is not null
            and (tickets.updated_at < incoming.updated_at
            or (tickets.title, tickets.body, tickets.state, tickets.assignee,
-               tickets.labels, tickets.team, tickets.link)
+               ${LABELS("tickets.labels")}, tickets.team, tickets.link)
              is distinct from (incoming.title, incoming.body, incoming.state,
-               incoming.assignee, incoming.labels, incoming.team,
+               incoming.assignee, ${LABELS("incoming.labels")}, incoming.team,
                incoming.link)
            -- A row with no record yet, as Day 27 left one, has no author
            -- or assignees to compare: filling them is no drift.
