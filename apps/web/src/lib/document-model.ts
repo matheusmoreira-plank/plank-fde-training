@@ -212,7 +212,9 @@ export const Contract = z
       .array(
         z.object({
           party: z.string().describe("The party's name, as in parties"),
-          obligation: z.string().describe("One thing it must do, in a few words"),
+          obligation: z
+            .string()
+            .describe("One thing it must do, in a few words"),
         }),
       )
       .describe("What each party must do"),

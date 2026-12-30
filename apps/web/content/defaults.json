@@ -7,12 +7,14 @@
     "extract": ["anthropic/small", "anthropic/large", "openai/small"],
     "triage": ["anthropic/small", "anthropic/large", "openai/small"],
     "read": ["anthropic/small", "anthropic/large", "openai/small"],
-    "judge": ["anthropic/large", "anthropic/small", "openai/large"]
+    "judge": ["anthropic/large", "anthropic/small", "openai/large"],
+    "analyze": ["anthropic/small", "anthropic/large", "openai/small"]
   },
   "pageCacheMinutes": 60,
   "retention": {
     "traces": 90,
     "measurements": 30,
-    "documentBytes": 30
+    "documentBytes": 30,
+    "sheets": 30
   }
 }

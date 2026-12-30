@@ -88,7 +88,10 @@ export async function route(
 ): Promise<{ path: Path; source: Source }> {
   if (source.kind !== "file") return { path: "text", source };
   if (source.mediaType === DOCX) {
-    return { path: "text", source: { kind: "text", text: docxText(source.data) } };
+    return {
+      path: "text",
+      source: { kind: "text", text: docxText(source.data) },
+    };
   }
   if (source.mediaType !== "application/pdf" || file) {
     return { path: "file", source };

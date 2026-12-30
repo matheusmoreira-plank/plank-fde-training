@@ -272,7 +272,9 @@ describe("route", () => {
     expect(asText.path).toBe("text");
     expect(asText.source).toMatchObject({
       kind: "text",
-      text: expect.stringMatching(/^Page 1\nINVOICE INV-4471[\s\S]*\n\nPage 2\n/),
+      text: expect.stringMatching(
+        /^Page 1\nINVOICE INV-4471[\s\S]*\n\nPage 2\n/,
+      ),
     });
     expect(await route(source, { file: true })).toEqual({
       path: "file",
@@ -285,7 +287,11 @@ describe("route", () => {
       pdfOf([[], []]),
       new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31]),
     ]) {
-      const source = { kind: "file", data, mediaType: "application/pdf" } as const;
+      const source = {
+        kind: "file",
+        data,
+        mediaType: "application/pdf",
+      } as const;
       expect((await route(source)).path).toBe("file");
     }
     const image = {

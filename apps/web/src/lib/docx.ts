@@ -145,7 +145,7 @@ export function docxFrom(
   blocks: readonly Block[],
   author = "WorkBot",
   date = "2026-12-30T00:00:00Z",
-): Uint8Array {
+): Uint8Array<ArrayBuffer> {
   let id = 0;
   const runsOf = (text: string) =>
     text
@@ -177,9 +177,11 @@ export function docxFrom(
     )
     .join("");
   const document = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}<w:sectPr/></w:body></w:document>`;
-  return zipSync({
-    "[Content_Types].xml": strToU8(CONTENT_TYPES),
-    "_rels/.rels": strToU8(RELATIONSHIPS),
-    "word/document.xml": strToU8(document),
-  });
+  return new Uint8Array(
+    zipSync({
+      "[Content_Types].xml": strToU8(CONTENT_TYPES),
+      "_rels/.rels": strToU8(RELATIONSHIPS),
+      "word/document.xml": strToU8(document),
+    }),
+  );
 }

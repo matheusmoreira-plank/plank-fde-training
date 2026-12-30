@@ -17,7 +17,14 @@ const nextConfig: NextConfig = {
   // ffmpeg-static finds its binary beside its own file, so it runs from
   // node_modules rather than a bundle. The binary isn't imported, so it's
   // traced into the request page's function by hand, for its recordings.
-  serverExternalPackages: ["ffmpeg-static"],
+  // DuckDB loads a native binding of its own, and ExcelJS and unpdf run as
+  // published, so the three stay outside the bundle too.
+  serverExternalPackages: [
+    "ffmpeg-static",
+    "@duckdb/node-api",
+    "@duckdb/node-bindings",
+    "exceljs",
+  ],
   outputFileTracingIncludes: {
     "/requests/\\[id\\]": [
       "./node_modules/ffmpeg-static/ffmpeg",

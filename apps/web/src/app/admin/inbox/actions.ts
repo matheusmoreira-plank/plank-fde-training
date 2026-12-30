@@ -64,10 +64,7 @@ export async function uploadDocuments(
     kept,
     failure,
     unsure,
-  } = await queueDocuments(
-    read,
-    await visitorId(),
-  );
+  } = await queueDocuments(read, await visitorId());
   if (failure !== undefined) {
     if (unsure) {
       refresh();

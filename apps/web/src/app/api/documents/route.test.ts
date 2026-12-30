@@ -275,9 +275,7 @@ describe("POST /api/documents", () => {
     [
       "a text file named as a Word document",
       () =>
-        postFile(
-          new File(["Just a note."], "contract.docx", { type: DOCX }),
-        ),
+        postFile(new File(["Just a note."], "contract.docx", { type: DOCX })),
     ],
     [
       "a broken archive, which opens as a zip",
@@ -312,9 +310,13 @@ describe("POST /api/documents", () => {
     send.mockResolvedValue({ ids: [] });
 
     const response = await postFile(
-      new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])], "invoice-9.pdf", {
-        type: "application/pdf",
-      }),
+      new File(
+        [new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])],
+        "invoice-9.pdf",
+        {
+          type: "application/pdf",
+        },
+      ),
     );
 
     expect(response.status).toBe(202);
@@ -348,9 +350,13 @@ describe("POST /api/documents", () => {
       .mockRejectedValueOnce(new Error("The database is down."));
 
     const response = await postFile(
-      new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])], "invoice-9.pdf", {
-        type: "application/pdf",
-      }),
+      new File(
+        [new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])],
+        "invoice-9.pdf",
+        {
+          type: "application/pdf",
+        },
+      ),
     );
 
     expect(response.status).toBe(503);
@@ -377,9 +383,13 @@ describe("POST /api/documents", () => {
       });
 
     const response = await postFile(
-      new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])], "invoice-9.pdf", {
-        type: "application/pdf",
-      }),
+      new File(
+        [new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])],
+        "invoice-9.pdf",
+        {
+          type: "application/pdf",
+        },
+      ),
     );
 
     expect(response.status).toBe(503);
@@ -403,9 +413,13 @@ describe("POST /api/documents", () => {
       });
 
     const response = await postFile(
-      new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])], "invoice-9.pdf", {
-        type: "application/pdf",
-      }),
+      new File(
+        [new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])],
+        "invoice-9.pdf",
+        {
+          type: "application/pdf",
+        },
+      ),
     );
 
     expect(response.status).toBe(503);
@@ -422,9 +436,13 @@ describe("POST /api/documents", () => {
       .mockRejectedValueOnce(new Error("The database is down."));
 
     const response = await postFile(
-      new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])], "invoice-9.pdf", {
-        type: "application/pdf",
-      }),
+      new File(
+        [new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])],
+        "invoice-9.pdf",
+        {
+          type: "application/pdf",
+        },
+      ),
     );
 
     expect(response.status).toBe(503);
@@ -455,9 +473,13 @@ describe("POST /api/documents", () => {
     const form = new FormData();
     form.set(
       "document",
-      new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])], "invoice-1.pdf", {
-        type: "application/pdf",
-      }),
+      new File(
+        [new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])],
+        "invoice-1.pdf",
+        {
+          type: "application/pdf",
+        },
+      ),
     );
     const sample = new Request("http://localhost/api/documents", {
       method: "POST",

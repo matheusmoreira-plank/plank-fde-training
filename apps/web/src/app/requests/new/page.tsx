@@ -57,10 +57,9 @@ function NewRequestPage() {
             Or file it from a document
           </h2>
           <p className="text-sm text-muted-foreground">
-            An invoice, an email, a letter or form, a job posting or a
-            contract, as a PDF, an image or a Word file. WorkBot reads it,
-            files a request for the team that owns it, and marks the fields to
-            check.
+            An invoice, an email, a letter or form, a job posting or a contract,
+            as a PDF, an image or a Word file. WorkBot reads it, files a request
+            for the team that owns it, and marks the fields to check.
           </p>
         </div>
         <FileUpload

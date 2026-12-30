@@ -5,7 +5,8 @@ import { type Retention, settings } from "@/lib/settings";
 // Deletes what has outlived its window (Day 30), from the settings, which a
 // customer's file may shorten: traces; the measurements, the cache's reads
 // and the copy's lag log; a finished document's original bytes, whose
-// extracted record stays on its request; and expired sessions. One
+// extracted record stays on its request; a spreadsheet; and expired
+// sessions. One
 // statement, so a run counts what it removed, and a second removes nothing.
 export async function applyRetention(
   windows: Retention = settings().retention,
@@ -13,6 +14,7 @@ export async function applyRetention(
   traces: number;
   measurements: number;
   documentBytes: number;
+  sheets: number;
   sessions: number;
 }> {
   const [row] = await query(
@@ -31,6 +33,10 @@ export async function applyRetention(
          and updated_at < now() - $3::int * interval '1 day'
          and length(bytes) > 0
        returning 1
+     ), old_sheets as (
+       delete from sheets
+       where created_at < now() - $4::int * interval '1 day'
+       returning 1
      ), old_sessions as (
        delete from sessions where expires_at < now() returning 1
      )
@@ -38,14 +44,21 @@ export async function applyRetention(
        ((select count(*) from old_reads) + (select count(*) from old_log))::int
          as measurements,
        (select count(*) from old_bytes)::int as "documentBytes",
+       (select count(*) from old_sheets)::int as sheets,
        (select count(*) from old_sessions)::int as sessions`,
-    [windows.traces, windows.measurements, windows.documentBytes],
+    [
+      windows.traces,
+      windows.measurements,
+      windows.documentBytes,
+      windows.sheets,
+    ],
   );
   return z
     .object({
       traces: z.number().int(),
       measurements: z.number().int(),
       documentBytes: z.number().int(),
+      sheets: z.number().int(),
       sessions: z.number().int(),
     })
     .parse(row);

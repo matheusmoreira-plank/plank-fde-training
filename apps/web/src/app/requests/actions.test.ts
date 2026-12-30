@@ -122,9 +122,13 @@ describe("submitDocument", () => {
     return data;
   }
   const pdf = () =>
-    new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])], "invoice-1.pdf", {
-      type: "application/pdf",
-    });
+    new File(
+      [new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])],
+      "invoice-1.pdf",
+      {
+        type: "application/pdf",
+      },
+    );
 
   beforeEach(() => {
     vi.mocked(ingest).mockReset();
@@ -269,9 +273,13 @@ describe("submitDocument", () => {
   test("cleans the file name when a document couldn't be read", async () => {
     vi.mocked(ingest).mockRejectedValue(new Error("The model is overloaded."));
     const name = "a\n".repeat(300) + ".pdf";
-    const file = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])], name, {
-      type: "application/pdf",
-    });
+    const file = new File(
+      [new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])],
+      name,
+      {
+        type: "application/pdf",
+      },
+    );
 
     const { error } = await submitDocument({}, upload(file));
 
