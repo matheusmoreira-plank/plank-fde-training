@@ -215,19 +215,20 @@ export function phonesIn(text: string): {
   const phones: string[] = [];
   // Each phone as typed too, for one stored in a form with no E.164.
   const typed: string[] = [];
+  // Each span's phone, and the phones in the words around it, as a span may
+  // hold 2 side by side, each matched whole.
+  const take = (part: string): string =>
+    part.replace(PHONE_SPAN, (span) => {
+      const found = phoneOf(span);
+      if (!found) return span;
+      const before = take(found.before);
+      phones.push(found.phone);
+      typed.push(found.typed);
+      return ` ${before} ${take(found.after)} `;
+    });
   const rest = text
     .split(/(\S*@\S*)/)
-    .map((part, index) =>
-      index % 2 === 1
-        ? part
-        : part.replace(PHONE_SPAN, (span) => {
-            const found = phoneOf(span);
-            if (!found) return span;
-            phones.push(found.phone);
-            typed.push(found.typed);
-            return ` ${found.before} ${found.after} `;
-          }),
-    )
+    .map((part, index) => (index % 2 === 1 ? part : take(part)))
     .join("");
   // Words of punctuation alone, as a phone's full stop or brackets leave,
   // aren't searched for.

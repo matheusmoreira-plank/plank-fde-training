@@ -746,6 +746,11 @@ describe("find_contact", () => {
     expect(await findContact.run({ words: "212.555.0175." })).toBe(
       "Rita, phone +12125550175",
     );
+    // 2 phones are 2 phones a contact must both have, not one and its
+    // parts.
+    expect(await findContact.run({ words: "415 555 0132 555 415 0132" })).toBe(
+      'No contact holds every word of "415 555 0132 555 415 0132".',
+    );
     // A number of the name before or after the phone stays a word of the
     // search.
     for (const words of [

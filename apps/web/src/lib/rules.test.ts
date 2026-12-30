@@ -252,6 +252,13 @@ describe("phonesIn", () => {
     }
   });
 
+  test("takes 2 phones side by side, each whole", () => {
+    expect(read("415 555 0132 555 415 0132")).toMatchObject({
+      phones: ["+14155550132", "+15554150132"],
+      rest: "",
+    });
+  });
+
   test("leaves a number before or after a phone its own", () => {
     expect(read("Studio 54 (415) 555-0132")).toMatchObject({
       phones: ["+14155550132"],
