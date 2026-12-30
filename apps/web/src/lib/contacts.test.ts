@@ -668,6 +668,11 @@ describe("find_contact", () => {
     expect(await findContact.run({ words: "+65 6234 5678" })).toBe(
       "Singapore desk, <sg@other.example>, phone +6562345678, at Other",
     );
+    // A North American number typed whole holds Singapore's as text: no
+    // match, as Singapore's has its own form.
+    expect(await findContact.run({ words: "6562345678" })).toBe(
+      "North America desk, phone (656) 234-5678",
+    );
     expect(await findContact.run({ words: "+1 656 234 5678" })).toBe(
       "North America desk, phone (656) 234-5678",
     );

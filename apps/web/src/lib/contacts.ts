@@ -323,11 +323,12 @@ export async function findContacts(
       phone.replace(/\D/g, ""),
       `%${typed.replace(/[\\%_]/g, (mark) => `\\${mark}`)}%`,
     );
-    // By its digits, or as typed, for a phone stored in a form e164 gives
-    // none, as 415-555-0132 option 4.
+    // By its digits, or as typed, only for a phone stored in a form e164
+    // gives none, as 415-555-0132 option 4: one with a form is that phone.
     conditions.push(
       `(${PHONE_DIGITS} = $${params.length - 1}
-        or coalesce(phone, '') ilike $${params.length})`,
+        or (${PHONE_DIGITS} is null
+          and coalesce(phone, '') ilike $${params.length}))`,
     );
   }
   const rows = await query(
