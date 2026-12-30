@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { currentRole } from "@/lib/acting";
+import { permits, type Role } from "@/lib/auth-model";
 
 // A tool is a function in WorkBot that the model can ask to run. The model
 // picks a tool from its name and description, so each description says when
@@ -15,6 +17,8 @@ import { z } from "zod";
 export type Tool<Input = unknown> = {
   name: string;
   description: string;
+  // The lowest role that may call it, which its run checks itself.
+  access: Role;
   // An object schema: the Claude Agent SDK takes a tool's input as its
   // .shape, the map of its fields.
   input: z.ZodObject;
@@ -28,14 +32,29 @@ export type Tool<Input = unknown> = {
 export function tool<Schema extends z.ZodObject>(definition: {
   name: string;
   description: string;
+  access: Role;
   input: Schema;
   run(input: z.infer<Schema>): Promise<string>;
 }): Tool {
   return {
     name: definition.name,
     description: definition.description,
+    access: definition.access,
     input: definition.input,
-    run: (input) => definition.run(definition.input.parse(input)),
+    // The role is checked on every run, whatever the model was offered or
+    // told: a caller below the tool's access gets a sentence the model
+    // reads, and nothing runs.
+    run: (input) => {
+      const role = currentRole();
+      if (!permits(role, definition.access)) {
+        return Promise.reject(
+          new Error(
+            `${definition.name} needs the ${definition.access} role, and this caller is ${role === "public" ? "not signed in" : `a ${role}`}, so it wasn't run. Tell the person, and offer what you can do instead.`,
+          ),
+        );
+      }
+      return definition.run(definition.input.parse(input));
+    },
   };
 }
 

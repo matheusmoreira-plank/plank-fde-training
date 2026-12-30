@@ -51,6 +51,7 @@ export function browseSite(options: {
   const launch = options.launch ?? publicBrowser;
   return tool({
     name: "browse_site",
+    access: "viewer",
     description:
       "Opens a web page in a browser and works it as a person would, clicking, typing and scrolling, for a task such as looking a figure up in a search form, then reports what it found. Call it for a page whose answer read_url can't get from the text, such as a form or a portal. It reaches public addresses only, and only reads: a form that sends data is blocked. When it can't finish, it returns the page's text instead.",
     input: z.object({

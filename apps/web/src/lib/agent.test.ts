@@ -46,6 +46,7 @@ function scripted(...steps: GenerateResult[]) {
 
 const lookup = tool({
   name: "lookup",
+  access: "public",
   description: "Looks up a word.",
   input: z.object({ word: z.string() }),
   async run({ word }) {
@@ -56,6 +57,7 @@ const lookup = tool({
 
 const finish = tool({
   name: "finish",
+  access: "public",
   description: "Ends the task with the answer.",
   input: z.object({ answer: z.string() }),
   async run({ answer }) {
@@ -316,6 +318,7 @@ describe("limits", () => {
     let toolDollars = 0;
     const costly = tool({
       name: "lookup",
+      access: "public",
       description: "Looks up a word with a model of its own.",
       input: z.object({ word: z.string() }),
       async run({ word }) {
@@ -398,6 +401,7 @@ describe("limits", () => {
   test("stops waiting for a tool that runs past the deadline", async () => {
     const stuck = tool({
       name: "lookup",
+      access: "public",
       description: "Looks up a word, slowly.",
       input: z.object({ word: z.string() }),
       run: () => new Promise<string>(() => {}),
@@ -424,6 +428,7 @@ describe("limits", () => {
     const clock = vi.spyOn(Date, "now").mockReturnValue(start);
     const late = tool({
       name: "lookup",
+      access: "public",
       description: "Looks up a word.",
       input: z.object({ word: z.string() }),
       async run() {
@@ -457,6 +462,7 @@ describe("limits", () => {
     const ran: string[] = [];
     const late = tool({
       name: "lookup",
+      access: "public",
       description: "Looks up a word.",
       input: z.object({ word: z.string() }),
       async run({ word }) {

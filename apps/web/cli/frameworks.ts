@@ -20,6 +20,10 @@ import {
 import { aiModel } from "../src/lib/routing";
 import { TENANTS } from "../src/lib/trace-model";
 import { withTrace } from "../src/lib/tracing";
+import { asOperator } from "../src/lib/acting";
+
+// A terminal program's tools act as the operator, an admin (src/lib/acting.ts).
+asOperator();
 
 // `pnpm frameworks [--only name] [--topic id] [--thread id]`: runs the
 // research agent on each framework (src/lib/frameworks/) and each topic in

@@ -6,6 +6,10 @@
 // the rules WorkBot reads. Without a terminal to ask, nothing is written.
 import { createInterface } from "node:readline/promises";
 import path from "node:path";
+import { asOperator } from "../src/lib/acting";
+
+// A terminal program's tools act as the operator, an admin (src/lib/acting.ts).
+asOperator();
 
 async function main() {
   const args = process.argv.slice(2);

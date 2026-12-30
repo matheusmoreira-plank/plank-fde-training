@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { CHAT_RATE_LIMIT, chatPrompt, streamChat } from "@/lib/chat";
+import { actingAs } from "@/lib/acting";
+import { userOf } from "@/lib/auth";
+import { CHAT_RATE_LIMIT, chatPrompt, chatTools, streamChat } from "@/lib/chat";
+import { toolsFor } from "@/lib/tools";
 import { allow } from "@/lib/rate-limit";
 import { TENANTS } from "@/lib/trace-model";
 import { withTrace } from "@/lib/tracing";
@@ -47,7 +50,12 @@ export async function POST(request: Request) {
   // and its model calls are charged to anonymous.
   // The system prompt's version comes from the tenant's bucket, so the same
   // visitor gets the same one, and the traces name it.
-  const visitor = await visitorId();
+  // The signed-in caller's role picks the tools, and each tool checks it
+  // again (src/lib/acting.ts); the public gets the customers' set. A
+  // signed-in user's memory follows the user, a visitor's the browser.
+  const caller = await userOf(request.headers);
+  const role = caller?.role ?? "public";
+  const visitor = caller ? caller.id : await visitorId();
   const tenant = visitor ?? TENANTS.anonymous;
   // Each visitor's messages are limited, and those without the cookie share
   // one bucket.
@@ -65,11 +73,14 @@ export async function POST(request: Request) {
   const result = await withTrace(
     { tenant, name: "chat", prompt: prompt.label },
     () =>
-      streamChat(parsed.data.messages, {
-        abortSignal: request.signal,
-        visitor,
-        system: prompt.text,
-      }),
+      actingAs(role, () =>
+        streamChat(parsed.data.messages, {
+          abortSignal: request.signal,
+          tools: chatTools(toolsFor(role)),
+          visitor,
+          system: prompt.text,
+        }),
+      ),
   );
   if (!result.ok) return error(result.status, result.error);
   return result.response;

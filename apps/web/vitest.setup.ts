@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { vi } from "vitest";
+import { asOperator } from "@/lib/acting";
 
 // The app finds its files from process.cwd() (content/, .data/), since next
 // runs it from its own folder and traces those paths for the deploy. The
@@ -36,6 +37,10 @@ vi.mock("@/lib/customer", async (importOriginal) => {
     },
   };
 });
+
+// The tests' tool calls act as the operator, an admin, as a terminal
+// program's do; a test of a role's limits sets one with actingAs.
+asOperator();
 
 // Server actions and pages check the signed-in caller (src/lib/auth.ts),
 // who comes from the request's headers, which a unit test has none of, so

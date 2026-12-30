@@ -31,6 +31,10 @@ import {
   type TraceSpend,
 } from "../src/lib/trace-model";
 import { spend, traceClock, type TraceContext } from "../src/lib/tracing";
+import { asOperator } from "../src/lib/acting";
+
+// A terminal program's tools act as the operator, an admin (src/lib/acting.ts).
+asOperator();
 
 // `pnpm routes [--task chat|extract|triage] [--provider name] [--runs n]`:
 // runs the evals of the 3 tasks that have one on both sizes of each

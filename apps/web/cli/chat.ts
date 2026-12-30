@@ -22,6 +22,10 @@ import { type ToolCall } from "../src/lib/tool";
 import { employeeTools } from "../src/lib/tools";
 import { TENANTS } from "../src/lib/trace-model";
 import { recordTrace, withTrace } from "../src/lib/tracing";
+import { asOperator } from "../src/lib/acting";
+
+// A terminal program's tools act as the operator, an admin (src/lib/acting.ts).
+asOperator();
 
 // WorkBot's conversation core in the terminal: `pnpm chat`, which loads the
 // model keys from apps/web/.env.local. A thin loop around a Session, which

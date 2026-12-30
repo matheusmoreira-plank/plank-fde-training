@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { permits, type Role } from "@/lib/auth-model";
 import { asOf, cached } from "@/lib/cache";
 import { PAGE_SOURCE } from "@/lib/cache-model";
 import { calculate } from "@/lib/calculator";
@@ -18,6 +19,7 @@ import { readPage, searchWeb } from "@/lib/web";
 
 const calculator = tool({
   name: "calculator",
+  access: "public",
   description:
     "Evaluates an arithmetic expression exactly. Call it for any calculation, even a simple one, instead of working it out yourself. It takes numbers, + - * / % ^ and parentheses, such as (1200 - 150) * 0.2.",
   input: z.object({
@@ -36,6 +38,7 @@ const pageSchema = z.object({
 
 const readUrl = tool({
   name: "read_url",
+  access: "public",
   description:
     "Fetches a web page and returns its title and text, up to 8,000 characters, after the time WorkBot read it, as it keeps a page for an hour. Call it to read a page before you rely on what it says, when you have its URL from the person or from web_search, and say when the page was read when you answer from it. It can't read pages on private networks.",
   input: z.object({
@@ -58,6 +61,7 @@ const readUrl = tool({
 
 const saveNoteTool = tool({
   name: "save_note",
+  access: "agent",
   description:
     "Saves a note in WorkBot's database for later. Call it when the person asks you to remember, note or keep something, with the full text to keep in body.",
   input: z.object({
@@ -73,6 +77,7 @@ const saveNoteTool = tool({
 function webSearch(key: string): Tool {
   return tool({
     name: "web_search",
+    access: "viewer",
     description:
       "Searches the web and returns up to 5 results, each with a title, a URL and a snippet. Call it for public information that the conversation and the company's documents don't give you, then read_url the best result before you answer from it.",
     input: z.object({
@@ -125,6 +130,19 @@ export function employeeTools(
 // its task needs.
 export function customerTools(): Tool[] {
   return [...knowledgeTools(customerSections), calculator, readUrl];
+}
+
+// The tools a caller's role reaches: the public's set, the documents
+// customers may read, the calculator and public pages, or each employee
+// tool the role reaches. Each tool checks the role again when it runs.
+export function toolsFor(
+  role: Role,
+  options: { confirm?: Confirm } = {},
+): Tool[] {
+  if (role === "public") return customerTools();
+  return employeeTools(undefined, options).filter((entry) =>
+    permits(role, entry.access),
+  );
 }
 
 // Page reading, and web search when a Brave Search key is configured, for an

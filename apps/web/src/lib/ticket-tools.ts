@@ -395,6 +395,7 @@ export function ticketTools(
   return [
     tool({
       name: "find_ticket",
+      access: "viewer",
       description: `Searches WorkBot's copy of the company's ticketing system (GitHub issues in ${place}), and the requests filed in WorkBot, for the tickets whose title or body holds every word given, and returns up to 10 issues and 10 requests, each with its number or request id, state, title and link, a request with its team, and when the issues were last pulled. Call it before file_ticket, to see whether the issue is filed already, and to answer a question about tickets. The issues are pulled every 15 minutes, and the requests copied as often, so a ticket filed in the last minutes may be missing.`,
       input: z.object({
         words: z
@@ -435,6 +436,7 @@ export function ticketTools(
     }),
     tool({
       name: "file_ticket",
+      access: "agent",
       description: `Files a ticket in the company's ticketing system (GitHub issues in ${place}), which everyone with access to it can see. Call find_ticket first, and file only for work someone has to do, never for a question you can answer. The same key again returns the first filing instead of a second. dry_run: true describes the filing and makes none. Put nothing personal in the title or body, such as a salary, an address or a health matter. The body ends with a line that names ${customer.assistant} and the key. The person is asked before it files.`,
       input: z.object({
         title: z.string().trim().min(1).max(200),
@@ -478,6 +480,7 @@ export function ticketTools(
     }),
     tool({
       name: "comment_on_ticket",
+      access: "agent",
       description: `Adds a comment to a ticket in the company's ticketing system (GitHub issues in ${place}), which everyone with access to it can see. Call find_ticket first for the ticket's number. The same key again returns the first comment instead of a second. dry_run: true describes the comment and makes none. Put nothing personal in it, such as a salary, an address or a health matter. The comment ends with a line that names ${customer.assistant} and the key. The person is asked before it posts.`,
       input: z.object({
         number: z.number().int().positive().describe("The ticket's number"),

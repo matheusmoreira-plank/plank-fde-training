@@ -29,6 +29,10 @@ import { modelFor } from "../src/lib/routing";
 import { SYSTEM_PROMPT } from "../src/lib/system-prompt";
 import { TENANTS } from "../src/lib/trace-model";
 import { withTrace } from "../src/lib/tracing";
+import { asOperator } from "../src/lib/acting";
+
+// A terminal program's tools act as the operator, an admin (src/lib/acting.ts).
+asOperator();
 
 // `pnpm eval:calibrate [--collect n]`: how far to trust the judge. With
 // --collect, it answers n golden cases on the chat's route and the live

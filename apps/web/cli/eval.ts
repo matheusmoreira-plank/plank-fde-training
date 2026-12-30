@@ -40,6 +40,10 @@ import {
 import { SYSTEM_PROMPT } from "../src/lib/system-prompt";
 import { TENANTS } from "../src/lib/trace-model";
 import type { TraceContext } from "../src/lib/tracing";
+import { asOperator } from "../src/lib/acting";
+
+// A terminal program's tools act as the operator, an admin (src/lib/acting.ts).
+asOperator();
 
 // `pnpm eval [--task chat|extract|triage|all] [--prompt name@version]
 // [--runs n] [--only id|kind|source] [--smoke] [--judge route]`: scores each task's

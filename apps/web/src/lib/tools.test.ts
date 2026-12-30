@@ -132,6 +132,7 @@ describe("runTool", () => {
   const tools = [
     tool({
       name: "divide",
+      access: "public",
       description: "Divides a by b.",
       input: z.object({ a: z.number(), b: z.number() }),
       async run({ a, b }) {

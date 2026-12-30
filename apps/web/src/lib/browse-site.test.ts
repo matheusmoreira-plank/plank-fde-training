@@ -254,9 +254,13 @@ describe("browse_site", () => {
     try {
       // Fails to import if anything loads Playwright before a launch.
       const fresh = await import("@/lib/browse-site");
+      // The fresh modules hold no operator's role, so the call names one.
+      const { actingAs } = await import("@/lib/acting");
       const tool = fresh.browseSite({ model: scripted([]), fetch: portalPage });
 
-      const result = await tool.run({ url: URL, task: TASK });
+      const result = await actingAs("viewer", () =>
+        tool.run({ url: URL, task: TASK }),
+      );
 
       expect(result).toMatch(
         /^The browser could not finish \(failed: .+\)\. The page's text instead:/,
