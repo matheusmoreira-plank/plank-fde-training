@@ -271,10 +271,12 @@ const COLUMNS = `id, source, key, name, email, phone, company, applied,
   to_char(updated_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
     as "updatedAt"`;
 
-// A contact's phone without a trailing extension or a trunk 0 in brackets,
-// and its digits, as e164 reads them.
+// A contact's phone without a trailing extension, or a trunk 0 in brackets
+// after a country's code, and its digits, as e164 reads them.
 const CLEAN = `regexp_replace(
-    regexp_replace(coalesce(phone, ''), '\\(\\s*0\\s*\\)', '', 'g'),
+    case when coalesce(phone, '') ~ '^\\s*\\(?\\s*(\\+|00)'
+      then regexp_replace(phone, '\\(\\s*0\\s*\\)', '', 'g')
+      else coalesce(phone, '') end,
     '\\s*(ext\\.?|extension|x|#)\\s*[:.]?\\s*[0-9]{1,6}\\s*$', '', 'i')`;
 const DIGITS = `regexp_replace(${CLEAN}, '[^0-9]', '', 'g')`;
 

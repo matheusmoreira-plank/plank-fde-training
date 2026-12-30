@@ -706,6 +706,16 @@ describe("find_contact", () => {
     expect(await findContact.run({ words: "+65 6234 5678" })).toBe(
       "Singapore desk, <sg@other.example>, phone +6562345678, at Other",
     );
+    // A trunk 0 with no country's code names no country, so a home UK
+    // number is no North American one.
+    await query(
+      `insert into contacts (id, source, key, name, phone)
+       values ($1, $2, 'uk-desk', 'London desk', '(0)20 7946 0958')`,
+      [`${WORKBOT}#uk-desk`, WORKBOT],
+    );
+    expect(await findContact.run({ words: "+1 207 946 0958" })).toBe(
+      'No contact holds every word of "+1 207 946 0958".',
+    );
     // A phone stored with no country is no other country's.
     await query(
       `insert into contacts (id, source, key, name, phone)

@@ -143,8 +143,13 @@ const EXTENSION = /\s*(?:ext\.?|extension|x|#)\s*[:.]?\s*(\d{1,6})\s*$/i;
 
 export function e164(phone: string): string | undefined {
   // A trunk 0 in brackets after a country's code, as in +44 (0)20, is
-  // dialed only at home.
-  const number = phone.replace(/\(\s*0\s*\)/g, "").replace(EXTENSION, "");
+  // dialed only at home; with no code, as (0)20 7946 0958, it names no
+  // country, and stays.
+  const coded = /^\s*\(?\s*(\+|00)/.test(phone);
+  const number = (coded ? phone.replace(/\(\s*0\s*\)/g, "") : phone).replace(
+    EXTENSION,
+    "",
+  );
   if (/[^\d\s().+-]/.test(number)) return undefined;
   // A plus sign comes once, before the country's code, or the text holds
   // more than one phone.
