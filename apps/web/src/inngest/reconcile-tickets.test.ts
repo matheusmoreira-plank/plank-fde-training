@@ -121,7 +121,7 @@ describe("reconcile", () => {
     expect(reconcileTickets).toHaveBeenCalledTimes(3);
   });
 
-  test("pulls after its runs once the last pull is 15 minutes old", async () => {
+  test("pulls after its runs when no pull ran in the quarter hour", async () => {
     const github = fakeGithub();
     github.add({ title: "Label printer jams" });
     vi.mocked(githubEnabled).mockReturnValue(true);
@@ -142,22 +142,32 @@ describe("reconcile", () => {
       .mockResolvedValueOnce(stopped)
       .mockResolvedValueOnce({ ...stopped, complete: true });
 
-    // The last pull ran just now: the night doesn't pull.
-    await run();
-    expect(await listTickets()).toHaveLength(1);
+    // At 04:00:20, as the night holds the source in the 04:00 pull's
+    // minute, which skips.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-29T04:00:20Z"));
+    try {
+      // The last pull ran in this quarter hour: the night doesn't pull.
+      await query(`update syncs set pulled_at = '2026-12-29T04:00:05Z'`);
+      await run();
+      expect(await listTickets()).toHaveLength(1);
 
-    // It ran 15 minutes ago: the night pulls between its runs.
-    await query(`update syncs set pulled_at = now() - interval '15 minutes'`);
-    vi.mocked(reconcileTickets)
-      .mockResolvedValueOnce(stopped)
-      .mockResolvedValueOnce(stopped)
-      .mockResolvedValueOnce({ ...stopped, complete: true });
-    const { ctx } = await run();
-    expect((await listTickets()).map((ticket) => ticket.key).sort()).toEqual([
-      "1",
-      "2",
-    ]);
-    expect(ctx.step.run).toHaveBeenCalledWith("pull-1", expect.any(Function));
+      // It ran at 03:45:30, under 15 minutes ago but in the quarter hour
+      // before: the night pulls after its runs.
+      await query(`update syncs set pulled_at = '2026-12-29T03:45:30Z'`);
+      vi.mocked(reconcileTickets)
+        .mockResolvedValueOnce(stopped)
+        .mockResolvedValueOnce(stopped)
+        .mockResolvedValueOnce({ ...stopped, complete: true });
+      const { ctx } = await run();
+      expect((await listTickets()).map((ticket) => ticket.key).sort()).toEqual([
+        "1",
+        "2",
+      ]);
+      expect(ctx.step.run).toHaveBeenCalledWith("pull-1", expect.any(Function));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("pulls after a night of one run too, once a pull is due", async () => {

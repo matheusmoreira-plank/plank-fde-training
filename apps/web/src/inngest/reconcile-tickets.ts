@@ -31,10 +31,11 @@ const MAX_RUNS = 20;
 // next night reads on from its place.
 const MAX_READ_ONS = 4;
 
-// How often the scheduled pull runs (src/inngest/sync-tickets.ts), which
-// skips while a run holds the source: after each of its runs, the night
-// pulls itself once the last pull is this old, so a night, long or not,
-// keeps the copy's 15 minutes.
+// How often the scheduled pull runs (src/inngest/sync-tickets.ts), on the
+// quarter hours of UTC, and skips while a run holds the source: after each
+// of its runs, the night pulls itself when no pull has run since the
+// quarter hour began, so a night, long or not, keeps the copy's 15
+// minutes.
 const PULL_EVERY_MS = 15 * 60_000;
 
 // How long the night waits for a pull that holds the source, a minute or
@@ -95,15 +96,16 @@ export const reconcile = inngest.createFunction(
   },
 );
 
-// The scheduled pull, after one of the night's runs, when the last pull is
-// PULL_EVERY_MS old; a pull that fails says why, and leaves the night to
-// read on, as the next scheduled one tries again.
+// The scheduled pull, after one of the night's runs, when none has run
+// since the quarter hour began; a pull that fails says why, and leaves the
+// night to read on, as the next scheduled one tries again.
 async function pullIfDue(
   source: string,
 ): Promise<{ pulled: number } | { skipped: string }> {
   const last = await lastSync(source);
-  if (last && Date.now() - Date.parse(last.pulledAt) < PULL_EVERY_MS) {
-    return { skipped: "A pull ran in the last 15 minutes." };
+  const quarter = Math.floor(Date.now() / PULL_EVERY_MS) * PULL_EVERY_MS;
+  if (last && Date.parse(last.pulledAt) >= quarter) {
+    return { skipped: "A pull ran in this quarter hour." };
   }
   try {
     const { pulled } = await withMcp(

@@ -636,8 +636,8 @@ its 4 questions are answered with a count or a name.
   the closed by name, then every issue changed since the chain began, as
   the pull reads them, under the pull's lease, in runs that each stop at
   their time limit and read on at the next (after each, the night pulls
-  once the last pull is 15 minutes old, as the scheduled pull skips while
-  a run holds the source), logs each row the copy had
+  when no pull has run since the quarter hour began, as the scheduled
+  pull skips while a run holds the source), logs each row the copy had
   older or lacked as missed and fixes it, and records each run in
   `reconciliations`. Once every issue is listed, it asks for each row it
   didn't see alone, so an issue closed and reopened between the 2 listings
