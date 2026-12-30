@@ -1,5 +1,7 @@
 "use server";
 
+import { requireUser } from "@/lib/auth";
+
 import { refresh } from "next/cache";
 import type { ActionButtonState } from "@/components/molecules/action-button";
 import { githubConnect, githubEnabled } from "@/lib/github";
@@ -26,6 +28,7 @@ const messageOf = (cause: unknown) =>
 // then refreshes the page. A refused
 // token is said as such, since its fix is a new token, not a retry.
 export async function syncNow(): Promise<ActionButtonState> {
+  await requireUser("agent");
   if (!githubEnabled()) return { error: NO_SYSTEM };
   // WorkBot's own rows first, so a pull that fails leaves them mapped.
   try {
@@ -83,6 +86,7 @@ export async function syncNow(): Promise<ActionButtonState> {
 // every issue on a read-only connection, fixes each row the copy missed,
 // drops each GitHub no longer lists, and refreshes the page.
 export async function reconcileNow(): Promise<ActionButtonState> {
+  await requireUser("agent");
   if (!githubEnabled()) return { error: NO_SYSTEM };
   let found: Reconciliation;
   // The budget counts from here, the connection's time in it.

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { inngest } from "@/inngest/client";
 import { track } from "@/lib/analytics";
 import { config } from "@/lib/config";
@@ -9,6 +9,7 @@ import { getItem } from "@/lib/inbox";
 import { listRequests } from "@/lib/requests";
 import { POST } from "./route";
 import { documentResponse, errorResponse, heldResponse } from "./types";
+import { bearer } from "@/lib/fixtures/auth";
 
 // The route runs on a mock small model, which gives the replies in
 // `replies` in turn and keeps each prompt, and the config has a key, so no
@@ -78,6 +79,12 @@ const invoice = {
   paid: false,
 };
 
+// Each request signs in as an agent, with a real key (src/lib/auth.ts).
+let auth: Record<string, string> = {};
+beforeAll(async () => {
+  auth = await bearer("agent");
+});
+
 function read(kind: string, data: object) {
   return [
     JSON.stringify({
@@ -95,7 +102,7 @@ function postJson(body: string) {
   return POST(
     new Request("http://localhost/api/documents", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...auth },
       body,
     }),
   );
@@ -107,6 +114,7 @@ function postFile(file: File) {
   return POST(
     new Request("http://localhost/api/documents", {
       method: "POST",
+      headers: auth,
       body: form,
     }),
   );
@@ -380,6 +388,7 @@ describe("POST /api/documents", () => {
       new Request("http://localhost/api/documents", {
         method: "POST",
         headers: {
+          ...auth,
           "Content-Type": contentType.replace(
             "multipart/form-data",
             "Multipart/Form-Data",

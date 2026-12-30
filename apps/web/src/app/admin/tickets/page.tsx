@@ -1,3 +1,4 @@
+import { Guarded } from "@/lib/guard";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { ActionButton } from "@/components/molecules/action-button";
@@ -13,7 +14,7 @@ import { WORKBOT } from "@/lib/unified";
 
 export const metadata: Metadata = { title: "Tickets" };
 
-export default function TicketsPage() {
+function TicketsPage() {
   return (
     <>
       <div className="flex flex-col gap-1">
@@ -99,5 +100,22 @@ async function Tickets() {
       <CopyFreshness freshness={freshness} cache={cache} />
       <TicketsTable tickets={tickets} total={total} />
     </>
+  );
+}
+
+// Only for a viewer or above, signed in (src/lib/guard.tsx).
+export default function GuardedTicketsPage() {
+  return (
+    <Suspense
+      fallback={
+        <p className="text-sm text-muted-foreground">
+          Checking who is signed in…
+        </p>
+      }
+    >
+      <Guarded role="viewer" path="/admin/tickets">
+        <TicketsPage />
+      </Guarded>
+    </Suspense>
   );
 }

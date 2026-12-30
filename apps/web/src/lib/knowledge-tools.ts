@@ -49,10 +49,18 @@ export function knowledgeTools(
 ): Tool[] {
   const allowed = (name: string): name is Section =>
     (sections as readonly string[]).includes(name);
+  // Built for the sections customers may read, they are the public's; over
+  // any other section, a viewer's or above.
+  const access = sections.every((section) =>
+    (customer.customerSections as readonly string[]).includes(section),
+  )
+    ? "public"
+    : "viewer";
 
   return [
     tool({
       name: "find",
+      access: access,
       description:
         "Searches the knowledge base for the sections that best answer a question, and returns up to 10, each with its path (document#heading), a score and the start of its text. Call it to start, with the question in your own words, then cat the paths that look right: the excerpts are only a preview, so read a section before you answer from it.",
       input: z.object({
@@ -78,6 +86,7 @@ export function knowledgeTools(
     }),
     tool({
       name: "ls",
+      access: access,
       description: `Lists what's in the knowledge base: with no path, its sections; with a section such as "${EXAMPLES.document.split("/")[0]}", its documents; with a document such as "${EXAMPLES.document}", its headings. Call it to see the shape of a section or document before you cat it.`,
       input: z.object({
         path: z
@@ -119,6 +128,7 @@ export function knowledgeTools(
     }),
     tool({
       name: "cat",
+      access: access,
       description: `Reads one section of a document by its path and heading, such as "${EXAMPLES.section}", or a whole document by its path alone. Call it to read the paths find or ls gave, and quote figures exactly as it shows them.`,
       input: z.object({
         path: z
@@ -156,6 +166,7 @@ export function knowledgeTools(
     }),
     tool({
       name: "grep",
+      access: access,
       description: `Finds the lines that match a pattern, a case-insensitive regular expression, across the knowledge base or in one document, each with its path and heading. Call it for an exact word, figure or phrase, such as ${EXAMPLES.phrases.map(asPattern).join(" or ")}, that find may not rank first.`,
       input: z.object({
         pattern: z.string().min(1).max(100),

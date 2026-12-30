@@ -708,6 +708,7 @@ describe("the tool loop", () => {
   const tools = [
     tool({
       name: "calculator",
+      access: "public",
       description: "Evaluates an arithmetic expression.",
       input: z.object({ expression: z.string() }),
       run,

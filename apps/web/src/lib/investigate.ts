@@ -115,6 +115,7 @@ function listFindings(findings: readonly Finding[]): string {
 
 const writeReport = tool({
   name: "write_report",
+  access: "viewer",
   description:
     "Ends the investigation with the report, in Markdown: the answer in one to three sentences, then the facts behind it as a numbered list, each followed by its source in brackets. Call it once, last.",
   input: z.object({ report: z.string().min(1).max(8_000) }),
@@ -158,6 +159,7 @@ export async function investigate(
 
   const saveFinding = tool({
     name: "save_finding",
+    access: "viewer",
     description: `Saves one fact for the report, in a sentence, with its source: a knowledge base section's path, such as ${SECTION}, or a page's URL. Save each fact before you rely on it.`,
     input: z.object({
       text: z.string().min(1).max(500),

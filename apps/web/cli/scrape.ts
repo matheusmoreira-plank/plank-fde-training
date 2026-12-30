@@ -2,6 +2,10 @@ import { z } from "zod";
 import { modelFor } from "../src/lib/routing";
 import { scrape } from "../src/lib/scrape";
 import { checkUrl } from "../src/lib/web";
+import { asOperator } from "../src/lib/acting";
+
+// A terminal program's tools act as the operator, an admin (src/lib/acting.ts).
+asOperator();
 
 // `pnpm scrape <url> [--pages n]`: reads a supplier's page, or a listing of
 // suppliers, on the provider's small model, and prints a record for each

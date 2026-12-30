@@ -1,6 +1,7 @@
-import { describe, expect, test, vi } from "vitest";
+import { beforeAll, describe, expect, test, vi } from "vitest";
 import { maxDuration, POST } from "./route";
 import { errorResponse, MAX_ELEMENTS } from "./types";
+import { bearer } from "@/lib/fixtures/auth";
 
 const ROOT = '{"op":"add","path":"/root","value":"page"}';
 
@@ -47,11 +48,17 @@ vi.mock("@/lib/config", async (importOriginal) => {
   };
 });
 
+// Each request signs in as an agent, with a real key (src/lib/auth.ts).
+let auth: Record<string, string> = {};
+beforeAll(async () => {
+  auth = await bearer("agent");
+});
+
 function post(body: string) {
   return POST(
     new Request("http://localhost/api/generate", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...auth },
       body,
     }),
   );

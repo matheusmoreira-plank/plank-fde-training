@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { SiteFooter } from "@/components/organisms/site-footer";
 import { SiteHeader } from "@/components/organisms/site-header";
+import { AccountLink } from "@/components/molecules/account-link";
 import { customer } from "@/lib/customer";
 import { config } from "@/lib/config";
 import "./globals.css";
@@ -32,7 +33,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
-        <SiteHeader name={customer.assistant} />
+        <SiteHeader name={customer.assistant} account={<AccountLink />} />
         {children}
         <SiteFooter commit={config.commit} />
       </body>

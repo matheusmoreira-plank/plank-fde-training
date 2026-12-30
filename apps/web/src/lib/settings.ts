@@ -127,11 +127,27 @@ export const settingsSchema = z
       ) as Record<Task, z.ZodArray<z.ZodEnum<{ [K in Route]: K }>>>,
     ),
     pageCacheMinutes: z.number().int().positive(),
+    // How long WorkBot keeps each kind of row (src/lib/retention.ts), in
+    // days: traces; measurements, the cache's reads and the copy's lag log;
+    // and a document's original bytes after its run ends.
+    retention: z
+      .object({
+        traces: z.number().int().positive(),
+        measurements: z.number().int().positive(),
+        documentBytes: z.number().int().positive(),
+      })
+      .strict(),
   })
   .strict();
+export type Retention = {
+  traces: number;
+  measurements: number;
+  documentBytes: number;
+};
 export type Settings = {
   routes: Record<Task, readonly Route[]>;
   pageCacheMinutes: number;
+  retention: Retention;
 };
 
 // What a customer may override: any task's routes, and the page's age.
@@ -141,6 +157,15 @@ export const overridesSchema = z
       .partialRecord(z.enum(TASKS), z.array(z.enum(allRoutes)).min(1))
       .optional(),
     pageCacheMinutes: z.number().int().positive().optional(),
+    // A contract may shorten a retention window, never lengthen it.
+    retention: z
+      .object({
+        traces: z.number().int().positive().optional(),
+        measurements: z.number().int().positive().optional(),
+        documentBytes: z.number().int().positive().optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 export type Overrides = z.infer<typeof overridesSchema>;
@@ -182,9 +207,21 @@ export function resolve(
   const own = Object.fromEntries(
     TASKS.map((task) => [task, overrides.routes?.[task] ?? base.routes[task]]),
   ) as Record<Task, readonly Route[]>;
+  const retention = { ...base.retention };
+  for (const [kind, days] of Object.entries(overrides.retention ?? {})) {
+    const key = kind as keyof Retention;
+    if (days === undefined) continue;
+    if (days > base.retention[key]) {
+      throw new ModelSetupError(
+        `A customer may shorten the ${kind} retention window, ${base.retention[key]} days, but not lengthen it to ${days}.`,
+      );
+    }
+    retention[key] = days;
+  }
   return {
     routes: routesWith(parseRoutes(env.routes), own),
     pageCacheMinutes: overrides.pageCacheMinutes ?? base.pageCacheMinutes,
+    retention,
   };
 }
 

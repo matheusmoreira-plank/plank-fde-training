@@ -1,4 +1,8 @@
 import { explain, type TraceEntry } from "../src/lib/explainer";
+import { asOperator } from "../src/lib/acting";
+
+// A terminal program's tools act as the operator, an admin (src/lib/acting.ts).
+asOperator();
 
 // The reply pipeline in the terminal: `pnpm explain "<question>"` prints each
 // handoff and tool call as it happens, then the reply. It runs on the Claude

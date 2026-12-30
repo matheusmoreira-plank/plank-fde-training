@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { query } from "@/lib/db";
 import { GET, POST } from "./route";
 import {
@@ -6,12 +6,19 @@ import {
   errorResponse,
   listRequestsResponse,
 } from "./types";
+import { bearer } from "@/lib/fixtures/auth";
+
+// Each request signs in as an agent, with a real key (src/lib/auth.ts).
+let auth: Record<string, string> = {};
+beforeAll(async () => {
+  auth = await bearer("agent");
+});
 
 function post(body: string) {
   return POST(
     new Request("http://localhost/api/requests", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...auth },
       body,
     }),
   );
@@ -23,7 +30,9 @@ beforeEach(async () => {
 
 describe("/api/requests", () => {
   test("GET returns an empty list before anything is filed", async () => {
-    const response = await GET();
+    const response = await GET(
+      new Request("http://localhost/api/requests", { headers: auth }),
+    );
 
     expect(response.status).toBe(200);
     expect(listRequestsResponse.parse(await response.json())).toEqual({
@@ -50,7 +59,13 @@ describe("/api/requests", () => {
     await post(JSON.stringify({ title: "First", team: "people" }));
     await post(JSON.stringify({ title: "Second", team: "finance" }));
 
-    const { requests } = listRequestsResponse.parse(await (await GET()).json());
+    const { requests } = listRequestsResponse.parse(
+      await (
+        await GET(
+          new Request("http://localhost/api/requests", { headers: auth }),
+        )
+      ).json(),
+    );
 
     expect(requests.map((request) => request.title)).toEqual([
       "Second",
@@ -67,7 +82,15 @@ describe("/api/requests", () => {
     const body = errorResponse.parse(await response.json());
     expect(body.error).toBe("Invalid request");
     expect(Object.keys(body.errors).sort()).toEqual(["team", "title"]);
-    expect(listRequestsResponse.parse(await (await GET()).json())).toEqual({
+    expect(
+      listRequestsResponse.parse(
+        await (
+          await GET(
+            new Request("http://localhost/api/requests", { headers: auth }),
+          )
+        ).json(),
+      ),
+    ).toEqual({
       requests: [],
     });
   });
@@ -81,7 +104,15 @@ describe("/api/requests", () => {
       const body = errorResponse.parse(await response.json());
       expect(body.error).toBe("Invalid request");
       expect(body.errors.body).toBeDefined();
-      expect(listRequestsResponse.parse(await (await GET()).json())).toEqual({
+      expect(
+        listRequestsResponse.parse(
+          await (
+            await GET(
+              new Request("http://localhost/api/requests", { headers: auth }),
+            )
+          ).json(),
+        ),
+      ).toEqual({
         requests: [],
       });
     },
@@ -95,5 +126,33 @@ describe("/api/requests", () => {
       error: "Body is not JSON",
       errors: {},
     });
+  });
+});
+
+describe("/api/requests's callers", () => {
+  test("answers 401 with no key, and 403 to a viewer's POST", async () => {
+    const body = JSON.stringify({ title: "A", team: "it" });
+    expect(
+      (await GET(new Request("http://localhost/api/requests"))).status,
+    ).toBe(401);
+    const viewer = await bearer("viewer");
+    expect(
+      (
+        await GET(
+          new Request("http://localhost/api/requests", { headers: viewer }),
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await POST(
+          new Request("http://localhost/api/requests", {
+            method: "POST",
+            headers: viewer,
+            body,
+          }),
+        )
+      ).status,
+    ).toBe(403);
   });
 });

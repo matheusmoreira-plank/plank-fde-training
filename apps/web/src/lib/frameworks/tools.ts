@@ -73,6 +73,7 @@ export function researchTools(
   return [
     tool({
       name: "web_search",
+      access: "viewer",
       description: braveKey
         ? "Searches the web and returns up to 5 results, each with a title, a URL and a snippet. Call it first for each part of the question, then read_url the results that look right: a snippet is only a preview."
         : "Searches the company's knowledge base and returns up to 5 documents, each with its title, its address (knowledge://section/slug) and the start of the matching section. Call it first for each part of the question, then read_url the addresses that look right: the excerpt is only a preview.",
@@ -110,6 +111,7 @@ export function researchTools(
     }),
     tool({
       name: "read_url",
+      access: "viewer",
       description:
         "Reads a page or a knowledge base document and returns its title and text, up to 8,000 characters. Call it on an address from web_search before you rely on what it says. A knowledge base document's address is knowledge://section/slug.",
       input: z.object({
@@ -140,6 +142,7 @@ export function researchTools(
     }),
     tool({
       name: "save_finding",
+      access: "viewer",
       description:
         "Saves one fact that helps answer the question, with its source: the title of the page or document it came from. Call it for each fact as soon as you have read it, in your own words, with its figures exactly as the source gives them.",
       input: z.object({
@@ -165,6 +168,7 @@ export function researchTools(
     }),
     tool({
       name: "write_report",
+      access: "viewer",
       description:
         "Writes the final report, which answers the question from the saved findings only, citing each fact's source in brackets. Call it once, at the end, after you have saved the findings.",
       input: z.object({

@@ -1,10 +1,11 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { vector } from "@electric-sql/pglite-pgvector";
 import postgres from "postgres";
 import { config } from "@/lib/config";
-import { schema } from "@/lib/schema";
+import { schema, separation } from "@/lib/schema";
 
 // The one module that opens the database. A postgres:// DATABASE_URL connects
 // with postgres.js. Without one, the same SQL runs on PGlite, Postgres
@@ -14,9 +15,22 @@ import { schema } from "@/lib/schema";
 export type Row = Record<string, unknown>;
 
 type Database = {
+  // As the owner, which the schema needs and row-level security doesn't bind.
+  owner(text: string, params: unknown[]): Promise<Row[]>;
+  // An embedded database's one connection, which steps down to the app's
+  // role once the schema is applied.
+  stepDown?(customer: string): Promise<void>;
   query(text: string, params: unknown[]): Promise<Row[]>;
   close(): Promise<void>;
 };
+
+// The app's role and its customer: for one transaction (AS_APP), or for
+// the embedded database's one connection (AS_APP_SESSION). An empty
+// customer is none, which the policies match no row for.
+const AS_APP = `select set_config('role', 'workbot_app', true),
+  set_config('app.customer', $1, true)`;
+const AS_APP_SESSION = `select set_config('role', 'workbot_app', false),
+  set_config('app.customer', $1, false)`;
 
 // Each route bundles its own copy of this module, so the connection lives on
 // globalThis, as the in-memory list did. An embedded database can only be
@@ -83,10 +97,34 @@ function open(): Promise<Database> {
   return store.__workbotDatabase;
 }
 
+// Runs one statement as the owner, which row-level security doesn't bind,
+// for a test that changes the schema as a start would.
+export async function ownerQuery(
+  text: string,
+  params: unknown[] = [],
+): Promise<Row[]> {
+  return (await open()).owner(text, params);
+}
+
+// The customer a query runs as: the deployment's, or one a test names
+// (withCustomer).
+const customers = new AsyncLocalStorage<string>();
+
+// Runs fn's queries as another customer, as a test of 2 on one database
+// does, and an empty name as none, which reads and writes nothing.
+export function withCustomer<T>(customer: string, fn: () => T): T {
+  return customers.run(customer, fn);
+}
+
 async function connect(url: string | undefined): Promise<Database> {
   const database = await client(url);
   try {
-    for (const statement of schema) await database.query(statement, []);
+    // The owner applies the schema, then the separation: every table keeps
+    // its customer's rows apart (src/lib/schema.ts).
+    for (const statement of [...schema, ...separation(config.customer)]) {
+      await database.owner(statement, []);
+    }
+    await database.stepDown?.(config.customer);
   } catch (error) {
     await database.close().catch(() => {});
     throw error;
@@ -102,13 +140,26 @@ async function client(url: string | undefined): Promise<Database> {
       idle_timeout: 20,
       onnotice: () => {},
     });
+    // Without params, postgres.js would use the simple protocol, which
+    // runs several statements. simple: false keeps every call to one.
+    const run = (
+      on: postgres.Sql | postgres.TransactionSql,
+      text: string,
+      params: unknown[],
+    ) =>
+      on.unsafe<Row[]>(text, params as postgres.ParameterOrJSON<never>[], {
+        simple: false,
+      });
     return {
-      // Without params, postgres.js would use the simple protocol, which
-      // runs several statements. simple: false keeps every call to one.
+      owner: (text, params) => run(sql, text, params),
+      // Each query in a transaction of its own, as the app's role and its
+      // customer, set for that transaction alone, so a pooled connection
+      // keeps nothing for the next.
       query: (text, params) =>
-        sql.unsafe<Row[]>(text, params as postgres.ParameterOrJSON<never>[], {
-          simple: false,
-        }),
+        sql.begin(async (tx) => {
+          await tx.unsafe(AS_APP, [customers.getStore() ?? config.customer]);
+          return run(tx, text, params);
+        }) as Promise<Row[]>,
       close: () => sql.end(),
     };
   }
@@ -129,7 +180,28 @@ async function client(url: string | undefined): Promise<Database> {
   // pgvector, for the knowledge base's embeddings, as on a real Postgres.
   const pg = new PGlite(dataDir, { extensions: { vector } });
   return {
-    query: async (text, params) => (await pg.query<Row>(text, params)).rows,
+    // The owner, for the schema, and after the step down for a test that
+    // changes the schema, for one transaction (SET LOCAL ROLE NONE).
+    owner: async (text, params) =>
+      pg.transaction(async (tx) => {
+        await tx.query("set local role none");
+        return (await tx.query<Row>(text, params)).rows;
+      }),
+    stepDown: async (customer) => {
+      await pg.query(AS_APP_SESSION, [customer]);
+    },
+    // One connection, already the app's role as the deployment's customer;
+    // a test's other customer is set for its query's transaction alone.
+    query: async (text, params) => {
+      const other = customers.getStore();
+      if (other === undefined) {
+        return (await pg.query<Row>(text, params)).rows;
+      }
+      return pg.transaction(async (tx) => {
+        await tx.query(AS_APP, [other]);
+        return (await tx.query<Row>(text, params)).rows;
+      });
+    },
     close: () => pg.close(),
   };
 }

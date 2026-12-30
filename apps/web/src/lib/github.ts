@@ -1,5 +1,8 @@
+import { currentUserId } from "@/lib/acting";
 import { config } from "@/lib/config";
+import { openToken } from "@/lib/credentials";
 import { connectMcp, type McpConnection, remote } from "@/lib/mcp";
+import { sealing } from "@/lib/secrets";
 
 // The customer's ticketing system: GitHub issues in one repository, reached
 // through GitHub's own remote MCP server (docs/integrations.md), with a token
@@ -34,18 +37,29 @@ export function githubEnabled(): boolean {
 // A connection to GitHub's server with the issues toolset, read-only when
 // asked. Without a token and a repository it refuses, as githubEnabled says,
 // so no caller opens a connection to an integration that is off.
-export function githubConnect(
+// The token a GitHub call runs with: the signed-in person's own, when they
+// connected one (src/lib/credentials.ts), so the work is done in their name
+// and within their token's scope, else the app's.
+export async function githubToken(): Promise<string | undefined> {
+  const userId = currentUserId();
+  if (userId && sealing()) {
+    const own = await openToken(userId, "github");
+    if (own) return own;
+  }
+  return config.githubToken;
+}
+
+export async function githubConnect(
   options: { readOnly?: boolean } = {},
 ): Promise<McpConnection> {
-  if (!config.githubToken || !githubRepository()) {
-    return Promise.reject(
-      new Error(
-        "No ticketing system: set GITHUB_TOKEN, and GITHUB_REPO as owner/name.",
-      ),
+  const token = await githubToken();
+  if (!token || !githubRepository()) {
+    throw new Error(
+      "No ticketing system: set GITHUB_TOKEN, and GITHUB_REPO as owner/name.",
     );
   }
   return connectMcp(
-    remote(GITHUB_MCP_URL, config.githubToken, {
+    remote(GITHUB_MCP_URL, token, {
       ...ISSUES_TOOLSET,
       ...(options.readOnly ? READ_ONLY : {}),
     }),

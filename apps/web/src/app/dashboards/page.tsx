@@ -1,3 +1,5 @@
+import { Guarded } from "@/lib/guard";
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { Generator } from "@/components/organisms/generator";
 
@@ -8,7 +10,7 @@ export const metadata: Metadata = {
 // Pages generated from a description, on the live requests. The page itself
 // prerenders as static: the generator runs in the browser and asks
 // /api/generate for each page.
-export default function DashboardsPage() {
+function DashboardsPage() {
   return (
     <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-6 py-16">
       <div className="flex flex-col gap-2">
@@ -20,5 +22,22 @@ export default function DashboardsPage() {
       </div>
       <Generator />
     </main>
+  );
+}
+
+// Only for a viewer or above, signed in (src/lib/guard.tsx).
+export default function GuardedDashboardsPage() {
+  return (
+    <Suspense
+      fallback={
+        <p className="text-sm text-muted-foreground">
+          Checking who is signed in…
+        </p>
+      }
+    >
+      <Guarded role="viewer" path="/dashboards">
+        <DashboardsPage />
+      </Guarded>
+    </Suspense>
   );
 }

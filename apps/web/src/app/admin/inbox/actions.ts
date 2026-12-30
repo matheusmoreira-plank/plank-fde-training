@@ -1,5 +1,7 @@
 "use server";
 
+import { requireUser } from "@/lib/auth";
+
 import { refresh } from "next/cache";
 import { z } from "zod";
 import type { ActionButtonState } from "@/components/molecules/action-button";
@@ -27,6 +29,7 @@ export async function uploadDocuments(
   _state: FileUploadState,
   formData: FormData,
 ): Promise<FileUploadState> {
+  await requireUser("agent");
   const files = formData
     .getAll("documents")
     .filter((value): value is File => value instanceof File)
@@ -104,6 +107,7 @@ export async function review(
   _state: ReviewFormState,
   formData: FormData,
 ): Promise<ReviewFormState> {
+  await requireUser("agent");
   const parsed = reviewInput.safeParse({
     id: formData.get("id"),
     decision: formData.get("decision"),
@@ -173,6 +177,7 @@ export async function review(
 // Runs the morning reminders now, by sending the event they also start on.
 // The run writes its messages to the outbox a moment later.
 export async function runReminders(): Promise<ActionButtonState> {
+  await requireUser("agent");
   try {
     await inngest.send(remindersRequested.create({}));
   } catch (cause) {

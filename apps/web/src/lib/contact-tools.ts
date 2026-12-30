@@ -13,6 +13,7 @@ import { sourceOf, WORKBOT } from "@/lib/unified";
 // system is off, a token and a repository being both needed for it.
 export const findContact = tool({
   name: "find_contact",
+  access: "viewer",
   description:
     "Finds the people and companies WorkBot knows, the senders of the documents filed as requests and the people on the tickets, whose name, email, phone or company holds every word given, and returns up to 10, each with the email, phone and company known. Call it to find who sent a document, or how to reach a vendor or a person on a ticket; a phone can be given in any form. It reads WorkBot's own records, not an address book, so someone WorkBot has never seen isn't there.",
   input: z.object({

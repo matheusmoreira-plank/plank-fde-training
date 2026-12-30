@@ -463,3 +463,37 @@ New decisions go at the end with the next number.
   chain in place of `turbo run`. Generated entities stay working code.
 - **Not yet:** the apps and packages monorepo waits for a second app, or a
   second reader of a package (`docs/config.md`).
+
+## D21. Permissions below the model, and each customer's rows apart in Postgres
+
+- **Status:** active, since 2026-12-30 (Day 30).
+- **Decided:** a prompt can't enforce a permission, so code does, below
+  the model.
+  - **Sign-in and roles:** people and services sign in with keys, shown
+    once and stored as a hash. A viewer reads, an agent also acts, and an
+    admin also administers. Every page, server action and route checks the
+    caller (`src/lib/auth.ts`).
+  - **Tools:** every tool checks the caller's role itself when it runs
+    (`src/lib/tool.ts`), and the chat offers only the role's tools.
+  - **Rows:** every table has a customer column and a row-level security
+    policy, and the app queries as `workbot_app`, which owns nothing.
+  - **Data at rest and in traces:** a person's integration token is
+    sealed with AES-256-GCM. Traces' errors are redacted, and old rows are
+    deleted on windows a contract can shorten.
+  - **Injection:** 20 planted attempts run as an eval, and 5 of them run in
+    CI's gate.
+- **Why:** a confused deputy acts with its caller's authority on
+  instructions it read. What it can call bounds the damage, and what it is
+  told doesn't ([`docs/security.md`](../../docs/security.md)).
+- **Costs:**
+  - **A transaction per query** on Postgres, to set the role and the
+    customer, so that a pooled connection keeps nothing.
+  - **Policies enabled, not forced:** the owner isn't bound while a
+    deployment of the code before them still queries as the owner on the
+    shared preview database.
+  - **Natural keys** stay unique across customers.
+  - **The agent role** is offered the writes, so only the model's judgment
+    and the person's yes stop a planted write.
+- **To reverse:** drop the policies and query as the owner (`src/lib/db.ts`).
+  The sign-in can be lifted by having `requireUser` return an admin, though
+  the pages would then be public again.

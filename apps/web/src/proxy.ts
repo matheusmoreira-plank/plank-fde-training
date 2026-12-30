@@ -1,12 +1,30 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { SESSION_COOKIE } from "@/lib/auth-model";
 import { isVisitorId, VISITOR_COOKIE } from "@/lib/visitor";
 
 const ONE_YEAR = 60 * 60 * 24 * 365;
+
+// The employees' pages: the admin's, the requests and the dashboards.
+const STAFF = /^\/(admin|requests|dashboards)(\/|$)/;
 
 // Next.js 16 runs this before each matching request (earlier versions called
 // it middleware). It gives a visitor without a valid visitor cookie a new
 // random id.
 export function proxy(request: NextRequest) {
+  // An employee's page with no session at all goes to sign in, back to the
+  // page after. This only checks the cookie is there: each page, action
+  // and route checks the caller itself (src/lib/auth.ts).
+  if (
+    STAFF.test(request.nextUrl.pathname) &&
+    !request.cookies.has(SESSION_COOKIE)
+  ) {
+    const signIn = new URL("/sign-in", request.url);
+    signIn.searchParams.set(
+      "next",
+      `${request.nextUrl.pathname}${request.nextUrl.search}`,
+    );
+    return NextResponse.redirect(signIn);
+  }
   if (isVisitorId(request.cookies.get(VISITOR_COOKIE)?.value)) {
     return NextResponse.next();
   }

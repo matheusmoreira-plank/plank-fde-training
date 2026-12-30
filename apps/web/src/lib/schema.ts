@@ -735,4 +735,108 @@ export const schema: readonly string[] = [
   // The generated entities' tables (content/entities/, pnpm generate),
   // last: each is created if missing, and none depends on another.
   ...ENTITY_TABLES,
+  // The people and services who sign in (src/lib/auth.ts), each with a
+  // role: a viewer reads, an agent also acts, an admin also administers.
+  `create table if not exists users (
+    id uuid primary key default gen_random_uuid(),
+    name text not null check (length(name) between 1 and 120),
+    kind text not null default 'person' check (kind in ('person', 'service')),
+    role text not null check (role in ('viewer', 'agent', 'admin')),
+    created_at timestamptz not null default now()
+  )`,
+  // Their keys, stored as a hash and shown once, each revocable, so a
+  // second key works beside the first while a service moves to it.
+  `create table if not exists keys (
+    id uuid primary key default gen_random_uuid(),
+    user_id uuid not null references users (id) on delete cascade,
+    hash text not null unique,
+    last4 text not null,
+    created_at timestamptz not null default now(),
+    used_at timestamptz,
+    revoked_at timestamptz
+  )`,
+  // A browser's sessions, each from a key, ending with its key's revocation
+  // or its expiry; the token is stored as a hash too.
+  `create table if not exists sessions (
+    id uuid primary key default gen_random_uuid(),
+    key_id uuid not null references keys (id) on delete cascade,
+    hash text not null unique,
+    expires_at timestamptz not null,
+    created_at timestamptz not null default now()
+  )`,
+  // A person's integration tokens, sealed at rest (src/lib/credentials.ts),
+  // with the fingerprint of the key that sealed each, for a reseal.
+  `create table if not exists credentials (
+    id uuid primary key default gen_random_uuid(),
+    user_id uuid not null references users (id) on delete cascade,
+    provider text not null check (provider in ('github')),
+    sealed text not null,
+    fingerprint text not null,
+    created_at timestamptz not null default now(),
+    revoked_at timestamptz
+  )`,
 ];
+
+// Every table's customer, kept apart by Postgres (Day 30), applied by the
+// owner after the schema, on each start, so a table added later is covered
+// with no statement of its own. The app queries as workbot_app, a role that
+// owns nothing and bypasses nothing (src/lib/db.ts), with app.customer set
+// to the deployment's customer. Each table gets a customer column that
+// defaults to it, rows written before it take the deployment's, and one
+// policy lets a query see and write only its customer's rows. An empty or
+// missing app.customer is no customer, which the policy matches no row
+// for. The policies are enabled, not forced: the owner, which applies the
+// schema, isn't bound, as a deployment of the code before them still
+// queries as the owner on the shared preview database. The column is
+// customer, as traces' and the cache's tenant already names the caller.
+export function separation(customer: string): string[] {
+  if (!/^[a-z0-9-]+$/.test(customer)) {
+    throw new Error(`"${customer}" isn't a customer's id.`);
+  }
+  const current = `nullif(current_setting(''app.customer'', true), '''')`;
+  return [
+    `do $$
+    begin
+      ${CATALOG_LOCK};
+      if not exists (select 1 from pg_roles where rolname = 'workbot_app') then
+        create role workbot_app nologin;
+      end if;
+      -- Postgres 16 and later give a role's creator admin over it but not
+      -- the right to set it, so the owner grants itself that right, with
+      -- no inheriting: it acts as the role only when a query asks.
+      if not pg_has_role(current_user, 'workbot_app', 'SET') then
+        grant workbot_app to current_user with set true, inherit false;
+      end if;
+    end $$`,
+    `grant usage on schema public to workbot_app`,
+    `grant select, insert, update, delete on all tables in schema public
+      to workbot_app`,
+    `grant usage, select, update on all sequences in schema public
+      to workbot_app`,
+    `do $$
+    declare
+      t record;
+    begin
+      ${CATALOG_LOCK};
+      for t in
+        select tablename from pg_tables where schemaname = 'public'
+      loop
+        execute format('alter table %I add column if not exists customer
+          text default ${current}', t.tablename);
+        execute format('update %I set customer = %L where customer is null',
+          t.tablename, '${customer}');
+        execute format('alter table %I enable row level security',
+          t.tablename);
+        if not exists (
+          select 1 from pg_policies
+          where schemaname = 'public' and tablename = t.tablename
+            and policyname = 'customer_rows'
+        ) then
+          execute format('create policy customer_rows on %I
+            using (customer = ${current})
+            with check (customer = ${current})', t.tablename);
+        end if;
+      end loop;
+    end $$`,
+  ];
+}

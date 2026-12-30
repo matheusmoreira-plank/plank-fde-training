@@ -1,3 +1,4 @@
+import { Guarded } from "@/lib/guard";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -13,7 +14,7 @@ export const metadata: Metadata = {
   title: "Admin overview",
 };
 
-export default function AdminOverviewPage() {
+function AdminOverviewPage() {
   return (
     <>
       <h1 className="text-2xl font-semibold tracking-tight">Overview</h1>
@@ -44,5 +45,22 @@ async function Overview() {
         <RequestsTable requests={requests.slice(0, 5)} showFiledAt={false} />
       </section>
     </>
+  );
+}
+
+// Only for a viewer or above, signed in (src/lib/guard.tsx).
+export default function GuardedAdminOverviewPage() {
+  return (
+    <Suspense
+      fallback={
+        <p className="text-sm text-muted-foreground">
+          Checking who is signed in…
+        </p>
+      }
+    >
+      <Guarded role="viewer" path="/admin">
+        <AdminOverviewPage />
+      </Guarded>
+    </Suspense>
   );
 }

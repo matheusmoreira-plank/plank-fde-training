@@ -31,6 +31,10 @@ import {
   type TraceSpend,
 } from "../src/lib/trace-model";
 import { spend, traceClock, type TraceContext } from "../src/lib/tracing";
+import { asOperator } from "../src/lib/acting";
+
+// A terminal program's tools act as the operator, an admin (src/lib/acting.ts).
+asOperator();
 
 // `pnpm routes [--task chat|extract|triage] [--provider name] [--runs n]`:
 // runs the evals of the 3 tasks that have one on both sizes of each
@@ -48,8 +52,12 @@ import { spend, traceClock, type TraceContext } from "../src/lib/tracing";
 // back from the traces. A provider with no key reads "no key"; any other
 // failure fails the run.
 
-const EVAL_TASKS = SUITE_TASKS;
-type EvalTask = SuiteTask;
+// The tasks with a route of their own: the injection eval runs on the
+// chat's.
+const EVAL_TASKS = SUITE_TASKS.filter(
+  (task): task is Exclude<SuiteTask, "security"> => task !== "security",
+);
+type EvalTask = Exclude<SuiteTask, "security">;
 const CONCURRENCY = 4;
 
 function fail(message: string): never {

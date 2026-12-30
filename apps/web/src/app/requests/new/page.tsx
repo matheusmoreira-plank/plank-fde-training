@@ -1,3 +1,5 @@
+import { Guarded } from "@/lib/guard";
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { FileUpload } from "@/components/molecules/file-upload";
 import { RequestForm } from "@/components/organisms/request-form";
@@ -19,7 +21,7 @@ export const metadata: Metadata = {
 // model calls, with the PDF or the image in each.
 export const maxDuration = 120;
 
-export default function NewRequestPage() {
+function NewRequestPage() {
   const teams = TEAMS.map((team) => ({
     value: team,
     label: TEAM_LABELS[team],
@@ -71,5 +73,22 @@ export default function NewRequestPage() {
       </section>
       <Track event="request_form_viewed" />
     </main>
+  );
+}
+
+// Only for a agent or above, signed in (src/lib/guard.tsx).
+export default function GuardedNewRequestPage() {
+  return (
+    <Suspense
+      fallback={
+        <p className="text-sm text-muted-foreground">
+          Checking who is signed in…
+        </p>
+      }
+    >
+      <Guarded role="agent" path="/requests/new">
+        <NewRequestPage />
+      </Guarded>
+    </Suspense>
   );
 }

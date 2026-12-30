@@ -1,3 +1,4 @@
+import { Guarded } from "@/lib/guard";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { ActionButton } from "@/components/molecules/action-button";
@@ -17,7 +18,7 @@ import { listNotifications } from "@/lib/notify";
 
 export const metadata: Metadata = { title: "Inbox" };
 
-export default function InboxPage() {
+function InboxPage() {
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -71,5 +72,22 @@ async function Inbox() {
         }
       />
     </>
+  );
+}
+
+// Only for a viewer or above, signed in (src/lib/guard.tsx).
+export default function GuardedInboxPage() {
+  return (
+    <Suspense
+      fallback={
+        <p className="text-sm text-muted-foreground">
+          Checking who is signed in…
+        </p>
+      }
+    >
+      <Guarded role="viewer" path="/admin/inbox">
+        <InboxPage />
+      </Guarded>
+    </Suspense>
   );
 }

@@ -8,6 +8,10 @@ import {
   type ConfirmWrite,
 } from "../src/lib/browser-agent";
 import { modelFor } from "../src/lib/routing";
+import { asOperator } from "../src/lib/acting";
+
+// A terminal program's tools act as the operator, an admin (src/lib/acting.ts).
+asOperator();
 
 // `pnpm browse --start <url> "<task>" [--steps n] [--allow-writes]`: a
 // browser agent on the provider's small model, in the Chrome installed on

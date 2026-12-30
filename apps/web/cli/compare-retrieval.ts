@@ -6,6 +6,10 @@ import { closeDatabase } from "../src/lib/db";
 import { voyageEmbedder } from "../src/lib/embeddings";
 import { investigate } from "../src/lib/investigate";
 import { find, getDocument, chunksOf } from "../src/lib/knowledge";
+import { asOperator } from "../src/lib/acting";
+
+// A terminal program's tools act as the operator, an admin (src/lib/acting.ts).
+asOperator();
 
 // `pnpm compare:retrieval`: answers 10 questions over the knowledge base
 // twice, both on the small model, so the comparison measures retrieval, not

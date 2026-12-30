@@ -117,9 +117,11 @@ test("schema returns the columns and constraints of each table", async () => {
     "cache_reads",
     "chunks",
     "contacts",
+    "credentials",
     "documents",
     "filings",
     "inbox",
+    "keys",
     "locations",
     "memories",
     "notes",
@@ -130,14 +132,16 @@ test("schema returns the columns and constraints of each table", async () => {
     "recordings",
     "reports",
     "requests",
+    "sessions",
     "syncs",
     "ticket_log",
     "ticket_tombstones",
     "tickets",
     "traces",
+    "users",
     "vendors",
   ]);
-  const requests = tables[16];
+  const requests = tables[18];
   expect(requests.columns[0]).toMatchObject({
     name: "id",
     type: "uuid",
@@ -162,7 +166,7 @@ test("schema returns the columns and constraints of each table", async () => {
     ),
   ).toHaveLength(2);
   // A report's foreign key shows how it relates to its request.
-  expect(tables[15].constraints).toContainEqual({
+  expect(tables[17].constraints).toContainEqual({
     name: "reports_request_id_fkey",
     type: "foreign key",
     definition:
@@ -191,6 +195,7 @@ describe("describe-table", () => {
       "status",
       "created_at",
       "updated_at",
+      "customer",
     ]);
     expect(result.rowCount).toBe(7);
     expect(result.sampleRows).toHaveLength(5);
@@ -204,7 +209,7 @@ describe("describe-table", () => {
 
     expect(result.isError).toBe(true);
     expect(result.text).toContain(
-      "Tables: cache_entries, cache_reads, chunks, contacts, documents, filings, inbox, locations, memories, notes, notifications, prompts, reconcile_seen, reconciliations, recordings, reports, requests, syncs, ticket_log, ticket_tombstones, tickets, traces, vendors.",
+      "Tables: cache_entries, cache_reads, chunks, contacts, credentials, documents, filings, inbox, keys, locations, memories, notes, notifications, prompts, reconcile_seen, reconciliations, recordings, reports, requests, sessions, syncs, ticket_log, ticket_tombstones, tickets, traces, users, vendors.",
     );
     expect(await query("select count(*)::int as count from requests")).toEqual([
       { count: 3 },
@@ -231,6 +236,7 @@ test("the tables resource lists each table with its columns", async () => {
         "fetched_at timestamp with time zone",
         "stale_until timestamp with time zone",
         "refreshing_until timestamp with time zone",
+        "customer text",
       ],
     },
     {
@@ -242,6 +248,7 @@ test("the tables resource lists each table with its columns", async () => {
         "outcome text",
         "age_seconds integer",
         "read_at timestamp with time zone",
+        "customer text",
       ],
     },
     {
@@ -258,6 +265,7 @@ test("the tables resource lists each table with its columns", async () => {
         "search tsvector",
         "embedding USER-DEFINED",
         "model text",
+        "customer text",
       ],
     },
     {
@@ -273,6 +281,20 @@ test("the tables resource lists each table with its columns", async () => {
         "raw jsonb",
         "applied jsonb",
         "updated_at timestamp with time zone",
+        "customer text",
+      ],
+    },
+    {
+      name: "credentials",
+      columns: [
+        "id uuid",
+        "user_id uuid",
+        "provider text",
+        "sealed text",
+        "fingerprint text",
+        "created_at timestamp with time zone",
+        "revoked_at timestamp with time zone",
+        "customer text",
       ],
     },
     {
@@ -287,6 +309,7 @@ test("the tables resource lists each table with its columns", async () => {
         "confidence jsonb",
         "review jsonb",
         "created_at timestamp with time zone",
+        "customer text",
       ],
     },
     {
@@ -300,6 +323,7 @@ test("the tables resource lists each table with its columns", async () => {
         "claimed_at timestamp with time zone",
         "target integer",
         "source text",
+        "customer text",
       ],
     },
     {
@@ -329,6 +353,20 @@ test("the tables resource lists each table with its columns", async () => {
         "held jsonb",
         "review_round integer",
         "applied jsonb",
+        "customer text",
+      ],
+    },
+    {
+      name: "keys",
+      columns: [
+        "id uuid",
+        "user_id uuid",
+        "hash text",
+        "last4 text",
+        "created_at timestamp with time zone",
+        "used_at timestamp with time zone",
+        "revoked_at timestamp with time zone",
+        "customer text",
       ],
     },
     {
@@ -343,6 +381,7 @@ test("the tables resource lists each table with its columns", async () => {
         "desks double precision",
         "open boolean",
         "created_at timestamp with time zone",
+        "customer text",
       ],
     },
     {
@@ -354,6 +393,7 @@ test("the tables resource lists each table with its columns", async () => {
         "kind text",
         "text text",
         "created_at timestamp with time zone",
+        "customer text",
       ],
     },
     {
@@ -363,6 +403,7 @@ test("the tables resource lists each table with its columns", async () => {
         "title text",
         "body text",
         "created_at timestamp with time zone",
+        "customer text",
       ],
     },
     {
@@ -375,6 +416,7 @@ test("the tables resource lists each table with its columns", async () => {
         "message text",
         "link text",
         "created_at timestamp with time zone",
+        "customer text",
       ],
     },
     {
@@ -387,11 +429,12 @@ test("the tables resource lists each table with its columns", async () => {
         "note text",
         "share integer",
         "created_at timestamp with time zone",
+        "customer text",
       ],
     },
     {
       name: "reconcile_seen",
-      columns: ["source text", "chain text", "key text"],
+      columns: ["source text", "chain text", "key text", "customer text"],
     },
     {
       name: "reconciliations",
@@ -403,6 +446,7 @@ test("the tables resource lists each table with its columns", async () => {
         "gone integer",
         "complete boolean",
         "reconciled_at timestamp with time zone",
+        "customer text",
       ],
     },
     {
@@ -416,6 +460,7 @@ test("the tables resource lists each table with its columns", async () => {
         "scenes jsonb",
         "summary text",
         "created_at timestamp with time zone",
+        "customer text",
       ],
     },
     {
@@ -428,6 +473,7 @@ test("the tables resource lists each table with its columns", async () => {
         "findings jsonb",
         "dollars double precision",
         "created_at timestamp with time zone",
+        "customer text",
       ],
     },
     {
@@ -442,6 +488,18 @@ test("the tables resource lists each table with its columns", async () => {
         "status text",
         "created_at timestamp with time zone",
         "updated_at timestamp with time zone",
+        "customer text",
+      ],
+    },
+    {
+      name: "sessions",
+      columns: [
+        "id uuid",
+        "key_id uuid",
+        "hash text",
+        "expires_at timestamp with time zone",
+        "created_at timestamp with time zone",
+        "customer text",
       ],
     },
     {
@@ -463,6 +521,7 @@ test("the tables resource lists each table with its columns", async () => {
         "reconcile_began timestamp with time zone",
         "reconcile_chain text",
         "reconcile_backfill boolean",
+        "customer text",
       ],
     },
     {
@@ -476,6 +535,7 @@ test("the tables resource lists each table with its columns", async () => {
         "lag_seconds integer",
         "logged_at timestamp with time zone",
         "chain text",
+        "customer text",
       ],
     },
     {
@@ -487,6 +547,7 @@ test("the tables resource lists each table with its columns", async () => {
         "key text",
         "body text",
         "updated_at timestamp with time zone",
+        "customer text",
       ],
     },
     {
@@ -509,6 +570,7 @@ test("the tables resource lists each table with its columns", async () => {
         "applied jsonb",
         "assignees jsonb",
         "author text",
+        "customer text",
       ],
     },
     {
@@ -528,6 +590,18 @@ test("the tables resource lists each table with its columns", async () => {
         "ms integer",
         "ok boolean",
         "error text",
+        "customer text",
+      ],
+    },
+    {
+      name: "users",
+      columns: [
+        "id uuid",
+        "name text",
+        "kind text",
+        "role text",
+        "created_at timestamp with time zone",
+        "customer text",
       ],
     },
     {
@@ -541,6 +615,7 @@ test("the tables resource lists each table with its columns", async () => {
         "category text",
         "preferred boolean",
         "created_at timestamp with time zone",
+        "customer text",
       ],
     },
   ]);

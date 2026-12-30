@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { vi } from "vitest";
+import { asOperator } from "@/lib/acting";
 
 // The app finds its files from process.cwd() (content/, .data/), since next
 // runs it from its own folder and traces those paths for the deploy. The
@@ -34,5 +35,28 @@ vi.mock("@/lib/customer", async (importOriginal) => {
         ...actual.customer.teams.filter((team) => !known.has(team.id)),
       ],
     },
+  };
+});
+
+// The tests' tool calls act as the operator, an admin, as a terminal
+// program's do; a test of a role's limits sets one with actingAs.
+asOperator();
+
+// Server actions and pages check the signed-in caller (src/lib/auth.ts),
+// who comes from the request's headers, which a unit test has none of, so
+// they run as an admin. Routes check a real key in each test that calls
+// one, and auth.test.ts tests the checks themselves on the real module.
+vi.mock("@/lib/auth", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/auth")>();
+  const admin = {
+    id: "00000000-0000-4000-8000-000000000000",
+    name: "A test admin",
+    kind: "person",
+    role: "admin",
+  } as const;
+  return {
+    ...actual,
+    currentUser: vi.fn(async () => admin),
+    requireUser: vi.fn(async () => admin),
   };
 });

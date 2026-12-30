@@ -1,3 +1,4 @@
+import { Guarded } from "@/lib/guard";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { EvalScoreboard } from "@/components/organisms/eval-scoreboard";
@@ -16,7 +17,7 @@ const HOURS = 24;
 // the fleet's numbers. The files change only with a commit, so they
 // prerender with the page; the failovers come from the traces, so they
 // render at request time.
-export default async function EvalsPage() {
+async function EvalsPage() {
   const board = await readEvalBoard();
   return (
     <>
@@ -76,4 +77,21 @@ export default async function EvalsPage() {
 async function Failovers() {
   const { failovers: list, more } = await failovers(HOURS);
   return <FailoversTable failovers={list} more={more} />;
+}
+
+// Only for a viewer or above, signed in (src/lib/guard.tsx).
+export default function GuardedEvalsPage() {
+  return (
+    <Suspense
+      fallback={
+        <p className="text-sm text-muted-foreground">
+          Checking who is signed in…
+        </p>
+      }
+    >
+      <Guarded role="viewer" path="/admin/evals">
+        <EvalsPage />
+      </Guarded>
+    </Suspense>
+  );
 }

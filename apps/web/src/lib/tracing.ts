@@ -8,6 +8,7 @@ import { io } from "next/cache";
 import { z } from "zod";
 import { query } from "@/lib/db";
 import { costOf, UnansweredError, type Usage } from "@/lib/providers";
+import { redact } from "@/lib/redact";
 import {
   type Failover,
   failover,
@@ -111,6 +112,13 @@ const ERROR_FINISH = "The model stopped with an error.";
 // and its network code, such as ECONNRESET. A declined reply keeps the
 // message WorkBot wrote for it.
 export function traceError(error: unknown): string {
+  return redact(kindOf(error));
+}
+
+// What traceError keeps, before personal data and secrets in it are
+// replaced by labels (src/lib/redact.ts): a declined reply's message is
+// WorkBot's own text, which may quote what it sent.
+function kindOf(error: unknown): string {
   // A rehearsed outage (src/lib/routing.ts) keeps its message, which names
   // the model, as WorkBot wrote it.
   if (

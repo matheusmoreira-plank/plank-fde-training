@@ -3,6 +3,7 @@ import { streamPage } from "@/lib/generate";
 import { TENANTS } from "@/lib/trace-model";
 import { withTrace } from "@/lib/tracing";
 import { errorResponse, generateBody } from "./types";
+import { authorized } from "@/lib/auth";
 
 // Seconds the function may run on Vercel, as on /api/chat: a large page on
 // the large model streams for a minute or more.
@@ -15,6 +16,8 @@ function error(status: number, message: string, errors = {}) {
 }
 
 export async function POST(request: Request) {
+  const caller = await authorized(request, "viewer");
+  if (caller instanceof Response) return caller;
   let body: unknown;
   try {
     body = await request.json();

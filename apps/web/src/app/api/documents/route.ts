@@ -19,6 +19,7 @@ import {
   errorResponse,
   heldResponse,
 } from "./types";
+import { authorized } from "@/lib/auth";
 
 // Classifying and reading a document are 2 model calls, with a PDF or an
 // image in each.
@@ -137,6 +138,8 @@ async function held(
 }
 
 export async function POST(request: Request) {
+  const caller = await authorized(request, "agent");
+  if (caller instanceof Response) return caller;
   const document = await read(request);
   if (document instanceof Response) return document;
 

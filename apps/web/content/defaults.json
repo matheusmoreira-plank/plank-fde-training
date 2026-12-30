@@ -9,5 +9,10 @@
     "read": ["anthropic/small", "anthropic/large", "openai/small"],
     "judge": ["anthropic/large", "anthropic/small", "openai/large"]
   },
-  "pageCacheMinutes": 60
+  "pageCacheMinutes": 60,
+  "retention": {
+    "traces": 90,
+    "measurements": 30,
+    "documentBytes": 30
+  }
 }

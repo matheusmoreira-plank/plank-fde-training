@@ -1,9 +1,17 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { Button } from "@/components/atoms/button";
 
 // The header, with the assistant's name, from the customer's file, which
 // the layout reads.
-export function SiteHeader({ name = "WorkBot" }: { name?: string }) {
+export function SiteHeader({
+  name = "WorkBot",
+  account,
+}: {
+  name?: string;
+  // Who is signed in, or a link to sign in, which the layout reads.
+  account?: ReactNode;
+}) {
   return (
     <header className="border-b">
       <div className="mx-auto flex h-14 w-full max-w-3xl items-center justify-between gap-2 px-3 sm:px-6">
@@ -47,6 +55,7 @@ export function SiteHeader({ name = "WorkBot" }: { name?: string }) {
             <Link href="/admin">Admin</Link>
           </Button>
         </nav>
+        {account}
       </div>
     </header>
   );
