@@ -14,6 +14,7 @@ describe("CopyFreshness", () => {
             webhook: { median: 2, changes: 3 },
             pull: { median: 80, changes: 1 },
           },
+          dropped: {},
           reconciliation: {
             reconciledAt: "2026-12-29T04:00:12.000Z",
             listed: 62,
@@ -42,7 +43,13 @@ describe("CopyFreshness", () => {
   test("says when a path changed nothing and no reconciliation ran", () => {
     const html = renderToStaticMarkup(
       <CopyFreshness
-        freshness={{ issues: 0, requests: 0, lags: {}, reconciliation: null }}
+        freshness={{
+          issues: 0,
+          requests: 0,
+          lags: {},
+          dropped: {},
+          reconciliation: null,
+        }}
       />,
     );
 
@@ -60,6 +67,7 @@ describe("CopyFreshness", () => {
           issues: 5,
           requests: 0,
           lags: {},
+          dropped: {},
           reconciliation: {
             reconciledAt: "2026-12-29T04:00:12.000Z",
             listed: 300,
@@ -73,6 +81,29 @@ describe("CopyFreshness", () => {
 
     expect(html).toContain("in a chain not done yet: the next run reads on.");
     expect(html).not.toContain("dropped no row");
+  });
+});
+
+describe("CopyFreshness's drops", () => {
+  test("says a path's drops, which have no lag to measure", () => {
+    const html = renderToStaticMarkup(
+      <CopyFreshness
+        freshness={{
+          issues: 4,
+          requests: 0,
+          lags: { pull: { median: 80, changes: 1 } },
+          dropped: { webhook: 1, pull: 2 },
+          reconciliation: null,
+        }}
+      />,
+    );
+
+    expect(html).toContain(
+      "No change to measure in the last day. It dropped 1 issue too.",
+    );
+    expect(html).toContain(
+      "The median over 1 change in the last day. It dropped 2 issues too.",
+    );
   });
 });
 

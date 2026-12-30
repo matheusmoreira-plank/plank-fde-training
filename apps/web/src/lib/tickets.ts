@@ -1157,6 +1157,11 @@ export async function copyFreshness(source: string): Promise<CopyFreshness> {
               where source = $1 and kind <> 'gone'
                 and logged_at > now() - interval '1 day'
               group by path) lags) as lags,
+       (select coalesce(jsonb_object_agg(path, drops), '{}'::jsonb)
+        from (select path, count(*)::int as drops from ticket_log
+              where source = $1 and kind = 'gone'
+                and logged_at > now() - interval '1 day'
+              group by path) drops) as dropped,
        (select to_jsonb(latest) from (
           select to_char(reconciled_at at time zone 'UTC',
               'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "reconciledAt",

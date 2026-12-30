@@ -91,6 +91,9 @@ export const copyFreshness = z.object({
   issues: z.number().int().nonnegative(),
   requests: z.number().int().nonnegative(),
   lags: z.partialRecord(z.enum(COPY_PATHS), pathLag),
+  // How many issues each path dropped in the last day, a drop having no
+  // lag to measure; a path that dropped none left out.
+  dropped: z.partialRecord(z.enum(COPY_PATHS), z.number().int().positive()),
   reconciliation: reconciliationRecord.nullable(),
 });
 export type CopyFreshness = z.infer<typeof copyFreshness>;

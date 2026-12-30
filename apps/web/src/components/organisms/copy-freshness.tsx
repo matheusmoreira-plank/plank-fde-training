@@ -15,14 +15,25 @@ import {
 const count = (n: number, one: string, many: string) =>
   `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 
-// A path's median lag over the day, and how many changes it rests on.
-function lagCard(label: string, lag: PathLag | undefined, none: string) {
+// A path's median lag over the day, how many changes it rests on, and
+// how many issues the path dropped, which have no lag to measure.
+function lagCard(
+  label: string,
+  lag: PathLag | undefined,
+  dropped: number | undefined,
+  none: string,
+) {
+  const drops = dropped
+    ? ` It dropped ${count(dropped, "issue", "issues")} too.`
+    : "";
   return {
     label,
     value: lag ? formatLag(lag.median) : "–",
     note: lag
-      ? `The median over ${count(lag.changes, "change", "changes")} in the last day.`
-      : none,
+      ? `The median over ${count(lag.changes, "change", "changes")} in the last day.${drops}`
+      : dropped
+        ? `No change to measure in the last day.${drops}`
+        : none,
   };
 }
 
@@ -40,11 +51,13 @@ export function CopyFreshness({ freshness }: { freshness: Freshness }) {
     lagCard(
       "Lag by webhook",
       freshness.lags.webhook,
+      freshness.dropped.webhook,
       "No delivery changed the copy in the last day.",
     ),
     lagCard(
       "Lag by pull",
       freshness.lags.pull,
+      freshness.dropped.pull,
       "No pull changed the copy in the last day.",
     ),
     reconciliation

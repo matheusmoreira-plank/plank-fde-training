@@ -2108,6 +2108,7 @@ describe("copyFreshness", () => {
         webhook: { median: 4, changes: 3 },
         pull: { median: 80, changes: 1 },
       },
+      dropped: { webhook: 1, reconcile: 1 },
       reconciliation: {
         reconciledAt: expect.any(String),
         listed: 2,
@@ -2123,6 +2124,7 @@ describe("copyFreshness", () => {
       issues: 0,
       requests: 0,
       lags: {},
+      dropped: {},
       reconciliation: null,
     });
   });
