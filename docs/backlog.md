@@ -154,6 +154,12 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-143 | Domain events on Postgres                      | M    |        | 33  | Done    |
 | WB-144 | Chat replies that survive a reload             | S    |        | 33  | Done    |
 | WB-145 | Live calls over WebSockets                     | M    |        | 33  | Done    |
+| WB-146 | The services mapped on every cloud             | S    |        | 34  | Done    |
+| WB-147 | 2 container images                             | S    |        | 34  | Done    |
+| WB-148 | A stack shaped like a major cloud              | M    |        | 34  | Done    |
+| WB-149 | Long connections in a cloud                    | S    |        | 34  | Done    |
+| WB-150 | Costs and a recommendation per customer        | S    |        | 34  | Done    |
+| WB-151 | The deployments as steps                       | M    |        | 34  | Done    |
 
 ## Acceptance criteria
 
@@ -1714,3 +1720,40 @@ knowledge:index` rebuilds it.
   lock.
 - Tests: a caller on one instance and a supervisor on another hear each
   other, and a viewer can watch but not speak.
+
+### WB-146 The services mapped on every cloud
+
+- `docs/hosting.md` gives every part a home on a neo-cloud, AWS, Google
+  Cloud and Azure, and a reason for each product left out.
+
+### WB-147 2 container images
+
+- The `Dockerfile`'s `web` and `tools` targets from one install, with
+  `COMMIT_SHA` and `CUSTOMER` as build arguments; `/api/health` and the
+  evals' records name the commit.
+
+### WB-148 A stack shaped like a major cloud
+
+- `compose.yaml`: web, 2 realtime instances, Postgres with pgvector, a
+  self-hosted Inngest and a Playwright browser server; `BROWSER_URL` in
+  place of the machine's Chrome.
+- Checks: health ok with the commit, 10 functions synced, every eval
+  gate passes, and the load test loses nothing.
+
+### WB-149 Long connections in a cloud
+
+- The realtime server pings each 30 s and exits at once on SIGTERM; a
+  page's socket reopens itself; `COOKIE_DOMAIN`.
+- Tests: a socket that stops answering is ended, and a page's socket
+  reopens after a restart.
+
+### WB-150 Costs and a recommendation per customer
+
+- Line items on 3 platforms at 1,000 and 100,000 users from 3
+  assumptions, and a page each for Fieldstone and Harbor.
+
+### WB-151 The deployments as steps
+
+- `docs/deploy.md`: what any target provides, the neo-cloud's steps and
+  Google Cloud's, its gcloud flags checked against the installed SDK, and
+  `DATABASE_URL_UNPOOLED` read first. D25 records the decision.

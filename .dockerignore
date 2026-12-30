@@ -1,0 +1,14 @@
+# What never goes into an image: dependencies and builds made on this
+# machine, local state, and every env file, as an image holds code and its
+# commit, never a secret or a setting (Dockerfile, docs/deploy.md).
+**/node_modules
+**/.next
+**/.turbo
+**/.data
+**/.inngest
+**/.env*
+!**/.env.example
+.git
+**/*.log
+**/coverage
+**/test-results

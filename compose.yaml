@@ -1,0 +1,150 @@
+# WorkBot on a stack shaped like a major cloud's (Day 34, docs/deploy.md):
+# the web image, 2 realtime instances, Postgres with pgvector, a
+# self-hosted Inngest and Playwright's browser server, on one private
+# network, each reached by its name. Only the web tier, the realtime
+# instances and the engine's dashboard reach the host; the browser has no
+# exposed port. The model's key comes from the app's own env file, which
+# Compose reads and no image holds.
+#
+#   docker compose up -d --build
+#   docker compose run --rm tools node --import tsx cli/eval.ts --task all --smoke --gate
+#   docker compose run --rm tools node --import tsx cli/load.ts --url http://web:3000
+#
+# The keys and the realtime secret below are this stack's alone, for a
+# laptop; a real deployment sets its own in its secret store.
+
+x-env: &env
+  APP_ENV: production
+  DATABASE_URL: postgres://workbot:workbot@db:5432/workbot
+  # Cleared, so an app env file's direct URL never points the stack at a
+  # database outside it.
+  DATABASE_URL_UNPOOLED: ""
+  INNGEST_BASE_URL: http://inngest:8288
+  INNGEST_EVENT_KEY: ${INNGEST_EVENT_KEY:-0123456789abcdef0123456789abcdef}
+  INNGEST_SIGNING_KEY: ${INNGEST_SIGNING_KEY:-feedc0dec0ffee00feedc0dec0ffee00}
+  BROWSER_URL: ws://browser:3000/
+  REALTIME_URL: ws://localhost:3301
+  REALTIME_SECRET: ${REALTIME_SECRET:-this-stack-only-realtime-secret}
+  APP_URL: http://localhost:3000
+  # The stack touches nothing outside itself: no analytics, no ticketing
+  # system, no channels.
+  POSTHOG_KEY: ""
+  GITHUB_TOKEN: ""
+  GITHUB_REPO: ""
+
+x-app: &app
+  env_file:
+    - path: apps/web/.env.local
+      required: false
+  environment: *env
+  restart: unless-stopped
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: workbot
+      POSTGRES_PASSWORD: workbot
+      POSTGRES_DB: workbot
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "workbot"]
+      interval: 3s
+      retries: 20
+
+  web:
+    <<: *app
+    build:
+      context: .
+      target: web
+      args:
+        COMMIT_SHA: ${COMMIT_SHA:-local}
+    image: workbot-web:${COMMIT_SHA:-local}
+    ports:
+      - "3000:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Every service of the tools image builds it, so the default start
+  # builds both images and none waits on a pull of a local-only tag; the
+  # cache makes the second build a no-op.
+  realtime-1:
+    <<: *app
+    build: &tools-build
+      context: .
+      target: tools
+      args:
+        COMMIT_SHA: ${COMMIT_SHA:-local}
+    image: workbot-tools:${COMMIT_SHA:-local}
+    command: ["node", "--import", "tsx", "cli/realtime.ts"]
+    environment:
+      <<: *env
+      PORT: "3301"
+    ports:
+      - "3301:3301"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  realtime-2:
+    <<: *app
+    build: *tools-build
+    image: workbot-tools:${COMMIT_SHA:-local}
+    command: ["node", "--import", "tsx", "cli/realtime.ts"]
+    environment:
+      <<: *env
+      PORT: "3302"
+    ports:
+      - "3302:3302"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Inngest, self-hosted, with keys of its own: it rejects an event
+  # without the event key, and syncs the app's functions from its serve
+  # route.
+  inngest:
+    image: inngest/inngest:v1.60.0
+    command:
+      - inngest
+      - start
+      - --sdk-url=http://web:3000/api/inngest
+      - --event-key=${INNGEST_EVENT_KEY:-0123456789abcdef0123456789abcdef}
+      - --signing-key=${INNGEST_SIGNING_KEY:-feedc0dec0ffee00feedc0dec0ffee00}
+    ports:
+      - "8288:8288"
+    depends_on:
+      - web
+
+  # Playwright's browser server, pinned to package.json's playwright-core,
+  # as the 2 must share a major and minor version. No port reaches the host.
+  browser:
+    image: mcr.microsoft.com/playwright:v1.66.1-noble
+    command:
+      [
+        "npx",
+        "-y",
+        "playwright@1.66.1",
+        "run-server",
+        "--port",
+        "3000",
+        "--host",
+        "0.0.0.0",
+      ]
+    init: true
+
+  # The operator's commands, from the tools image: the evals, the load test.
+  tools:
+    <<: *app
+    build: *tools-build
+    image: workbot-tools:${COMMIT_SHA:-local}
+    profiles: ["tools"]
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db:

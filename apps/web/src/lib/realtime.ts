@@ -157,10 +157,12 @@ export async function startRealtime({
   port,
   backplane,
   secret,
+  pingMs = 30_000,
 }: {
   port: number;
   backplane: Backplane;
   secret?: string;
+  pingMs?: number;
 }): Promise<{ port: number; close(): Promise<void> }> {
   const sockets = new Set<Socket>();
   const stop = await backplane.listen((published) => {
@@ -171,6 +173,20 @@ export async function startRealtime({
   });
   const server = new WebSocketServer({ port });
   await new Promise<void>((resolve) => server.once("listening", resolve));
+  // A load balancer ends a connection idle past its timeout, 60 s by
+  // default on AWS, so every socket is pinged each 30 s; one that didn't
+  // answer the last ping is ended, within a minute of going quiet.
+  const alive = new WeakMap<WebSocket, boolean>();
+  const pings = setInterval(() => {
+    for (const socket of sockets) {
+      if (alive.get(socket.ws) === false) {
+        socket.ws.terminate();
+        continue;
+      }
+      alive.set(socket.ws, false);
+      socket.ws.ping();
+    }
+  }, pingMs);
 
   const tell = (ws: WebSocket, text: string) =>
     ws.send(JSON.stringify({ kind: "notice", text }));
@@ -188,6 +204,8 @@ export async function startRealtime({
       ws.close(4400, "A call joins its room by its id.");
       return;
     }
+    alive.set(ws, true);
+    ws.on("pong", () => alive.set(ws, true));
     const socket: Socket = {
       ws,
       room: staff ? undefined : (room ?? undefined),
@@ -238,6 +256,7 @@ export async function startRealtime({
   return {
     port: typeof address === "object" && address ? address.port : port,
     async close() {
+      clearInterval(pings);
       for (const socket of sockets) socket.ws.terminate();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await stop();

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/atoms/button";
 import { Input } from "@/components/atoms/input";
+import { type Reopening, reopeningSocket } from "@/lib/socket";
 
 type Frame = {
   room: string;
@@ -29,26 +30,27 @@ export function CallsWatch({
 }) {
   const [frames, setFrames] = useState<Frame[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
-  const [state, setState] = useState<"connecting" | "open" | "closed">(
-    "connecting",
-  );
-  const socket = useRef<WebSocket | null>(null);
+  const [state, setState] = useState<
+    "connecting" | "open" | "closed" | "refused"
+  >("connecting");
+  const socket = useRef<Reopening | null>(null);
 
+  // The socket reopens itself 2 s after it closes, as after a deploy.
   useEffect(() => {
-    const ws = new WebSocket(`${url}/?token=${encodeURIComponent(token)}`);
-    socket.current = ws;
-    ws.addEventListener("open", () => setState("open"));
-    ws.addEventListener("close", () => setState("closed"));
-    ws.addEventListener("message", (event) => {
-      try {
-        const message = JSON.parse(String(event.data)) as
-          Frame | { kind: "notice"; text: string };
-        if (message.kind === "notice") setNotice(message.text);
-        else setFrames((previous) => [...previous, message]);
-      } catch {
-        // Not a frame.
-      }
+    const ws = reopeningSocket(`${url}/?token=${encodeURIComponent(token)}`, {
+      state: setState,
+      message(data) {
+        try {
+          const message = JSON.parse(data) as
+            Frame | { kind: "notice"; text: string };
+          if (message.kind === "notice") setNotice(message.text);
+          else setFrames((previous) => [...previous, message]);
+        } catch {
+          // Not a frame.
+        }
+      },
     });
+    socket.current = ws;
     return () => ws.close();
   }, [url, token]);
 
@@ -60,7 +62,9 @@ export function CallsWatch({
           ? "Following every call from now on."
           : state === "connecting"
             ? "Connecting to the realtime server…"
-            : "The realtime server closed the connection. Reload to follow again."}
+            : state === "refused"
+              ? "The realtime server turned this page down, as after its 12 hours: reload it to follow again."
+              : "The connection dropped; reconnecting…"}
       </p>
       {notice && <p className="text-sm text-destructive">{notice}</p>}
       {rooms.length === 0 && state === "open" && (

@@ -24,9 +24,12 @@ async function main() {
     secret: config.realtime.secret,
   });
   console.log(`The realtime server listens on ws://localhost:${server.port}.`);
-  const stop = () => void server.close().then(() => process.exit(0));
-  process.on("SIGINT", stop);
-  process.on("SIGTERM", stop);
+  // A platform stops an instance with SIGTERM before it kills it. Nothing
+  // here needs finishing, as a call's page reopens its socket on another
+  // instance, so it exits at once: a restart takes a second, not the
+  // platform's grace period.
+  process.on("SIGTERM", () => process.exit(0));
+  process.on("SIGINT", () => void server.close().then(() => process.exit(0)));
 }
 
 // tsx runs this file as CommonJS, which has no top-level await.

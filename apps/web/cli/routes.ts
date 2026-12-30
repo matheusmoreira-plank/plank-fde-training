@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { parseArgs } from "node:util";
 import { wrapLanguageModel } from "ai";
-import { type Browser, chromium, type Page } from "playwright-core";
+import type { Browser, Page } from "playwright-core";
+import { openBrowser } from "../src/lib/browser";
 import { closeDatabase } from "../src/lib/db";
 import { inPool, runNoise, stats } from "../src/lib/eval";
 import {
@@ -192,7 +193,7 @@ let chrome: Promise<Browser> | undefined;
 let page: Promise<Page> | undefined;
 const pageOf = () =>
   (page ??= (async () => {
-    chrome ??= chromium.launch({ channel: "chrome", headless: true });
+    chrome ??= openBrowser().then(({ browser }) => browser);
     return (await chrome).newPage({ viewport: { width: 800, height: 600 } });
   })());
 

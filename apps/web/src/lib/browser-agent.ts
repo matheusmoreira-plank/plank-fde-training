@@ -146,6 +146,13 @@ export async function chromeBrowser(
     // on it. On a server without it, such as Vercel's, where its files
     // aren't deployed, the launch fails instead, and browse_site falls back
     // to the page's text.
+    // The machine's Chrome only, never a remote browser server
+    // (BROWSER_URL): a page's redirects and later connections are held to
+    // public addresses by this process's proxy (src/lib/browser-bounds.ts),
+    // which a remote browser can't reach, and the routes below check only a
+    // request's first address. Without Chrome, as in a container or on
+    // Vercel, the launch fails and browse_site falls back to the page's
+    // text. The remote browser renders the evals' own documents alone.
     const { chromium } = await import("playwright-core");
     browser = await chromium.launch({
       channel: "chrome",

@@ -1,5 +1,6 @@
 "use client";
 
+import { type Reopening, reopeningSocket } from "@/lib/socket";
 import { cn } from "cn";
 import { Mic, PhoneOff } from "lucide-react";
 import Link from "next/link";
@@ -55,7 +56,7 @@ export function VoiceLine({
   const [voice, dispatch] = useReducer(next, IDLE);
   // The live call's room on the realtime server, and what the team said
   // into it.
-  const room = useRef<{ socket: WebSocket; published: number } | null>(null);
+  const room = useRef<{ socket: Reopening; published: number } | null>(null);
   const [notes, setNotes] = useState<{ by?: string; text: string }[]>([]);
   const [stream, setStream] = useState<MediaStream | null>(null);
   // The request the call filed. Once it is set, WorkBot's line is the
@@ -103,25 +104,29 @@ export function VoiceLine({
     setProblem(null);
     setNotes([]);
     if (realtimeUrl) {
-      // A room named by an id only this page holds.
-      const socket = new WebSocket(
+      // A room named by an id only this page holds, made here rather than
+      // while rendering; the socket reopens at the same address, so a
+      // reconnecting call stays one call.
+      const socket = reopeningSocket(
         `${realtimeUrl}/?room=${encodeURIComponent(crypto.randomUUID())}`,
+        {
+          message(data) {
+            try {
+              const frame = JSON.parse(data) as {
+                kind?: string;
+                by?: string;
+                text?: string;
+              };
+              if (frame.kind === "note" && frame.text) {
+                const text = frame.text;
+                setNotes((previous) => [...previous, { by: frame.by, text }]);
+              }
+            } catch {
+              // Not a frame.
+            }
+          },
+        },
       );
-      socket.addEventListener("message", (event) => {
-        try {
-          const frame = JSON.parse(String(event.data)) as {
-            kind?: string;
-            by?: string;
-            text?: string;
-          };
-          if (frame.kind === "note" && frame.text) {
-            const text = frame.text;
-            setNotes((previous) => [...previous, { by: frame.by, text }]);
-          }
-        } catch {
-          // Not a frame.
-        }
-      });
       room.current = { socket, published: 0 };
     }
     const call = ++calls.current;
@@ -158,20 +163,17 @@ export function VoiceLine({
       .catch(() => {});
   };
 
-  // Each turn is published to the call's room, once, for the team watching.
+  // Each turn is published to the call's room, once, for the team watching;
+  // a turn said while the socket reopens goes out when it is back.
   useEffect(() => {
     const live = room.current;
     if (!live) return;
-    const publish = () => {
-      for (const turn of voice.turns.slice(live.published)) {
-        live.socket.send(
-          JSON.stringify({ kind: "turn", from: turn.role, text: turn.text }),
-        );
-      }
-      live.published = voice.turns.length;
-    };
-    if (live.socket.readyState === WebSocket.OPEN) publish();
-    else live.socket.addEventListener("open", publish, { once: true });
+    for (const turn of voice.turns.slice(live.published)) {
+      live.socket.send(
+        JSON.stringify({ kind: "turn", from: turn.role, text: turn.text }),
+      );
+    }
+    live.published = voice.turns.length;
   }, [voice.turns]);
 
   // While thinking, WorkBot's next line comes from the server. A call that

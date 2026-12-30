@@ -586,3 +586,31 @@ New decisions go at the end with the next number.
 - **To reverse:** drop the concurrency keys and the dead letters'
   handlers; the documents API can read inside the request again by
   calling `ingest` as before Day 33.
+
+## D25. 2 images and Postgres, on a neo-cloud or a major cloud per customer
+
+- **Status:** active, since 2026-12-30 (Day 34).
+- **Decided:** WorkBot ships as 2 container images, `web` and `tools`,
+  and a Postgres with pgvector, so it runs on any platform with
+  containers ([`docs/hosting.md`](../../docs/hosting.md),
+  [`docs/deploy.md`](../../docs/deploy.md)).
+  - **Fieldstone Supply** runs on the neo-cloud: Vercel, Supabase,
+    Inngest Cloud and Render, with a Neon branch per pull request.
+  - **Harbor Dental** runs on Google Cloud under one business associate
+    agreement: Cloud Run, Cloud SQL and Secret Manager, with Inngest
+    self-hosted in the project.
+  - **Nothing doubles what WorkBot has:** no cloud queue beside Inngest,
+    and no object storage until documents outgrow Postgres.
+- **Why:** the images passed the eval smoke gate and the load test on a
+  stack shaped like a major cloud. At 100,000 users the model is most of
+  the bill on every platform, so the customer's estate, regulation and
+  operators decide, not price.
+- **Costs:**
+  - **The tools image is 3.2 GB,** for musl and glibc builds of every
+    native package.
+  - **A direct database connection is required:** no transaction
+    pooler.
+  - **The deployments are written as steps,** not run: no account was
+    available.
+- **To reverse:** Vercel's own build still deploys the app as before;
+  the images and `compose.yaml` can be dropped without touching the code.

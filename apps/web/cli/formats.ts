@@ -1,7 +1,8 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { LanguageModel } from "ai";
-import { chromium, type Page } from "playwright-core";
+import type { Page } from "playwright-core";
+import { openBrowser } from "../src/lib/browser";
 import { asOperator } from "../src/lib/acting";
 import { Contract, Invoice, type Path } from "../src/lib/document-model";
 import { docxFrom } from "../src/lib/docx";
@@ -132,7 +133,7 @@ async function invoices(model: LanguageModel) {
   const documents = (await labeledDocuments())
     .filter((document) => document.kind === "invoice")
     .slice(0, 10);
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const { browser } = await openBrowser();
   const asText = tally();
   const asFile = tally();
   const scans = tally();

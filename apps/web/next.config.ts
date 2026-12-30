@@ -1,9 +1,18 @@
+import path from "node:path";
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   // The customer a build serves (src/lib/config.ts), inlined into the
   // server's and the browser's code alike, so a tenant is a build.
   env: { CUSTOMER: process.env.CUSTOMER || "fieldstone-supply" },
+  // An image's build (Dockerfile) asks for the standalone server, with only
+  // the files its routes import, traced from the monorepo's root.
+  ...(process.env.NEXT_OUTPUT === "standalone"
+    ? {
+        output: "standalone" as const,
+        outputFileTracingRoot: path.join(import.meta.dirname, "../.."),
+      }
+    : {}),
   cacheComponents: true,
   partialPrefetching: true,
   // A recording reaches attachRecording through a Server Action, whose body

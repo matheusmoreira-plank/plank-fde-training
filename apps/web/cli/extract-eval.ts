@@ -1,4 +1,4 @@
-import { chromium } from "playwright-core";
+import { openBrowser } from "../src/lib/browser";
 import { modelFor } from "../src/lib/routing";
 import {
   labeledDocuments,
@@ -21,7 +21,7 @@ async function main(): Promise<void> {
   // The extract task's first model alone, with no fallback, so the scores
   // are always that model's.
   const model = modelFor("extract", { fallback: false });
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const { browser } = await openBrowser();
   let kindsRight = 0;
   let fieldsRight = 0;
   let fieldsScored = 0;
