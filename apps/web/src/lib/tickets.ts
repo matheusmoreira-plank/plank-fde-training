@@ -4,7 +4,7 @@ import { config } from "@/lib/config";
 import { customer } from "@/lib/customer";
 import { query, type Row } from "@/lib/db";
 import { githubRepository, type Repository } from "@/lib/github";
-import { type McpConnection, McpToolError } from "@/lib/mcp";
+import { CALL_TIMEOUT_MS, type McpConnection, McpToolError } from "@/lib/mcp";
 import {
   type CopyFreshness,
   copyFreshness as copyFreshnessSchema,
@@ -838,6 +838,7 @@ async function reconcileHeld(
   // the page's drift logged under the chain the next run reads on.
   if (!resumed) await save(state, after);
   let spent = false;
+  let listed = 0;
   while (state !== "VERIFY" && !spent) {
     let read = 0;
     try {
@@ -847,6 +848,7 @@ async function reconcileHeld(
         perPage: options.perPage,
       })) {
         read += 1;
+        listed += 1;
         await writeListed(
           source,
           lease,
@@ -879,6 +881,20 @@ async function reconcileHeld(
       }
       after = undefined;
     }
+  }
+  // Checking rows reads the repository, asks for each row, and reads the
+  // repository again, each up to a minute (CALL_TIMEOUT_MS), and a later
+  // check starts only before the deadline: so a run that listed pages
+  // checks rows only with a minute of its budget left, and the read after
+  // ends within the function's time; a run that starts with them always
+  // checks one.
+  if (
+    state === "VERIFY" &&
+    !spent &&
+    listed > 0 &&
+    deadline - Date.now() < CALL_TIMEOUT_MS
+  ) {
+    spent = true;
   }
   if (state === "VERIFY" && !spent) {
     // The rows the chain didn't see listed, and nobody wrote since it

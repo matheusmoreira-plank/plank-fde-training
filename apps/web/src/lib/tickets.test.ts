@@ -1644,6 +1644,27 @@ describe("reconcileTickets", () => {
     expect(await logged()).toEqual([]);
   });
 
+  test("leaves the rows to check to the next run when under a minute remains", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.remove(3);
+
+    // 30 seconds: the listings fit, a minute for the checks doesn't.
+    github.calls.length = 0;
+    const first = await reconcileTickets(github.connection, FAKE_REPOSITORY, {
+      budgetMs: 30_000,
+    });
+
+    // It listed, and asked GitHub about no row.
+    expect(first).toMatchObject({ complete: false, gone: 0 });
+    expect(github.calls.map((call) => call.name)).not.toContain("issue_read");
+
+    const next = await reconcileTickets(github.connection, FAKE_REPOSITORY, {
+      budgetMs: 30_000,
+    });
+    expect(next).toMatchObject({ complete: true, gone: 1 });
+  });
+
   test("drops no row when it stops at its time limit", async () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);
