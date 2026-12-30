@@ -7,7 +7,7 @@ import {
   cacheSummary as cacheSummarySchema,
   type CacheSummary,
 } from "@/lib/cache-model";
-import { query } from "@/lib/db";
+import { holdOpenFor, query } from "@/lib/db";
 import { currentTrace } from "@/lib/tracing";
 
 // A cache for reads from sources WorkBot doesn't copy, such as public web
@@ -190,7 +190,7 @@ type Slot = {
 
 // Replaces a stale entry, past the response if there is one: after() keeps
 // a request's function running until it settles, and outside a request, as
-// in the terminal, the process runs it.
+// in the terminal, closeDatabase waits for it.
 function refresh<T>(slot: Slot, fetch: () => Promise<T>): Promise<void> {
   const refreshing = fetch()
     .then((value) => write(slot, value))
@@ -201,7 +201,9 @@ function refresh<T>(slot: Slot, fetch: () => Promise<T>): Promise<void> {
   try {
     after(refreshing);
   } catch {
-    // Outside a request, after() throws.
+    // Outside a request, after() throws, and the refresh holds the
+    // database open, so a terminal program's close waits for it.
+    holdOpenFor(refreshing);
   }
   return refreshing;
 }

@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 import { asOf, cached, cacheSummary } from "@/lib/cache";
-import { query } from "@/lib/db";
+import { closeDatabase, query } from "@/lib/db";
 import { withTrace } from "@/lib/tracing";
 
 // The statements the database fails, as when it can't be reached: those
@@ -145,6 +145,27 @@ describe("cached", () => {
     expect([one, two].filter((served) => served.refreshing)).toHaveLength(1);
     await Promise.all([one.refreshing, two.refreshing]);
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  test("outside a request, closing the database waits for a refresh", async () => {
+    let land: (value: { text: string }) => void = () => {};
+    const fetch = vi
+      .fn<() => Promise<{ text: string }>>()
+      .mockResolvedValueOnce({ text: "first" })
+      .mockImplementationOnce(() => new Promise((resolve) => (land = resolve)));
+    await read(fetch);
+    await age(70);
+    const stale = await read(fetch);
+    let closed = false;
+
+    const closing = closeDatabase().then(() => (closed = true));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(closed).toBe(false);
+    land({ text: "second" });
+    await closing;
+
+    expect(closed).toBe(true);
+    await stale.refreshing;
   });
 
   test("a refresh that fails leaves the stale entry", async () => {
