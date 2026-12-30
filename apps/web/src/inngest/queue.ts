@@ -27,11 +27,13 @@ export async function queueDocuments(
   try {
     received = await receive(files, uploader);
   } catch (cause) {
-    // A batch is kept whole or not at all: nothing was kept.
+    // A batch is kept whole or not at all, but an insert whose answer was
+    // lost may have been kept: which can't be told.
     return {
       received: [],
       kept: [],
       failure: cause instanceof Error ? cause.message : String(cause),
+      unsure: true,
     };
   }
   try {

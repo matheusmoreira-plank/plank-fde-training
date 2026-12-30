@@ -265,8 +265,9 @@ describe("POST /api/documents", () => {
     );
 
     expect(response.status).toBe(503);
+    // An insert whose answer was lost may have been kept.
     expect(errorResponse.parse(await response.json()).error).toContain(
-      "WorkBot couldn't keep it for the reviewer: The database is down.",
+      "WorkBot couldn't tell whether it kept it for the reviewer (The database is down.): check /admin/inbox before sending it again.",
     );
     expect(send).not.toHaveBeenCalled();
     receive.mockRestore();
