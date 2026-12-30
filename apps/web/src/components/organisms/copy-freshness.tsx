@@ -57,8 +57,9 @@ function cacheCard(cache: CacheSummary): StatCard {
       : ` The median age served was ${formatLag(cache.medianAge)}.`;
   return {
     label: "Page cache",
-    // Rounded down, so 100% means every read was a hit.
-    value: `${Math.floor((cache.hits / cache.reads) * 100)}% hits`,
+    // Rounded down, so 100% means every read was a hit, in whole numbers
+    // first, as 29 / 100 × 100 is just under 29 in floating point.
+    value: `${Math.floor((cache.hits * 100) / cache.reads)}% hits`,
     note: `Over ${count(cache.reads, "read", "reads")} in the last day: ${cache.hits} fresh, ${cache.stale} stale and ${count(cache.misses, "miss", "misses")}.${served}`,
   };
 }

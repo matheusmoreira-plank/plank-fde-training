@@ -149,6 +149,17 @@ describe("CopyFreshness's page cache", () => {
     expect(html).toContain(">99% hits<");
   });
 
+  test("gives a whole share exactly", () => {
+    const html = renderToStaticMarkup(
+      <CopyFreshness
+        freshness={null}
+        cache={{ reads: 100, hits: 29, stale: 0, misses: 71, medianAge: 60 }}
+      />,
+    );
+
+    expect(html).toContain(">29% hits<");
+  });
+
   test("says when no read came from the cache, or none was made", () => {
     const missed = renderToStaticMarkup(
       <CopyFreshness
