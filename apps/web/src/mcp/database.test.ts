@@ -122,6 +122,7 @@ test("schema returns the columns and constraints of each table", async () => {
     "notes",
     "notifications",
     "prompts",
+    "reconcile_seen",
     "reconciliations",
     "recordings",
     "reports",
@@ -132,7 +133,7 @@ test("schema returns the columns and constraints of each table", async () => {
     "tickets",
     "traces",
   ]);
-  const requests = tables[12];
+  const requests = tables[13];
   expect(requests.columns[0]).toMatchObject({
     name: "id",
     type: "uuid",
@@ -157,7 +158,7 @@ test("schema returns the columns and constraints of each table", async () => {
     ),
   ).toHaveLength(2);
   // A report's foreign key shows how it relates to its request.
-  expect(tables[11].constraints).toContainEqual({
+  expect(tables[12].constraints).toContainEqual({
     name: "reports_request_id_fkey",
     type: "foreign key",
     definition:
@@ -199,7 +200,7 @@ describe("describe-table", () => {
 
     expect(result.isError).toBe(true);
     expect(result.text).toContain(
-      "Tables: chunks, contacts, documents, filings, inbox, memories, notes, notifications, prompts, reconciliations, recordings, reports, requests, syncs, ticket_log, ticket_tombstones, tickets, traces.",
+      "Tables: chunks, contacts, documents, filings, inbox, memories, notes, notifications, prompts, reconcile_seen, reconciliations, recordings, reports, requests, syncs, ticket_log, ticket_tombstones, tickets, traces.",
     );
     expect(await query("select count(*)::int as count from requests")).toEqual([
       { count: 3 },
@@ -345,6 +346,10 @@ test("the tables resource lists each table with its columns", async () => {
       ],
     },
     {
+      name: "reconcile_seen",
+      columns: ["source text", "chain text", "key text"],
+    },
+    {
       name: "reconciliations",
       columns: [
         "id bigint",
@@ -457,7 +462,6 @@ test("the tables resource lists each table with its columns", async () => {
         "team text",
         "raw jsonb",
         "applied jsonb",
-        "seen_by text",
         "assignees jsonb",
       ],
     },

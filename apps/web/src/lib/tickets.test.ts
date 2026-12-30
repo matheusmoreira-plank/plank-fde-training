@@ -42,6 +42,7 @@ beforeEach(async () => {
   await query("delete from syncs");
   await query("delete from ticket_log");
   await query("delete from reconciliations");
+  await query("delete from reconcile_seen");
 });
 
 // The log's rows, oldest first, without their ids and times.
@@ -1608,7 +1609,7 @@ describe("reconcileTickets", () => {
     const actual = await vi.importActual<typeof import("@/lib/db")>("@/lib/db");
     // The lease lapses and another run takes it just before the stamp.
     vi.mocked(query).mockImplementation(async (text, params) => {
-      if (text.includes("set seen_by")) {
+      if (text.includes("insert into reconcile_seen")) {
         await actual.query(`update syncs set lease = 'another'`);
       }
       return actual.query(text, params);
@@ -1622,9 +1623,7 @@ describe("reconcileTickets", () => {
     }
 
     expect(
-      await query(
-        `select count(*)::int as count from tickets where seen_by is not null`,
-      ),
+      await query(`select count(*)::int as count from reconcile_seen`),
     ).toEqual([{ count: 0 }]);
   });
 
@@ -1877,6 +1876,31 @@ describe("reconcileTickets", () => {
     expect(
       await reconcileTickets(github.connection, FAKE_REPOSITORY),
     ).toMatchObject({ listed: 3, gone: 0, complete: true });
+  });
+
+  test("counts an issue it listed though a delivery dropped it before the end", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // Pages of one issue and no time: the first run lists one, then its
+    // deletion is delivered, and the next runs end the chain.
+    const first = await reconcileTickets(github.connection, FAKE_REPOSITORY, {
+      perPage: 1,
+      budgetMs: 0,
+    });
+    const [seen] = await query(`select key from reconcile_seen`);
+    github.remove(Number(seen?.key));
+    await dropTicket(SOURCE, String(seen?.key));
+    let found = first;
+    for (let run = 0; run < 10 && !found.complete; run += 1) {
+      found = await reconcileTickets(github.connection, FAKE_REPOSITORY, {
+        perPage: 1,
+        budgetMs: 0,
+      });
+    }
+
+    expect(found).toMatchObject({ complete: true, listed: 3 });
+    // The ended chain forgets what it saw.
+    expect(await query(`select key from reconcile_seen`)).toEqual([]);
   });
 
   test("drops an issue moved to another repository", async () => {

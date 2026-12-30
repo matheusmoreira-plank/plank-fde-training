@@ -843,7 +843,14 @@ async function reconcileHeld(
   // A new chain is recorded before its first page, so a run that stops
   // between a page's write and its place, as on a lost connection, leaves
   // the page's drift logged under the chain the next run reads on.
-  if (!resumed) await save(state, after);
+  if (!resumed) {
+    await save(state, after);
+    // What a chain that never ended saw, as one whose run crashed, goes.
+    await query(
+      `delete from reconcile_seen where source = $1 and chain <> $2`,
+      [source, chain],
+    );
+  }
   let spent = false;
   let listed = 0;
   while (state !== "VERIFY" && !spent) {
@@ -908,7 +915,10 @@ async function reconcileHeld(
     // began, each asked for alone.
     const unseen = await query(
       `select key from tickets
-       where source = $1 and seen_by is distinct from $4
+       where source = $1
+         and not exists (select 1 from reconcile_seen
+           where reconcile_seen.source = $1 and reconcile_seen.chain = $4
+             and reconcile_seen.key = tickets.key)
          and synced_at <= $2::text::timestamptz
        order by key limit $3`,
       [source, began, MAX_CHECKS + 1, chain],
@@ -1015,20 +1025,22 @@ async function writeListed(
   if (!z.object({ held: z.boolean() }).parse(written).held) {
     throw new LeaseLost(source);
   }
-  // Stamped apart from the write, which leaves a row unchanged as it was:
-  // one statement can't write a row twice. It holds the lease too, so a
-  // run that stalled past it stamps nothing for the chain that followed.
+  // The keys listed, kept apart from the rows, which a delivery may drop
+  // before the chain ends. It holds the lease too, so a run that stalled
+  // past it keeps nothing for the chain that followed.
   const [stamped] = await query(
     `with leased as (
        select source from syncs where source = $3 and lease = $4 for update
      ),
      stamped as (
-       update tickets set seen_by = $2
-       where id in (select jsonb_array_elements_text($1::text::jsonb))
-         and exists (select 1 from leased)
+       insert into reconcile_seen (source, chain, key)
+       select $3, $2, listed.key
+       from leased
+       cross join jsonb_array_elements_text($1::text::jsonb) as listed(key)
+       on conflict do nothing
      )
      select exists (select 1 from leased) as held`,
-    [JSON.stringify(rows.map((row) => row.id)), chain, source, lease],
+    [JSON.stringify(rows.map((row) => row.key)), chain, source, lease],
   );
   if (!z.object({ held: z.boolean() }).parse(stamped).held) {
     throw new LeaseLost(source);
@@ -1065,8 +1077,8 @@ async function finish(
      ),
      counts as (
        select
-         (select count(*) from tickets
-          where source = $1 and seen_by = $6)::int as listed,
+         (select count(*) from reconcile_seen
+          where source = $1 and chain = $6)::int as listed,
          -- Each issue once, though it changed between the 2 listings and
          -- was logged twice, a lag each.
          (select count(distinct key) from ticket_log
@@ -1080,6 +1092,12 @@ async function finish(
        insert into reconciliations (source, listed, missed, gone, complete)
        select $1, listed, missed, gone, $5::boolean from counts
        where exists (select 1 from leased)
+     ),
+     -- A chain that ended forgets what it saw.
+     forgotten as (
+       delete from reconcile_seen
+       where source = $1 and chain = $6 and $5::boolean
+         and exists (select 1 from leased)
      ),
      released as (
        update syncs set lease = null, lease_until = null,

@@ -495,16 +495,21 @@ export const schema: readonly string[] = [
   // A reconciliation is a chain of runs, each stopped at its time limit:
   // where it has read to, the state it lists (OPEN, CLOSED, or VERIFY once
   // every issue is listed and the rows it didn't see are checked one by
-  // one), the cursor in it, when the chain began and its id; and on each
-  // ticket, the chain that last saw GitHub list it, so a chain spread over
-  // runs knows the rows it saw, by its id rather than by a time another
-  // chain could share.
+  // one), the cursor in it, when the chain began and its id; and the keys
+  // each chain saw GitHub list, apart from the rows, which a delivery may
+  // drop meanwhile, so a chain spread over runs knows what it read, by its
+  // id rather than by a time another chain could share.
   `alter table syncs add column if not exists reconcile_state text
     check (reconcile_state in ('OPEN', 'CLOSED', 'VERIFY'))`,
   `alter table syncs add column if not exists reconcile_after text`,
   `alter table syncs add column if not exists reconcile_began timestamptz`,
   `alter table syncs add column if not exists reconcile_chain text`,
-  `alter table tickets add column if not exists seen_by text`,
+  `create table if not exists reconcile_seen (
+    source text not null,
+    chain text not null,
+    key text not null,
+    primary key (source, chain, key)
+  )`,
   // An issue GitHub deleted, or moved to another repository, which no
   // write brings back: GitHub never gives its number to another issue, so
   // a pull or a delivery that read it before the deletion landed writes
