@@ -634,6 +634,15 @@ describe("find_contact", () => {
     expect(await findContact.run({ words: "4155550132" })).toBe(
       'No contact holds every word of "4155550132".',
     );
+    // Nor a home number led by a trunk 0, its digits after the 0 typed.
+    await query(
+      `insert into contacts (id, source, key, name, phone)
+       values ($1, $2, 'uk-home', 'UK home line', '0 20 7946 0958 option 2')`,
+      [`${WORKBOT}#uk-home`, WORKBOT],
+    );
+    expect(await findContact.run({ words: "20 7946 0958" })).toBe(
+      'No contact holds every word of "20 7946 0958".',
+    );
     // Its digits run together aren't a phone of its own.
     expect(await findContact.run({ words: "+41 555 501 324" })).toBe(
       'No contact holds every word of "+41 555 501 324".',
