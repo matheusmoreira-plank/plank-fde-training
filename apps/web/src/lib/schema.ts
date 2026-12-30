@@ -801,8 +801,11 @@ export function separation(customer: string): string[] {
       if not exists (select 1 from pg_roles where rolname = 'workbot_app') then
         create role workbot_app nologin;
       end if;
-      if not pg_has_role(current_user, 'workbot_app', 'member') then
-        grant workbot_app to current_user;
+      -- Postgres 16 and later give a role's creator admin over it but not
+      -- the right to set it, so the owner grants itself that right, with
+      -- no inheriting: it acts as the role only when a query asks.
+      if not pg_has_role(current_user, 'workbot_app', 'SET') then
+        grant workbot_app to current_user with set true, inherit false;
       end if;
     end $$`,
     `grant usage on schema public to workbot_app`,
