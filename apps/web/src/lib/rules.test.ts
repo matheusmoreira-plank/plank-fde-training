@@ -42,6 +42,8 @@ describe("the rule table", () => {
     expect(parseRules(file, deployed)).toHaveLength(6);
   });
 
+  // A team id is lowercase letters alone (src/lib/customer.ts), so one
+  // with hyphens is no customer's.
   test("refuses an id named twice, or a team the customer doesn't have", () => {
     const [first, second] = file.rules;
 
@@ -53,23 +55,25 @@ describe("the rule table", () => {
         rules: [
           {
             ...file.rules[2],
-            then: [{ set: { team: "legal" } }],
+            then: [{ set: { team: "no-such-team" } }],
           },
         ],
       }),
     ).toThrow(
-      `"legal" names no team; the teams are ${customer.teams.map((team) => team.id).join(", ")}.`,
+      `"no-such-team" names no team; the teams are ${customer.teams.map((team) => team.id).join(", ")}.`,
     );
     expect(() =>
       parseRules({
         rules: [
           {
             ...file.rules[5],
-            then: [{ flag: { field: "total", for: "legal", reason: "x" } }],
+            then: [
+              { flag: { field: "total", for: "no-such-team", reason: "x" } },
+            ],
           },
         ],
       }),
-    ).toThrow(`"legal" names no team`);
+    ).toThrow(`"no-such-team" names no team`);
     expect(() =>
       parseRules({
         rules: [{ ...first, when: [{ field: "phone", matches: "(unclosed" }] }],
