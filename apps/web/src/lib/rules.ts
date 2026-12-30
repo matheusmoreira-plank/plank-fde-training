@@ -136,10 +136,11 @@ export const rules: readonly Rule[] = parseRules(file);
 // its leading 1. Any other names no country, so it has no E.164 form. An
 // extension after the number isn't part of it.
 export function e164(phone: string): string | undefined {
-  const number = phone.replace(
-    /\s*(?:ext\.?|extension|x|#)\s*\d{1,6}\s*$/i,
-    "",
-  );
+  // A trunk 0 in brackets after a country's code, as in +44 (0)20, is
+  // dialed only at home.
+  const number = phone
+    .replace(/\(\s*0\s*\)/g, "")
+    .replace(/\s*(?:ext\.?|extension|x|#)\s*\d{1,6}\s*$/i, "");
   const digits = number.replace(/\D/g, "");
   const international = /^\s*(\+|00)/.exec(number);
   if (international) {
