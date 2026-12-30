@@ -52,13 +52,13 @@ export function CopyFreshness({ freshness }: { freshness: Freshness }) {
       "Lag by webhook",
       freshness.lags.webhook,
       freshness.dropped.webhook,
-      "No delivery's lag measured in the last day.",
+      "No lag measured for deliveries in the last day.",
     ),
     lagCard(
       "Lag by pull",
       freshness.lags.pull,
       freshness.dropped.pull,
-      "No pull's lag measured in the last day; a backfill measures none.",
+      "No lag measured for pulls in the last day; a backfill measures none.",
     ),
     reconciliation
       ? {
