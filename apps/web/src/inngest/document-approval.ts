@@ -22,6 +22,7 @@ import {
   fileOf,
   fileRequest,
   getItem,
+  reopenReview,
   updateItem,
 } from "@/lib/inbox";
 import { REVIEW_DAYS, REVIEWERS, uploaderRecipient } from "@/lib/inbox-model";
@@ -208,28 +209,47 @@ export const documentApproval = inngest.createFunction(
       return { review: fields, flags };
     });
     let review = ruled.review;
-    if (review.length > 0 || ruled.flags.length > 0) {
-      await step.run("ask-for-review", async () => {
-        await updateItem(id, { status: "awaiting_review" });
-        const flags = ruled.flags
-          .map(
-            (flag) =>
-              ` ${fieldLabel(flag.field)} is flagged for ${TEAM_LABELS[flag.for] ?? flag.for}: ${flag.reason}.`,
-          )
-          .join("");
-        const fields =
-          review.length > 0
-            ? ` of ${review.length} ${review.length === 1 ? "field" : "fields"}: ${list(review.map(fieldLabel))}`
-            : "";
-        await notify(
-          REVIEWERS,
-          `${item.name} needs a review${fields}.${flags}`,
-          "/admin/inbox",
-          `${id}:review`,
-        );
-      });
+    // The flags a reviewer has been shown, and those to show: a correction
+    // may raise one more, as a total corrected past $5,000, which asks again
+    // before the document is filed. Each flag is shown once, so the rounds
+    // end; the first keeps its steps' names, as runs waiting replay them.
+    let shown = ruled.flags;
+    let flags = ruled.flags;
+    for (let round = 1; review.length > 0 || flags.length > 0; round += 1) {
+      const suffix = round === 1 ? "" : `-${round}`;
+      const asking = { review, flags };
+      await step.run(
+        round === 1 ? "ask-for-review" : `reopen${suffix}`,
+        async () => {
+          if (round === 1) {
+            await updateItem(id, { status: "awaiting_review" });
+          } else {
+            await reopenReview(id, {
+              data: record,
+              review: asking.review,
+              held: shown,
+            });
+          }
+          const reasons = asking.flags
+            .map(
+              (flag) =>
+                ` ${fieldLabel(flag.field)} is flagged for ${TEAM_LABELS[flag.for] ?? flag.for}: ${flag.reason}.`,
+            )
+            .join("");
+          const fields =
+            asking.review.length > 0
+              ? ` of ${asking.review.length} ${asking.review.length === 1 ? "field" : "fields"}: ${list(asking.review.map(fieldLabel))}`
+              : "";
+          await notify(
+            REVIEWERS,
+            `${item.name} needs a review${fields}.${reasons}`,
+            "/admin/inbox",
+            `${id}:review${suffix}`,
+          );
+        },
+      );
 
-      const answer = await step.waitForEvent("review", {
+      const answer = await step.waitForEvent(`review${suffix}`, {
         event: documentReviewed,
         match: "data.id",
         timeout: REVIEW_TIMEOUT,
@@ -242,7 +262,7 @@ export const documentApproval = inngest.createFunction(
       // as JSON, which loses its type.)
       const decision: Decision | null =
         answer?.data ??
-        ((await step.run("expire", async () => {
+        ((await step.run(`expire${suffix}`, async () => {
           const recorded = await expireUnanswered(id);
           if (!recorded) {
             await notify(
@@ -256,7 +276,7 @@ export const documentApproval = inngest.createFunction(
         })) as Decision | null);
       if (!decision) return { status: "expired" as const };
       if (decision.decision === "reject") {
-        await step.run("reject", async () => {
+        await step.run(`reject${suffix}`, async () => {
           await updateItem(id, { status: "rejected" });
           await notify(
             uploader,
@@ -267,9 +287,25 @@ export const documentApproval = inngest.createFunction(
         });
         return { status: "rejected" as const };
       }
-      // A person has checked the doubtful fields, so none is left to check.
+      // A person has checked the fields asked, so none is left to check,
+      // but a flag the correction raised, which no one was shown.
       record = corrected(type, record, decision.corrections);
-      review = [];
+      const corrections = record;
+      const raised = await step.run(`rules-${round + 1}`, () =>
+        reviewOf(type, corrections, []).flags.filter(
+          (flag) =>
+            !shown.some(
+              (kept) => kept.rule === flag.rule && kept.field === flag.field,
+            ),
+        ),
+      );
+      flags = raised;
+      shown = [...shown, ...raised];
+      review = [
+        ...new Set(
+          raised.map((flag) => flag.field).filter((field) => field in record),
+        ),
+      ];
     }
 
     const request = await step.run("file", async () => {

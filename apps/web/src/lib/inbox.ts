@@ -271,6 +271,36 @@ export async function recordDecision(
   return row ? inboxItem.parse(row) : undefined;
 }
 
+// Asks a reviewer again about a document whose answer raised a flag they
+// weren't shown, as a total corrected past $5,000: its record as
+// corrected, the fields to check and every flag, with the answer cleared
+// for the next.
+export async function reopenReview(
+  id: string,
+  update: {
+    data: object;
+    review: readonly string[];
+    held: readonly HeldFlag[];
+  },
+): Promise<InboxItem | undefined> {
+  if (!isItemId(id)) return undefined;
+  const [row] = await query(
+    `update inbox set status = 'awaiting_review',
+       data = $2::text::jsonb, review = $3::text::jsonb, held = $4::text::jsonb,
+       decision = null, corrections = null, review_sent_at = null,
+       waiting_since = now(), updated_at = now()
+     where id = $1
+     returning ${COLUMNS}`,
+    [
+      id,
+      JSON.stringify(update.data),
+      JSON.stringify(update.review),
+      JSON.stringify(update.held),
+    ],
+  );
+  return row ? inboxItem.parse(row) : undefined;
+}
+
 // Records that a reviewer's answer reached the engine.
 export async function markReviewSent(id: string): Promise<void> {
   if (!isItemId(id)) return;

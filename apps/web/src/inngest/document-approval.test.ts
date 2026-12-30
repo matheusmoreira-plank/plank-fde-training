@@ -140,6 +140,18 @@ function answering(answer: unknown) {
   };
 }
 
+// The first round's answer, from the stub; a later round waits for its own.
+function answeringFirst(answer: unknown) {
+  return (ctx: Context.Any) => {
+    const mocked = mockCtx(ctx);
+    const wait = mocked.step.waitForEvent;
+    mocked.step.waitForEvent = vi.fn(async (id: string, options: unknown) =>
+      id === "review" ? answer : wait(id, options as never),
+    ) as never;
+    return mocked;
+  };
+}
+
 async function outbox() {
   return (await listNotifications())
     .map(({ recipient, message, link }) => ({ recipient, message, link }))
@@ -375,6 +387,50 @@ describe("the document approval workflow", () => {
 
     expect(await getItem(item.id)).toMatchObject({ status: "awaiting_review" });
     expect(await listRequests()).toEqual([]);
+  });
+
+  test("asks again when a correction raises a flag the reviewer wasn't shown", async () => {
+    const item = await received();
+    const approved = (total: number) => ({
+      name: "document/reviewed",
+      data: { id: item.id, decision: "approve", corrections: { total } },
+    });
+
+    // The reader doubts a total of $4,000; the reviewer corrects it to
+    // $6,000, past the rule's $5,000.
+    await engine().executeStep("review-2", {
+      events: event(item.id),
+      steps: modelSteps(["total"], { total: 4000 }),
+      transformCtx: answeringFirst(approved(6000)),
+    });
+
+    expect(await getItem(item.id)).toMatchObject({
+      status: "awaiting_review",
+      decision: null,
+      data: { ...invoice, total: 6000 },
+      review: ["total"],
+      held: [FLAG],
+    });
+    expect(await listRequests()).toEqual([]);
+    expect((await outbox()).at(-1)?.message).toBe(
+      "invoice-1.pdf needs a review of 1 field: Total. Total is flagged for Finance: over $5,000, which the finance lead approves.",
+    );
+
+    // Approved again, as shown, it is filed at the corrected total: the
+    // engine replays the same run, with its claim recorded.
+    const { result } = await engine().execute({
+      events: event(item.id),
+      steps: [
+        { id: "claim", handler: () => true },
+        ...modelSteps(["total"], { total: 4000 }),
+      ],
+      transformCtx: answering(approved(6000)),
+    });
+    expect(result).toMatchObject({ status: "stored" });
+    const [request] = await listRequests();
+    expect(request?.title).toBe(
+      "Pay Acme Supplies Co. invoice INV-4471, USD 6,000.00",
+    );
   });
 
   test("files nothing when the reviewer rejects it, or no one answers", async () => {
