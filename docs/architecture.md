@@ -29,7 +29,7 @@ flowchart TB
     lib["src/lib: chat, agents, extraction,<br/>prompts, tracing, rate limit"]
     subgraph conf["Configuration the code reads"]
       direction TB
-      cust[("The customer:<br/>content/customer.json")]
+      cust[("The customer:<br/>content/customers/<id>.json")]
       routing["Routes per task:<br/>src/lib/routing.ts, ROUTES"]
       kb[("Knowledge base:<br/>content/knowledge/*.md")]
       cases[("Eval cases:<br/>content/eval/*.json")]
@@ -87,7 +87,7 @@ app: Linear, GitHub and Figma are remote, and `database` and `posthog` run
 from `apps/web/mcp/` with their keys from the app's local env file. The
 configuration the code reads also includes the prompt versions, kept in
 Postgres's `prompts` table. The customer, its company, teams, filing rules
-and the assistant's name, is one file, `content/customer.json` (Day 26).
+and the assistant's name, is one file, `content/customers/<id>.json` (Day 26).
 
 ## The agents
 
@@ -447,7 +447,7 @@ commit.
 
 | The customer, into configuration                       | Before, at `ebcb896`                                                 | After, at `12957ae` (#227)                                                  |
 | ------------------------------------------------------ | -------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| Files a new customer changes                           | 11 that name the company or its teams, 1 for its sections, 8 prompts | 1, `content/customer.json`, 59 lines, read by `src/lib/customer.ts`         |
+| Files a new customer changes                           | 11 that name the company or its teams, 1 for its sections, 8 prompts | 1, `content/customers/<id>.json`, 59 lines, read by `src/lib/customer.ts`   |
 | Files outside tests and fixtures that name the company | 1                                                                    | 0                                                                           |
 | Files outside tests and fixtures that name its teams   | 10                                                                   | 1, the shipped schema statement, which a statement after it undoes          |
 | The system prompt                                      | 199 words                                                            | The same text, byte for byte, pinned by its hash in `system-prompt.test.ts` |

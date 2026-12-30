@@ -8,8 +8,20 @@ becomes a config-first monorepo, so keep code where it can move cleanly.
 
 Run from the repo root (pnpm workspace, pnpm only):
 
-- `pnpm check`: lint, format check, typecheck, tests and build, then the
-  site's checks last; must pass before every PR (CI runs the same)
+- `pnpm check`: the generated files' check, lint, format check, typecheck,
+  tests and build, and the site's lint, typecheck and build, as one
+  Turborepo task graph (`turbo.json`) that skips a task whose inputs didn't
+  change; must pass before every PR (CI runs the same, with `.turbo` cached)
+- `pnpm generate [--check]`: write what WorkBot generates from its
+  descriptions (`src/lib/generated-files.ts`): each entity in
+  `content/entities/` as its table, module, API route, test and page, and
+  the indexes of the customers' files and the rule files. `--check` fails on
+  a file that differs or has no description; edit the description, never a
+  file that starts with "Written by pnpm generate" (`docs/config.md`)
+- `pnpm rule "<what the rule should do>" [--approve]`: the model proposes
+  one rule in the rule language, the parser checks it, and it runs alone on
+  up to 100 stored records to show what it would change; `--approve` asks
+  at the terminal before it appends the rule to the customer's file
 - `pnpm test`: Vitest, once, offline, over 2 projects: the web app
   (`*.test.tsx` beside the file it tests) and `scripts/`. `pnpm test scripts`
   runs only the scripts' tests, as Vitest filters by path
@@ -114,7 +126,7 @@ Run from the repo root (pnpm workspace, pnpm only):
   missing key, which says nothing about the change. In CI,
   `.github/workflows/eval.yml` runs the smoke gate on each pull request from
   a branch of this repository that touches a prompt, the customer's
-  configuration, the rules (`content/rules.json`), the evaluated tasks' code, a tool, a model, a knowledge document or an eval, and posts the
+  configuration, the rules (`content/rules.rules`), the evaluated tasks' code, a tool, a model, a knowledge document or an eval, and posts the
   report as one comment, which each run on the pull request's current head
   updates, one at a time; its check is red on FAIL and INCONCLUSIVE. A
   known limit: GitHub keeps one pending job per concurrency group, so a
@@ -180,7 +192,7 @@ Run from the repo root (pnpm workspace, pnpm only):
   fact, a forbidden phrase only if no right answer could say it, not even in a
   negation or because the document does, which a wrong figure seldom passes
   ("not every 15 minutes" holds one), a label only if what each team owns in
-  `content/customer.json` agrees, and a document's record only
+  `content/customers/<id>.json` agrees, and a document's record only
   the values it asks about. Append the kept ones with their source, copy each
   kept document beside `expected.json`, and run each new case once with
   `pnpm eval --task <task> --only synthetic --runs 1`, and the sampled requests
@@ -299,7 +311,8 @@ system as built: what runs, where the state lives, which model does what, and
 what has no fallback. `docs/frameworks.md` measures the research agent on 3
 agent frameworks, and says why WorkBot keeps its own loop (D15), and
 `docs/routing.md` says where the 2 model providers differ and why each task
-is routed as it is (D16), and `docs/integrations.md` compares the 3 routes to
+is routed as it is (D16), `docs/config.md` says how WorkBot is configured
+and generated (D20), and `docs/integrations.md` compares the 3 routes to
 a customer's system, Composio, Nango and the vendor's MCP server, and why
 the ticketing system takes the last (D19).
 `docs/agentic-development.md` is how the 3 coding
@@ -366,7 +379,9 @@ its 4 questions are answered with a count or a name.
   `src/lib/config.ts` and import its exported object instead. Never read
   `process.env` directly in pages, components or route handlers.
 - **The customer in one file.** What varies by customer lives in
-  `content/customer.json`: the company and what it is, the assistant's name,
+  `content/customers/<id>.json`, the file `CUSTOMER` names
+  (`fieldstone-supply` by default), inlined at build, so a tenant is a
+  build: the company and what it is, the assistant's name,
   the teams with what each owns, the team for security incidents, HR matters,
   customers' replies and research, where each kind of document is filed, the
   examples the prompts and the knowledge tools give (a request's title, a
@@ -375,8 +390,13 @@ its 4 questions are answered with a count or a name.
   `src/lib/customer.ts` parses it with Zod when it loads, so a wrong file
   fails at start: team ids are lowercase letters a to z, each named once, and
   every rule names a team. Read the customer from there, and never write the
-  company, its teams or the assistant's name in code; the product's own name,
-  WorkBot, stays in its pages and messages. A team is a string the
+  company, its teams or the assistant's name in code; the pages show the
+  assistant's name from the file, and the product's own name, WorkBot,
+  stays in its messages. Its `settings` override the product's defaults
+  (`content/defaults.json`) field by field, then `ROUTES` goes first, all in
+  `resolve` (`src/lib/settings.ts`), parsed as a server starts
+  (`src/instrumentation.ts`). `docs/config.md` brings up a tenant, adds a
+  rule or an entity. A team is a string the
   configuration checks, not one of a fixed list, and the database no longer
   checks it, so a request takes any team the file has; a team taken out of
   the file while requests still name it fails those rows' parse, so move them
@@ -399,9 +419,11 @@ its 4 questions are answered with a count or a name.
   the fixed customer too, as its examples are the first customer's, and
   `pnpm eval` measures the deployed one.
 - **Rules before the model.** What has a right answer is a rule, not a
-  prompt: the ordered table in `content/rules.json`, which
+  prompt: the ordered rules in the rule language (`docs/config.md`), the
+  product's in `content/rules.rules` and the customer's in
+  `content/customers/<id>.rules`, which
   `src/lib/rules.ts` parses at load, refusing an id named twice or a team
-  `content/customer.json` doesn't have. A rule's conditions (a field that matches a pattern, is missing, is over a number, or is in a currency, read in doubt as that one) all hold for it to
+  `content/customers/<id>.json` doesn't have. A rule's conditions (a field that matches a pattern, is missing, is over a number, or is in a currency, read in doubt as that one) all hold for it to
   fire, and its actions set fields, write a phone in E.164, give a company
   from an email's domain or flag a field for a person. `applyRules(on,
 record)` runs a kind's rules in order, each on the record as the ones
@@ -445,7 +467,7 @@ record)` runs a kind's rules in order, each on the record as the ones
   Dollars or a misread UDS, but passes another's, as EUR, which needs a
   rate;
   and the routing words
-  restate what each team owns in `content/customer.json` in a second form,
+  restate what each team owns in `content/customers/<id>.json` in a second form,
   so a team added there needs its rule here too; and an invoice a path that
   files at once held, which the inbox files once a reviewer approves it,
   records no `request_submitted`, as no filing by the inbox does: the event
@@ -479,7 +501,9 @@ record)` runs a kind's rules in order, each on the record as the ones
   them properties that name records (`requestId`, `team`), never a person.
 - **One model interface.** Call a model through a `Provider` from
   `src/lib/providers.ts`, never through an SDK directly. The exceptions run on
-  the AI SDK, with their models from the routing table in
+  the AI SDK, with their models from the routes in `content/defaults.json`,
+  resolved with the customer's overrides and `ROUTES` in
+  `src/lib/settings.ts`, which the routing in
   `src/lib/routing.ts`. Each call site names its task, one of chat, generate,
   research, summarize, extract, triage, read and judge, and `modelFor(task)`
   gives the model of the task's first route: a provider and a size, such as

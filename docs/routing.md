@@ -1,7 +1,9 @@
 # Routing WorkBot's models
 
 Since Day 24, every model call in WorkBot names its task, and one table picks
-the model: `routes` in
+the model: the routes in
+[`apps/web/content/defaults.json`](../apps/web/content/defaults.json), which a
+customer's file can override (`src/lib/settings.ts`, Day 29), read by
 [`apps/web/src/lib/routing.ts`](../apps/web/src/lib/routing.ts). A route is a
 provider and a size, such as `anthropic/small`, and the model ids and prices
 stay on the providers' lists in

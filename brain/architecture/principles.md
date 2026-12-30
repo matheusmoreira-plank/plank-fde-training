@@ -42,7 +42,7 @@ them is [D18](decisions.md#d18-what-varies-is-configuration-and-one-agent-until-
    the tools, the document schemas, the workflows and the request's columns
    stay code.
    - **Test:** a new customer, route or prompt version is a change to
-     `content/customer.json`, the routing table or the `prompts` table alone,
+     `content/customers/<id>.json`, the routing table or the `prompts` table alone,
      and the code names no company, team or assistant.
 7. **Boring technology:** Postgres, a queue, object storage, and a serverless
    or container runtime.

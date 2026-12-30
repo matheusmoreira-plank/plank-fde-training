@@ -333,7 +333,7 @@ New decisions go at the end with the next number.
   - **The customer is configuration:** the company, the assistant's name,
     the teams with what each owns, who handles what is handed on, the filing
     rules, the prompts' examples and the sections customers may read are
-    [`content/customer.json`](../../apps/web/content/customer.json), parsed by
+    [`content/customers/<id>.json`](../../apps/web/content/customers/fieldstone-supply.json), parsed by
     `src/lib/customer.ts` when it loads. A new customer is a new file.
   - **The research analyst is one agent** with every reading tool, on the
     small model first (D16's research row), where it had handed its reading
@@ -428,3 +428,38 @@ New decisions go at the end with the next number.
     `tickets`, `syncs` and `filings`.
   - **A platform instead:** another system through Composio or Nango keeps
     the same 3 tools in front of the model, and swaps what is behind them.
+
+## D20. Configuration is the behavior, and code its interpreter
+
+- **Status:** active, since 2026-12-30 (Day 29).
+- **Decided:** what a customer would change is configuration, parsed at
+  startup, and the code reads it.
+  - **Levels:** the product's defaults (`content/defaults.json`), the
+    customer's overrides (`settings` in `content/customers/<id>.json`) and
+    `ROUTES`, resolved in one function, `resolve` in `src/lib/settings.ts`.
+    `CUSTOMER` names the file, and a tenant is a build.
+  - **Rules as a language:** an Ohm grammar over the Day 28 rule objects.
+    The product's rules name no team; a customer's sit beside its file. A
+    model proposes a rule in one line, and a person approves it after a dry
+    run (`pnpm rule`).
+  - **Entities from descriptions:** `pnpm generate` writes an entity's
+    table, module, route, test and page from a short JSON description, and
+    `--check` refuses a hand edit.
+  - **The check as a Turborepo task graph,** cached locally and in CI.
+- **Why:** Harbor Dental, a second tenant, came up from its file alone. The
+  rule language reads in a diff, and the model's first line for an IT rule
+  parsed and routed the 2 tickets it should. A 30-line description gives a
+  301-line entity. A warm check takes 0.13 s ([`docs/config.md`](../../docs/config.md)).
+- **Costs:**
+  - **A tenant per build:** one build serves one customer, as `CUSTOMER` is
+    inlined at build.
+  - **Generated code to read:** the generated files are committed, and a
+    change to the generator changes every entity's.
+  - **One knowledge base:** `content/knowledge/` stays the first customer's.
+  - **The cold check gains little:** the tests bound it, at 49 s against
+    55.8 s for the old chain.
+- **To reverse:** set `CUSTOMER` to the one customer, keep the rule files
+  as they are (the JSON shape is what the parser builds), and run the old
+  chain in place of `turbo run`. Generated entities stay working code.
+- **Not yet:** the apps and packages monorepo waits for a second app, or a
+  second reader of a package (`docs/config.md`).
