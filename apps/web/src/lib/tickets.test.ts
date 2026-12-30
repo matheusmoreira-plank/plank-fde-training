@@ -1741,6 +1741,52 @@ describe("reconcileTickets", () => {
     ).toEqual([{ count: 0 }]);
   });
 
+  test("counts no row missed it didn't count as listed, when a run stops as it writes", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // #1 changes behind the copy, the newest, so the last page lists it.
+    github.edit(1, { title: "Label printer jams at every station" });
+    // Pages of one issue and no time: each run reads a page and stops, and
+    // the chain reads on, until the run that stamps #1 stops as it does.
+    const pages = { perPage: 1, budgetMs: 0 };
+    const actual = await vi.importActual<typeof import("@/lib/db")>("@/lib/db");
+    vi.mocked(query).mockImplementation(async (text, params) => {
+      if (
+        text.includes("insert into reconcile_seen") &&
+        JSON.stringify(params).includes('\\"1\\"')
+      ) {
+        throw new Error("The process stopped");
+      }
+      return actual.query(text, params);
+    });
+    try {
+      await reconcileTickets(github.connection, FAKE_REPOSITORY, pages);
+      await reconcileTickets(github.connection, FAKE_REPOSITORY, pages);
+      await expect(
+        reconcileTickets(github.connection, FAKE_REPOSITORY, pages),
+      ).rejects.toThrow("The process stopped");
+    } finally {
+      vi.mocked(query).mockImplementation(actual.query);
+    }
+    // Then GitHub deletes #1, before the chain reads on.
+    github.remove(1);
+
+    let run = await reconcileTickets(github.connection, FAKE_REPOSITORY);
+    for (let more = 1; more < 5 && !run.complete; more += 1) {
+      run = await reconcileTickets(github.connection, FAKE_REPOSITORY);
+    }
+
+    expect(run).toMatchObject({
+      complete: true,
+      listed: 2,
+      missed: 0,
+      gone: 1,
+    });
+    expect((await listTickets()).map((ticket) => ticket.key)).toEqual(
+      expect.not.arrayContaining(["1"]),
+    );
+  });
+
   test("clears no other chain's keys once its lease is lost", async () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);

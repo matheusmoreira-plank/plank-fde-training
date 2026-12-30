@@ -1075,7 +1075,8 @@ async function reconcileHeld(
 
 // Writes the issues a listing gave, through the version check, logs each
 // the copy had older or lacked as missed when the copy is one a chain of
-// pulls filled, and stamps each as seen.
+// pulls filled, and stamps each as seen, in one statement under the lease,
+// so a run that stalled past it writes nothing for the chain that followed.
 async function writeListed(
   source: string,
   lease: string,
@@ -1119,31 +1120,19 @@ async function writeListed(
        insert into ticket_log (source, key, path, kind, lag_seconds, chain)
        select $1, key, 'reconcile', 'missed', ${LAG("updated_at")}, $5
        from missed where exists (select 1 from leased)
+     ),
+     -- The keys listed, kept apart from the rows, which a delivery may drop
+     -- before the chain ends, in the statement that logs them, so a run
+     -- that stops leaves no missed row its chain didn't count as listed.
+     stamped as (
+       insert into reconcile_seen (source, chain, key)
+       select $1, $5, incoming.key from leased cross join incoming
+       on conflict do nothing
      )
      select exists (select 1 from leased) as held`,
     [source, JSON.stringify(rows), lease, drift, chain],
   );
   if (!z.object({ held: z.boolean() }).parse(written).held) {
-    throw new LeaseLost(source);
-  }
-  // The keys listed, kept apart from the rows, which a delivery may drop
-  // before the chain ends. It holds the lease too, so a run that stalled
-  // past it keeps nothing for the chain that followed.
-  const [stamped] = await query(
-    `with leased as (
-       select source from syncs where source = $3 and lease = $4 for update
-     ),
-     stamped as (
-       insert into reconcile_seen (source, chain, key)
-       select $3, $2, listed.key
-       from leased
-       cross join jsonb_array_elements_text($1::text::jsonb) as listed(key)
-       on conflict do nothing
-     )
-     select exists (select 1 from leased) as held`,
-    [JSON.stringify(rows.map((row) => row.key)), chain, source, lease],
-  );
-  if (!z.object({ held: z.boolean() }).parse(stamped).held) {
     throw new LeaseLost(source);
   }
 }
