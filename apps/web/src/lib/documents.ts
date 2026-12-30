@@ -205,6 +205,8 @@ export class InvoiceHeld extends Error {
     readonly flags: readonly Flag[],
     // The reading that raised them, which the reviewer checks.
     readonly reading: Reading,
+    // The rules' changes that raised them, as the audit's start.
+    readonly changes: readonly RuleChange[] = [],
   ) {
     super(
       `${flags
@@ -230,14 +232,18 @@ export async function ingest(
 ): Promise<{ request: WorkRequest; document: StoredDocument }> {
   const type = await classify(source, model, options);
   const extraction = await extract(source, schemas[type], model, options);
-  const { flags } = reviewOf(type, extraction.data, extraction.review);
+  const { flags, changes } = reviewOf(type, extraction.data, extraction.review);
   if (flags.length > 0) {
-    throw new InvoiceHeld(flags, {
-      type,
-      data: extraction.data,
-      confidence: extraction.confidence,
-      review: extraction.review,
-    });
+    throw new InvoiceHeld(
+      flags,
+      {
+        type,
+        data: extraction.data,
+        confidence: extraction.confidence,
+        review: extraction.review,
+      },
+      changes,
+    );
   }
   const filed = await fileDocument(
     documentRequest({ type, data: extraction.data } as DocumentRecord, name),

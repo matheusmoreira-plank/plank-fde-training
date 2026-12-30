@@ -46,9 +46,11 @@ export type ReceivedFile = {
   name: string;
   mediaType: FileType;
   bytes: Uint8Array;
-  // The flags a path that files at once raised when it kept it here, and
-  // the reading that raised them, which the run takes as its own.
+  // The flags a path that files at once raised when it kept it here, the
+  // rules' changes that raised them, as its audit, and the reading that
+  // raised them, which the run takes as its own.
   held?: readonly HeldFlag[];
+  applied?: readonly RuleChange[];
   read?: {
     type: DocumentKind;
     data: object;
@@ -75,15 +77,16 @@ export async function receive(
       file.read ? JSON.stringify(file.read.data) : null,
       file.read ? JSON.stringify(file.read.confidence) : null,
       JSON.stringify(file.read?.review ?? []),
+      JSON.stringify(file.applied ?? []),
     );
     const n = params.length;
-    return `($${n - 7}, $${n - 6}, $${n - 5}::bytea, $1,
-      $${n - 4}::text::jsonb, $${n - 3}, $${n - 2}::text::jsonb,
-      $${n - 1}::text::jsonb, $${n}::text::jsonb)`;
+    return `($${n - 8}, $${n - 7}, $${n - 6}::bytea, $1,
+      $${n - 5}::text::jsonb, $${n - 4}, $${n - 3}::text::jsonb,
+      $${n - 2}::text::jsonb, $${n - 1}::text::jsonb, $${n}::text::jsonb)`;
   });
   const rows = await query(
     `insert into inbox (name, media_type, bytes, uploader, held, type, data,
-       confidence, review)
+       confidence, review, applied)
      values ${values.join(", ")}
      returning ${COLUMNS}`,
     params,

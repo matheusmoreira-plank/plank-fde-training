@@ -636,6 +636,46 @@ describe("the document approval workflow", () => {
     ]);
   });
 
+  test("keeps the audit a path began, though the rule no longer fires", async () => {
+    const change = {
+      rule: "invoice-over-5000",
+      field: "review",
+      from: [],
+      to: ["total"],
+    };
+    const [item] = await receive(
+      [
+        {
+          name: "invoice-9.pdf",
+          mediaType: "application/pdf",
+          bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
+          held: [FLAG],
+          applied: [change],
+          read: {
+            type: "invoice",
+            data: { ...invoice, total: 6200 },
+            confidence: scores(),
+            review: [],
+          },
+        },
+      ],
+      uploader,
+    );
+    if (!item) throw new Error("No item");
+
+    // This reading fires the rule again: its change is kept once.
+    await engine().executeStep("review", { events: event(item.id) });
+    expect((await getItem(item.id))?.applied).toEqual([change]);
+
+    // A reading the rule no longer fires on keeps the path's audit.
+    await updateItem(item.id, { data: { ...invoice, total: 900 } });
+    await engine().executeStep("review", {
+      events: event(item.id),
+      steps: [{ id: "claim", handler: () => true }],
+    });
+    expect((await getItem(item.id))?.applied).toEqual([change]);
+  });
+
   test("keeps no change in the audit for a flag the reviewer was shown", async () => {
     const item = await received();
 

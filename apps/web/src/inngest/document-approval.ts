@@ -228,12 +228,20 @@ export const documentApproval = inngest.createFunction(
             .filter((field) => field in extraction.data),
         ]),
       ];
-      await updateItem(id, {
-        review: fields,
-        held: flags,
-        applied: own.changes,
-      });
-      return { review: fields, flags, changes: own.changes, filed: false };
+      // The audit a path that held it began, and this reading's changes,
+      // each once.
+      const begun = kept?.applied ?? [];
+      const changes = [
+        ...begun,
+        ...own.changes.filter(
+          (change) =>
+            !begun.some(
+              (entry) => JSON.stringify(entry) === JSON.stringify(change),
+            ),
+        ),
+      ];
+      await updateItem(id, { review: fields, held: flags, applied: changes });
+      return { review: fields, flags, changes, filed: false };
     });
     let review = ruled.review;
     // The flags a reviewer has been shown, and those to show: a correction

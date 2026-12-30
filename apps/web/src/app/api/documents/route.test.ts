@@ -239,6 +239,8 @@ describe("POST /api/documents", () => {
     expect(await getItem(held.id)).toMatchObject({
       status: "received",
       held: [expect.objectContaining({ rule: "invoice-over-5000" })],
+      // With the rule's change, as the audit's start.
+      applied: [expect.objectContaining({ field: "review", to: ["total"] })],
     });
     expect(send).toHaveBeenCalledExactlyOnceWith([
       expect.objectContaining({

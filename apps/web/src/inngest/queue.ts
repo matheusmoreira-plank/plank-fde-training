@@ -4,6 +4,7 @@ import type { Reading } from "@/lib/documents";
 import { isFileType, type Source } from "@/lib/extract";
 import { discard, type ReceivedFile, receive } from "@/lib/inbox";
 import type { HeldFlag, InboxItem } from "@/lib/inbox-model";
+import type { RuleChange } from "@/lib/ticket-model";
 
 // Keeps documents in the inbox and sends one document/received event for
 // each, so the engine starts a run per document, in parallel, which reads
@@ -55,7 +56,11 @@ export async function holdForReview(
   source: Source,
   name: string,
   uploader: string | undefined,
-  held: { flags: readonly HeldFlag[]; reading: Reading },
+  held: {
+    flags: readonly HeldFlag[];
+    reading: Reading;
+    changes?: readonly RuleChange[];
+  },
 ): Promise<{ item: InboxItem } | { notAFile: true } | { failure: string }> {
   if (source.kind !== "file" || !isFileType(source.mediaType)) {
     return { notAFile: true };
@@ -69,6 +74,7 @@ export async function holdForReview(
         mediaType: source.mediaType,
         bytes: source.data,
         held: held.flags,
+        applied: held.changes ?? [],
         read: held.reading,
       },
     ],
