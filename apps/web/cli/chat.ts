@@ -403,13 +403,18 @@ async function ask(text: string): Promise<void> {
     }
   };
   try {
-    await session.send(text, {
-      text: write,
-      tool: (call) => {
-        if (asking) held.push(`${describeCall(call)}\n`);
-        else write(`${atLineStart ? "" : "\n"}${describeCall(call)}\n`);
-      },
-    });
+    // Under the terminal's own tenant, so what its tools cache, such as
+    // read_url's pages (src/lib/cache.ts), is kept apart from the web's.
+    // The Session traces its own calls, so none is recorded twice.
+    await withTrace({ tenant: TENANTS.terminal, name: "chat" }, () =>
+      session.send(text, {
+        text: write,
+        tool: (call) => {
+          if (asking) held.push(`${describeCall(call)}\n`);
+          else write(`${atLineStart ? "" : "\n"}${describeCall(call)}\n`);
+        },
+      }),
+    );
     write("\n");
   } catch (error) {
     write("\n");

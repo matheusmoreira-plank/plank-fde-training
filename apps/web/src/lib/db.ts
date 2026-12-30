@@ -34,9 +34,24 @@ export async function query<T extends Row = Row>(
   return (await database.query(text, params)) as T[];
 }
 
-// Closes the connection, so a terminal command can exit when it's done. The
-// next query opens it again.
+// Writes that run on after their caller returned, outside any request, such
+// as a stale cache entry's refresh in the terminal (src/lib/cache.ts).
+const pending = new Set<Promise<unknown>>();
+
+// Holds the database open for work, which closeDatabase waits for, so the
+// work neither opens it again after the close nor is cut off by it.
+export function holdOpenFor(work: Promise<unknown>): void {
+  pending.add(work);
+  work.then(
+    () => pending.delete(work),
+    () => pending.delete(work),
+  );
+}
+
+// Closes the connection, so a terminal command can exit when it's done,
+// once the work held open for has settled. The next query opens it again.
 export async function closeDatabase(): Promise<void> {
+  await Promise.allSettled([...pending]);
   const opening = store.__workbotDatabase;
   store.__workbotDatabase = undefined;
   if (opening) await (await opening).close();

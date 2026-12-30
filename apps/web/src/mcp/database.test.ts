@@ -113,6 +113,8 @@ test("schema returns the columns and constraints of each table", async () => {
   const { tables } = await callJson("schema");
 
   expect(tables.map((table: { name: string }) => table.name)).toEqual([
+    "cache_entries",
+    "cache_reads",
     "chunks",
     "contacts",
     "documents",
@@ -133,7 +135,7 @@ test("schema returns the columns and constraints of each table", async () => {
     "tickets",
     "traces",
   ]);
-  const requests = tables[13];
+  const requests = tables[15];
   expect(requests.columns[0]).toMatchObject({
     name: "id",
     type: "uuid",
@@ -158,7 +160,7 @@ test("schema returns the columns and constraints of each table", async () => {
     ),
   ).toHaveLength(2);
   // A report's foreign key shows how it relates to its request.
-  expect(tables[12].constraints).toContainEqual({
+  expect(tables[14].constraints).toContainEqual({
     name: "reports_request_id_fkey",
     type: "foreign key",
     definition:
@@ -200,7 +202,7 @@ describe("describe-table", () => {
 
     expect(result.isError).toBe(true);
     expect(result.text).toContain(
-      "Tables: chunks, contacts, documents, filings, inbox, memories, notes, notifications, prompts, reconcile_seen, reconciliations, recordings, reports, requests, syncs, ticket_log, ticket_tombstones, tickets, traces.",
+      "Tables: cache_entries, cache_reads, chunks, contacts, documents, filings, inbox, memories, notes, notifications, prompts, reconcile_seen, reconciliations, recordings, reports, requests, syncs, ticket_log, ticket_tombstones, tickets, traces.",
     );
     expect(await query("select count(*)::int as count from requests")).toEqual([
       { count: 3 },
@@ -217,6 +219,29 @@ test("the tables resource lists each table with its columns", async () => {
   expect(content.mimeType).toBe("application/json");
   const { tables } = JSON.parse("text" in content ? content.text : "");
   expect(tables).toEqual([
+    {
+      name: "cache_entries",
+      columns: [
+        "tenant text",
+        "digest text",
+        "key text",
+        "value jsonb",
+        "fetched_at timestamp with time zone",
+        "stale_until timestamp with time zone",
+        "refreshing_until timestamp with time zone",
+      ],
+    },
+    {
+      name: "cache_reads",
+      columns: [
+        "id bigint",
+        "tenant text",
+        "source text",
+        "outcome text",
+        "age_seconds integer",
+        "read_at timestamp with time zone",
+      ],
+    },
     {
       name: "chunks",
       columns: [
