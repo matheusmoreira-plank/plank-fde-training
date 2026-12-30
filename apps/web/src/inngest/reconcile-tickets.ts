@@ -4,7 +4,9 @@ import { ticketsReconcileRequested } from "@/inngest/events";
 import { githubConnect, githubEnabled } from "@/lib/github";
 import { unauthorized, withMcp } from "@/lib/mcp";
 import {
+  lastSync,
   PullRunning,
+  pullTickets,
   type Reconciliation,
   reconcileTickets,
 } from "@/lib/tickets";
@@ -28,6 +30,12 @@ const MAX_RUNS = 20;
 // in every run, stops for the night rather than start runs forever: the
 // next night reads on from its place.
 const MAX_READ_ONS = 4;
+
+// How often the scheduled pull runs (src/inngest/sync-tickets.ts), which
+// skips while a run holds the source: between its runs, the night pulls
+// itself once the last pull is this old, so a long night keeps the copy's
+// 15 minutes.
+const PULL_EVERY_MS = 15 * 60_000;
 
 // How long the night waits for a pull that holds the source, a minute or
 // 2 of reading, and how many times, past the lease's 5 minutes.
@@ -70,6 +78,9 @@ export const reconcile = inngest.createFunction(
       }
       runs += 1;
       found = result;
+      if (!result.complete && runs < MAX_RUNS) {
+        await step.run(`pull-${runs}`, () => pullIfDue(result.source));
+      }
     }
     // A repository too big for a night's runs: a new run, started by its
     // event, reads on from the chain's place, rather than the night end
@@ -83,6 +94,29 @@ export const reconcile = inngest.createFunction(
     return found;
   },
 );
+
+// The scheduled pull, between 2 of the night's runs, when the last pull is
+// PULL_EVERY_MS old; a pull that fails says why, and leaves the night to
+// read on, as the next scheduled one tries again.
+async function pullIfDue(
+  source: string,
+): Promise<{ pulled: number } | { skipped: string }> {
+  const last = await lastSync(source);
+  if (last && Date.now() - Date.parse(last.pulledAt) < PULL_EVERY_MS) {
+    return { skipped: "A pull ran in the last 15 minutes." };
+  }
+  try {
+    const { pulled } = await withMcp(
+      () => githubConnect({ readOnly: true }),
+      (mcp) => pullTickets(mcp),
+    );
+    return { pulled };
+  } catch (error) {
+    return {
+      skipped: `The pull failed: ${error instanceof Error ? error.message : String(error)}`,
+    };
+  }
+}
 
 // One run of the reconciliation on a reader's connection, or what holds
 // the source when a pull does.
