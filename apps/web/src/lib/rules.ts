@@ -174,7 +174,7 @@ const PHONE_SPAN =
 // goes with it; one it never opened stays.
 function phoneOf(
   span: string,
-): { phone: string; before: string; after: string } | undefined {
+): { phone: string; typed: string; before: string; after: string } | undefined {
   for (let start = 0; start >= 0 && start < span.length;) {
     const tail = span.slice(start);
     const phone = e164(tail);
@@ -183,6 +183,7 @@ function phoneOf(
         (tail.match(/\)/g)?.length ?? 0) - (tail.match(/\(/g)?.length ?? 0);
       return {
         phone,
+        typed: tail.trim(),
         before: span.slice(0, start),
         after: ")".repeat(Math.max(0, unopened)),
       };
@@ -197,8 +198,14 @@ function phoneOf(
 // without them, for a search that matches each phone whole and the rest
 // as words. An email stays whole, a phone's digits before its @ too, so
 // each is split off first and the rest read for phones.
-export function phonesIn(text: string): { phones: string[]; rest: string } {
+export function phonesIn(text: string): {
+  phones: string[];
+  typed: string[];
+  rest: string;
+} {
   const phones: string[] = [];
+  // Each phone as typed too, for one stored in a form with no E.164.
+  const typed: string[] = [];
   const rest = text
     .split(/(\S*@\S*)/)
     .map((part, index) =>
@@ -208,6 +215,7 @@ export function phonesIn(text: string): { phones: string[]; rest: string } {
             const found = phoneOf(span);
             if (!found) return span;
             phones.push(found.phone);
+            typed.push(found.typed);
             return ` ${found.before} ${found.after} `;
           }),
     )
@@ -216,6 +224,7 @@ export function phonesIn(text: string): { phones: string[]; rest: string } {
   // aren't searched for.
   return {
     phones,
+    typed,
     rest: rest
       .split(/\s+/)
       .filter((word) => /[\p{L}\p{N}]/u.test(word))

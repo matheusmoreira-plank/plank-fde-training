@@ -173,11 +173,11 @@ describe("phonesIn", () => {
   test("takes a text's phones in E.164, and leaves its dates and numbers", () => {
     expect(
       read("Acme (415) 555-0132, or +351 912 345 678 by 2026-12-30"),
-    ).toEqual({
+    ).toMatchObject({
       phones: ["+14155550132", "+351912345678"],
       rest: "Acme or by 2026-12-30",
     });
-    expect(read("INV-4471 for 912 345 678")).toEqual({
+    expect(read("INV-4471 for 912 345 678")).toMatchObject({
       phones: [],
       rest: "INV-4471 for 912 345 678",
     });
@@ -191,13 +191,13 @@ describe("phonesIn", () => {
       // A phone's digits that start an email's name stay the email's.
       "4155550132.sales@example.com",
     ]) {
-      expect(read(text)).toEqual({ phones: [], rest: text });
+      expect(read(text)).toMatchObject({ phones: [], rest: text });
     }
-    expect(read("(415) 555-0132 or 4155550132.ap@x.example")).toEqual({
+    expect(read("(415) 555-0132 or 4155550132.ap@x.example")).toMatchObject({
       phones: ["+14155550132"],
       rest: "or 4155550132.ap@x.example",
     });
-    expect(read("call 415.555.0132.")).toEqual({
+    expect(read("call 415.555.0132.")).toMatchObject({
       phones: ["+14155550132"],
       rest: "call",
     });
@@ -205,11 +205,11 @@ describe("phonesIn", () => {
 
   test("takes a country's code in brackets, and the brackets around a whole phone", () => {
     expect(read("Rui (+351) 912 345 678").phones).toEqual(["+351912345678"]);
-    expect(read("Rui (+351 912 345 678)")).toEqual({
+    expect(read("Rui (+351 912 345 678)")).toMatchObject({
       phones: ["+351912345678"],
       rest: "Rui",
     });
-    expect(read("(call +351 912 345 678)")).toEqual({
+    expect(read("(call +351 912 345 678)")).toMatchObject({
       phones: ["+351912345678"],
       rest: "(call",
     });
@@ -221,12 +221,12 @@ describe("phonesIn", () => {
       "415 555 0132 x7",
       "+1 (415) 555-0132 ext: 42",
     ]) {
-      expect(read(text)).toEqual({ phones: ["+14155550132"], rest: "" });
+      expect(read(text)).toMatchObject({ phones: ["+14155550132"], rest: "" });
     }
   });
 
   test("leaves a number before a phone its own", () => {
-    expect(read("Studio 54 (415) 555-0132")).toEqual({
+    expect(read("Studio 54 (415) 555-0132")).toMatchObject({
       phones: ["+14155550132"],
       rest: "Studio 54",
     });

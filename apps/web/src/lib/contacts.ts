@@ -271,19 +271,23 @@ const COLUMNS = `id, source, key, name, email, phone, company, applied,
   to_char(updated_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
     as "updatedAt"`;
 
-// A contact's phone as its digits, without a trailing extension or a
-// trunk 0 in brackets, as e164 reads them.
-const DIGITS = `regexp_replace(regexp_replace(
+// A contact's phone without a trailing extension or a trunk 0 in brackets,
+// and its digits, as e164 reads them.
+const CLEAN = `regexp_replace(
     regexp_replace(coalesce(phone, ''), '\\(\\s*0\\s*\\)', '', 'g'),
-    '\\s*(ext\\.?|extension|x|#)\\s*[:.]?\\s*[0-9]{1,6}\\s*$', '', 'i'),
-  '[^0-9]', '', 'g')`;
+    '\\s*(ext\\.?|extension|x|#)\\s*[:.]?\\s*[0-9]{1,6}\\s*$', '', 'i')`;
+const DIGITS = `regexp_replace(${CLEAN}, '[^0-9]', '', 'g')`;
 
 // Those digits with their country's code, as e164 gives it: one written
 // after a + or 00 keeps it, a North American one of 10 digits takes its 1,
 // and any other names no country, and stays as it is. So a phone stored
 // before the phone rule, as (415) 555-0132, compares with one in E.164,
-// and (656) 234-5678 is North America's, not Singapore's +65 6234 5678.
+// and (656) 234-5678 is North America's, not Singapore's +65 6234 5678. A
+// phone e164 gives no form, with other text or a plus past its start, has
+// none to compare.
 const PHONE_DIGITS = `case
+    when ${CLEAN} ~ '[^0-9\\s().+-]'
+      or regexp_replace(${CLEAN}, '^\\s*\\(?\\s*\\+', '') ~ '\\+' then null
     when coalesce(phone, '') ~ '^\\s*\\(?\\s*00' then regexp_replace(${DIGITS}, '^00', '')
     when coalesce(phone, '') ~ '^\\s*\\(?\\s*\\+' then ${DIGITS}
     when ${DIGITS} ~ '^[2-9][0-9]{2}[2-9][0-9]{6}$' then '1' || ${DIGITS}
@@ -300,7 +304,8 @@ export async function findContacts(
   options: {
     sources?: readonly string[];
     limit?: number;
-    phones?: readonly string[];
+    // Each phone in E.164, and as it was typed.
+    phones?: readonly { phone: string; typed: string }[];
   } = {},
 ): Promise<Contact[]> {
   const { patterns, holdsAll } = wordsOf(words, [
@@ -313,9 +318,17 @@ export async function findContacts(
   if (patterns.length === 0 && phones.length === 0) return [];
   const params: unknown[] = [...patterns];
   const conditions = patterns.length > 0 ? [holdsAll] : [];
-  for (const phone of phones) {
-    params.push(phone.replace(/\D/g, ""));
-    conditions.push(`${PHONE_DIGITS} = $${params.length}`);
+  for (const { phone, typed } of phones) {
+    params.push(
+      phone.replace(/\D/g, ""),
+      `%${typed.replace(/[\\%_]/g, (mark) => `\\${mark}`)}%`,
+    );
+    // By its digits, or as typed, for a phone stored in a form e164 gives
+    // none, as 415-555-0132 option 4.
+    conditions.push(
+      `(${PHONE_DIGITS} = $${params.length - 1}
+        or coalesce(phone, '') ilike $${params.length})`,
+    );
   }
   const rows = await query(
     `select ${COLUMNS} from contacts

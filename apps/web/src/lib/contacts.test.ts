@@ -568,6 +568,28 @@ describe("find_contact", () => {
     }
   });
 
+  test("finds a phone with no E.164 form by its text, and no other by its digits", async () => {
+    await upsertContacts([
+      {
+        source: WORKBOT,
+        key: "line@acme.example",
+        name: "Acme line",
+        email: "line@acme.example",
+        phone: "415-555-0132 option 4",
+        company: "Acme",
+        raw: {},
+      },
+    ]);
+
+    expect(await findContact.run({ words: "415-555-0132 option 4" })).toBe(
+      "Acme line, <line@acme.example>, phone 415-555-0132 option 4, at Acme",
+    );
+    // Its digits run together aren't a phone of its own.
+    expect(await findContact.run({ words: "+41 555 501 324" })).toBe(
+      'No contact holds every word of "+41 555 501 324".',
+    );
+  });
+
   test("finds a contact stored before the phone rule by its phone as typed", async () => {
     await query(
       `insert into contacts (id, source, key, name, email, phone)
