@@ -147,6 +147,17 @@ describe("phonesInE164", () => {
       "INV-4471 for 912 345 678",
     );
   });
+
+  test("leaves digits inside an email or a word", () => {
+    expect(phonesInE164("4155550132@example.com")).toBe(
+      "4155550132@example.com",
+    );
+    expect(phonesInE164("ana.4155550132@example.com")).toBe(
+      "ana.4155550132@example.com",
+    );
+    expect(phonesInE164("acct4155550132")).toBe("acct4155550132");
+    expect(phonesInE164("call 415.555.0132.")).toBe("call +14155550132.");
+  });
 });
 
 describe("company-from-email", () => {

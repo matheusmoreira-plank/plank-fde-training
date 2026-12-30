@@ -155,10 +155,11 @@ export function e164(phone: string): string | undefined {
 
 // A text's phones in E.164, as the phone rule stores them, so a number
 // typed with spaces, dots, dashes or brackets finds the contact: each run
-// of digits and those separators, 7 digits or more, that has an E.164 form.
+// of digits and those separators, 7 digits or more, that stands alone, not
+// inside an email or a word, and has an E.164 form.
 export function phonesInE164(text: string): string {
   return text.replace(
-    /\+?\(?\d[\d\s().-]{5,}\d/g,
+    /(?<![\w@.+])\+?\(?\d[\d\s().-]{5,}\d(?![\w@])/gi,
     (span) => e164(span) ?? span,
   );
 }

@@ -545,6 +545,24 @@ describe("find_contact", () => {
     }
   });
 
+  test("finds a contact by an email whose name is a phone's digits", async () => {
+    await upsertContacts([
+      {
+        source: WORKBOT,
+        key: "4155550132@fax.example",
+        name: "Fax line",
+        email: "4155550132@fax.example",
+        phone: null,
+        company: null,
+        raw: {},
+      },
+    ]);
+
+    expect(await findContact.run({ words: "4155550132@fax.example" })).toBe(
+      "Fax line, <4155550132@fax.example>, at Fax",
+    );
+  });
+
   test("finds a contact by every word, with its email, phone and company", async () => {
     await upsertContacts([
       {
