@@ -980,7 +980,7 @@ async function reconcileHeld(
          and not exists (select 1 from reconcile_seen
            where reconcile_seen.source = $1 and reconcile_seen.chain = $4
              and reconcile_seen.key = tickets.key)
-         and synced_at <= $2::text::timestamptz
+         and synced_at < $2::text::timestamptz
        order by key limit $3`,
       [source, began, MAX_CHECKS + 1, chain],
     );

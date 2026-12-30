@@ -17,7 +17,7 @@ import {
   listTickets,
   PullRunning,
   pullTickets,
-  reconcileTickets,
+  reconcileTickets as reconcileAtOnce,
   searchCopy,
   signature,
   signedWith,
@@ -29,6 +29,15 @@ import { fromIssue, fromRequest, githubIssue, WORKBOT } from "@/lib/unified";
 import { z } from "zod";
 
 const SOURCE = sourceOf(FAKE_REPOSITORY);
+
+// The tests' database clock reads to the millisecond, and a reconciliation
+// keeps a row written in the millisecond its chain began: a moment passes
+// before each, as between any 2 real runs.
+const aMoment = () => new Promise((resolve) => setTimeout(resolve, 3));
+const reconcileTickets: typeof reconcileAtOnce = async (...args) => {
+  await aMoment();
+  return reconcileAtOnce(...args);
+};
 
 // The database as it is, but where a test steps between 2 statements.
 vi.mock("@/lib/db", async (importOriginal) => {
@@ -2037,6 +2046,35 @@ describe("reconcileTickets", () => {
       "1",
       "2",
     ]);
+  });
+
+  test("keeps a row written in the very instant its chain began", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.remove(3);
+    // A chain listed everything but #3, and #3 was written in the instant
+    // the chain began.
+    await query(
+      `update syncs set reconcile_state = 'VERIFY', reconcile_after = null,
+         reconcile_began = '2026-12-29T12:00:00Z', reconcile_chain = 'a-chain',
+         reconcile_backfill = false`,
+    );
+    await query(
+      `update tickets set synced_at = '2026-12-29T12:00:00Z' where key = '3'`,
+    );
+    await query(
+      `update tickets set synced_at = '2026-12-29T11:00:00Z' where key <> '3'`,
+    );
+    await query(
+      `insert into reconcile_seen (source, chain, key)
+       values ($1, 'a-chain', '1'), ($1, 'a-chain', '2')`,
+      [SOURCE],
+    );
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ gone: 0, complete: true });
+    expect((await listTickets()).map((entry) => entry.key)).toContain("3");
   });
 
   test("keeps a row a delivery writes while GitHub is asked about it", async () => {

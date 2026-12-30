@@ -1,7 +1,10 @@
 import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { refresh } from "next/cache";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { reconcileNow, syncNow } from "@/app/admin/tickets/actions";
+import {
+  reconcileNow as reconcileAtOnce,
+  syncNow,
+} from "@/app/admin/tickets/actions";
 import { query } from "@/lib/db";
 import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
 import { githubConnect, githubEnabled } from "@/lib/github";
@@ -30,6 +33,14 @@ beforeEach(async () => {
   vi.mocked(githubEnabled).mockReturnValue(true);
   vi.mocked(githubConnect).mockReset();
 });
+
+// The tests' database clock reads to the millisecond, and a reconciliation
+// keeps a row written in the millisecond its chain began: a moment passes
+// before each, as between any 2 real runs.
+const reconcileNow = async () => {
+  await new Promise((resolve) => setTimeout(resolve, 3));
+  return reconcileAtOnce();
+};
 
 // Another pull holds the source.
 async function held() {

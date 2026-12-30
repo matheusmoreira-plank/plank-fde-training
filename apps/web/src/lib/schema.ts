@@ -606,7 +606,7 @@ export const schema: readonly string[] = [
     perform pg_advisory_xact_lock(${TICKET_LOCK("target")});
     if written_before is not null and exists (
       select 1 from tickets
-      where tickets.id = target and tickets.synced_at > written_before
+      where tickets.id = target and tickets.synced_at >= written_before
     ) then
       return;
     end if;

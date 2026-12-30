@@ -47,7 +47,14 @@ beforeEach(async () => {
 
 // A night's run, with its waits for a pull stubbed: in @inngest/test
 // 1.0.0 a sleep doesn't resolve by itself. mockCtx keeps the other spies.
-const run = () =>
+// A moment passes first, as the tests' database clock reads to the
+// millisecond, and a reconciliation keeps a row written in the millisecond
+// its chain began.
+const run = async () => {
+  await new Promise((resolve) => setTimeout(resolve, 3));
+  return runAtOnce();
+};
+const runAtOnce = () =>
   new InngestTestEngine({ function: reconcile }).execute({
     transformCtx: (ctx) => {
       const mocked = mockCtx(ctx);
