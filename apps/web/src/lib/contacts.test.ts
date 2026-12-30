@@ -589,11 +589,18 @@ describe("find_contact", () => {
       "Rui Lima, <rui@acme.example>, phone +14155550132 ext. 7, at Acme",
     ]);
     // An extension typed finds its own line alone, in brackets too.
-    for (const words of ["(415) 555-0132 ext. 42", "(415 555 0132 ext. 42)"]) {
+    for (const words of [
+      "(415) 555-0132 ext. 42",
+      "(415 555 0132 ext. 42)",
+      "(415 555 0132) ext. 42",
+    ]) {
       expect(await findContact.run({ words })).toBe(
         "Ana Costa, <ana@acme.example>, phone +14155550132 ext. 42, at Acme",
       );
     }
+    expect(await findContact.run({ words: "(415 555 0132) x7" })).toBe(
+      "Rui Lima, <rui@acme.example>, phone +14155550132 ext. 7, at Acme",
+    );
   });
 
   test("finds a phone with no E.164 form by its text, and no other by its digits", async () => {
