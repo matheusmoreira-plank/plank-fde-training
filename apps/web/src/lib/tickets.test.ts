@@ -1471,14 +1471,18 @@ describe("reconcileTickets", () => {
       complete: true,
       backfill: false,
     });
-    // Open and closed each asked for by name, then the repository read
-    // before and after the rows not listed are checked.
-    expect(listCalls(github).map((call) => call.args.state)).toEqual([
+    // Open and closed each asked for by name, then the changes since the
+    // chain began, and the repository read before and after the rows not
+    // listed are checked.
+    const calls = listCalls(github).map((call) => call.args);
+    expect(calls.map((args) => args.state)).toEqual([
       "OPEN",
       "CLOSED",
       undefined,
       undefined,
+      undefined,
     ]);
+    expect(calls[2]).toHaveProperty("since");
     const tickets = await listTickets();
     expect(tickets.map((entry) => entry.key).sort()).toEqual(["1", "2"]);
     expect(tickets.find((entry) => entry.key === "1")).toMatchObject({
@@ -1745,6 +1749,26 @@ describe("reconcileTickets", () => {
     ).toMatchObject({ listed: 3, missed: 0, gone: 0 });
     expect(await listTickets()).toHaveLength(3);
     expect(await logged()).toEqual([]);
+  });
+
+  test("finds an issue the copy lacked that changed state between the listings", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // #4, filed after the pull, closes as the open issues are listed, and
+    // opens again before the closed ones are: neither shows it.
+    github.add({ title: "Badge reader rejects cards" });
+    github.replace("list_issues", (args) => {
+      if (args.state === "OPEN") github.edit(4, { state: "CLOSED" });
+      if (args.state === "CLOSED") github.edit(4, { state: "OPEN" });
+      return github.original.list_issues(args);
+    });
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ listed: 4, missed: 1, complete: true });
+    expect(
+      (await listTickets()).find((entry) => entry.key === "4"),
+    ).toMatchObject({ state: "open" });
   });
 
   test("leaves the rows to check to the next run when under a minute remains", async () => {

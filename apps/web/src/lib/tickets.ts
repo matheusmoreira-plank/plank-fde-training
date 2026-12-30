@@ -687,9 +687,20 @@ export type Reconciliation = {
 };
 
 // The states a reconciliation lists, each by name rather than trusting the
-// server's default, and then VERIFY, when it checks the rows it didn't see.
-const RECONCILE_STATES = ["OPEN", "CLOSED", "VERIFY"] as const;
+// server's default; then RECENT, every issue changed since the chain
+// began, as the pull reads them, which takes in one that changed state
+// between the 2 listings and so showed in neither, the copy holding it or
+// not; and then VERIFY, when it checks the rows it didn't see.
+const RECONCILE_STATES = ["OPEN", "CLOSED", "RECENT", "VERIFY"] as const;
 type ReconcileState = (typeof RECONCILE_STATES)[number];
+
+// The state a chain lists after another.
+const NEXT_STATE: Record<ReconcileState, ReconcileState> = {
+  OPEN: "CLOSED",
+  CLOSED: "RECENT",
+  RECENT: "VERIFY",
+  VERIFY: "VERIFY",
+};
 
 // How many rows a run checks one by one, so a copy with many rows GitHub
 // didn't list takes a run per hundred, each within its time.
@@ -896,8 +907,18 @@ async function reconcileHeld(
   while (state !== "VERIFY" && !spent) {
     let read = 0;
     try {
+      // RECENT asks for no state, as the pull does, and every change since
+      // the chain began, less the clocks' margin.
+      const listing =
+        state === "RECENT"
+          ? {
+              since: new Date(
+                Date.parse(began) - CLOCK_MARGIN_SECONDS * 1000,
+              ).toISOString(),
+            }
+          : { state };
       for await (const page of issuePages(mcp, repository, {
-        state,
+        ...listing,
         after,
         perPage: options.perPage,
       })) {
@@ -914,7 +935,7 @@ async function reconcileHeld(
         );
         const next = page.next
           ? { state, after: page.next }
-          : { state: state === "OPEN" ? "CLOSED" : "VERIFY", after: undefined };
+          : { state: NEXT_STATE[state], after: undefined };
         await save(next.state as ReconcileState, next.after);
         if (Date.now() >= deadline) spent = true;
         // The budget is checked before any further page, of this state or

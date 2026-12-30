@@ -633,7 +633,8 @@ its 4 questions are answered with a count or a name.
   second come in any order; and the nightly
   reconciliation (`reconcileTickets`, `src/inngest/reconcile-tickets.ts`,
   at 04:00 UTC, and Reconcile now), which reads every issue, the open and
-  the closed by name, under the pull's lease, in runs that each stop at
+  the closed by name, then every issue changed since the chain began, as
+  the pull reads them, under the pull's lease, in runs that each stop at
   their time limit and read on at the next, logs each row the copy had
   older or lacked as missed and fixes it, and records each run in
   `reconciliations`. Once every issue is listed, it asks for each row it
