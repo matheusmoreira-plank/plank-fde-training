@@ -160,6 +160,12 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-149 | Long connections in a cloud                    | S    |        | 34  | Done    |
 | WB-150 | Costs and a recommendation per customer        | S    |        | 34  | Done    |
 | WB-151 | The deployments as steps                       | M    |        | 34  | Done    |
+| WB-152 | Google Cloud as Terraform                      | M    |        | 35  | Done    |
+| WB-153 | A cluster's platform and the chart             | M    |        | 35  | Done    |
+| WB-154 | Releases that roll back                        | S    |        | 35  | Done    |
+| WB-155 | Scaling on the queue                           | S    |        | 35  | Done    |
+| WB-156 | A hardened VM                                  | S    |        | 35  | Done    |
+| WB-157 | The pipeline for infrastructure and releases   | S    |        | 35  | Done    |
 
 ## Acceptance criteria
 
@@ -1757,3 +1763,52 @@ knowledge:index` rebuilds it.
 - `docs/deploy.md`: what any target provides, the neo-cloud's steps and
   Google Cloud's, its gcloud flags checked against the installed SDK, and
   `DATABASE_URL_UNPOOLED` read first. D25 records the decision.
+
+### WB-152 Google Cloud as Terraform
+
+- `infra/gcp`: a private network, Cloud SQL with no public address,
+  Secret Manager, the registry, the web and realtime services from one
+  module and a load balancer with `/realtime`; staging and production
+  from one root and one map, each state under its own prefix.
+- Tests: `terraform test` on mocked providers; only production has a
+  standby and deletion protection, and no plan holds the password.
+
+### WB-153 A cluster's platform and the chart
+
+- `infra/kubernetes`: the Gateway API's resource types, Traefik, KEDA,
+  the namespace and the keys through `data_wo`, with state in Postgres;
+  `infra/chart` makes every service from one template.
+- Checks: on kind, health through the Gateway names the commit, and
+  `/realtime` reaches the WebSocket server.
+
+### WB-154 Releases that roll back
+
+- `infra/release.sh <tag>`: a migration hook, a wait for the new pods,
+  the restore of the previous release, and the eval smoke suite as a
+  helm test; `infra/gcp/release.sh` the same on Cloud Run.
+- Checks: a release whose pods never start takes no traffic, and the
+  history shows the previous release restored.
+
+### WB-155 Scaling on the queue
+
+- A KEDA ScaledObject on the documents still `received`, one web replica
+  per 20, from 1 to 4.
+- Checks: the load test scales the web tier out, and it returns to one
+  replica once the queue is empty.
+
+### WB-156 A hardened VM
+
+- `infra/azure`: one VM behind a load balancer, no SSH, its keys from
+  Key Vault through its own identity, and the app's container run
+  read-only with every capability dropped.
+- Checks: a mocked plan, and cloud-init's schema and the unit verified
+  on Ubuntu 24.04.
+
+### WB-157 The pipeline for infrastructure and releases
+
+- `.github/workflows/infra.yml` checks every root and the chart, plans on
+  a pull request and applies on a merge behind a reviewer, once an
+  account is connected; `release.yml` builds the images once per tag and
+  releases them.
+- `docs/infrastructure.md` and D26, with the environment destroyed and
+  recreated from nothing, timed.
