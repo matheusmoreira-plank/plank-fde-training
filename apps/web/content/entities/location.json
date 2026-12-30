@@ -1,0 +1,38 @@
+{
+  "name": "location",
+  "plural": "locations",
+  "label": "Locations",
+  "access": "employee",
+  "fields": [
+    {
+      "name": "name",
+      "label": "Name",
+      "type": "text",
+      "required": true,
+      "max": 120
+    },
+    {
+      "name": "city",
+      "label": "City",
+      "type": "text",
+      "required": true,
+      "max": 80
+    },
+    {
+      "name": "address",
+      "label": "Address",
+      "type": "text",
+      "max": 500,
+      "multiline": true
+    },
+    {
+      "name": "kind",
+      "label": "Kind",
+      "type": "choice",
+      "options": ["office", "warehouse", "store"],
+      "default": "office"
+    },
+    { "name": "desks", "label": "Desks", "type": "number" },
+    { "name": "open", "label": "Open", "type": "boolean", "default": true }
+  ]
+}

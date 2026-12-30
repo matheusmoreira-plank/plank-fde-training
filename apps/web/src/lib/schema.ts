@@ -1,3 +1,5 @@
+import { ENTITY_TABLES } from "@/lib/generated/tables";
+
 // The database schema, as statements that src/lib/db.ts runs in order each
 // time it opens the database. Every statement is idempotent, so the list can
 // run on every start against any earlier state.
@@ -730,4 +732,7 @@ export const schema: readonly string[] = [
     read_at timestamptz not null default now()
   )`,
   `create index if not exists cache_reads_recent on cache_reads (read_at desc)`,
+  // The generated entities' tables (content/entities/, pnpm generate),
+  // last: each is created if missing, and none depends on another.
+  ...ENTITY_TABLES,
 ];

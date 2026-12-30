@@ -1,0 +1,30 @@
+{
+  "name": "vendor",
+  "plural": "vendors",
+  "label": "Vendors",
+  "access": "employee",
+  "fields": [
+    {
+      "name": "name",
+      "label": "Name",
+      "type": "text",
+      "required": true,
+      "max": 120
+    },
+    { "name": "email", "label": "Email", "type": "text", "max": 254 },
+    { "name": "phone", "label": "Phone", "type": "text", "max": 40 },
+    {
+      "name": "category",
+      "label": "Category",
+      "type": "choice",
+      "options": ["supplies", "services", "software", "facilities"],
+      "default": "supplies"
+    },
+    {
+      "name": "preferred",
+      "label": "Preferred",
+      "type": "boolean",
+      "default": false
+    }
+  ]
+}
