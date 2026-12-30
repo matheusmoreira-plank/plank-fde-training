@@ -290,6 +290,21 @@ const LABELS = (labels: string) => `(select
     coalesce(jsonb_agg(label order by label collate "C"), '[]'::jsonb)
   from jsonb_array_elements_text(${labels}) as label)`;
 
+// Whether GitHub changed an issue at its stored version, read on the row as
+// tickets, before the write, and the incoming one as incoming: its shape,
+// but not its link, which WorkBot builds from its configuration, as a
+// repository named in another case, nor its author and assignees when the
+// row has no record yet, as Day 27 left one, which filling is no change.
+// A change the copy measures, a pull's lag or a reconciliation's drift,
+// is one this marks.
+const ISSUE_CHANGED = `((tickets.title, tickets.body, tickets.state,
+    tickets.assignee, ${LABELS("tickets.labels")}, tickets.team)
+  is distinct from (incoming.title, incoming.body, incoming.state,
+    incoming.assignee, ${LABELS("incoming.labels")}, incoming.team)
+  or (tickets.raw not in ('{}'::jsonb, '{"unlisted": true}'::jsonb)
+    and (tickets.assignees, tickets.author)
+      is distinct from (incoming.assignees, incoming.author)))`;
+
 // A version at the stored one's time that still changes the ticket, as
 // GitHub's times are to the second, read on tickets and the incoming row:
 // its shape, every assignee too, and its link, as a request's link under
@@ -624,11 +639,20 @@ async function pullHeld(
        returning id, key, updated_at, synced_at
      ),
      -- Each change's lag, but a chain's that reads every issue, a
-     -- backfill, whose issues' age says nothing of the path.
+     -- backfill, whose issues' age says nothing of the path, and a row
+     -- rewritten with no change in GitHub, as a new link or a record
+     -- filled, which no wait for the path made.
      logged as (
        insert into ticket_log (source, key, path, kind, lag_seconds)
-       select $1, key, 'pull', 'change', ${LAG("updated_at")}
-       from changed where not $7::boolean
+       select $1, changed.key, 'pull', 'change',
+         ${LAG("changed.updated_at", "changed.synced_at")}
+       from changed
+       join incoming on incoming.id = changed.id
+       left join tickets on tickets.id = changed.id
+       where not $7::boolean
+         and (tickets.id is null
+           or tickets.updated_at < incoming.updated_at
+           or ${ISSUE_CHANGED})
      ),
      held as (
        update syncs set pulled_at = now(),
@@ -1089,18 +1113,7 @@ async function writeListed(
        where (tickets.id is null and $4::boolean)
          or (tickets.id is not null
            and (tickets.updated_at < incoming.updated_at
-           -- Not its link, which WorkBot builds from its configuration, as
-           -- a repository named in another case: no change in GitHub.
-           or (tickets.title, tickets.body, tickets.state, tickets.assignee,
-               ${LABELS("tickets.labels")}, tickets.team)
-             is distinct from (incoming.title, incoming.body, incoming.state,
-               incoming.assignee, ${LABELS("incoming.labels")},
-               incoming.team)
-           -- A row with no record yet, as Day 27 left one, has no author
-           -- or assignees to compare: filling them is no drift.
-           or (tickets.raw not in ('{}'::jsonb, '{"unlisted": true}'::jsonb)
-             and (tickets.assignees, tickets.author)
-               is distinct from (incoming.assignees, incoming.author))))
+           or ${ISSUE_CHANGED}))
      ),
      logged as (
        insert into ticket_log (source, key, path, kind, lag_seconds, chain)

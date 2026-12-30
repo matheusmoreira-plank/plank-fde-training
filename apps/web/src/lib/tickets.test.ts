@@ -1299,6 +1299,18 @@ describe("the lag log", () => {
     expect(await logged()).toHaveLength(1);
   });
 
+  test("logs no lag for a pull that rewrites only the links", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // The repository named in another case: every link changes, and
+    // nothing in GitHub.
+    const renamed = { owner: "Fieldstone", repo: "Tickets" };
+
+    expect((await pullTickets(github.connection, renamed)).pulled).toBe(3);
+
+    expect(await logged()).toEqual([]);
+  });
+
   test("logs a webhook's change once, and a replay of it not again", async () => {
     const ticket = {
       source: SOURCE,
