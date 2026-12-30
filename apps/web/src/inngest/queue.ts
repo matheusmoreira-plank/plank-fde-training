@@ -42,8 +42,10 @@ export async function queueDocuments(
     // A batch is kept whole or not at all, but an insert whose answer was
     // lost may have been kept: which can't be told. Its runs are started
     // anyway, so a kept document is read, and one not kept ends its run at
-    // once, as a discarded one does.
-    await start().catch(() => undefined);
+    // once, as a discarded one does. When they can't be, the documents no
+    // run has claimed are discarded, so none waits for a run that won't
+    // come.
+    await start().catch(() => discard(ids).catch(() => undefined));
     return {
       received: [],
       kept: [],

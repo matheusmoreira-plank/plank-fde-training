@@ -302,6 +302,29 @@ describe("POST /api/documents", () => {
     receive.mockRestore();
   });
 
+  test("discards a document an insert kept, unread, when its run can't start", async () => {
+    replies = read("invoice", { ...invoice, total: 6200 });
+    send.mockRejectedValue(new Error("The engine is down."));
+    const actual = inbox.receive;
+    const receive = vi
+      .spyOn(inbox, "receive")
+      .mockImplementationOnce(async (...args) => {
+        await actual(...args);
+        throw new Error("The connection dropped.");
+      });
+
+    const response = await postFile(
+      new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], "invoice-9.pdf", {
+        type: "application/pdf",
+      }),
+    );
+
+    expect(response.status).toBe(503);
+    // No run claimed it, so it was discarded rather than left waiting.
+    expect(await inbox.listInbox()).toEqual([]);
+    receive.mockRestore();
+  });
+
   test("answers 503 when neither the send nor its cleanup goes through", async () => {
     replies = read("invoice", { ...invoice, total: 6200 });
     send.mockRejectedValueOnce(new Error("The engine is down."));
