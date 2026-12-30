@@ -135,8 +135,9 @@ export const rules: readonly Rule[] = parseRules(file);
 // exchange that each start from 2 to 9, is North American, with or without
 // its leading 1. Any other names no country, so it has no E.164 form. An
 // extension after the number isn't part of it, and a phone with anything
-// else beside its digits, spaces, dots, dashes, slashes and brackets has no
-// form either, rather than one made of what it holds.
+// else beside its digits, spaces, dots, dashes, slashes and brackets, or a
+// plus sign past its start, has no form either, rather than one made of
+// what it holds.
 export function e164(phone: string): string | undefined {
   // A trunk 0 in brackets after a country's code, as in +44 (0)20, is
   // dialed only at home.
@@ -144,6 +145,9 @@ export function e164(phone: string): string | undefined {
     .replace(/\(\s*0\s*\)/g, "")
     .replace(/\s*(?:ext\.?|extension|x|#)\s*[:.]?\s*\d{1,6}\s*$/i, "");
   if (/[^\d\s().+/-]/.test(number)) return undefined;
+  // A plus sign comes once, before the country's code, or the text holds
+  // more than one phone.
+  if (/\+/.test(number.replace(/^\s*\(?\s*\+/, ""))) return undefined;
   const digits = number.replace(/\D/g, "");
   // A country's code may sit in brackets, as in (+351) 912 345 678.
   const international = /^\s*\(?\s*(\+|00)/.exec(number);

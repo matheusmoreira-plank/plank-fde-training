@@ -149,6 +149,15 @@ describe("e164", () => {
     ).toEqual([undefined, undefined, undefined]);
   });
 
+  test("gives no form to a text with a plus sign past its start", () => {
+    expect(
+      ["+351 912 345 678 / +123", "912 345 678 +1", "++351 912 345 678"].map(
+        e164,
+      ),
+    ).toEqual([undefined, undefined, undefined]);
+    expect(e164("(+351) 912 345 678")).toBe("+351912345678");
+  });
+
   test("gives no form to a number that names no country", () => {
     expect(
       ["912 345 678", "0212 345 678", "555-0132", "+12", "+0 123 4567"].map(
