@@ -2025,7 +2025,7 @@ describe("reconcileTickets", () => {
     expect(await query(`select id from ticket_tombstones`)).toEqual([]);
   });
 
-  test("drops and writes nothing for an answer of another number", async () => {
+  test("drops and writes nothing for an answer without its page", async () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);
     github.replace("list_issues", (args) => {
@@ -2037,11 +2037,12 @@ describe("reconcileTickets", () => {
         issues: page.issues.filter((issue) => issue.number !== 3),
       };
     });
-    // Asked for #3, GitHub answers #2, with no page to say it moved.
+    // Asked for #3, GitHub answers a #3 with no page to say which
+    // repository holds it, as one moved to a number taken there.
     github.replace("issue_read", () => {
       const answer = github.original.issue_read({
         method: "get",
-        issue_number: 2,
+        issue_number: 3,
       }) as Record<string, unknown>;
       return Object.fromEntries(
         Object.entries(answer).filter(([name]) => name !== "html_url"),
@@ -2050,7 +2051,7 @@ describe("reconcileTickets", () => {
 
     await expect(
       reconcileTickets(github.connection, FAKE_REPOSITORY),
-    ).rejects.toThrow("GitHub answered #3 with #2");
+    ).rejects.toThrow("GitHub's answer for #3 names no issue's page");
     expect((await listTickets()).map((entry) => entry.key).sort()).toEqual([
       "1",
       "2",

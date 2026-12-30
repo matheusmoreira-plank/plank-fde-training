@@ -763,25 +763,26 @@ async function issueNow(
   // An answer that isn't an issue, or names no issue's page, fails the
   // run rather than read as a move, which would drop the row for good.
   const issue = githubIssue.parse(raw);
+  // The page says which repository holds it, as a number alone may be
+  // another repository's issue, as one moved to a number taken there: an
+  // answer without one fails the run.
   const place = z
     .looseObject({ html_url: z.string().optional() })
     .parse(raw).html_url;
-  if (place !== undefined) {
-    const page = ISSUE_PAGE.exec(place);
-    if (!page) {
-      throw new Error(
-        `GitHub's answer for #${number} names no issue's page: "${place}"`,
-      );
-    }
-    // A move is to another repository: in this one, the page is the
-    // issue's own, and another number fails below.
-    const [, owner, repo] = page;
-    if (
-      `${owner}/${repo}`.toLowerCase() !==
-      `${repository.owner}/${repository.repo}`.toLowerCase()
-    ) {
-      return undefined;
-    }
+  const page = place === undefined ? null : ISSUE_PAGE.exec(place);
+  if (!page) {
+    throw new Error(
+      `GitHub's answer for #${number} names no issue's page: "${place ?? ""}"`,
+    );
+  }
+  // A move is to another repository: in this one, the page is the issue's
+  // own, and another number fails below.
+  const [, owner, repo] = page;
+  if (
+    `${owner}/${repo}`.toLowerCase() !==
+    `${repository.owner}/${repository.repo}`.toLowerCase()
+  ) {
+    return undefined;
   }
   // Not moved, it must be the issue asked for, so another is never
   // written in its place.
