@@ -78,7 +78,8 @@ const login = z.union([
   z.object({ login: z.string() }).transform(({ login }) => login),
 ]);
 export const githubIssue = z.looseObject({
-  number: z.number().int().positive(),
+  // Up to what the copy's number column, a Postgres integer, holds.
+  number: z.number().int().positive().max(2_147_483_647),
   title: z.string(),
   body: z
     .string()

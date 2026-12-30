@@ -251,6 +251,11 @@ describe("POST /api/webhooks/github", () => {
       issue: { title: "No number" },
     });
     const noRepository = await delivery({ action: "edited", issue: issue() });
+    // A number past what the copy stores.
+    const tooLarge = await delivery({
+      ...event("edited"),
+      issue: { ...issue(), number: 2_147_483_648 },
+    });
 
     expect(notJson.status).toBe(400);
     expect(errorResponse.parse(await notJson.json()).error).toBe(
@@ -261,6 +266,10 @@ describe("POST /api/webhooks/github", () => {
       "number",
     );
     expect(noRepository.status).toBe(400);
+    expect(tooLarge.status).toBe(400);
+    expect(errorResponse.parse(await tooLarge.json()).errors).toHaveProperty(
+      "number",
+    );
     expect(await listTickets()).toEqual([]);
   });
 });
