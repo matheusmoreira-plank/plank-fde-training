@@ -300,6 +300,7 @@ test("the tables resource lists each table with its columns", async () => {
         "updated_at timestamp with time zone",
         "review_sent_at timestamp with time zone",
         "held jsonb",
+        "review_round integer",
       ],
     },
     {

@@ -689,4 +689,9 @@ export const schema: readonly string[] = [
   // a first one held.
   `alter table inbox add column if not exists held jsonb not null
     default '[]'::jsonb`,
+  // Which round of review a document is in: a correction that raises a
+  // flag the reviewer wasn't shown reopens its review, as round 2, and an
+  // answer counts only for the round its form showed.
+  `alter table inbox add column if not exists review_round integer not null
+    default 1`,
 ];

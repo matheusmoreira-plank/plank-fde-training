@@ -23,8 +23,10 @@ export type ReviewFormProps = {
     state: ReviewFormState,
     formData: FormData,
   ) => Promise<ReviewFormState>;
-  // The document's id in the inbox.
+  // The document's id in the inbox, and its round of review, which the
+  // answer names, so one from an earlier round counts for nothing.
   id: string;
+  round: number;
   // The fields WorkBot was unsure of, with what it read.
   fields: readonly ReviewField[];
 };
@@ -90,11 +92,12 @@ function FieldInput({
 // A reviewer's answer to a document that waits: each doubtful field as WorkBot
 // read it, to correct, then Approve, which files it with the corrections, or
 // Reject, which files nothing.
-export function ReviewForm({ action, id, fields }: ReviewFormProps) {
+export function ReviewForm({ action, id, round, fields }: ReviewFormProps) {
   const [state, formAction] = useActionState(action, {});
   return (
     <form action={formAction} className="flex flex-col gap-3">
       <input type="hidden" name="id" value={id} />
+      <input type="hidden" name="round" value={round} />
       <div className="grid gap-3 sm:grid-cols-2">
         {fields.map((field) => (
           <div

@@ -84,6 +84,7 @@ export async function uploadDocuments(
 const reviewInput = z.object({
   id: z.uuid(),
   decision: z.enum(REVIEW_DECISIONS),
+  round: z.coerce.number().int().positive(),
 });
 
 // A reviewer's answer to a document that waits: approve it, with the
@@ -99,14 +100,22 @@ export async function review(
   const parsed = reviewInput.safeParse({
     id: formData.get("id"),
     decision: formData.get("decision"),
+    round: formData.get("round") ?? 1,
   });
   if (!parsed.success) {
     return { error: "That review didn't name a document and a decision." };
   }
-  const { id, decision } = parsed.data;
+  const { id, decision, round } = parsed.data;
   const item = await getItem(id);
   if (item?.status !== "awaiting_review" || !item.type || !item.data) {
     return { error: "This document isn't waiting for a review any more." };
+  }
+  // A form of an earlier round showed less than this one asks.
+  if (item.reviewRound !== round) {
+    return {
+      error:
+        "This document was opened again for another review: reload the page to see what it asks now.",
+    };
   }
 
   let corrections: Record<string, unknown> = {};
@@ -130,14 +139,15 @@ export async function review(
     }
     corrections = read.corrections;
   }
-  if (!(await recordDecision(id, { decision, corrections }))) {
+  if (!(await recordDecision(id, { decision, corrections }, round))) {
     return { error: "This document has its answer already." };
   }
   try {
+    // Each round's answer is an event of its own, which the engine keeps.
     await inngest.send(
       documentReviewed.create(
-        { id, decision, corrections },
-        { id: `reviewed-${id}` },
+        { id, decision, corrections, round },
+        { id: `reviewed-${id}-${round}` },
       ),
     );
   } catch (cause) {

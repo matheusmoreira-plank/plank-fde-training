@@ -14,6 +14,7 @@ import {
   markReviewSent,
   receive,
   recordDecision,
+  reopenReview,
   updateItem,
   waitingSince,
 } from "@/lib/inbox";
@@ -351,6 +352,64 @@ describe("the inbox", () => {
     const documents = await listDocuments(filed.request.id);
     expect(documents).toHaveLength(1);
     expect(documents[0]).toMatchObject({ name: "invoice-1.pdf", ...document });
+  });
+});
+
+describe("a review's rounds", () => {
+  async function waiting() {
+    const [item] = await receive(
+      [{ name: "invoice-1.pdf", mediaType: "application/pdf", bytes: pdf }],
+      uploader,
+    );
+    if (!item) throw new Error("No item");
+    await updateItem(item.id, {
+      status: "awaiting_review",
+      type: "invoice",
+      data: { total: 4000 },
+      review: ["total"],
+    });
+    return item;
+  }
+
+  test("record an answer only for the round its form showed", async () => {
+    const item = await waiting();
+
+    expect(
+      await recordDecision(
+        item.id,
+        { decision: "approve", corrections: {} },
+        2,
+      ),
+    ).toBeUndefined();
+    expect(
+      await recordDecision(item.id, { decision: "approve", corrections: {} }),
+    ).toMatchObject({ decision: "approve", reviewRound: 1 });
+  });
+
+  test("open the next round once, keeping an answer given in it", async () => {
+    const item = await waiting();
+    await recordDecision(item.id, {
+      decision: "approve",
+      corrections: { total: 6000 },
+    });
+    const next = {
+      from: 1,
+      data: { total: 6000 },
+      review: ["total"],
+      held: [],
+    };
+
+    expect(await reopenReview(item.id, next)).toMatchObject({
+      reviewRound: 2,
+      decision: null,
+      data: { total: 6000 },
+    });
+    // Answered in round 2, then the reopen runs again: the answer stays.
+    await recordDecision(item.id, { decision: "reject", corrections: {} }, 2);
+    expect(await reopenReview(item.id, next)).toMatchObject({
+      reviewRound: 2,
+      decision: "reject",
+    });
   });
 });
 

@@ -398,14 +398,22 @@ describe("the document approval workflow", () => {
 
     // The reader doubts a total of $4,000; the reviewer corrects it to
     // $6,000, past the rule's $5,000.
-    await engine().executeStep("review-2", {
+    const paused = await engine().executeStep("review-2", {
       events: event(item.id),
       steps: modelSteps(["total"], { total: 4000 }),
       transformCtx: answeringFirst(approved(6000)),
     });
 
+    // The second round waits for its own round's answer alone.
+    expect(paused.ctx.step.waitForEvent).toHaveBeenCalledWith("review-2", {
+      event: documentReviewed,
+      timeout: "3d",
+      if: `async.data.id == "${item.id}" && async.data.round == 2`,
+    });
+
     expect(await getItem(item.id)).toMatchObject({
       status: "awaiting_review",
+      reviewRound: 2,
       decision: null,
       data: { ...invoice, total: 6000 },
       review: ["total"],

@@ -28,7 +28,8 @@ const at = (column: string) =>
 
 // Every column but the bytes, in the shape InboxItem expects.
 const COLUMNS = `id, name, media_type as "mediaType", uploader, status, type,
-  data, confidence, review, held, request_id as "requestId", error,
+  data, confidence, review, held, review_round as "reviewRound",
+  request_id as "requestId", error,
   ${at("waiting_since")} as "waitingSince", decision, corrections,
   ${at("review_sent_at")} as "reviewSentAt",
   (status = 'awaiting_review' and decision is not null
@@ -259,25 +260,31 @@ export type Decision = {
 export async function recordDecision(
   id: string,
   { decision, corrections }: Decision,
+  // The round of review the answer's form showed: one of an earlier round
+  // counts for nothing.
+  round = 1,
 ): Promise<InboxItem | undefined> {
   if (!isItemId(id)) return undefined;
   const [row] = await query(
     `update inbox set decision = $2, corrections = $3::text::jsonb,
        updated_at = now()
      where id = $1 and status = 'awaiting_review' and decision is null
+       and review_round = $4
      returning ${COLUMNS}`,
-    [id, decision, JSON.stringify(corrections)],
+    [id, decision, JSON.stringify(corrections), round],
   );
   return row ? inboxItem.parse(row) : undefined;
 }
 
 // Asks a reviewer again about a document whose answer raised a flag they
-// weren't shown, as a total corrected past $5,000: its record as
-// corrected, the fields to check and every flag, with the answer cleared
-// for the next.
+// weren't shown, as a total corrected past $5,000: the next round, with its
+// record as corrected, the fields to check and every flag, and the answer
+// cleared for it. It moves only from the round given, so a step run again
+// leaves a round already open, and an answer given in it, as they are.
 export async function reopenReview(
   id: string,
   update: {
+    from: number;
     data: object;
     review: readonly string[];
     held: readonly HeldFlag[];
@@ -285,20 +292,21 @@ export async function reopenReview(
 ): Promise<InboxItem | undefined> {
   if (!isItemId(id)) return undefined;
   const [row] = await query(
-    `update inbox set status = 'awaiting_review',
+    `update inbox set status = 'awaiting_review', review_round = $5 + 1,
        data = $2::text::jsonb, review = $3::text::jsonb, held = $4::text::jsonb,
        decision = null, corrections = null, review_sent_at = null,
        waiting_since = now(), updated_at = now()
-     where id = $1
+     where id = $1 and review_round = $5
      returning ${COLUMNS}`,
     [
       id,
       JSON.stringify(update.data),
       JSON.stringify(update.review),
       JSON.stringify(update.held),
+      update.from,
     ],
   );
-  return row ? inboxItem.parse(row) : undefined;
+  return row ? inboxItem.parse(row) : getItem(id);
 }
 
 // Records that a reviewer's answer reached the engine.

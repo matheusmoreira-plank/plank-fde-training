@@ -65,6 +65,7 @@ function Answer({
       <ReviewForm
         action={review}
         id={item.id}
+        round={item.reviewRound}
         fields={reviewFields(item.type, item.data, item.review)}
       />
     </div>

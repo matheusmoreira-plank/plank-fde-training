@@ -65,6 +65,8 @@ export const inboxItem = z.object({
   review: z.array(z.string()),
   // The flags that make a reviewer see it before it is filed.
   held: z.array(heldFlag),
+  // Its round of review, which a reviewer's answer names.
+  reviewRound: z.number().int().positive(),
   requestId: z.uuid().nullable(),
   error: z.string().nullable(),
   waitingSince: z.iso.datetime().nullable(),

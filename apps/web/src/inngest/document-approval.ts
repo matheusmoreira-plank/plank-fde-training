@@ -225,6 +225,7 @@ export const documentApproval = inngest.createFunction(
             await updateItem(id, { status: "awaiting_review" });
           } else {
             await reopenReview(id, {
+              from: round - 1,
               data: record,
               review: asking.review,
               held: shown,
@@ -249,10 +250,16 @@ export const documentApproval = inngest.createFunction(
         },
       );
 
+      // The first round takes an answer by its document, as one sent
+      // before rounds names none; a later one only its own round's.
       const answer = await step.waitForEvent(`review${suffix}`, {
         event: documentReviewed,
-        match: "data.id",
         timeout: REVIEW_TIMEOUT,
+        ...(round === 1
+          ? { match: "data.id" }
+          : {
+              if: `async.data.id == "${id}" && async.data.round == ${round}`,
+            }),
       });
       // The engine drops an event that comes before the run has begun to
       // wait, as after a crash between asking and waiting. The review
