@@ -287,6 +287,43 @@ describe("pullTickets", () => {
     expect(tickets.find((entry) => entry.key === "3")?.state).toBe("closed");
   });
 
+  test("leaves a delivery of the listing's second, stored as it read, to the next listing", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.edit(1, { title: "Label printer jams at station 3" });
+    const [issue] = github.issues;
+    let delivered = false;
+    github.replace("list_issues", async (args) => {
+      const page = github.original.list_issues(args) as {
+        issues: { number: number }[];
+      };
+      if (
+        !delivered &&
+        issue &&
+        page.issues.some((listed) => listed.number === 1)
+      ) {
+        delivered = true;
+        // GitHub edits #1 again within the second, after the page that
+        // lists it, and the edit's delivery lands before the pull writes.
+        issue.title = "Label printer fixed";
+        await aMoment();
+        const raw = { ...issue, user: { login: "fieldstone-bot" } };
+        await upsertTickets(
+          [fromIssue(FAKE_REPOSITORY, githubIssue.parse(raw), raw)],
+          { path: "webhook" },
+        );
+      }
+      return page;
+    });
+
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(delivered).toBe(true);
+    expect(
+      (await listTickets()).find((ticket) => ticket.key === "1")?.title,
+    ).toBe("Label printer fixed");
+  });
+
   test("reads on from where a pull stopped, though every issue shares one second", async () => {
     const github = fakeGithub({ pageSize: 2 });
     for (let index = 1; index <= 5; index += 1) {
@@ -2079,6 +2116,72 @@ describe("reconcileTickets", () => {
     expect(await logged()).toEqual([
       expect.objectContaining({ key: "4", path: "reconcile", kind: "missed" }),
     ]);
+  });
+
+  test("leaves a delivery of its last listing's second, stored as it read, to the next listing", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    const [issue] = github.issues;
+    let edited = false;
+    let delivered = false;
+    github.replace("list_issues", async (args) => {
+      // GitHub edits #1 once the open issues are listed.
+      if (args.state === "CLOSED" && !edited) {
+        edited = true;
+        github.edit(1, { title: "Label printer jams at station 3" });
+      }
+      const page = github.original.list_issues(args) as {
+        issues: { number: number }[];
+      };
+      // As the issues changed since the chain began are listed, the last
+      // listing, GitHub edits #1 again within its second, and the edit's
+      // delivery lands before the page is written.
+      if (
+        typeof args.since === "string" &&
+        !delivered &&
+        issue &&
+        page.issues.some((listed) => listed.number === 1)
+      ) {
+        delivered = true;
+        issue.title = "Label printer fixed";
+        await aMoment();
+        const raw = { ...issue, user: { login: "fieldstone-bot" } };
+        await upsertTickets(
+          [fromIssue(FAKE_REPOSITORY, githubIssue.parse(raw), raw)],
+          { path: "webhook" },
+        );
+      }
+      return page;
+    });
+
+    await reconcileTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(delivered).toBe(true);
+    expect(
+      (await listTickets()).find((ticket) => ticket.key === "1")?.title,
+    ).toBe("Label printer fixed");
+  });
+
+  test("takes a state changed within the second between 2 of its listings", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // #1 changes behind the copy, so the open listing writes it, then
+    // closes within that second, before the closed ones are listed.
+    github.edit(1, { title: "Label printer jams at station 3" });
+    github.replace("list_issues", (args) => {
+      const [issue] = github.issues;
+      if (args.state === "CLOSED" && issue) issue.state = "CLOSED";
+      return github.original.list_issues(args);
+    });
+
+    await reconcileTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(
+      (await listTickets()).find((ticket) => ticket.key === "1"),
+    ).toMatchObject({
+      title: "Label printer jams at station 3",
+      state: "closed",
+    });
   });
 
   test("finds an issue the copy lacked that changed state between the listings", async () => {

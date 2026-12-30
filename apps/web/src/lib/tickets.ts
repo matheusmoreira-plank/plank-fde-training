@@ -350,6 +350,18 @@ const NEWER = `tickets.updated_at < excluded.updated_at
   or (tickets.updated_at = excluded.updated_at
     and ${CHANGED_AT_SAME_TIME})`;
 
+// NEWER for a listing that began reading at listedAt: a version of the
+// stored one's second replaces it only when nobody wrote the row since,
+// as a delivery of a later edit in that second, which the listing may
+// have read before it; the next listing settles that second. A row
+// written in the very instant the listing began counts as before it.
+const LISTED_NEWER = (
+  listedAt: string,
+) => `tickets.updated_at < excluded.updated_at
+  or (tickets.updated_at = excluded.updated_at
+    and tickets.synced_at <= ${listedAt}
+    and ${CHANGED_AT_SAME_TIME})`;
+
 // When a delivered version replaces the stored row: only when it is
 // newer. Deliveries of one second can arrive in any order, so one of the
 // row's own second says nothing of which came last, a row with no record
@@ -489,9 +501,14 @@ export async function pullTickets(
     throw new Error("No ticketing system: set GITHUB_REPO as owner/name.");
   }
   const source = sourceOf(repository);
-  const { lease, began } = await claim(source);
+  const { lease, at, began } = await claim(source);
   try {
-    return await pullHeld(mcp, repository, { source, lease, began }, options);
+    return await pullHeld(
+      mcp,
+      repository,
+      { source, lease, at, began },
+      options,
+    );
   } catch (error) {
     await release(source, lease);
     throw error;
@@ -539,7 +556,12 @@ async function release(source: string, lease: string): Promise<void> {
 async function pullHeld(
   mcp: McpConnection,
   repository: Repository,
-  { source, lease, began }: { source: string; lease: string; began: string },
+  {
+    source,
+    lease,
+    at,
+    began,
+  }: { source: string; lease: string; at: string; began: string },
   options: {
     perPage?: number;
     maxPages?: number;
@@ -647,7 +669,7 @@ async function pullHeld(
        from incoming
        where exists (select 1 from leased)
        on conflict (id) do update set ${OVERWRITTEN}
-       where ${NEWER}
+       where ${LISTED_NEWER("$9::text::timestamptz")}
        returning id, key, updated_at, synced_at
      ),
      -- Each change's lag, but a chain's that reads every issue, a
@@ -704,6 +726,8 @@ async function pullHeld(
       chainBegan,
       chainFull,
       since !== undefined,
+      // Its pages are read after its claim.
+      at,
     ],
   );
   const { pulled } = z
@@ -927,15 +951,20 @@ async function reconcileHeld(
   let after = resumed ? (stored.after ?? undefined) : undefined;
   const deadline =
     (options.startedAt ?? Date.now()) + (options.budgetMs ?? PULL_BUDGET_MS);
-  // Writes a run's place for the next, and renews the lease.
-  const save = async (next: ReconcileState, cursor: string | undefined) => {
+  // Writes a run's place for the next, and renews the lease; gives when,
+  // which the next page's listing begins after.
+  const save = async (
+    next: ReconcileState,
+    cursor: string | undefined,
+  ): Promise<string> => {
     const [saved] = await query(
       `update syncs set reconcile_state = $3, reconcile_after = $4,
          reconcile_began = $5::text::timestamptz, reconcile_chain = $7,
          reconcile_backfill = $8,
          lease_until = now() + make_interval(secs => $6)
        where source = $1 and lease = $2
-       returning source`,
+       returning to_char(clock_timestamp() at time zone 'UTC',
+         'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at`,
       [
         source,
         lease,
@@ -948,6 +977,7 @@ async function reconcileHeld(
       ],
     );
     if (!saved) throw new LeaseLost(source);
+    return z.object({ at: z.string() }).parse(saved).at;
   };
   // A new chain is recorded before its first page, so a run that stops
   // between a page's write and its place, as on a lost connection, leaves
@@ -974,6 +1004,9 @@ async function reconcileHeld(
   }
   let spent = false;
   let listed = 0;
+  // When the next page's listing begins after: the run's claim, then each
+  // page's save.
+  let listedAt = at;
   while (state !== "VERIFY" && !spent) {
     let read = 0;
     try {
@@ -1002,11 +1035,12 @@ async function reconcileHeld(
             rowOf(fromIssue(repository, issue, issue.raw)),
           ),
           drift,
+          listedAt,
         );
         const next = page.next
           ? { state, after: page.next }
           : { state: NEXT_STATE[state], after: undefined };
-        await save(next.state as ReconcileState, next.after);
+        listedAt = await save(next.state as ReconcileState, next.after);
         if (Date.now() >= deadline) spent = true;
         // The budget is checked before any further page, of this state or
         // the next.
@@ -1045,7 +1079,9 @@ async function reconcileHeld(
     // The rows the chain didn't see listed, and nobody wrote since it
     // began, each asked for alone.
     const unseen = await query(
-      `select key from tickets
+      `select key, to_char(clock_timestamp() at time zone 'UTC',
+         'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at
+       from tickets
        where source = $1
          and not exists (select 1 from reconcile_seen
            where reconcile_seen.source = $1 and reconcile_seen.chain = $4
@@ -1055,6 +1091,8 @@ async function reconcileHeld(
       [source, began, MAX_CHECKS + 1, chain],
     );
     const keys = unseen.map((row) => z.string().parse(row.key));
+    // The checks read GitHub after this.
+    const checkedAt = z.string().optional().parse(unseen[0]?.at) ?? at;
     const gone: string[] = [];
     const still: Issue[] = [];
     // GitHub answers 404 too for an issue the token can't read, so the
@@ -1080,6 +1118,7 @@ async function reconcileHeld(
         still.map((issue) => rowOf(fromIssue(repository, issue, issue.raw))),
         // Missed too, when the copy had it older: no listing showed it.
         drift,
+        checkedAt,
       );
     }
     const done = !spent && keys.length <= MAX_CHECKS;
@@ -1105,6 +1144,7 @@ async function writeListed(
   chain: string,
   rows: ReturnType<typeof rowOf>[],
   drift: boolean,
+  listedAt: string,
 ): Promise<void> {
   const [written] = await query(
     `with incoming as (
@@ -1119,7 +1159,7 @@ async function writeListed(
        select ${INSERTED_FROM("incoming")} from incoming
        where exists (select 1 from leased)
        on conflict (id) do update set ${OVERWRITTEN}
-       where ${NEWER}
+       where ${LISTED_NEWER("$6::text::timestamptz")}
        returning id, synced_at
      ),
      -- The rows it wrote whose copy was missing, older or of another shape,
@@ -1155,7 +1195,7 @@ async function writeListed(
        on conflict do nothing
      )
      select exists (select 1 from leased) as held`,
-    [source, JSON.stringify(rows), lease, drift, chain],
+    [source, JSON.stringify(rows), lease, drift, chain, listedAt],
   );
   if (!z.object({ held: z.boolean() }).parse(written).held) {
     throw new LeaseLost(source);

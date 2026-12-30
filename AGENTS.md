@@ -631,7 +631,9 @@ its 4 questions are answered with a count or a name.
   `GITHUB_REPO`, drops a deleted or transferred issue's row and replaces
   any other through the pull's mapping and version check when it is
   newer, as deliveries of one second come in any order: the next pull
-  settles one of the row's own second, a row with no record yet too; and the nightly
+  settles one of the row's own second, a row with no record yet too, and a
+  listing replaces a row of its second only when nobody wrote it since the
+  listing began, as a delivery it may have read before; and the nightly
   reconciliation (`reconcileTickets`, `src/inngest/reconcile-tickets.ts`,
   at 04:00 UTC, and Reconcile now), which reads every issue, the open and
   the closed by name, then every issue changed since the chain began, as
