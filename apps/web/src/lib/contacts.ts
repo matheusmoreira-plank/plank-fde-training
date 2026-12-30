@@ -308,6 +308,15 @@ const PHONE_DIGITS = `case
     when ${DIGITS} ~ '^1[2-9][0-9]{2}[2-9][0-9]{6}$' then ${DIGITS}
     else null end`;
 
+// A phone as typed, as a pattern of its own: any run of spaces in it as any
+// other, standing whole, with no digit on either side, nor beyond a
+// phone's separators, so it isn't part of a longer number, as 20 7946 0958
+// of 0 20 7946 0958.
+const asTyped = (text: string) =>
+  `(^|[^0-9\\s().-])[\\s().-]*${text
+    .replace(/[\\^$.|?*+()[\]{}]/g, "\\$&")
+    .replace(/ +/g, "\\s+")}[\\s().-]*([^0-9\\s().-]|$)`;
+
 // The contacts whose name, email, phone or company holds every word, and
 // whose phone is each phone given, in E.164, by name: an exact search, as
 // find_ticket's is, of the given sources, or of every source given none. A
@@ -319,8 +328,8 @@ export async function findContacts(
   options: {
     sources?: readonly string[];
     limit?: number;
-    // Each phone in E.164, and as it was typed.
-    phones?: readonly { phone: string; typed: string }[];
+    // Each phone in E.164, as it was typed, and the span it was read from.
+    phones?: readonly { phone: string; typed: string; span?: string }[];
   } = {},
 ): Promise<Contact[]> {
   const { patterns, holdsAll } = wordsOf(words, [
@@ -333,28 +342,29 @@ export async function findContacts(
   if (patterns.length === 0 && phones.length === 0) return [];
   const params: unknown[] = [...patterns];
   const conditions = patterns.length > 0 ? [holdsAll] : [];
-  for (const { phone, typed } of phones) {
+  for (const { phone, typed, span } of phones) {
     params.push(
       phone.replace(/\D/g, ""),
-      `(^|[^0-9\\s().-])[\\s().-]*${typed.replace(/[\\^$.|?*+()[\]{}]/g, "\\$&").replace(/ +/g, "\\s+")}[\\s().-]*([^0-9\\s().-]|$)`,
+      asTyped(typed),
       typed,
       extensionOf(typed),
+      asTyped(span ?? typed),
     );
     const n = params.length;
     // By its digits, or as typed, only for a phone stored in a form e164
     // gives none, as 415-555-0132 option 4: one with a form is that phone.
-    // As typed, any run of spaces in it as any other, it stands whole,
-    // with no digit on either side, nor beyond
-    // a phone's separators, so it isn't part of a longer number, as 20 7946
-    // 0958 of 0 20 7946 0958. A contact named as it was typed, as a
-    // login of digits, is found too. An extension typed rules out a phone
-    // stored with another; one stored with none is the switchboard's.
+    // A contact named as it was typed, as a login of digits, is found too,
+    // and one whose phone with no form is the whole span the phone was read
+    // from, as 44 20 7946 0958 stored with no +, of which 20 7946 0958 reads
+    // as North America's. An extension typed rules out a phone stored with another;
+    // one stored with none is the switchboard's.
     conditions.push(
-      `((${PHONE_DIGITS} = $${n - 3}
-          or (${PHONE_DIGITS} is null and ${PLAIN} ~* $${n - 2})
-          or lower(name) = lower($${n - 1}))
-        and ($${n}::text is null or ${EXTENSION} is null
-          or ${EXTENSION} = $${n}))`,
+      `((${PHONE_DIGITS} = $${n - 4}
+          or (${PHONE_DIGITS} is null
+            and (${PLAIN} ~* $${n - 3} or ${PLAIN} ~* $${n}))
+          or lower(name) = lower($${n - 2}))
+        and ($${n - 1}::text is null or ${EXTENSION} is null
+          or ${EXTENSION} = $${n - 1}))`,
     );
   }
   const rows = await query(

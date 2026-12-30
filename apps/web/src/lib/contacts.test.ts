@@ -818,6 +818,16 @@ describe("find_contact", () => {
     expect(await findContact.run({ words: "+44 113 496 0000" })).toBe(
       "Leeds desk, phone +44-(0)113-496-0000",
     );
+    // One stored with no + before its code is found by its own text,
+    // though a part of it alone reads as North America's.
+    await query(
+      `insert into contacts (id, source, key, name, phone)
+       values ($1, $2, 'uk-raw', 'Raw London line', '44 20 7946 0958')`,
+      [`${WORKBOT}#uk-raw`, WORKBOT],
+    );
+    expect(await findContact.run({ words: "44 20 7946 0958" })).toBe(
+      "Raw London line, phone 44 20 7946 0958",
+    );
     // A phone stored with no country is no other country's.
     await query(
       `insert into contacts (id, source, key, name, phone)

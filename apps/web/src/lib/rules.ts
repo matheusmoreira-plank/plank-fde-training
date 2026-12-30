@@ -401,7 +401,15 @@ const PHONE_SPAN =
 // phone closes goes with it; one it never opened stays.
 function phoneOf(
   span: string,
-): { phone: string; typed: string; before: string; after: string } | undefined {
+):
+  | {
+      phone: string;
+      typed: string;
+      whole: string;
+      before: string;
+      after: string;
+    }
+  | undefined {
   const words = span.trim().split(/\s+/);
   for (let length = words.length; length > 0; length -= 1) {
     for (let start = 0; start + length <= words.length; start += 1) {
@@ -418,6 +426,9 @@ function phoneOf(
       return {
         phone,
         typed,
+        // The whole span as typed, for a phone stored as it, as 44 20 7946
+        // 0958, of which a part alone reads as a phone.
+        whole: plainHyphens(words.join(" ")),
         before: words.slice(0, start).join(" "),
         after: [
           ")".repeat(Math.max(0, unopened)),
@@ -440,11 +451,14 @@ const TAKEN = "\u0000";
 export function phonesIn(text: string): {
   phones: string[];
   typed: string[];
+  spans: string[];
   rest: string;
 } {
   const phones: string[] = [];
-  // Each phone as typed too, for one stored in a form with no E.164.
+  // Each phone as typed too, for one stored in a form with no E.164, and
+  // the whole span it was read from.
   const typed: string[] = [];
+  const spans: string[] = [];
   // Each span's phone, and the phones in the words around it, as a span may
   // hold 2 side by side, each matched whole.
   const take = (part: string): string =>
@@ -454,6 +468,7 @@ export function phonesIn(text: string): {
       const before = take(found.before);
       phones.push(found.phone);
       typed.push(found.typed);
+      spans.push(found.whole);
       return ` ${before} ${TAKEN} ${take(found.after)} `;
     });
   const rest = text
@@ -466,6 +481,7 @@ export function phonesIn(text: string): {
   return {
     phones,
     typed,
+    spans,
     rest: words
       .filter(
         (word, index) =>

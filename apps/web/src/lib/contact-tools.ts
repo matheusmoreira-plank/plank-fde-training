@@ -30,12 +30,13 @@ export const findContact = tool({
     const sources = repository ? [WORKBOT, sourceOf(repository)] : [WORKBOT];
     // A phone in the question is matched whole, by its digits, as the
     // phone rule stores it and as it was stored before; the rest are words.
-    const { phones, typed, rest } = phonesIn(words);
+    const { phones, typed, spans, rest } = phonesIn(words);
     const contacts = await findContacts(rest, {
       sources,
       phones: phones.map((phone, index) => ({
         phone,
         typed: typed[index] ?? phone,
+        span: spans[index],
       })),
     });
     if (contacts.length === 0) {
