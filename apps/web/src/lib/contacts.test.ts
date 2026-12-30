@@ -583,6 +583,21 @@ describe("find_contact", () => {
     expect(await findContact.run({ words: "415-555-0132 option 4" })).toBe(
       "Acme line, <line@acme.example>, phone 415-555-0132 option 4, at Acme",
     );
+    // Nor is a longer number that ends with its digits.
+    await upsertContacts([
+      {
+        source: WORKBOT,
+        key: "long@other.example",
+        name: "Long line",
+        email: "long@other.example",
+        phone: "94155550132 option 4",
+        company: null,
+        raw: {},
+      },
+    ]);
+    expect(await findContact.run({ words: "4155550132" })).toBe(
+      'No contact holds every word of "4155550132".',
+    );
     // Its digits run together aren't a phone of its own.
     expect(await findContact.run({ words: "+41 555 501 324" })).toBe(
       'No contact holds every word of "+41 555 501 324".',
