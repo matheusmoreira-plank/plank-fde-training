@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { SiteFooter } from "@/components/organisms/site-footer";
 import { SiteHeader } from "@/components/organisms/site-header";
+import { customer } from "@/lib/customer";
 import { config } from "@/lib/config";
 import "./globals.css";
 
@@ -17,8 +18,8 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: {
-    template: "%s | WorkBot",
-    default: "WorkBot",
+    template: `%s | ${customer.assistant}`,
+    default: customer.assistant,
   },
   description:
     "WorkBot is an enterprise workflow platform, built one feature at a time during Plank's AI FDE course.",
@@ -31,7 +32,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
-        <SiteHeader />
+        <SiteHeader name={customer.assistant} />
         {children}
         <SiteFooter commit={config.commit} />
       </body>

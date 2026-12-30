@@ -41,6 +41,8 @@ export function describeError(error: Error): string {
 }
 
 export type ChatProps = {
+  // The assistant's name, from the customer's file, which the page reads.
+  assistant?: string;
   // The conversation's id. A different id is a separate conversation.
   id?: string;
   // The conversation so far, such as one kept in the browser.
@@ -56,6 +58,7 @@ export type ChatProps = {
 // writes it, and the message box. The list follows the stream while the
 // reader is at the bottom, and stops following when they scroll up.
 export function Chat({
+  assistant = "WorkBot",
   id,
   initialMessages,
   onMessages,
@@ -125,7 +128,7 @@ export function Chat({
         <div className="grid grid-cols-1 gap-6 py-6">
           {messages.length === 0 && (
             <div className="grid gap-2 py-12 text-center">
-              <p className="text-lg font-medium">Ask WorkBot</p>
+              <p className="text-lg font-medium">Ask {assistant}</p>
               <p className="text-sm text-muted-foreground">
                 It can work out a calculation, read a web page and keep notes
                 for you, and shows each step as it runs.
@@ -142,7 +145,7 @@ export function Chat({
           {status === "submitted" && (
             <span
               role="status"
-              aria-label="WorkBot is thinking"
+              aria-label={`${assistant} is thinking`}
               className="size-2.5 animate-pulse rounded-full bg-muted-foreground"
             />
           )}
@@ -168,6 +171,7 @@ export function Chat({
       </div>
       <div className="border-t py-4">
         <ChatInput
+          assistant={assistant}
           busy={busy}
           onSend={(text) => {
             following.current = true;

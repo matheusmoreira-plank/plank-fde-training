@@ -1,0 +1,13 @@
+{
+  "routes": {
+    "chat": ["anthropic/small", "anthropic/large", "openai/small"],
+    "generate": ["anthropic/large", "anthropic/small", "openai/large"],
+    "research": ["anthropic/small", "anthropic/large", "openai/small"],
+    "summarize": ["anthropic/small", "anthropic/large", "openai/small"],
+    "extract": ["anthropic/small", "anthropic/large", "openai/small"],
+    "triage": ["anthropic/small", "anthropic/large", "openai/small"],
+    "read": ["anthropic/small", "anthropic/large", "openai/small"],
+    "judge": ["anthropic/large", "anthropic/small", "openai/large"]
+  },
+  "pageCacheMinutes": 60
+}

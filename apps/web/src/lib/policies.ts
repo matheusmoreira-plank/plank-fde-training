@@ -3,7 +3,6 @@ import path from "node:path";
 import matter from "gray-matter";
 import { cacheLife } from "next/cache";
 import { z } from "zod";
-import { TEAMS } from "@/lib/request-model";
 
 // Company policies are Markdown files with front matter in the knowledge
 // base's policies section, content/knowledge/policies, one per file, and the
@@ -20,7 +19,10 @@ const SLUG = /^[a-z0-9-]+$/;
 
 export const policyFrontMatter = z.object({
   title: z.string().trim().min(1),
-  owner: z.enum(TEAMS),
+  // A team's id. The knowledge base is one per deployment, the first
+  // customer's, so a tenant without that team shows the id
+  // (customer.test.ts checks the deployed customer's own owners).
+  owner: z.string().regex(/^[a-z]+$/),
   // YAML turns an unquoted 2026-11-03 into a Date and rolls 2026-02-30 over
   // to March, so the date must be a quoted string.
   updated: z.iso.date({ error: 'Write updated as a quoted "YYYY-MM-DD".' }),

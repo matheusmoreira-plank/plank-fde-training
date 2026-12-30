@@ -3,135 +3,32 @@ import { createOpenAI } from "@ai-sdk/openai";
 import { APICallError, wrapLanguageModel } from "ai";
 import { config } from "@/lib/config";
 import { isTransient, type ProviderName, providers } from "@/lib/providers";
+import {
+  ModelSetupError,
+  type Route,
+  settings,
+  type Size,
+  type Task,
+} from "@/lib/settings";
 import { SIMULATED_OUTAGE, traced } from "@/lib/tracing";
+
+// The task and route names live with the settings that resolve them
+// (src/lib/settings.ts), and are read from here too.
+export {
+  allRoutes,
+  ModelSetupError,
+  parseRoutes,
+  routes,
+  routesWith,
+  SIZES,
+  TASKS,
+  type Route,
+  type Size,
+  type Task,
+} from "@/lib/settings";
 
 // A model as the AI SDK's middleware takes and gives it.
 type Model = ReturnType<typeof traced>;
-
-// Every model call in WorkBot names its task, and one table picks the model
-// for it. A route is a provider and a size, such as anthropic/small,
-// resolved against the provider's list in src/lib/providers.ts, where the
-// model ids and prices live, so no call site names a model. Two calls stay
-// off the table: the reply pipeline, which runs on the Claude Agent SDK and
-// Claude Code's sign-in, and the framework comparison, which runs one model
-// on purpose.
-
-export const TASKS = [
-  // The web chat's answer.
-  "chat",
-  // A page the model lays out (/dashboards).
-  "generate",
-  // The research analyst, one agent that reads the sources and writes the
-  // report.
-  "research",
-  // A chat history cut to its budget, and a recording's summary.
-  "summarize",
-  // Memories from a chat turn, and a document's kind and fields.
-  "extract",
-  // A message's team and priority, and the voice line's turns.
-  "triage",
-  // A recording's frames, a scraped page and the browser agent's
-  // screenshots.
-  "read",
-  // The eval's judge, which scores another model's answers.
-  "judge",
-] as const;
-export type Task = (typeof TASKS)[number];
-
-const PROVIDER_NAMES = Object.keys(providers) as ProviderName[];
-
-// small is the provider's model for quick, fixed-shape work, and large its
-// default, the first on its list.
-export const SIZES = ["small", "large"] as const;
-export type Size = (typeof SIZES)[number];
-export type Route = `${ProviderName}/${Size}`;
-
-export const allRoutes: readonly Route[] = PROVIDER_NAMES.flatMap((name) =>
-  SIZES.map((size): Route => `${name}/${size}`),
-);
-
-// Each task's routes, in order: the first answers, and each one behind it
-// takes a call the one before failed for a passing reason (chain, below):
-// the other size, then the other provider's, which is left out without a
-// key. The first routes follow what pnpm routes measured, and
-// docs/routing.md gives each row's reason: the chat, extraction and triage
-// score the same on the small model at a thirtieth of the price or less, as
-// the research analyst does on the golden set's answer cases (Day 26),
-// pages have no eval and stay large, and the judge is large so it doesn't
-// grade the chat's own answers.
-export const routes: Readonly<Record<Task, readonly Route[]>> = {
-  chat: ["anthropic/small", "anthropic/large", "openai/small"],
-  generate: ["anthropic/large", "anthropic/small", "openai/large"],
-  research: ["anthropic/small", "anthropic/large", "openai/small"],
-  summarize: ["anthropic/small", "anthropic/large", "openai/small"],
-  extract: ["anthropic/small", "anthropic/large", "openai/small"],
-  triage: ["anthropic/small", "anthropic/large", "openai/small"],
-  read: ["anthropic/small", "anthropic/large", "openai/small"],
-  judge: ["anthropic/large", "anthropic/small", "openai/large"],
-};
-
-// Why a model can't be made, such as a provider with no key. A route answers
-// 503 with the message.
-export class ModelSetupError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "ModelSetupError";
-  }
-}
-
-function isTask(name: string): name is Task {
-  return (TASKS as readonly string[]).includes(name);
-}
-
-function isRoute(name: string): name is Route {
-  return (allRoutes as readonly string[]).includes(name);
-}
-
-// ROUTES's task=provider/size pairs, such as "chat=anthropic/small", apart
-// by commas or spaces. A pair that names no task or no route throws with
-// the list of both, rather than routing to a default, and an empty ROUTES
-// overrides nothing.
-export function parseRoutes(
-  text: string | undefined,
-): Partial<Record<Task, Route>> {
-  const overrides: Partial<Record<Task, Route>> = {};
-  for (const pair of (text ?? "").split(/[\s,]+/).filter(Boolean)) {
-    const [task, route, ...rest] = pair.split("=");
-    if (
-      task === undefined ||
-      route === undefined ||
-      rest.length > 0 ||
-      !isTask(task) ||
-      !isRoute(route)
-    ) {
-      throw new ModelSetupError(
-        `ROUTES holds task=route pairs, and "${pair}" isn't one. The tasks are ${TASKS.join(", ")}, and the routes ${allRoutes.join(", ")}.`,
-      );
-    }
-    overrides[task] = route;
-  }
-  return overrides;
-}
-
-// A table with the overrides: each replaces its task's first route and
-// keeps the rest behind it, in order, less the override itself.
-export function routesWith(
-  overrides: Partial<Record<Task, Route>>,
-  base: Readonly<Record<Task, readonly Route[]>> = routes,
-): Record<Task, readonly Route[]> {
-  return Object.fromEntries(
-    TASKS.map((task) => {
-      const override = overrides[task];
-      const own = base[task];
-      return [
-        task,
-        override === undefined
-          ? own
-          : [override, ...own.slice(1).filter((route) => route !== override)],
-      ];
-    }),
-  ) as Record<Task, readonly Route[]>;
-}
 
 // Checked at the first call that needs a routed model, not when the module
 // loads: a bad ROUTES then fails that call with what it accepts, as a
@@ -151,7 +48,7 @@ export function modelOf(route: Route): { provider: ProviderName; id: string } {
 
 // A task's routes, overrides applied.
 export function routesFor(task: Task): readonly Route[] {
-  table ??= routesWith(parseRoutes(config.routes));
+  table ??= settings().routes;
   return table[task];
 }
 

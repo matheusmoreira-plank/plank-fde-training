@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, test, vi } from "vitest";
 import {
@@ -58,14 +58,30 @@ const deployed = async () =>
     .customer;
 
 describe("parseCustomer", () => {
-  test("parses content/customer.json, the customer the code reads", async () => {
+  test("parses CUSTOMER's file, the customer the code reads", async () => {
     const file = JSON.parse(
       readFileSync(
-        path.join(process.cwd(), "content", "customer.json"),
+        path.join(
+          process.cwd(),
+          "content",
+          "customers",
+          "fieldstone-supply.json",
+        ),
         "utf8",
       ),
     );
     expect(parseCustomer(file)).toEqual(await deployed());
+  });
+
+  test("parses every customer's file in content/customers/", () => {
+    const folder = path.join(process.cwd(), "content", "customers");
+    for (const name of readdirSync(folder).filter((f) => f.endsWith(".json"))) {
+      expect(() =>
+        parseCustomer(
+          JSON.parse(readFileSync(path.join(folder, name), "utf8")),
+        ),
+      ).not.toThrow();
+    }
   });
 
   test("names example documents and phrases the knowledge tools can read", async () => {
@@ -171,7 +187,9 @@ describe("parseCustomer", () => {
     for (const id of ["Docks", "help-desk", "team2", ""]) {
       const wrong = harbor();
       wrong.teams[0].id = id;
-      expect(() => parseCustomer(wrong)).toThrow(/content\/customer\.json/);
+      expect(() => parseCustomer(wrong)).toThrow(
+        /The customer's file doesn't parse/,
+      );
     }
   });
 
