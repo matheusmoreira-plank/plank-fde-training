@@ -174,10 +174,10 @@ export function e164(phone: string): string | undefined {
 
 // A run of digits and the separators e164 reads (spaces, dots, dashes and
 // brackets), 7 digits or more, that stands alone, not inside a word, nor
-// after a hyphen, as a login's agent-4155550132, with an extension after
-// it.
+// joined to one by a hyphen, as a login's agent-4155550132 or
+// 4155550132-agent, with an extension after it.
 const PHONE_SPAN =
-  /(?<![\w@.+(-])\(?\s*\+?\s*\(?\s*\d[\d\s().-]{5,}\d(?:\s*(?:ext\.?|extension|x|#)\s*[:.]?\s*\d{1,6})?\)?(?![\w@])/gi;
+  /(?<![\w@.+(-])\(?\s*\+?\s*\(?\s*\d[\d\s().-]{5,}\d(?:\s*(?:ext\.?|extension|x|#)\s*[:.]?\s*\d{1,6})?\)?(?![\w@]|-\w)/gi;
 
 // A span's phone in E.164, and the words around it that aren't the
 // phone's: a span may hold a number of its own before it or after it, as

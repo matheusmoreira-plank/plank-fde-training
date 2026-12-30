@@ -773,14 +773,12 @@ describe("find_contact", () => {
     }
   });
 
-  test("finds a login whose digits after a hyphen read as a phone", async () => {
-    await upsertContacts([
-      fromLogin(sourceOf(FAKE_REPOSITORY), "agent-4155550132"),
-    ]);
+  test("finds a login whose digits beside a hyphen read as a phone", async () => {
+    for (const login of ["agent-4155550132", "4155550132-agent"]) {
+      await upsertContacts([fromLogin(sourceOf(FAKE_REPOSITORY), login)]);
 
-    expect(await findContact.run({ words: "agent-4155550132" })).toBe(
-      "agent-4155550132",
-    );
+      expect(await findContact.run({ words: login })).toBe(login);
+    }
   });
 
   test("finds a contact by an email whose name is a phone's digits", async () => {
