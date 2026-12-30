@@ -554,6 +554,7 @@ describe("find_contact", () => {
       "+1 415-555-0132",
       "1 (415) 555 0132",
       "(415) 555-0132 ext. 42",
+      "(+1) 415 555 0132",
     ]) {
       expect(await findContact.run({ words })).toBe(
         "Brightline AP, <ap@brightline-retail.com>, phone +14155550132, at Brightline Retail",

@@ -119,6 +119,8 @@ describe("e164", () => {
         "+44 20 7946 0958",
         "+44 (0)20 7946 0958",
         "+44 (0) 20 7946 0958",
+        "(+351) 912 345 678",
+        "(00351) 912 345 678",
       ].map(e164),
     ).toEqual([
       "+351912345678",
@@ -130,6 +132,8 @@ describe("e164", () => {
       "+442079460958",
       "+442079460958",
       "+442079460958",
+      "+351912345678",
+      "+351912345678",
     ]);
   });
 
@@ -168,6 +172,10 @@ describe("phonesInE164", () => {
       "+14155550132 or 4155550132.ap@x.example",
     );
     expect(phonesInE164("call 415.555.0132.")).toBe("call +14155550132.");
+  });
+
+  test("takes a country's code in brackets with its number", () => {
+    expect(phonesInE164("Rui (+351) 912 345 678")).toBe("Rui +351912345678");
   });
 
   test("takes an extension with its number, as the stored phone has none", () => {

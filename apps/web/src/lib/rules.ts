@@ -142,7 +142,8 @@ export function e164(phone: string): string | undefined {
     .replace(/\(\s*0\s*\)/g, "")
     .replace(/\s*(?:ext\.?|extension|x|#)\s*\d{1,6}\s*$/i, "");
   const digits = number.replace(/\D/g, "");
-  const international = /^\s*(\+|00)/.exec(number);
+  // A country's code may sit in brackets, as in (+351) 912 345 678.
+  const international = /^\s*\(?\s*(\+|00)/.exec(number);
   if (international) {
     const rest = international[1] === "00" ? digits.slice(2) : digits;
     return rest.length >= 7 && rest.length <= 15 && !rest.startsWith("0")
@@ -168,7 +169,7 @@ export function phonesInE164(text: string): string {
       index % 2 === 1
         ? part
         : part.replace(
-            /(?<![\w@.+])\+?\(?\d[\d\s().-]{5,}\d(?:\s*(?:ext\.?|extension|x|#)\s*\d{1,6})?(?![\w@])/gi,
+            /(?<![\w@.+(])\(?\+?\(?\d[\d\s().-]{5,}\d(?:\s*(?:ext\.?|extension|x|#)\s*\d{1,6})?(?![\w@])/gi,
             (span) => e164(span) ?? span,
           ),
     )
