@@ -102,6 +102,56 @@ const FIELDS: Record<RuleTarget, readonly string[]> = {
   invoice: [...Object.keys(schemas.invoice.shape), "review"],
 };
 
+// The fields each action may write, by kind: a ticket's team, which the
+// parse checks is the customer's, and a contact's text, its phone in E.164
+// and its company from its email. Each holds text, as the actions write;
+// an invoice's rules only flag.
+const WRITABLE: Record<
+  RuleTarget,
+  {
+    set: string[];
+    normalizePhone: string[];
+    companyFromEmail: { from: string[]; to: string[] };
+  }
+> = {
+  ticket: {
+    set: ["team"],
+    normalizePhone: [],
+    companyFromEmail: { from: [], to: [] },
+  },
+  contact: {
+    set: ["name", "email", "phone", "company"],
+    normalizePhone: ["phone"],
+    companyFromEmail: { from: ["email"], to: ["company"] },
+  },
+  invoice: {
+    set: [],
+    normalizePhone: [],
+    companyFromEmail: { from: [], to: [] },
+  },
+};
+
+// The fields an action writes that its kind doesn't let it.
+function unwritable(on: RuleTarget, act: Action): string[] {
+  const allowed = WRITABLE[on];
+  if ("set" in act) {
+    return Object.keys(act.set).filter((name) => !allowed.set.includes(name));
+  }
+  if ("normalizePhone" in act) {
+    return allowed.normalizePhone.includes(act.normalizePhone)
+      ? []
+      : [act.normalizePhone];
+  }
+  if ("companyFromEmail" in act) {
+    const { from, to } = act.companyFromEmail;
+    return [
+      ...(allowed.companyFromEmail.from.includes(from) ? [] : [from]),
+      ...(allowed.companyFromEmail.to.includes(to) ? [] : [to]),
+    ];
+  }
+  return [];
+}
+
 // The fields a rule's conditions and actions name.
 function fieldsOf(entry: Rule): string[] {
   return [
@@ -166,6 +216,15 @@ export function parseRules(input: unknown, of: Customer = customer): Rule[] {
             });
           }
         }
+        entry.then.forEach((act, at) => {
+          for (const name of unwritable(entry.on, act)) {
+            context.addIssue({
+              code: "custom",
+              path: ["rules", index, "then", at],
+              message: `"${entry.id}" writes "${name}", which this action can't write on a ${entry.on}.`,
+            });
+          }
+        });
         // Only an invoice has a review a flag can join: a flag on a ticket
         // or a contact would be kept as a change no one acts on.
         if (entry.on !== "invoice") {

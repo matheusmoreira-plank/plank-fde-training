@@ -87,6 +87,27 @@ describe("the rule table", () => {
     ).toThrow(
       `"invoice-over-5000" changes an invoice, whose rules only flag a field.`,
     );
+    // An action writes only what it rightly can: a ticket's labels are a
+    // list, and its team comes from the customer's.
+    expect(() =>
+      parseRules({
+        rules: [{ ...file.rules[2], then: [{ set: { labels: "urgent" } }] }],
+      }),
+    ).toThrow(
+      `"route-finance" writes "labels", which this action can't write on a ticket.`,
+    );
+    expect(() =>
+      parseRules({
+        rules: [
+          {
+            ...file.rules[2],
+            then: [{ companyFromEmail: { from: "title", to: "team" } }],
+          },
+        ],
+      }),
+    ).toThrow(
+      `"route-finance" writes "team", which this action can't write on a ticket.`,
+    );
     // A field a kind has no field of, as a misspelled total, fails.
     expect(() =>
       parseRules({
