@@ -1078,11 +1078,15 @@ async function writeListed(
          or (tickets.id is not null
            and (tickets.updated_at < incoming.updated_at
            or (tickets.title, tickets.body, tickets.state, tickets.assignee,
-               tickets.assignees, tickets.author, tickets.labels,
-               tickets.team, tickets.link)
+               tickets.labels, tickets.team, tickets.link)
              is distinct from (incoming.title, incoming.body, incoming.state,
-               incoming.assignee, incoming.assignees, incoming.author,
-               incoming.labels, incoming.team, incoming.link)))
+               incoming.assignee, incoming.labels, incoming.team,
+               incoming.link)
+           -- A row with no record yet, as Day 27 left one, has no author
+           -- or assignees to compare: filling them is no drift.
+           or (tickets.raw not in ('{}'::jsonb, '{"unlisted": true}'::jsonb)
+             and (tickets.assignees, tickets.author)
+               is distinct from (incoming.assignees, incoming.author))))
      ),
      logged as (
        insert into ticket_log (source, key, path, kind, lag_seconds, chain)

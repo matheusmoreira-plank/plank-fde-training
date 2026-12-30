@@ -1722,6 +1722,25 @@ describe("reconcileTickets", () => {
     ]);
   });
 
+  test("counts no drift in filling a Day 27 row's author and assignees", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // #1 as Day 27 stored it, unchanged since: no record, so no author or
+    // assignees.
+    await query(
+      `update tickets set raw = '{}'::jsonb, author = null,
+         assignees = '[]'::jsonb where key = '1'`,
+    );
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ missed: 0 });
+    const [row] = await query(
+      `select author, assignees from tickets where key = '1'`,
+    );
+    expect(row).toEqual({ author: "fieldstone-bot", assignees: ["rita"] });
+  });
+
   test("finds nothing on a copy that matches", async () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);
