@@ -433,7 +433,9 @@ record)` runs a kind's rules in order, each on the record as the ones
   form and is matched as typed, so the same digits typed as another
   country's number can find it, which parsing its phone part would end; a company from a domain is a label, so
   cascadiamillwork.com gives Cascadiamillwork; the invoice flag reads US
-  dollars alone, as another currency needs a rate; and the routing words
+  dollars, and holds any currency read in no other 3-letter code, as US
+  Dollars, but passes another currency's code, as EUR, which needs a rate;
+  and the routing words
   restate what each team owns in `content/customer.json` in a second form,
   so a team added there needs its rule here too; and an invoice a path that
   files at once held, which the inbox files once a reviewer approves it,
