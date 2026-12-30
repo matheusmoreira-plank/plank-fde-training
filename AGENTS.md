@@ -88,7 +88,10 @@ Run from the repo root (pnpm workspace, pnpm only):
   `--smoke` runs on every pull request. `read-example-com` reads the live
   example.com on purpose, as `read_url` is real, so it stays out of the smoke
   subset: when that page doesn't load, the full suite scores it 0, as a hard
-  failure, since a tool counts only once it returned a result. `mustCall`
+  failure, since a tool counts only once it returned a result. Within 2
+  hours of an earlier read under `eval`, it is served from `read_url`'s
+  cache, so a local run then passes it with the page down; CI's database
+  starts empty. `mustCall`
   checks a tool's name and that it returned, not its input: a reply that read
   another page and answered from memory would pass it, and checking the
   arguments is the next step. A smoke
@@ -613,6 +616,27 @@ record)` runs a kind's rules in order, each on the record as the ones
   to call it, since the model chooses from those words. Its implementation gets
   its own module and test. A tool that changes anything outside WorkBot needs a
   confirmation step before it runs.
+- **A cache that states its age.** A read from a source WorkBot doesn't
+  copy, such as a public page, goes through `cached(key, maxAgeMs, fetch,
+schema)` in `src/lib/cache.ts`. Its entries live in `cache_entries`, keyed
+  by the tenant of the `withTrace` the read runs under and the key, so one
+  tenant never reads another's; a read outside any `withTrace` fetches and
+  opens no database. An entry younger than `maxAgeMs` is a hit. For as long
+  again (`staleMs`), it is stale: it is served while one refresh replaces
+  it, which the read claims in the same statement and doesn't wait for, and
+  `after()` keeps running past the response. Older, or refused by its
+  schema, it is a miss, which waits for the fetch. A fetch stores its value
+  only over the entry its read found or an older one, so a refresh begun
+  earlier never overwrites a later fetch. Each read is logged in
+  `cache_reads` with its outcome and the age it found, and `/admin/tickets`
+  shows the last day's page reads, the share of fresh hits and the median
+  age served (`cacheSummary`). `read_url` keeps a page an hour, under
+  `page:` and the address as given, and its answer begins "As of 14:02
+  UTC:", with the day when it wasn't today, so the model and the person
+  reading it know the page's age. The terminal chat runs its turns under
+  `terminal`, so its pages are its own. A refresh that fails leaves the
+  stale entry, and the next read a minute later tries again. A known limit:
+  the age is per source, not per field, as a CRM's records would want.
 - **Other systems through their vendor's MCP server.** WorkBot reaches a
   customer's system through the server its vendor keeps, where there is one,
   and a platform for the long tail (`docs/integrations.md`, D19): Composio
