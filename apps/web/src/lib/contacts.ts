@@ -330,18 +330,21 @@ export async function findContacts(
     params.push(
       phone.replace(/\D/g, ""),
       `(^|[^0-9])${typed.replace(/[\\^$.|?*+()[\]{}]/g, "\\$&")}([^0-9]|$)`,
+      typed,
       extensionOf(typed),
     );
     const n = params.length;
     // By its digits, or as typed, only for a phone stored in a form e164
     // gives none, as 415-555-0132 option 4: one with a form is that phone.
     // As typed, it stands whole, with no digit on either side, so it isn't
-    // the end of a longer number. An extension typed rules out a phone
+    // the end of a longer number. A contact named as it was typed, as a
+    // login of digits, is found too. An extension typed rules out a phone
     // stored with another; one stored with none is the switchboard's.
     conditions.push(
-      `((${PHONE_DIGITS} = $${n - 2}
+      `((${PHONE_DIGITS} = $${n - 3}
           or (${PHONE_DIGITS} is null
-            and coalesce(phone, '') ~* $${n - 1}))
+            and coalesce(phone, '') ~* $${n - 2})
+          or lower(name) = lower($${n - 1}))
         and ($${n}::text is null or ${EXTENSION} is null
           or ${EXTENSION} = $${n}))`,
     );
