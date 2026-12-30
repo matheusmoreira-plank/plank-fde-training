@@ -129,6 +129,10 @@ export function researchTools(
           }
           return cut(`# ${document.title}\n${url}\n\n${document.body}`);
         }
+        // Read anew each time, not through WorkBot's page cache
+        // (src/lib/cache.ts): the 3 frameworks run one after another, and
+        // a cache would hand the later ones the pages the first fetched,
+        // so their times and tool results would differ by their order.
         const page = await readPage(url);
         const heading = page.title ? `# ${page.title}\n` : "";
         return cut(`${heading}${page.url}\n\n${page.text}`);
