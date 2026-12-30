@@ -26,6 +26,8 @@ beforeEach(async () => {
   await query("delete from tickets");
   await query("delete from ticket_tombstones");
   await query("delete from syncs");
+  await query("delete from reconciliations");
+  await query("delete from reconcile_seen");
   await query("delete from requests");
   await query("delete from contacts");
   await query("delete from documents");
@@ -219,13 +221,13 @@ describe("reconcileNow", () => {
     );
   });
 
-  test("says a run on a copy no pull filled is no match", async () => {
+  test("says a run on a copy no pull nor reconciliation filled is no match", async () => {
     const github = fakeGithub();
     github.add({ title: "Label printer jams" });
     vi.mocked(githubConnect).mockResolvedValue(github.connection);
 
     expect((await reconcileNow()).done).toBe(
-      "Read 1 issue into the copy, which no pull had filled yet, so an issue it lacked isn't counted as missed: 0 missed and 0 gone, now fixed.",
+      "Read 1 issue into the copy, which no pull nor reconciliation had filled yet, so an issue it lacked isn't counted as missed: 0 missed and 0 gone, now fixed.",
     );
   });
 

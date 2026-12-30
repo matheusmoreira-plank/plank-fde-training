@@ -877,8 +877,12 @@ async function reconcileHeld(
   { source, lease, at }: { source: string; lease: string; at: string },
   options: { perPage?: number; budgetMs?: number; startedAt?: number },
 ): Promise<Reconciliation> {
+  // The copy is filled once a chain of pulls or a reconciliation ended.
   const [record] = await query(
-    `select read_from is not null as filled, reconcile_state as state,
+    `select (read_from is not null or exists (
+         select 1 from reconciliations
+         where reconciliations.source = syncs.source and complete)) as filled,
+       reconcile_state as state,
        reconcile_after as after, reconcile_chain as chain,
        reconcile_backfill as backfill,
        to_char(reconcile_began at time zone 'UTC',
@@ -901,8 +905,9 @@ async function reconcileHeld(
     stored.state !== null && stored.began !== null && stored.chain !== null;
   const began = resumed && stored.began ? stored.began : at;
   const chain = resumed && stored.chain ? stored.chain : randomUUID();
-  // A chain counts drift as it began: on a copy no chain of pulls had
-  // filled, an issue it lacks is the backfill's, to the chain's end.
+  // A chain counts drift as it began: on a copy no chain of pulls nor
+  // reconciliation had filled, an issue it lacks is the backfill's, to the
+  // chain's end.
   const drift =
     resumed && stored.backfill !== null ? !stored.backfill : stored.filled;
   let state: ReconcileState = resumed && stored.state ? stored.state : "OPEN";
@@ -1078,8 +1083,9 @@ async function reconcileHeld(
 
 // Writes the issues a listing gave, through the version check, logs each
 // the copy had older or lacked as missed when the copy is one a chain of
-// pulls filled, and stamps each as seen, in one statement under the lease,
-// so a run that stalled past it writes nothing for the chain that followed.
+// pulls or a reconciliation filled, and stamps each as seen, in one
+// statement under the lease, so a run that stalled past it writes nothing
+// for the chain that followed.
 async function writeListed(
   source: string,
   lease: string,
@@ -1112,8 +1118,9 @@ async function writeListed(
        from changed
        join incoming on incoming.id = changed.id
        left join tickets on tickets.id = changed.id
-       -- On a copy no chain of pulls filled, an issue it lacked is the
-       -- backfill's, and no drift; one it held older still is.
+       -- On a copy no chain of pulls nor reconciliation filled, an issue
+       -- it lacked is the backfill's, and no drift; one it held older
+       -- still is.
        where (tickets.id is null and $4::boolean)
          or (tickets.id is not null
            and (tickets.updated_at < incoming.updated_at

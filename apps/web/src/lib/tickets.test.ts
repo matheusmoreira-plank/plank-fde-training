@@ -2021,6 +2021,20 @@ describe("reconcileTickets", () => {
     expect(await logged()).toEqual([]);
   });
 
+  test("counts as missed an issue a copy it filled lacks, with no pull since", async () => {
+    const github = seeded();
+    await reconcileTickets(github.connection, FAKE_REPOSITORY);
+    // GitHub files #4, whose delivery never comes, and no pull ends.
+    github.add({ title: "Badge reader rejects cards" });
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ listed: 4, missed: 1, complete: true });
+    expect(await logged()).toEqual([
+      expect.objectContaining({ key: "4", path: "reconcile", kind: "missed" }),
+    ]);
+  });
+
   test("finds an issue the copy lacked that changed state between the listings", async () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);
