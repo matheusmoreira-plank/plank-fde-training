@@ -684,7 +684,11 @@ its 4 questions are answered with a count or a name.
   created in the hour before a claim, then edited to hold that claim's
   signed text, or a dry run's preview pasted into an issue when the real
   write then never lands; closing it would need a marker per claim, kept in
-  `filings`, printed in the signature and in no preview.
+  `filings`, printed in the signature and in no preview. The inverse is a
+  known limit too: a signature someone removes from the ticket before the
+  look leaves nothing to find, in GitHub or in the copy, and the claim
+  writes again, even when a late delivery of the signed text arrives after
+  the ticket's drop, which the tombstone doesn't take.
   `comment_on_ticket` refuses a pull request's number, which GitHub numbers
   with its issues, and an issue that moved, before it asks. No tool closes,
   reassigns or
