@@ -699,4 +699,30 @@ export const schema: readonly string[] = [
   // check, apart from those the reader doubted.
   `alter table inbox add column if not exists applied jsonb not null
     default '[]'::jsonb`,
+  // The cache of reads from sources WorkBot doesn't copy, such as public
+  // pages (src/lib/cache.ts): an entry per tenant and key, with when it was
+  // fetched, when it stops being served at all, and until when a refresh
+  // of it, once stale, holds it, so 2 reads don't both refresh it.
+  `create table if not exists cache_entries (
+    tenant text not null,
+    key text not null,
+    value jsonb not null,
+    fetched_at timestamptz not null,
+    stale_until timestamptz not null,
+    refreshing_until timestamptz,
+    primary key (tenant, key)
+  )`,
+  `create index if not exists cache_entries_expired
+    on cache_entries (stale_until)`,
+  // Each read of the cache, as a hit, stale or a miss, with the age of the
+  // entry it found, or null for none.
+  `create table if not exists cache_reads (
+    id bigint generated always as identity primary key,
+    tenant text not null,
+    key text not null,
+    outcome text not null check (outcome in ('hit', 'stale', 'miss')),
+    age_seconds integer check (age_seconds >= 0),
+    read_at timestamptz not null default now()
+  )`,
+  `create index if not exists cache_reads_recent on cache_reads (read_at desc)`,
 ];
