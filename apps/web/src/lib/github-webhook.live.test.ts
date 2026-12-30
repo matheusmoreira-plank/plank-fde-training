@@ -106,21 +106,31 @@ describe.skipIf(!githubEnabled())("the copy's paths, live", () => {
     expect((answer as Error).message).toMatch(MISSING);
   });
 
-  test("the reconciliation reads the real repository", async () => {
-    const found = await withMcp(
-      () => githubConnect({ readOnly: true }),
-      async (mcp) => {
-        // The backfill first, then the reconciliation against it.
-        for (let pull = 0; pull < 10; pull += 1) {
-          if ((await pullTickets(mcp)).complete) break;
-        }
-        return reconcileTickets(mcp);
-      },
-    );
+  // Runs as a night does: the backfill, then the reconciliation's runs
+  // until its chain ends, each up to 2 minutes of reading, so a large
+  // repository takes several.
+  test(
+    "the reconciliation reads the real repository",
+    { timeout: 30 * 60_000 },
+    async () => {
+      const found = await withMcp(
+        () => githubConnect({ readOnly: true }),
+        async (mcp) => {
+          for (let pull = 0; pull < 10; pull += 1) {
+            if ((await pullTickets(mcp)).complete) break;
+          }
+          let run = await reconcileTickets(mcp);
+          for (let more = 1; more < 20 && !run.complete; more += 1) {
+            run = await reconcileTickets(mcp);
+          }
+          return run;
+        },
+      );
 
-    console.log(found);
-    expect(found).toMatchObject({ complete: true, gone: 0 });
-    expect(found.listed).toBeGreaterThan(0);
-    expect((await copyFreshness(found.source)).issues).toBe(found.listed);
-  });
+      console.log(found);
+      expect(found).toMatchObject({ complete: true, gone: 0 });
+      expect(found.listed).toBeGreaterThan(0);
+      expect((await copyFreshness(found.source)).issues).toBe(found.listed);
+    },
+  );
 });
