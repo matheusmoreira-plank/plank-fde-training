@@ -79,6 +79,14 @@ describe("the rule table", () => {
         rules: [{ ...first, when: [{ field: "phone", matches: "(unclosed" }] }],
       }),
     ).toThrow("Not a regular expression.");
+    // An invoice's rules only flag, as the record extracted is the one filed.
+    expect(() =>
+      parseRules({
+        rules: [{ ...file.rules[5], then: [{ set: { currency: "EUR" } }] }],
+      }),
+    ).toThrow(
+      `"invoice-over-5000" changes an invoice, whose rules only flag a field.`,
+    );
   });
 });
 
