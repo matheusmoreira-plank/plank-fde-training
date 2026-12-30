@@ -26,6 +26,7 @@ beforeEach(async () => {
   await query("delete from contacts");
   await query("delete from documents");
   await query("delete from tickets");
+  await query("delete from ticket_tombstones");
   await query("delete from syncs");
 });
 

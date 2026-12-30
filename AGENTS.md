@@ -590,8 +590,10 @@ its 4 questions are answered with a count or a name.
   nothing new. One pull of a source runs at a time: a pull claims the
   source's lease in `syncs`, renews it after each page and writes only while
   it holds it, and a pull that finds it taken throws `PullRunning`, which
-  Sync now reports and the scheduled run skips; a crashed pull's lease
-  lapses 5 minutes after its last page. A pull reads at most 100 pages, and
+  Sync now reports and the scheduled run waits out, a minute at a time,
+  skipping only past 5, or once a pull, as the night's, has served its
+  quarter hour; a crashed pull's lease lapses 5 minutes after its last
+  page. A pull reads at most 100 pages, and
   for at most 2 minutes, as a function on Vercel stops at 300 seconds, and
   stops at the page past 16 MB of issues, under the 256 MB a jsonb value
   holds; one stopped records its cursor, for the next to read on from, and
@@ -620,7 +622,42 @@ its 4 questions are answered with a count or a name.
   mapped, then pulls, then maps the people on the issues (`mapPeople`). A
   request's version is its `updated_at`, which each change of status moves
   later; `find_ticket` reads the issues and the
-  requests, and `find_contact` the contacts. The model sees 3 tools for the
+  requests, and `find_contact` the contacts. The copy is kept fresh by 3
+  paths, and each logs how far behind it left the copy in `ticket_log`,
+  a change's lag in seconds since the issue changed: the pull, which logs
+  no lag for a chain that reads every issue, a backfill; GitHub's webhook
+  at `POST /api/webhooks/github` (`src/lib/github-webhook.ts`), which
+  checks `X-Hub-Signature-256` on the raw bytes with
+  `GITHUB_WEBHOOK_SECRET` in constant time, takes only issues events for
+  `GITHUB_REPO`, drops a deleted or transferred issue's row and replaces
+  any other through the pull's mapping and version check when it is
+  newer, as deliveries of one second come in any order: the next pull
+  settles one of the row's own second, a row with no record yet too, and a
+  listing replaces a row of its second only when nobody wrote it since the
+  listing began, as a delivery it may have read before; and the nightly
+  reconciliation (`reconcileTickets`, `src/inngest/reconcile-tickets.ts`,
+  at 04:00 UTC, and Reconcile now), which reads every issue, the open and
+  the closed by name, then every issue changed since the chain began, as
+  the pull reads them, under the pull's lease, in runs that each stop at
+  their time limit and read on at the next (after each, the night pulls
+  when no pull has run since the quarter hour began, as its runs follow
+  each other closer than the scheduled pull's waits), logs each row the copy had
+  older or lacked as missed and fixes it, and records each run in
+  `reconciliations`. Once every issue is listed, it asks for each row it
+  didn't see alone, so an issue closed and reopened between the 2 listings
+  isn't lost, and drops as gone only one GitHub answers as missing or
+  moved, never one written since the chain began. A known limit: a row
+  GitHub always answers in a form the check can't read, as without its
+  page, holds the chain in its checks until the answer changes, and no
+  later night lists anew; nothing is dropped wrongly meanwhile. `/admin/tickets`
+  shows the copy's size, the median lag by webhook and by pull over the
+  day, and the day's last reconciliation (`copyFreshness`). WorkBot has no
+  public address for real deliveries: the receiver is tested with signed
+  copies, a real issue's in the live suite. A dropped issue keeps a tombstone (`ticket_tombstones`),
+  which a trigger checks on every insert, so neither a pull that read it
+  before the deletion landed nor a late delivery of an edit writes it
+  again; a drop (`drop_ticket`) and an insert of one ticket take turns on
+  a lock of its own, each reading after it holds it. The model sees 3 tools for the
   ticketing system, not the server's 10 (`src/lib/ticket-tools.ts`, in
   `employeeTools` when one is configured): `find_ticket` reads the copy, and
   `file_ticket` and `comment_on_ticket` write through the server. Each write
@@ -653,7 +690,11 @@ its 4 questions are answered with a count or a name.
   created in the hour before a claim, then edited to hold that claim's
   signed text, or a dry run's preview pasted into an issue when the real
   write then never lands; closing it would need a marker per claim, kept in
-  `filings`, printed in the signature and in no preview.
+  `filings`, printed in the signature and in no preview. The inverse is a
+  known limit too: a signature someone removes from the ticket before the
+  look leaves nothing to find, in GitHub or in the copy, and the claim
+  writes again, even when a late delivery of the signed text arrives after
+  the ticket's drop, which the tombstone doesn't take.
   `comment_on_ticket` refuses a pull request's number, which GitHub numbers
   with its issues, and an issue that moved, before it asks. No tool closes,
   reassigns or

@@ -8,13 +8,16 @@ import { schema } from "@/lib/schema";
 import { FAKE_REPOSITORY, fakeGithub } from "@/lib/fixtures/fake-github";
 import { McpToolError } from "@/lib/mcp";
 import {
+  copyFreshness,
+  dropTicket,
   findTickets,
   lastSync,
   mapRequests,
   linkOf,
   listTickets,
   PullRunning,
-  pullTickets,
+  pullTickets as pullAtOnce,
+  reconcileTickets as reconcileAtOnce,
   searchCopy,
   signature,
   signedWith,
@@ -22,15 +25,46 @@ import {
   ticketsView,
   upsertTickets,
 } from "@/lib/tickets";
-import { fromRequest, WORKBOT } from "@/lib/unified";
+import { fromIssue, fromRequest, githubIssue, WORKBOT } from "@/lib/unified";
 import { z } from "zod";
 
 const SOURCE = sourceOf(FAKE_REPOSITORY);
 
+// The tests' database clock reads to the millisecond, and a reconciliation
+// keeps a row written in the millisecond its chain began: a moment passes
+// before each, as between any 2 real runs.
+const aMoment = () => new Promise((resolve) => setTimeout(resolve, 3));
+const reconcileTickets: typeof reconcileAtOnce = async (...args) => {
+  await aMoment();
+  return reconcileAtOnce(...args);
+};
+// A pull too: a version of a row's own second replaces it only when the
+// row was written before the pull began.
+const pullTickets: typeof pullAtOnce = async (...args) => {
+  await aMoment();
+  return pullAtOnce(...args);
+};
+
+// The database as it is, but where a test steps between 2 statements.
+vi.mock("@/lib/db", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/db")>();
+  return { ...actual, query: vi.fn(actual.query) };
+});
+
 beforeEach(async () => {
   await query("delete from tickets");
+  await query("delete from ticket_tombstones");
   await query("delete from syncs");
+  await query("delete from ticket_log");
+  await query("delete from reconciliations");
+  await query("delete from reconcile_seen");
 });
+
+// The log's rows, oldest first, without their ids and times.
+const logged = () =>
+  query(
+    `select source, key, path, kind, lag_seconds from ticket_log order by id`,
+  );
 
 // The fake pages by 2, so 3 issues take 2 pages.
 function seeded() {
@@ -257,6 +291,92 @@ describe("pullTickets", () => {
     expect(pull.pulled).toBe(1);
     const tickets = await listTickets();
     expect(tickets.find((entry) => entry.key === "3")?.state).toBe("closed");
+  });
+
+  test("leaves a delivery of the listing's second, stored as it read, to the next listing", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.edit(1, { title: "Label printer jams at station 3" });
+    const [issue] = github.issues;
+    let delivered = false;
+    github.replace("list_issues", async (args) => {
+      const page = github.original.list_issues(args) as {
+        issues: { number: number }[];
+      };
+      if (
+        !delivered &&
+        issue &&
+        page.issues.some((listed) => listed.number === 1)
+      ) {
+        delivered = true;
+        // GitHub edits #1 again within the second, after the page that
+        // lists it, and the edit's delivery lands before the pull writes.
+        issue.title = "Label printer fixed";
+        await aMoment();
+        const raw = { ...issue, user: { login: "fieldstone-bot" } };
+        await upsertTickets(
+          [fromIssue(FAKE_REPOSITORY, githubIssue.parse(raw), raw)],
+          { path: "webhook" },
+        );
+      }
+      return page;
+    });
+
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(delivered).toBe(true);
+    expect(
+      (await listTickets()).find((ticket) => ticket.key === "1")?.title,
+    ).toBe("Label printer fixed");
+  });
+
+  test("leaves a delivery stored in the very instant the pull began to the next listing", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.edit(1, { title: "Label printer jams at station 3" });
+    const [issue] = github.issues;
+    let delivered = false;
+    github.replace("list_issues", async (args) => {
+      const page = github.original.list_issues(args) as {
+        issues: { number: number }[];
+      };
+      if (
+        !delivered &&
+        issue &&
+        page.issues.some((listed) => listed.number === 1)
+      ) {
+        delivered = true;
+        issue.title = "Label printer fixed";
+        const raw = { ...issue, user: { login: "fieldstone-bot" } };
+        await upsertTickets(
+          [fromIssue(FAKE_REPOSITORY, githubIssue.parse(raw), raw)],
+          { path: "webhook" },
+        );
+      }
+      return page;
+    });
+    // The delivery's write lands in the instant the pull began, as the
+    // database's clock reads it: the pull's write takes that instant last.
+    const actual = await vi.importActual<typeof import("@/lib/db")>("@/lib/db");
+    vi.mocked(query).mockImplementation(async (text, params) => {
+      if (text.includes("resume_after = $3::text") && params?.[8]) {
+        await actual.query(
+          `update tickets set synced_at = $1::text::timestamptz where id = $2`,
+          [params[8], `${SOURCE}#1`],
+        );
+      }
+      return actual.query(text, params);
+    });
+    try {
+      await pullTickets(github.connection, FAKE_REPOSITORY);
+    } finally {
+      vi.mocked(query).mockImplementation(actual.query);
+    }
+
+    expect(delivered).toBe(true);
+    expect(
+      (await listTickets()).find((ticket) => ticket.key === "1")?.title,
+    ).toBe("Label printer fixed");
   });
 
   test("reads on from where a pull stopped, though every issue shares one second", async () => {
@@ -614,6 +734,42 @@ describe("pullTickets", () => {
       `select count(*)::int as count from tickets where raw = '{}'::jsonb`,
     );
     expect(empty[0]?.count).toBe(0);
+  });
+
+  test("logs no lag for a backfill Day 27 stopped, read on once every row has its record", async () => {
+    const github = fakeGithub({ pageSize: 1 });
+    const [first] = ["Label printer jams", "Lights flicker", "VPN drops"].map(
+      (title) => github.add({ title }),
+    );
+    for (let pull = 0; pull < 5; pull += 1) {
+      if ((await pullTickets(github.connection, FAKE_REPOSITORY)).complete) {
+        break;
+      }
+    }
+    // Day 27 stopped a backfill past #1, with no lower bound, and the
+    // rows took their records since, by deliveries; #2 and #3 changed.
+    await query(
+      `update syncs set resume_after = $1, resume_since = null,
+         full_after = null, read_from = null, chain_began = null`,
+      [Buffer.from(`${first?.updated_at}|1`).toString("base64")],
+    );
+    github.edit(2, { title: "Lights flicker in the Tejo room" });
+    github.edit(3, { title: "VPN drops for the support team" });
+    await query(`delete from ticket_log`);
+    github.calls.length = 0;
+
+    for (let pull = 0; pull < 5; pull += 1) {
+      if ((await pullTickets(github.connection, FAKE_REPOSITORY)).complete) {
+        break;
+      }
+    }
+
+    // It read on from the cursor, and wrote both, as a backfill.
+    expect(listCalls(github)[0]?.args).toHaveProperty("after");
+    expect(
+      (await listTickets()).map((ticket) => ticket.title).sort(),
+    ).toContain("VPN drops for the support team");
+    expect(await query(`select key from ticket_log`)).toEqual([]);
   });
 
   test("reads on from its own checkpoint while Day 27's pull moves the cursor", async () => {
@@ -1143,7 +1299,12 @@ describe("ticketsView", () => {
   });
 
   test("reads an empty copy", async () => {
-    expect(await ticketsView()).toEqual({ tickets: [], total: 0, syncs: [] });
+    expect(await ticketsView()).toEqual({
+      tickets: [],
+      total: 0,
+      syncs: [],
+      freshness: null,
+    });
   });
 });
 
@@ -1236,5 +1397,1506 @@ describe("findTickets", () => {
     expect(
       (await findTickets("100% order_42")).map((entry) => entry.key),
     ).toEqual(["1"]);
+  });
+});
+
+describe("the lag log", () => {
+  test("logs each change a pull from a lower bound writes, and none of a backfill", async () => {
+    const github = seeded();
+    // The backfill: its issues' age says nothing of the pull.
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    expect(await logged()).toEqual([]);
+
+    github.close(2);
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    // Issue #2, changed a moment ago, as the fake's clock runs.
+    const rows = await logged();
+    expect(rows).toEqual([
+      {
+        source: SOURCE,
+        key: "2",
+        path: "pull",
+        kind: "change",
+        lag_seconds: expect.any(Number),
+      },
+    ]);
+    expect(rows[0]?.lag_seconds).toBeLessThan(600);
+    // Pulled again, nothing changed, and nothing more is logged.
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    expect(await logged()).toHaveLength(1);
+  });
+
+  test("logs no lag for a pull that rewrites only the links", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // The repository named in another case: every link changes, and
+    // nothing in GitHub.
+    const renamed = { owner: "Fieldstone", repo: "Tickets" };
+
+    expect((await pullTickets(github.connection, renamed)).pulled).toBe(3);
+
+    expect(await logged()).toEqual([]);
+  });
+
+  test("logs a webhook's change once, and a replay of it not again", async () => {
+    const ticket = {
+      source: SOURCE,
+      key: "4",
+      title: "Badge reader",
+      body: "",
+      state: "open" as const,
+      assignee: null,
+      labels: [],
+      team: null,
+      link: linkOf(FAKE_REPOSITORY, 4),
+      updatedAt: new Date(Date.now() - 90_000).toISOString(),
+      raw: { number: 4 },
+    };
+
+    expect(await upsertTickets([ticket], { path: "webhook" })).toBe(1);
+    expect(await upsertTickets([ticket], { path: "webhook" })).toBe(0);
+
+    const rows = await logged();
+    expect(rows).toEqual([
+      expect.objectContaining({ key: "4", path: "webhook", kind: "change" }),
+    ]);
+    // 90 seconds, give or take the test's own.
+    expect(rows[0]?.lag_seconds).toBeGreaterThanOrEqual(89);
+    expect(rows[0]?.lag_seconds).toBeLessThan(120);
+    // Written without a path, as the requests are mapped, nothing is.
+    await upsertTickets([{ ...ticket, title: "Badge reader fixed" }]);
+    expect(await logged()).toHaveLength(1);
+  });
+
+  test("counts a version once, delivered and then listed", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.close(2);
+    // The webhook delivers #2's new version, in a delivery's form.
+    const listed = github.issues.find((issue) => issue.number === 2);
+    if (!listed) throw new Error("No #2");
+    const delivered = {
+      ...listed,
+      state: "closed",
+      labels: [],
+      assignees: [],
+      user: { login: "fieldstone-bot", id: 1 },
+      html_url: linkOf(FAKE_REPOSITORY, 2),
+      comments: 0,
+    };
+    const deliver = () =>
+      upsertTickets(
+        [fromIssue(FAKE_REPOSITORY, githubIssue.parse(delivered), delivered)],
+        { path: "webhook" },
+      );
+    expect(await deliver()).toBe(1);
+
+    // The pull lists the same version in its own form: nothing to write.
+    expect((await pullTickets(github.connection, FAKE_REPOSITORY)).pulled).toBe(
+      0,
+    );
+    expect(await deliver()).toBe(0);
+    expect(await logged()).toEqual([
+      expect.objectContaining({ key: "2", path: "webhook", kind: "change" }),
+    ]);
+  });
+
+  test("writes no issue back once a delivery dropped it", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.close(2);
+    // A pull reads #2's new version, and its deletion lands before the
+    // pull writes.
+    const release = gated(github);
+    const pull = pullTickets(github.connection, FAKE_REPOSITORY);
+    await vi.waitFor(() => expect(listCalls(github)).toHaveLength(2));
+    await dropTicket(SOURCE, "2");
+    release();
+    await pull;
+
+    expect((await listTickets()).map((entry) => entry.key).sort()).toEqual([
+      "1",
+      "3",
+    ]);
+    // Nor does a late delivery of an edit, nor a reconciliation's write.
+    const late = {
+      source: SOURCE,
+      key: "2",
+      title: "Edited before the deletion",
+      body: "",
+      state: "open" as const,
+      assignee: null,
+      labels: [],
+      team: null,
+      link: linkOf(FAKE_REPOSITORY, 2),
+      updatedAt: new Date(Date.now() + 60_000).toISOString(),
+      raw: { number: 2 },
+    };
+    expect(await upsertTickets([late], { path: "webhook" })).toBe(0);
+    await reconcileTickets(github.connection, FAKE_REPOSITORY);
+    expect((await listTickets()).map((entry) => entry.key)).not.toContain("2");
+  });
+
+  test("skips any insert of a dropped issue, Day 27's too", async () => {
+    await dropTicket(SOURCE, "7");
+
+    // As Day 27's pull inserts, keyed by the number under the repository.
+    await query(
+      `insert into tickets (id, source, number, title, state, link, labels,
+         updated_at)
+       values ('fieldstone/tickets#7', $1, 7, 'Lights flicker', 'open', $2,
+         '[]', now())`,
+      [SOURCE, linkOf(FAKE_REPOSITORY, 7)],
+    );
+
+    expect(await listTickets()).toEqual([]);
+  });
+
+  test("writes 20,000 issues in one statement within the lock table", async () => {
+    await query(
+      `insert into tickets (id, source, key, number, title, state, link,
+         updated_at)
+       select $1 || '#' || n, $1, n::text, n, 'An issue', 'open', 'l', now()
+       from generate_series(1, 20000) n`,
+      [SOURCE],
+    );
+
+    const [row] = await query(`select count(*)::int as count from tickets`);
+    expect(row?.count).toBe(20_000);
+  });
+
+  test("times an issue's write when it lands, after its lock", async () => {
+    const before = new Date().toISOString();
+    // A write whose transaction began long ago, as one that waited.
+    await query(
+      `insert into tickets (id, source, key, number, title, state, link,
+         updated_at, synced_at)
+       values ($1, $2, '7', 7, 'Lights flicker', 'open', 'l', now(),
+         '2026-01-01T00:00:00Z')`,
+      [`${SOURCE}#7`, SOURCE],
+    );
+
+    const [row] = await query(
+      `select synced_at >= $1::text::timestamptz as landed from tickets`,
+      [before],
+    );
+    expect(row?.landed).toBe(true);
+  });
+
+  test("keeps a delivered deletion though the copy has no row yet", async () => {
+    expect(await dropTicket(SOURCE, "5")).toBe(false);
+
+    const github = fakeGithub();
+    for (let index = 1; index <= 5; index += 1) {
+      github.add({ title: `Ticket ${index}` });
+    }
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    expect((await listTickets()).map((entry) => entry.key)).not.toContain("5");
+  });
+
+  test("drops a deleted issue's row and logs it gone", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(await dropTicket(SOURCE, "2")).toBe(true);
+    expect(await dropTicket(SOURCE, "2")).toBe(false);
+
+    expect((await listTickets()).map((entry) => entry.key).sort()).toEqual([
+      "1",
+      "3",
+    ]);
+    expect(await logged()).toEqual([
+      {
+        source: SOURCE,
+        key: "2",
+        path: "webhook",
+        kind: "gone",
+        lag_seconds: null,
+      },
+    ]);
+  });
+});
+
+describe("reconcileTickets", () => {
+  test("fixes an issue changed behind the copy and one that vanished, and logs both", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // A change no pull or webhook brought, and an issue deleted in GitHub.
+    github.edit(1, { title: "Label printer fixed", state: "CLOSED" });
+    github.remove(3);
+    github.calls.length = 0;
+
+    const found = await reconcileTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(found).toEqual({
+      source: SOURCE,
+      listed: 2,
+      missed: 1,
+      gone: 1,
+      complete: true,
+      backfill: false,
+    });
+    // Open and closed each asked for by name, then the changes since the
+    // chain began, and the repository read before and after the rows not
+    // listed are checked.
+    const calls = listCalls(github).map((call) => call.args);
+    expect(calls.map((args) => args.state)).toEqual([
+      "OPEN",
+      "CLOSED",
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(calls[2]).toHaveProperty("since");
+    const tickets = await listTickets();
+    expect(tickets.map((entry) => entry.key).sort()).toEqual(["1", "2"]);
+    expect(tickets.find((entry) => entry.key === "1")).toMatchObject({
+      title: "Label printer fixed",
+      state: "closed",
+    });
+    expect(await logged()).toEqual([
+      {
+        source: SOURCE,
+        key: "1",
+        path: "reconcile",
+        kind: "missed",
+        lag_seconds: expect.any(Number),
+      },
+      {
+        source: SOURCE,
+        key: "3",
+        path: "reconcile",
+        kind: "gone",
+        lag_seconds: null,
+      },
+    ]);
+    const [record] = await query(
+      `select listed, missed, gone, complete from reconciliations`,
+    );
+    expect(record).toEqual({ listed: 2, missed: 1, gone: 1, complete: true });
+    // The lease went back.
+    await expect(
+      pullTickets(github.connection, FAKE_REPOSITORY),
+    ).resolves.toBeDefined();
+  });
+
+  test("counts an issue missed once, though it closed between the listings", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // #1 changed behind the copy, and closes after the open listing.
+    github.edit(1, { title: "Label printer fixed" });
+    let closed = false;
+    github.replace("list_issues", (args) => {
+      if (args.state === "CLOSED" && !closed) {
+        closed = true;
+        github.close(1);
+      }
+      return github.original.list_issues(args);
+    });
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ listed: 3, missed: 1 });
+    // Both versions it wrote are logged, each with its lag.
+    expect(await logged()).toHaveLength(2);
+  });
+
+  test("counts a change made within the second the copy has as missed", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // #1 changed again within the second of the version the copy holds.
+    const issue = github.issues.find((entry) => entry.number === 1);
+    if (!issue) throw new Error("No #1");
+    issue.title = "Label printer fixed";
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ missed: 1, gone: 0 });
+    expect(
+      (await listTickets()).find((entry) => entry.key === "1")?.title,
+    ).toBe("Label printer fixed");
+  });
+
+  test("records a new chain before it writes its first page", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    const chains: unknown[] = [];
+    github.replace("list_issues", async (args) => {
+      const [row] = await query(`select reconcile_chain from syncs`);
+      chains.push(row?.reconcile_chain);
+      return github.original.list_issues(args);
+    });
+
+    await reconcileTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(chains[0]).toEqual(expect.any(String));
+  });
+
+  test("counts no change in the same labels listed in another order", async () => {
+    const github = fakeGithub();
+    github.add({
+      title: "Label printer jams",
+      labels: ["urgent", "facilities"],
+    });
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.replace("list_issues", (args) => {
+      const page = github.original.list_issues(args) as {
+        issues: { labels?: string[] }[];
+      };
+      return {
+        ...page,
+        issues: page.issues.map((issue) => ({
+          ...issue,
+          labels: [...(issue.labels ?? [])].reverse(),
+        })),
+      };
+    });
+
+    expect((await pullTickets(github.connection, FAKE_REPOSITORY)).pulled).toBe(
+      0,
+    );
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ missed: 0 });
+  });
+
+  test("takes a second assignee added within the second the copy has", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // #1 gets a second assignee in the second of its stored version.
+    const issue = github.issues.find((entry) => entry.number === 1);
+    if (!issue) throw new Error("No #1");
+    issue.assignees = ["rita", "Ana"];
+
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    const [row] = await query(
+      `select assignees, raw -> 'assignees' as listed from tickets
+       where key = '1'`,
+    );
+    expect(row).toEqual({
+      assignees: ["ana", "rita"],
+      listed: ["rita", "Ana"],
+    });
+  });
+
+  test("takes an author's renamed login, which changes no time", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.replace("list_issues", (args) => {
+      const page = github.original.list_issues(args) as {
+        issues: { user: { login: string } }[];
+      };
+      return {
+        ...page,
+        issues: page.issues.map((issue) => ({
+          ...issue,
+          user: { login: "Fieldstone-Desk" },
+        })),
+      };
+    });
+
+    expect((await pullTickets(github.connection, FAKE_REPOSITORY)).pulled).toBe(
+      3,
+    );
+    const [row] = await query(
+      `select author, raw -> 'user' ->> 'login' as login from tickets
+       where key = '1'`,
+    );
+    expect(row).toEqual({
+      author: "fieldstone-desk",
+      login: "Fieldstone-Desk",
+    });
+    // Logged with no lag, as the issues' times didn't move.
+    expect((await logged()).map((entry) => entry.lag_seconds)).toEqual([
+      null,
+      null,
+      null,
+    ]);
+  });
+
+  test("counts a renamed login as missed, with no lag", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // #1's first assignee renames, and #2's author, which move no time.
+    github.replace("list_issues", (args) => {
+      const page = github.original.list_issues(args) as {
+        issues: { number: number; user: { login: string } }[];
+      };
+      return {
+        ...page,
+        issues: page.issues.map((issue) =>
+          issue.number === 1
+            ? { ...issue, assignees: ["rita-lopes"] }
+            : issue.number === 2
+              ? { ...issue, user: { login: "Fieldstone-Desk" } }
+              : issue,
+        ),
+      };
+    });
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ missed: 2 });
+    expect(
+      (await logged()).map(({ key, kind, lag_seconds }) => ({
+        key,
+        kind,
+        lag_seconds,
+      })),
+    ).toEqual(
+      expect.arrayContaining([
+        { key: "1", kind: "missed", lag_seconds: null },
+        { key: "2", kind: "missed", lag_seconds: null },
+      ]),
+    );
+    expect(
+      (await listTickets()).find((ticket) => ticket.key === "1"),
+    ).toMatchObject({ assignee: "rita-lopes" });
+  });
+
+  test("gives the rows stored before it their assignees from their record", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // As a database from before them, which has neither the columns nor
+    // the trigger that fills them.
+    await query(`drop trigger tickets_people on tickets`);
+    await query(`alter table tickets drop column assignees`);
+    await query(`alter table tickets drop column author`);
+    const added = schema.find(
+      (statement) =>
+        statement.startsWith("do $$") && statement.includes("assignees"),
+    );
+    if (!added) throw new Error("No block adds the assignees");
+
+    await query(added);
+    for (const statement of schema.filter((text) =>
+      text.includes("tickets_people"),
+    )) {
+      await query(statement);
+    }
+
+    expect(
+      await query(`select key, assignees, author from tickets order by key`),
+    ).toEqual([
+      { key: "1", assignees: ["rita"], author: "fieldstone-bot" },
+      { key: "2", assignees: [], author: "fieldstone-bot" },
+      { key: "3", assignees: [], author: "fieldstone-bot" },
+    ]);
+    // Listed again, the rows change nothing.
+    expect((await pullTickets(github.connection, FAKE_REPOSITORY)).pulled).toBe(
+      0,
+    );
+  });
+
+  test("stamps nothing for a chain whose lease another run took", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    const actual = await vi.importActual<typeof import("@/lib/db")>("@/lib/db");
+    // The lease lapses and another run takes it just before the stamp.
+    vi.mocked(query).mockImplementation(async (text, params) => {
+      if (text.includes("insert into reconcile_seen")) {
+        await actual.query(`update syncs set lease = 'another'`);
+      }
+      return actual.query(text, params);
+    });
+    try {
+      await expect(
+        reconcileTickets(github.connection, FAKE_REPOSITORY),
+      ).rejects.toThrow("stalled past its lease");
+    } finally {
+      vi.mocked(query).mockImplementation(actual.query);
+    }
+
+    expect(
+      await query(`select count(*)::int as count from reconcile_seen`),
+    ).toEqual([{ count: 0 }]);
+  });
+
+  test("counts no row missed it didn't count as listed, when a run stops as it writes", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // #1 changes behind the copy, the newest, so the last page lists it.
+    github.edit(1, { title: "Label printer jams at every station" });
+    // Pages of one issue and no time: each run reads a page and stops, and
+    // the chain reads on, until the run that stamps #1 stops as it does.
+    const pages = { perPage: 1, budgetMs: 0 };
+    const actual = await vi.importActual<typeof import("@/lib/db")>("@/lib/db");
+    vi.mocked(query).mockImplementation(async (text, params) => {
+      if (
+        text.includes("insert into reconcile_seen") &&
+        JSON.stringify(params).includes('\\"1\\"')
+      ) {
+        throw new Error("The process stopped");
+      }
+      return actual.query(text, params);
+    });
+    try {
+      await reconcileTickets(github.connection, FAKE_REPOSITORY, pages);
+      await reconcileTickets(github.connection, FAKE_REPOSITORY, pages);
+      await expect(
+        reconcileTickets(github.connection, FAKE_REPOSITORY, pages),
+      ).rejects.toThrow("The process stopped");
+    } finally {
+      vi.mocked(query).mockImplementation(actual.query);
+    }
+    // Then GitHub deletes #1, before the chain reads on.
+    github.remove(1);
+
+    let run = await reconcileTickets(github.connection, FAKE_REPOSITORY);
+    for (let more = 1; more < 5 && !run.complete; more += 1) {
+      run = await reconcileTickets(github.connection, FAKE_REPOSITORY);
+    }
+
+    expect(run).toMatchObject({
+      complete: true,
+      listed: 2,
+      missed: 0,
+      gone: 1,
+    });
+    expect((await listTickets()).map((ticket) => ticket.key)).toEqual(
+      expect.not.arrayContaining(["1"]),
+    );
+  });
+
+  test("clears no other chain's keys once its lease is lost", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    await query(
+      `insert into reconcile_seen (source, chain, key)
+       values ($1, 'a-newer-chain', '1')`,
+      [SOURCE],
+    );
+    const actual = await vi.importActual<typeof import("@/lib/db")>("@/lib/db");
+    // The lease lapses and another run takes it just before the clearing.
+    vi.mocked(query).mockImplementation(async (text, params) => {
+      if (text.includes("delete from reconcile_seen")) {
+        await actual.query(`update syncs set lease = 'another'`);
+      }
+      return actual.query(text, params);
+    });
+    try {
+      await expect(
+        reconcileTickets(github.connection, FAKE_REPOSITORY),
+      ).rejects.toThrow("stalled past its lease");
+    } finally {
+      vi.mocked(query).mockImplementation(actual.query);
+    }
+
+    expect(await query(`select chain from reconcile_seen`)).toEqual([
+      { chain: "a-newer-chain" },
+    ]);
+  });
+
+  test("counts no drift after WB-113's pull writes a row's record alone", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // GitHub gives #1 a second assignee and files #4, and WB-113's pull, on
+    // the database previews share, writes each as it does: the fields and
+    // the whole record, but neither the author nor the assignees.
+    github.edit(1, { assignees: ["rita", "Ana"] });
+    github.add({ title: "Badge reader rejects cards", assignees: ["Rita"] });
+    const actual = await vi.importActual<typeof import("@/lib/db")>("@/lib/db");
+    let stripped = 0;
+    vi.mocked(query).mockImplementation(async (text, params) => {
+      const asBefore = text
+        .replace(/assignee,\s+assignees, author, labels/, "assignee, labels")
+        .replace(/incoming\.assignees, incoming\.author,/, "")
+        .replace(
+          /assignees = excluded\.assignees,\s+author = excluded\.author,/,
+          "",
+        );
+      if (asBefore !== text) stripped += 1;
+      return actual.query(asBefore, params);
+    });
+    try {
+      await pullTickets(github.connection, FAKE_REPOSITORY);
+    } finally {
+      vi.mocked(query).mockImplementation(actual.query);
+    }
+
+    expect(stripped).toBeGreaterThan(0);
+    expect(
+      await query(
+        `select key, assignees, author from tickets
+         where key in ('1', '4') order by key`,
+      ),
+    ).toEqual([
+      { key: "1", assignees: ["ana", "rita"], author: "fieldstone-bot" },
+      { key: "4", assignees: ["rita"], author: "fieldstone-bot" },
+    ]);
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ missed: 0 });
+  });
+
+  test("counts no drift after Day 27's pull writes a filled row", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // GitHub gives #1 a new assignee, and Day 27's pull, on the database
+    // previews share, writes it as it did: the fields, with no record nor
+    // author or assignees.
+    github.edit(1, { assignees: ["ana"] });
+    const listed = github.issues.find((issue) => issue.number === 1);
+    await query(
+      `insert into tickets (id, source, number, title, body, state, assignee,
+         labels, link, updated_at, synced_at)
+       values ('fieldstone/tickets#1', $1, 1, $2, $3, 'open', 'ana', $4, $5,
+         $6, now())
+       on conflict (id) do update set assignee = excluded.assignee,
+         updated_at = excluded.updated_at`,
+      [
+        SOURCE,
+        listed?.title,
+        listed?.body,
+        JSON.stringify(listed?.labels ?? []),
+        linkOf(FAKE_REPOSITORY, 1),
+        listed?.updated_at,
+      ],
+    );
+    // Its record goes, as the trigger empties one Day 27 changes.
+    const [row] = await query(`select raw from tickets where key = '1'`);
+    expect(row?.raw).toEqual({});
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ missed: 0 });
+    const [filled] = await query(
+      `select assignees, author from tickets where key = '1'`,
+    );
+    expect(filled).toEqual({ assignees: ["ana"], author: "fieldstone-bot" });
+  });
+
+  test("counts no drift in filling a Day 27 row's author and assignees", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // #1 as Day 27 stored it, unchanged since: no record, so no author or
+    // assignees.
+    await query(
+      `update tickets set raw = '{}'::jsonb, author = null,
+         assignees = '[]'::jsonb where key = '1'`,
+    );
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ missed: 0 });
+    const [row] = await query(
+      `select author, assignees from tickets where key = '1'`,
+    );
+    expect(row).toEqual({ author: "fieldstone-bot", assignees: ["rita"] });
+  });
+
+  test("counts no drift in links of a repository named in another case", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    const renamed = { owner: "Fieldstone", repo: "Tickets" };
+
+    expect(await reconcileTickets(github.connection, renamed)).toMatchObject({
+      missed: 0,
+      listed: 3,
+    });
+    // The links follow the configuration.
+    expect((await listTickets()).map((entry) => entry.link)).toContain(
+      linkOf(renamed, 1),
+    );
+  });
+
+  test("finds nothing on a copy that matches", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ listed: 3, missed: 0, gone: 0, complete: true });
+    expect(await logged()).toEqual([]);
+  });
+
+  test("counts a row a delivery stored, then GitHub changed, as missed before any pull", async () => {
+    const github = seeded();
+    // A delivery stored #1 before any pull, and GitHub changed it since,
+    // with no delivery of the change.
+    const [first] = github.issues;
+    if (!first) throw new Error("No #1");
+    await upsertTickets(
+      [fromIssue(FAKE_REPOSITORY, githubIssue.parse(first), first)],
+      { path: "webhook" },
+    );
+    github.edit(1, { title: "Label printer fixed" });
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ backfill: true, missed: 1, listed: 3 });
+  });
+
+  test("keeps a chain a backfill to its end, though a pull fills the copy meanwhile", async () => {
+    const github = seeded();
+    // A chain begins on an empty copy, and stops after a page.
+    let found = await reconcileTickets(github.connection, FAKE_REPOSITORY, {
+      perPage: 1,
+      budgetMs: 0,
+    });
+    // A pull ends its backfill before the chain reads on.
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    for (let run = 0; run < 10 && !found.complete; run += 1) {
+      found = await reconcileTickets(github.connection, FAKE_REPOSITORY, {
+        perPage: 1,
+        budgetMs: 0,
+      });
+    }
+
+    expect(found).toMatchObject({ complete: true, backfill: true });
+  });
+
+  test("logs no drift on a copy no pull has filled, which it fills", async () => {
+    const github = seeded();
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ listed: 3, missed: 0, gone: 0 });
+    expect(await listTickets()).toHaveLength(3);
+    expect(await logged()).toEqual([]);
+  });
+
+  test("counts as missed an issue a copy it filled lacks, with no pull since", async () => {
+    const github = seeded();
+    await reconcileTickets(github.connection, FAKE_REPOSITORY);
+    // GitHub files #4, whose delivery never comes, and no pull ends.
+    github.add({ title: "Badge reader rejects cards" });
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ listed: 4, missed: 1, complete: true });
+    expect(await logged()).toEqual([
+      expect.objectContaining({ key: "4", path: "reconcile", kind: "missed" }),
+    ]);
+  });
+
+  test("leaves a delivery of its last listing's second, stored as it read, to the next listing", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    const [issue] = github.issues;
+    let edited = false;
+    let delivered = false;
+    github.replace("list_issues", async (args) => {
+      // GitHub edits #1 once the open issues are listed.
+      if (args.state === "CLOSED" && !edited) {
+        edited = true;
+        github.edit(1, { title: "Label printer jams at station 3" });
+      }
+      const page = github.original.list_issues(args) as {
+        issues: { number: number }[];
+      };
+      // As the issues changed since the chain began are listed, the last
+      // listing, GitHub edits #1 again within its second, and the edit's
+      // delivery lands before the page is written.
+      if (
+        typeof args.since === "string" &&
+        !delivered &&
+        issue &&
+        page.issues.some((listed) => listed.number === 1)
+      ) {
+        delivered = true;
+        issue.title = "Label printer fixed";
+        await aMoment();
+        const raw = { ...issue, user: { login: "fieldstone-bot" } };
+        await upsertTickets(
+          [fromIssue(FAKE_REPOSITORY, githubIssue.parse(raw), raw)],
+          { path: "webhook" },
+        );
+      }
+      return page;
+    });
+
+    await reconcileTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(delivered).toBe(true);
+    expect(
+      (await listTickets()).find((ticket) => ticket.key === "1")?.title,
+    ).toBe("Label printer fixed");
+  });
+
+  test("takes a state changed within the second between 2 of its listings", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // #1 changes behind the copy, so the open listing writes it, then
+    // closes within that second, before the closed ones are listed.
+    github.edit(1, { title: "Label printer jams at station 3" });
+    github.replace("list_issues", (args) => {
+      const [issue] = github.issues;
+      if (args.state === "CLOSED" && issue) issue.state = "CLOSED";
+      return github.original.list_issues(args);
+    });
+    // Each page's place is saved after its write, a moment later, as on a
+    // database whose clock reads microseconds.
+    const actual = await vi.importActual<typeof import("@/lib/db")>("@/lib/db");
+    vi.mocked(query).mockImplementation(async (text, params) => {
+      if (text.includes("update syncs set reconcile_state")) await aMoment();
+      return actual.query(text, params);
+    });
+    try {
+      await reconcileTickets(github.connection, FAKE_REPOSITORY);
+    } finally {
+      vi.mocked(query).mockImplementation(actual.query);
+    }
+
+    expect(
+      (await listTickets()).find((ticket) => ticket.key === "1"),
+    ).toMatchObject({
+      title: "Label printer jams at station 3",
+      state: "closed",
+    });
+  });
+
+  test("finds an issue the copy lacked that changed state between the listings", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // #4, filed after the pull, closes as the open issues are listed, and
+    // opens again before the closed ones are: neither shows it.
+    github.add({ title: "Badge reader rejects cards" });
+    github.replace("list_issues", (args) => {
+      if (args.state === "OPEN") github.edit(4, { state: "CLOSED" });
+      if (args.state === "CLOSED") github.edit(4, { state: "OPEN" });
+      return github.original.list_issues(args);
+    });
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ listed: 4, missed: 1, complete: true });
+    expect(
+      (await listTickets()).find((entry) => entry.key === "4"),
+    ).toMatchObject({ state: "open" });
+  });
+
+  test("counts its budget from when its caller began, a connection's time in it", async () => {
+    const github = fakeGithub({ pageSize: 1 });
+    github.add({ title: "Label printer jams" });
+    github.add({ title: "Lights flicker" });
+
+    // Begun 2 minutes ago, as behind a slow connection: its budget is
+    // spent after the first page.
+    const found = await reconcileTickets(github.connection, FAKE_REPOSITORY, {
+      startedAt: Date.now() - 120_000,
+    });
+
+    expect(found.complete).toBe(false);
+    expect(listCalls(github)).toHaveLength(1);
+  });
+
+  test("leaves the rows to check to the next run when under a minute remains", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.remove(3);
+
+    // 30 seconds: the listings fit, a minute for the checks doesn't.
+    github.calls.length = 0;
+    const first = await reconcileTickets(github.connection, FAKE_REPOSITORY, {
+      budgetMs: 30_000,
+    });
+
+    // It listed, and asked GitHub about no row.
+    expect(first).toMatchObject({ complete: false, gone: 0 });
+    expect(github.calls.map((call) => call.name)).not.toContain("issue_read");
+
+    const next = await reconcileTickets(github.connection, FAKE_REPOSITORY, {
+      budgetMs: 30_000,
+    });
+    expect(next).toMatchObject({ complete: true, gone: 1 });
+  });
+
+  test("drops no row when it stops at its time limit", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.remove(3);
+
+    // Pages of one issue and no time, so it stops after the first.
+    const found = await reconcileTickets(github.connection, FAKE_REPOSITORY, {
+      perPage: 1,
+      budgetMs: 0,
+    });
+
+    expect(found).toMatchObject({ complete: false, gone: 0 });
+    expect(await listTickets()).toHaveLength(3);
+    const [record] = await query(`select complete from reconciliations`);
+    expect(record?.complete).toBe(false);
+  });
+
+  test("keeps a row written since it began, as a delivered new issue", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // An issue delivered while the reconciliation reads, after its listing.
+    github.replace("list_issues", async (args) => {
+      const page = github.original.list_issues(args);
+      if (args.state === "CLOSED") {
+        await upsertTickets(
+          [
+            {
+              source: SOURCE,
+              key: "9",
+              title: "Delivered meanwhile",
+              body: "",
+              state: "open",
+              assignee: null,
+              labels: [],
+              team: null,
+              link: linkOf(FAKE_REPOSITORY, 9),
+              updatedAt: new Date().toISOString(),
+              raw: { number: 9 },
+            },
+          ],
+          { path: "webhook" },
+        );
+      }
+      return page;
+    });
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ gone: 0 });
+    expect((await listTickets()).map((entry) => entry.key)).toContain("9");
+  });
+
+  test("leaves the source to a pull already running", async () => {
+    const github = seeded();
+    await query(
+      `insert into syncs (source, lease, lease_until)
+       values ($1, 'another', now() + interval '1 minute')`,
+      [SOURCE],
+    );
+
+    await expect(
+      reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).rejects.toThrow(PullRunning);
+  });
+
+  test("keeps an issue closed and reopened between the 2 listings, which shows in neither", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // #2 closes as the open issues are listed, and opens again before the
+    // closed ones are.
+    github.replace("list_issues", (args) => {
+      github.edit(2, { state: args.state === "OPEN" ? "CLOSED" : "OPEN" });
+      return github.original.list_issues(args);
+    });
+
+    // #2 changed since the copy's version, so the copy missed it.
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ listed: 3, missed: 1, gone: 0, complete: true });
+    expect(
+      (await listTickets()).find((entry) => entry.key === "2"),
+    ).toMatchObject({
+      state: "open",
+    });
+  });
+
+  test("reads on over several runs, each stopped at its time limit, and drops once done", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.close(1);
+    github.remove(3);
+
+    // Pages of one issue and no time: each run reads a page, or checks
+    // the rows it didn't see, and stops.
+    const runs = [];
+    for (let run = 0; run < 10; run += 1) {
+      const found = await reconcileTickets(github.connection, FAKE_REPOSITORY, {
+        perPage: 1,
+        budgetMs: 0,
+      });
+      runs.push(found);
+      if (found.complete) break;
+    }
+
+    expect(runs.length).toBeGreaterThan(2);
+    // A run that only listed drops nothing: a row is dropped once every
+    // issue is listed, and GitHub has said it's gone.
+    expect(runs[0]).toMatchObject({ complete: false, gone: 0 });
+    expect(runs.at(-1)).toMatchObject({
+      listed: 2,
+      missed: 1,
+      gone: 1,
+      complete: true,
+    });
+    expect((await listTickets()).map((entry) => entry.key).sort()).toEqual([
+      "1",
+      "2",
+    ]);
+    // The chain is cleared: the next begins again.
+    const [chain] = await query(`select reconcile_state from syncs`);
+    expect(chain?.reconcile_state).toBeNull();
+  });
+
+  test("lists a state again from its start when GitHub refuses the saved cursor", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // A chain stopped in the open issues, at a cursor GitHub no longer
+    // takes.
+    await query(
+      `update syncs set reconcile_state = 'OPEN', reconcile_after = 'stale',
+         reconcile_began = now(), reconcile_chain = 'a-chain'`,
+    );
+    github.calls.length = 0;
+    github.replace("list_issues", (args) => {
+      if (args.after === "stale") {
+        throw new McpToolError(
+          "list_issues",
+          "failed to list issues: `stale` does not appear to be a valid cursor.",
+        );
+      }
+      return github.original.list_issues(args);
+    });
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ listed: 3, gone: 0, complete: true });
+    // The saved cursor was asked first, then the state from its start.
+    expect(listCalls(github)[0]?.args.after).toBe("stale");
+    expect(listCalls(github)[1]?.args).toMatchObject({ state: "OPEN" });
+    expect(listCalls(github)[1]?.args).not.toHaveProperty("after");
+  });
+
+  test("drops an issue GitHub answers as gone, whatever its text", async () => {
+    for (const status of ["410 Gone", "410 This issue has been deleted"]) {
+      await query("delete from tickets");
+      await query("delete from ticket_tombstones");
+      await query("delete from syncs");
+      const github = seeded();
+      await pullTickets(github.connection, FAKE_REPOSITORY);
+      github.remove(3);
+      github.replace("issue_read", (args) => {
+        if (args.issue_number === 3) {
+          throw new McpToolError(
+            "issue_read",
+            `failed to get issue: GET https://api.github.com/repos/fieldstone/tickets/issues/3: ${status} []`,
+          );
+        }
+        return github.original.issue_read(args);
+      });
+
+      expect(
+        await reconcileTickets(github.connection, FAKE_REPOSITORY),
+      ).toMatchObject({ gone: 1, complete: true });
+    }
+  });
+
+  test("reads an issue GitHub answers wrapped, as { issue }", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // #3 left the listings, and GitHub still has it, answered wrapped.
+    github.replace("list_issues", (args) => {
+      const page = github.original.list_issues(args) as {
+        issues: { number: number }[];
+      };
+      return {
+        ...page,
+        issues: page.issues.filter((issue) => issue.number !== 3),
+      };
+    });
+    github.replace("issue_read", (args) => ({
+      issue: github.original.issue_read(args),
+    }));
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ listed: 3, gone: 0, complete: true });
+  });
+
+  test("counts an issue it listed though a delivery dropped it before the end", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // Pages of one issue and no time: the first run lists one, then its
+    // deletion is delivered, and the next runs end the chain.
+    const first = await reconcileTickets(github.connection, FAKE_REPOSITORY, {
+      perPage: 1,
+      budgetMs: 0,
+    });
+    const [seen] = await query(`select key from reconcile_seen`);
+    github.remove(Number(seen?.key));
+    await dropTicket(SOURCE, String(seen?.key));
+    let found = first;
+    for (let run = 0; run < 10 && !found.complete; run += 1) {
+      found = await reconcileTickets(github.connection, FAKE_REPOSITORY, {
+        perPage: 1,
+        budgetMs: 0,
+      });
+    }
+
+    expect(found).toMatchObject({ complete: true, listed: 3 });
+    // The ended chain forgets what it saw.
+    expect(await query(`select key from reconcile_seen`)).toEqual([]);
+  });
+
+  test("drops an issue converted into a pull request", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // #3 left the issue listings, and its page is a pull request's now.
+    github.replace("list_issues", (args) => {
+      const page = github.original.list_issues(args) as {
+        issues: { number: number }[];
+      };
+      return {
+        ...page,
+        issues: page.issues.filter((issue) => issue.number !== 3),
+      };
+    });
+    github.replace("issue_read", (args) => ({
+      ...(github.original.issue_read(args) as object),
+      html_url: "https://github.com/fieldstone/tickets/pull/3",
+    }));
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ gone: 1, complete: true });
+    expect((await listTickets()).map((entry) => entry.key)).not.toContain("3");
+  });
+
+  test("drops an issue moved to another repository", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // #3 left the listings, and GitHub answers it with its new place.
+    github.replace("list_issues", (args) => {
+      const page = github.original.list_issues(args) as {
+        issues: { number: number }[];
+      };
+      return {
+        ...page,
+        issues: page.issues.filter((issue) => issue.number !== 3),
+      };
+    });
+    // #3 is #1 in the repository it moved to, on that one's page.
+    github.replace("issue_read", (args) => ({
+      ...(github.original.issue_read(args) as object),
+      number: 1,
+      html_url: "https://github.com/fieldstone/archive/issues/1",
+    }));
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ gone: 1, complete: true });
+    expect((await listTickets()).map((entry) => entry.key).sort()).toEqual([
+      "1",
+      "2",
+    ]);
+  });
+
+  test("keeps a row written in the very instant its chain began", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.remove(3);
+    // A chain listed everything but #3, and #3 was written in the instant
+    // the chain began.
+    await query(
+      `update syncs set reconcile_state = 'VERIFY', reconcile_after = null,
+         reconcile_began = '2026-12-29T12:00:00Z', reconcile_chain = 'a-chain',
+         reconcile_backfill = false`,
+    );
+    await query(
+      `update tickets set synced_at = '2026-12-29T12:00:00Z' where key = '3'`,
+    );
+    await query(
+      `update tickets set synced_at = '2026-12-29T11:00:00Z' where key <> '3'`,
+    );
+    await query(
+      `insert into reconcile_seen (source, chain, key)
+       values ($1, 'a-chain', '1'), ($1, 'a-chain', '2')`,
+      [SOURCE],
+    );
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ gone: 0, complete: true });
+    expect((await listTickets()).map((entry) => entry.key)).toContain("3");
+  });
+
+  test("keeps a row a delivery writes while GitHub is asked about it", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.remove(3);
+    // #3 is delivered again as the reconciliation asks for it alone.
+    github.replace("issue_read", async (args) => {
+      await upsertTickets(
+        [
+          {
+            source: SOURCE,
+            key: "3",
+            title: "Delivered meanwhile",
+            body: "",
+            state: "open",
+            assignee: null,
+            labels: [],
+            team: null,
+            link: linkOf(FAKE_REPOSITORY, 3),
+            updatedAt: new Date(Date.now() + 60_000).toISOString(),
+            raw: { number: 3 },
+          },
+        ],
+        { path: "webhook" },
+      );
+      return github.original.issue_read(args);
+    });
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ gone: 0 });
+    expect(
+      (await listTickets()).find((entry) => entry.key === "3")?.title,
+    ).toBe("Delivered meanwhile");
+  });
+
+  test("drops nothing while the token can't read the repository, whose 404s say nothing", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.remove(3);
+    // The token loses the repository after the listings: its first read
+    // as it checks rows, or its read after them, fails.
+    for (const failing of [1, 2]) {
+      let reads = 0;
+      await query(
+        `update syncs set reconcile_state = 'VERIFY', reconcile_after = null,
+           reconcile_began = now() + interval '1 second',
+           reconcile_chain = 'a-chain'`,
+      );
+      github.replace("list_issues", (args) => {
+        reads += 1;
+        if (reads >= failing) {
+          throw new McpToolError(
+            "list_issues",
+            "failed to list issues: GET https://api.github.com/repos/fieldstone/tickets/issues: 404 Not Found []",
+          );
+        }
+        return github.original.list_issues(args);
+      });
+
+      await expect(
+        reconcileTickets(github.connection, FAKE_REPOSITORY),
+      ).rejects.toThrow("404 Not Found");
+      expect(await listTickets()).toHaveLength(3);
+      expect(await query(`select id from ticket_tombstones`)).toEqual([]);
+    }
+  });
+
+  test("drops nothing for an answer that names no issue's page", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // #3 left the listings, and GitHub's answer for it is incomplete.
+    github.replace("list_issues", (args) => {
+      const page = github.original.list_issues(args) as {
+        issues: { number: number }[];
+      };
+      return {
+        ...page,
+        issues: page.issues.filter((issue) => issue.number !== 3),
+      };
+    });
+    github.replace("issue_read", (args) => ({
+      ...(github.original.issue_read(args) as object),
+      html_url: "",
+    }));
+
+    await expect(
+      reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).rejects.toThrow("names no issue's page");
+    expect(await listTickets()).toHaveLength(3);
+    expect(await query(`select id from ticket_tombstones`)).toEqual([]);
+  });
+
+  test("buries nothing for an answer of another issue in this repository", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.replace("list_issues", (args) => {
+      const page = github.original.list_issues(args) as {
+        issues: { number: number }[];
+      };
+      return {
+        ...page,
+        issues: page.issues.filter((issue) => issue.number !== 3),
+      };
+    });
+    // Asked for #3, GitHub answers #2, with #2's own page.
+    github.replace("issue_read", () => ({
+      ...(github.original.issue_read({
+        method: "get",
+        issue_number: 2,
+      }) as object),
+      html_url: linkOf(FAKE_REPOSITORY, 2),
+    }));
+
+    await expect(
+      reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).rejects.toThrow("GitHub answered #3 with #2");
+    expect(await query(`select id from ticket_tombstones`)).toEqual([]);
+  });
+
+  test("buries nothing for an answer whose page names another number", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.replace("list_issues", (args) => {
+      const page = github.original.list_issues(args) as {
+        issues: { number: number }[];
+      };
+      return {
+        ...page,
+        issues: page.issues.filter((issue) => issue.number !== 3),
+      };
+    });
+    // #3, on another repository's page of #4: no move it can rest on.
+    github.replace("issue_read", (args) => ({
+      ...(github.original.issue_read(args) as object),
+      html_url: "https://github.com/fieldstone/archive/issues/4",
+    }));
+
+    await expect(
+      reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).rejects.toThrow("is #3 on the page of #4");
+    expect(await query(`select id from ticket_tombstones`)).toEqual([]);
+  });
+
+  test("drops and writes nothing for an answer without its page", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.replace("list_issues", (args) => {
+      const page = github.original.list_issues(args) as {
+        issues: { number: number }[];
+      };
+      return {
+        ...page,
+        issues: page.issues.filter((issue) => issue.number !== 3),
+      };
+    });
+    // Asked for #3, GitHub answers a #3 with no page to say which
+    // repository holds it, as one moved to a number taken there.
+    github.replace("issue_read", () => {
+      const answer = github.original.issue_read({
+        method: "get",
+        issue_number: 3,
+      }) as Record<string, unknown>;
+      return Object.fromEntries(
+        Object.entries(answer).filter(([name]) => name !== "html_url"),
+      );
+    });
+
+    await expect(
+      reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).rejects.toThrow("GitHub's answer for #3 names no issue's page");
+    expect((await listTickets()).map((entry) => entry.key).sort()).toEqual([
+      "1",
+      "2",
+      "3",
+    ]);
+  });
+
+  test("buries nothing for a missing answer about another issue", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.replace("list_issues", (args) => {
+      const page = github.original.list_issues(args) as {
+        issues: { number: number }[];
+      };
+      return {
+        ...page,
+        issues: page.issues.filter((issue) => issue.number !== 3),
+      };
+    });
+    // Asked for #3, GitHub says #4, or another repository's #3, is gone.
+    for (const address of [
+      "repos/fieldstone/tickets/issues/4",
+      "repos/fieldstone/archive/issues/3",
+    ]) {
+      github.replace("issue_read", () => {
+        throw new McpToolError(
+          "issue_read",
+          `failed to get issue: GET https://api.github.com/${address}: 404 Not Found []`,
+        );
+      });
+
+      await expect(
+        reconcileTickets(github.connection, FAKE_REPOSITORY),
+      ).rejects.toThrow(address);
+      expect(await query(`select id from ticket_tombstones`)).toEqual([]);
+    }
+  });
+
+  test("drops nothing when GitHub fails as a row is checked", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.remove(3);
+    // A failure on issue 3, and one whose address holds a 404 but whose
+    // status doesn't.
+    for (const answer of [
+      "failed to get issue: GET https://api.github.com/repos/fieldstone/tickets/issues/3: 502 Bad Gateway []",
+      "failed to get issue: GET https://api.github.com/repos/fieldstone/tickets/issues/404: 503 Service Unavailable []",
+    ]) {
+      github.replace("issue_read", () => {
+        throw new McpToolError("issue_read", answer);
+      });
+
+      await expect(
+        reconcileTickets(github.connection, FAKE_REPOSITORY),
+      ).rejects.toThrow(answer);
+      expect(await listTickets()).toHaveLength(3);
+    }
+  });
+});
+
+describe("copyFreshness", () => {
+  test("gives the copy's size, each path's median lag and the last reconciliation", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    await query(
+      `insert into ticket_log (source, key, path, kind, lag_seconds)
+       values ($1, '1', 'webhook', 'change', 2), ($1, '2', 'webhook', 'change', 4),
+         ($1, '3', 'webhook', 'change', 30), ($1, '1', 'pull', 'change', 80),
+         ($1, '2', 'webhook', 'gone', null),
+         ($1, '3', 'pull', 'change', 9000),
+         ($1, '2', 'pull', 'change', null)`,
+      [SOURCE],
+    );
+    // A change older than a day counts no more.
+    await query(
+      `update ticket_log set logged_at = now() - interval '2 days'
+       where lag_seconds = 9000`,
+    );
+    github.remove(3);
+    await reconcileTickets(github.connection, FAKE_REPOSITORY);
+
+    expect(await copyFreshness(SOURCE)).toEqual({
+      issues: 2,
+      requests: 0,
+      lags: {
+        webhook: { median: 4, changes: 3 },
+        pull: { median: 80, changes: 1 },
+      },
+      dropped: { webhook: 1, reconcile: 1 },
+      reconciliation: {
+        reconciledAt: expect.any(String),
+        listed: 2,
+        missed: 0,
+        gone: 1,
+        complete: true,
+      },
+    });
+  });
+
+  test("comes with the tickets' view, in one statement, when asked", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+
+    const view = await ticketsView({ sources: [SOURCE], freshness: SOURCE });
+
+    expect(view.freshness).toEqual(await copyFreshness(SOURCE));
+    expect(view.freshness?.issues).toBe(view.total);
+    expect((await ticketsView({ sources: [SOURCE] })).freshness).toBeNull();
+  });
+
+  test("gives no lag and no reconciliation before any", async () => {
+    expect(await copyFreshness(SOURCE)).toEqual({
+      issues: 0,
+      requests: 0,
+      lags: {},
+      dropped: {},
+      reconciliation: null,
+    });
   });
 });

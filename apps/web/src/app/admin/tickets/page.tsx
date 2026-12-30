@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { ActionButton } from "@/components/molecules/action-button";
 import { FiledAt } from "@/components/molecules/filed-at";
+import { CopyFreshness } from "@/components/organisms/copy-freshness";
 import { TicketsTable } from "@/components/organisms/tickets-table";
-import { syncNow } from "@/app/admin/tickets/actions";
+import { reconcileNow, syncNow } from "@/app/admin/tickets/actions";
 import { githubEnabled, githubRepository } from "@/lib/github";
 import { sourceOf, ticketsView } from "@/lib/tickets";
 import { WORKBOT } from "@/lib/unified";
@@ -17,8 +18,9 @@ export default function TicketsPage() {
         <h1 className="text-2xl font-semibold tracking-tight">Tickets</h1>
         <p className="text-sm text-muted-foreground">
           The copy of the customer&apos;s ticketing system that WorkBot
-          searches, pulled from GitHub&apos;s MCP server every 15 minutes, in
-          one shape whatever the system.
+          searches, in one shape whatever the system: pulled from GitHub&apos;s
+          MCP server every 15 minutes, pushed by its webhook as each issue
+          changes, and reconciled every night against every issue GitHub lists.
         </p>
       </div>
       {/* Each pull changes the copy, so it renders at request time and the
@@ -37,7 +39,12 @@ async function Tickets() {
   // The configured system's tickets and WorkBot's requests, or, with no
   // system, every source's.
   const sources = repository ? [sourceOf(repository), WORKBOT] : undefined;
-  const { tickets, total, syncs } = await ticketsView({ sources });
+  // The table and the cards from one statement, so a write between them
+  // can't make them disagree.
+  const { tickets, total, syncs, freshness } = await ticketsView({
+    sources,
+    freshness: repository ? sourceOf(repository) : undefined,
+  });
   return (
     <>
       <section
@@ -73,9 +80,17 @@ async function Tickets() {
           )}
         </div>
         {githubEnabled() && (
-          <ActionButton action={syncNow} label="Sync now" busy="Pulling…" />
+          <div className="flex flex-wrap gap-2">
+            <ActionButton action={syncNow} label="Sync now" busy="Pulling…" />
+            <ActionButton
+              action={reconcileNow}
+              label="Reconcile now"
+              busy="Reading every issue…"
+            />
+          </div>
         )}
       </section>
+      {freshness && <CopyFreshness freshness={freshness} />}
       <TicketsTable tickets={tickets} total={total} />
     </>
   );

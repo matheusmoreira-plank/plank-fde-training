@@ -10,19 +10,36 @@
 // fail on the catalog's row. It ends with the statement's transaction.
 const CATALOG_LOCK = `perform pg_advisory_xact_lock(hashtext('workbot schema'))`;
 
-// A trigger's function, given its body, installed under the lock, and
-// replaced only when the body changed, so a start writes nothing.
-function triggerFunction(name: string, body: string): string {
+// The lock a ticket's drop and insert take turns on: one of 256 buckets
+// of its id, within its source's own, so a statement that writes 10,000
+// issues holds 256 locks at most. Many ids share a bucket, which
+// serializes them for a moment; within a source only a pull and a
+// reconciliation hold many, and their lease keeps them apart, and 2
+// sources share no bucket, so no 2 statements wait on each other's. The
+// bucket is the hash's last 8 bits, 0 to 255 for any hash, as abs() of
+// the least integer overflows.
+const TICKET_LOCK = (id: string) =>
+  `hashtext(split_part(${id}, '#', 1)), hashtext(${id}) & 255`;
+
+// A PL/pgSQL function, given its arguments and result and its body,
+// installed under the lock, and replaced only when the body changed, so a
+// start writes nothing.
+function plpgsqlFunction(name: string, signature: string, body: string) {
   return `do $install$ begin
     ${CATALOG_LOCK};
     if not exists (select 1 from pg_proc
                    where proname = '${name}'
                      and pronamespace = current_schema()::regnamespace
                      and prosrc = $body$${body}$body$) then
-      execute $create$create or replace function ${name}() returns trigger
+      execute $create$create or replace function ${name}${signature}
         language plpgsql as $fn$${body}$fn$$create$;
     end if;
   end $install$`;
+}
+
+// A trigger's function, given its body.
+function triggerFunction(name: string, body: string): string {
+  return plpgsqlFunction(name, "() returns trigger", body);
 }
 
 // A row trigger that runs its own function, created under the lock once.
@@ -37,6 +54,26 @@ function rowTrigger(name: string, table: string, when: string): string {
     end if;
   end $install$`;
 }
+
+// A login as assigneesIn and authorIn in src/lib/unified.ts read one: a
+// string, or an object's login when it is a string.
+const loginOf = (person: string) => `case jsonb_typeof(${person})
+  when 'string' then ${person} #>> '{}'
+  when 'object' then case jsonb_typeof(${person} -> 'login')
+    when 'string' then ${person} ->> 'login' end end`;
+
+// An issue's assignees from its record, lower-cased and sorted as the code
+// sorts them, and its author, lower-cased, or none.
+const assigneesOf = (raw: string) => `coalesce((
+  select jsonb_agg(person order by person collate "C")
+  from (
+    select lower(${loginOf("entry")}) as person
+    from jsonb_array_elements(case jsonb_typeof(${raw} -> 'assignees')
+      when 'array' then ${raw} -> 'assignees' else '[]'::jsonb end) entry
+  ) people
+  where person is not null), '[]'::jsonb)`;
+const authorOf = (raw: string) =>
+  `nullif(lower(${loginOf(`${raw} -> 'user'`)}), '')`;
 
 export const schema: readonly string[] = [
   // seq records the order requests were filed in. Several requests can share
@@ -444,4 +481,204 @@ export const schema: readonly string[] = [
   // no record once every row has its own.
   `create index if not exists tickets_unfilled on tickets (source)
     where raw = '{}'::jsonb`,
+  // How far behind each path left the copy (src/lib/tickets.ts): a row per
+  // change the pull, a webhook or the nightly reconciliation wrote, with
+  // its lag in seconds, the time since the issue changed, and a row per
+  // drift the reconciliation found, missed (the copy had the issue older,
+  // or not at all) or gone (the copy held one GitHub no longer lists).
+  // Seconds, as a backfill's issues can be years old.
+  `create table if not exists ticket_log (
+    id bigint generated always as identity primary key,
+    source text not null,
+    key text not null,
+    path text not null check (path in ('pull', 'webhook', 'reconcile')),
+    kind text not null check (kind in ('change', 'missed', 'gone')),
+    lag_seconds integer check (lag_seconds >= 0),
+    logged_at timestamptz not null default now(),
+    -- The reconciliation's chain a missed or gone row was found by.
+    chain text
+  )`,
+  `create index if not exists ticket_log_recent
+    on ticket_log (source, path, logged_at desc)`,
+  // Each reconciliation: how many issues GitHub listed, how many it found
+  // missed and gone, and whether it read them all, as one stopped at its
+  // time limit drops no row.
+  `create table if not exists reconciliations (
+    id bigint generated always as identity primary key,
+    source text not null,
+    listed integer not null,
+    missed integer not null,
+    gone integer not null,
+    complete boolean not null,
+    reconciled_at timestamptz not null default now()
+  )`,
+  `create index if not exists reconciliations_recent
+    on reconciliations (source, reconciled_at desc)`,
+  // A reconciliation is a chain of runs, each stopped at its time limit:
+  // where it has read to, the state it lists (OPEN, CLOSED, RECENT, the
+  // issues changed since it began, or VERIFY once
+  // every issue is listed and the rows it didn't see are checked one by
+  // one), the cursor in it, when the chain began and its id; and the keys
+  // each chain saw GitHub list, apart from the rows, which a delivery may
+  // drop meanwhile, so a chain spread over runs knows what it read, by its
+  // id rather than by a time another chain could share.
+  `alter table syncs add column if not exists reconcile_state text
+    check (reconcile_state in ('OPEN', 'CLOSED', 'RECENT', 'VERIFY'))`,
+  `alter table syncs add column if not exists reconcile_after text`,
+  `alter table syncs add column if not exists reconcile_began timestamptz`,
+  `alter table syncs add column if not exists reconcile_chain text`,
+  // Whether the chain began on a copy no chain of pulls had filled, kept
+  // to its end, so its counts keep one meaning though a pull fills the
+  // copy while it runs.
+  `alter table syncs add column if not exists reconcile_backfill boolean`,
+  `create table if not exists reconcile_seen (
+    source text not null,
+    chain text not null,
+    key text not null,
+    primary key (source, chain, key)
+  )`,
+  // An issue GitHub deleted, or moved to another repository, which no
+  // write brings back: GitHub never gives its number to another issue, so
+  // a pull or a delivery that read it before the deletion landed writes
+  // nothing.
+  `create table if not exists ticket_tombstones (
+    id text primary key,
+    dropped_at timestamptz not null default now(),
+    -- The dropped row's source, key, body and version, as a filing's
+    -- signature, which a lost answer is looked up by, outlives a move
+    -- (signedInCopy); none when the copy had no row.
+    source text,
+    key text,
+    body text,
+    updated_at timestamptz
+  )`,
+  // The logins of a ticket's assignees, lower-cased and sorted, and of its
+  // author, lower-cased, for the copy's version check, which the shape's
+  // first assignee alone can't do, as a second assignee or a renamed
+  // author changes no time (assigneesIn and authorIn in
+  // src/lib/unified.ts): added once, with each row's taken from its
+  // record, in the order the code sorts them, so the first check after it
+  // finds no change where none was made. After it, tickets_people derives
+  // both from the record on every write, as the older pulls on the
+  // database previews share write neither.
+  `do $$ begin
+    -- Under the schema's lock, so 2 starts at once take turns, and the
+    -- second finds the column the first added.
+    ${CATALOG_LOCK};
+    if not exists (select 1 from information_schema.columns
+                   where table_schema = current_schema()
+                     and table_name = 'tickets'
+                     and column_name = 'assignees') then
+      alter table tickets add column assignees jsonb not null
+        default '[]'::jsonb;
+      update tickets set assignees = ${assigneesOf("raw")};
+      alter table tickets add column author text;
+      update tickets set author = ${authorOf("raw")};
+    end if;
+  end $$`,
+  // An issue's author and assignees, from its record, on every insert and
+  // update, as assigneesIn and authorIn give them, so a writer that
+  // doesn't set them leaves them right beside its record: WB-113's pull,
+  // on the database previews share, writes a whole record and neither.
+  // Day 27's changes empty the record (tickets_keyed, which runs first, as
+  // a row's triggers run in their names' order), and leave neither. A
+  // request has neither.
+  triggerFunction(
+    "tickets_people",
+    `
+  begin
+    if new.source not like 'github:%' then
+      return new;
+    end if;
+    new.assignees := ${assigneesOf("new.raw")};
+    new.author := ${authorOf("new.raw")};
+    return new;
+  end`,
+  ),
+  rowTrigger("tickets_people", "tickets", "before insert or update"),
+  // A drop and an insert of one ticket take turns on a lock of the
+  // ticket's, each reading only after it holds it: a statement's check
+  // reads the moment the statement began, so a drop committed while an
+  // insert ran would go unseen, and leave a row beside its tombstone. The
+  // trigger runs on every insert, Day 27's too, after tickets_keyed gives
+  // the row its id, and skips a row whose issue was dropped. The lock is
+  // one of 256 the ids share (TICKET_LOCK), so a pull of 10,000 issues
+  // holds 256 at most, within any lock table.
+  triggerFunction(
+    "tickets_tombstoned",
+    `
+  begin
+    -- Only an issue is ever dropped, so a request takes no lock.
+    if new.source not like 'github:%' then
+      return new;
+    end if;
+    perform pg_advisory_xact_lock(${TICKET_LOCK("new.id")});
+    if exists (select 1 from ticket_tombstones where id = new.id) then
+      return null;
+    end if;
+    -- When the write lands, after the lock, not when its transaction
+    -- began, which now() gives: a write that waited on the lock carries
+    -- the time a reconciliation's drop compares (an update takes it too,
+    -- through excluded).
+    new.synced_at := clock_timestamp();
+    return new;
+  end`,
+  ),
+  rowTrigger("tickets_tombstoned", "tickets", "before insert"),
+  // Drops a ticket, as a delivery or a reconciliation says GitHub no
+  // longer has it: under the ticket's lock, it keeps its tombstone, even
+  // with no row in the copy yet, deletes the row and logs it gone. A row
+  // written since the given time, as one delivered while GitHub was
+  // asked, is kept, with no tombstone. With no row, the tombstone keeps
+  // the body and version given, a delivery's, so a filing's signature
+  // outlives a move that arrives before the issue does.
+  plpgsqlFunction(
+    "drop_ticket",
+    `(target text, by_path text, by_chain text, written_before timestamptz,
+      given_body text, given_at timestamptz)
+      returns table (dropped_source text, dropped_key text)`,
+    `
+  declare
+    dropped_body text;
+    dropped_at timestamptz;
+    held boolean;
+  begin
+    perform pg_advisory_xact_lock(${TICKET_LOCK("target")});
+    if written_before is not null and exists (
+      select 1 from tickets
+      where tickets.id = target and tickets.synced_at >= written_before
+    ) then
+      return;
+    end if;
+    delete from tickets where tickets.id = target
+      returning tickets.source, tickets.key, tickets.body, tickets.updated_at
+      into dropped_source, dropped_key, dropped_body, dropped_at;
+    held := found;
+    if not held and given_body is not null then
+      dropped_source := split_part(target, '#', 1);
+      dropped_key := split_part(target, '#', 2);
+      dropped_body := given_body;
+      dropped_at := given_at;
+    end if;
+    insert into ticket_tombstones (id, source, key, body, updated_at)
+      values (target, dropped_source, dropped_key, dropped_body, dropped_at)
+      -- What a tombstone holds stays, as a redelivery's body may lack the
+      -- signature the copy's had: only what it lacks is filled.
+      on conflict (id) do update set
+        source = coalesce(ticket_tombstones.source, excluded.source),
+        key = coalesce(ticket_tombstones.key, excluded.key),
+        body = coalesce(ticket_tombstones.body, excluded.body),
+        updated_at = coalesce(ticket_tombstones.updated_at,
+          excluded.updated_at);
+    if held then
+      insert into ticket_log (source, key, path, kind, chain)
+        values (dropped_source, dropped_key, by_path, 'gone', by_chain);
+      return next;
+    end if;
+  end`,
+  ),
+  // A chain's counts read its own log rows, by source, chain and kind,
+  // so finishing a run reads that chain's drift, not every change logged.
+  `create index if not exists ticket_log_chain
+    on ticket_log (source, chain, kind) where chain is not null`,
 ];

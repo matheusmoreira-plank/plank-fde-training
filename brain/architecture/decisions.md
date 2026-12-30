@@ -386,7 +386,9 @@ New decisions go at the end with the next number.
     server with a fine-grained token (`GITHUB_TOKEN`, `GITHUB_REPO`).
   - **The copy:** a sync pulls the changed issues into `tickets` every 15
     minutes and on demand, one pull of a repository at a time, and the
-    assistant searches the copy, not GitHub.
+    assistant searches the copy, not GitHub. Since Day 28 (WB-114),
+    GitHub's webhook pushes each change too, and a nightly reconciliation
+    reads every issue and fixes what the other 2 missed.
   - **The tools:** the model sees 3, `find_ticket`, `file_ticket` and
     `comment_on_ticket`, in place of the server's 11. Each write is made
     once per idempotency key, after the person sees its text and says yes.
@@ -407,7 +409,11 @@ New decisions go at the end with the next number.
     and a platform's would replace it.
   - **Attribution:** every write is the token's account's, not the person
     asking.
-  - **Gaps:** a ticket deleted in GitHub stays in the copy.
+  - **Gaps:** until Day 28, a ticket deleted in GitHub stayed in the copy.
+    Since WB-114, a deleted or transferred issue is dropped, by its
+    delivery or by the reconciliation once GitHub answers it as missing or
+    moved, and keeps a tombstone that no later write passes, with the
+    body a lost filing is looked up by.
   - **What a person must settle:** a write whose look stops at its limit,
     or finds its ticket moved.
   - **A known limit:** a signature pasted elsewhere can pass for a lost

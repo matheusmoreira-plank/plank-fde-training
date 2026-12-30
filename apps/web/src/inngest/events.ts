@@ -37,3 +37,11 @@ export const watchRequested = eventType("watch/requested", {
 export const ticketsSyncRequested = eventType("tickets/sync.requested", {
   schema: z.object({}),
 });
+
+// Someone asked for the tickets' reconciliation now, rather than at night,
+// or a night's runs ended before its chain and a new run reads on, with how
+// many times the night has read on, so it stops (reconcile-tickets.ts).
+export const ticketsReconcileRequested = eventType(
+  "tickets/reconcile.requested",
+  { schema: z.object({ readOns: z.number().int().nonnegative().optional() }) },
+);

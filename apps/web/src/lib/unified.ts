@@ -78,7 +78,8 @@ const login = z.union([
   z.object({ login: z.string() }).transform(({ login }) => login),
 ]);
 export const githubIssue = z.looseObject({
-  number: z.number().int().positive(),
+  // Up to what the copy's number column, a Postgres integer, holds.
+  number: z.number().int().positive().max(2_147_483_647),
   title: z.string(),
   body: z
     .string()
@@ -101,6 +102,15 @@ export const githubIssue = z.looseObject({
   updated_at: z.iso.datetime(),
 });
 export type GithubIssue = z.infer<typeof githubIssue>;
+
+// The issue in an answer of GitHub's issue_read, which its remote server
+// gives bare on WorkBot's connection and wrapped as { issue } on the one
+// Claude Code's sessions reach (both checked on 29 Dec).
+export function issueOf(answer: unknown): unknown {
+  return answer && typeof answer === "object" && "issue" in answer
+    ? answer.issue
+    : answer;
+}
 
 // An issue as a ticket. raw is the record as the source sent it, before
 // any parse.
@@ -164,6 +174,32 @@ export function fromLogin(
     company: null,
     raw,
   };
+}
+
+// The logins of an issue's assignees, lower-cased and sorted, whichever
+// form its record gives them in, for the copy's version check, which
+// compares them as the shape keeps only the first; none for a record
+// without them, as a request's.
+export function assigneesIn(raw: unknown): string[] {
+  const issue = z
+    .looseObject({ assignees: z.array(z.unknown()).nullish() })
+    .safeParse(raw);
+  if (!issue.success) return [];
+  return (issue.data.assignees ?? [])
+    .flatMap((person) => {
+      const read = login.safeParse(person);
+      return read.success ? [read.data.toLowerCase()] : [];
+    })
+    .sort();
+}
+
+// The login of an issue's author, lower-cased, whichever form its record
+// gives it in, for the copy's version check, as a renamed author changes no
+// time; none for a record without one, as a request's.
+export function authorIn(raw: unknown): string | null {
+  const issue = z.looseObject({ user: z.unknown() }).safeParse(raw);
+  const read = issue.success ? login.safeParse(issue.data.user) : undefined;
+  return read?.success && read.data ? read.data.toLowerCase() : null;
 }
 
 // The people on an issue, its author and its assignees, each with its login

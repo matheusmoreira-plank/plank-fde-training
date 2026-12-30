@@ -79,14 +79,16 @@ describe("schema", () => {
     const versions = () =>
       query(
         `select proname as name, xmin::text as version from pg_proc
-         where proname in ('tickets_keyed', 'requests_versioned')
+         where proname in ('tickets_keyed', 'requests_versioned',
+           'tickets_tombstoned', 'drop_ticket')
          union all
          select tgname, xmin::text from pg_trigger
-         where tgname in ('tickets_keyed', 'requests_versioned')
+         where tgname in ('tickets_keyed', 'requests_versioned',
+           'tickets_tombstoned')
          order by 1, 2`,
       );
     const before = await versions();
-    expect(before).toHaveLength(4);
+    expect(before).toHaveLength(7);
 
     for (const statement of schema) await query(statement);
 
@@ -115,6 +117,20 @@ describe("schema", () => {
          order by tablename`,
       ),
     ).toEqual([{ tablename: "documents" }, { tablename: "requests" }]);
+  });
+
+  test("indexes a reconciliation's log rows by its chain", async () => {
+    expect(
+      await query(
+        `select indexdef from pg_indexes where indexname = 'ticket_log_chain'`,
+      ),
+    ).toEqual([
+      {
+        indexdef: expect.stringContaining(
+          "(source, chain, kind) WHERE (chain IS NOT NULL)",
+        ),
+      },
+    ]);
   });
 
   test("indexes the tickets still without their record by source", async () => {
