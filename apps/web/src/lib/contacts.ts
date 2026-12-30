@@ -271,12 +271,27 @@ const COLUMNS = `id, source, key, name, email, phone, company, applied,
   to_char(updated_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
     as "updatedAt"`;
 
-// The contacts whose name, email, phone or company holds every word, by
-// name: an exact search, as find_ticket's is, of the given sources, or of
-// every source given none.
+// A contact's phone as its digits, without a trailing extension, a trunk 0
+// in brackets or a leading 00, as e164 reads them: a phone stored before
+// the phone rule, as (415) 555-0132, compares with one in E.164.
+const PHONE_DIGITS = `regexp_replace(regexp_replace(regexp_replace(
+    regexp_replace(coalesce(phone, ''), '\\(\\s*0\\s*\\)', '', 'g'),
+    '\\s*(ext\\.?|extension|x|#)\\s*[:.]?\\s*[0-9]{1,6}\\s*$', '', 'i'),
+  '[^0-9]', '', 'g'), '^00', '')`;
+
+// The contacts whose name, email, phone or company holds every word, and
+// whose phone is each phone given, in E.164, by name: an exact search, as
+// find_ticket's is, of the given sources, or of every source given none. A
+// phone matches by its digits, a North American one without its 1 too, so
+// one stored before the phone rule is found, and no other phone holding
+// the same digits in another order.
 export async function findContacts(
   words: string,
-  options: { sources?: readonly string[]; limit?: number } = {},
+  options: {
+    sources?: readonly string[];
+    limit?: number;
+    phones?: readonly string[];
+  } = {},
 ): Promise<Contact[]> {
   const { patterns, holdsAll } = wordsOf(words, [
     "name",
@@ -284,12 +299,22 @@ export async function findContacts(
     "coalesce(phone, '')",
     "coalesce(company, '')",
   ]);
-  if (patterns.length === 0) return [];
+  const phones = options.phones ?? [];
+  if (patterns.length === 0 && phones.length === 0) return [];
+  const params: unknown[] = [...patterns];
+  const conditions = patterns.length > 0 ? [holdsAll] : [];
+  for (const phone of phones) {
+    const digits = phone.replace(/\D/g, "");
+    params.push(digits, phone.startsWith("+1") ? digits.slice(1) : digits);
+    conditions.push(
+      `${PHONE_DIGITS} in ($${params.length - 1}, $${params.length})`,
+    );
+  }
   const rows = await query(
     `select ${COLUMNS} from contacts
-     where ${holdsAll} and ${IN_SOURCES(patterns.length + 1)}
-     order by lower(name), id limit $${patterns.length + 2}`,
-    [...patterns, sourcesParam(options.sources), options.limit ?? 10],
+     where ${conditions.join(" and ")} and ${IN_SOURCES(params.length + 1)}
+     order by lower(name), id limit $${params.length + 2}`,
+    [...params, sourcesParam(options.sources), options.limit ?? 10],
   );
   return rows.map((row) => contact.parse(row));
 }

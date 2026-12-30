@@ -5,7 +5,7 @@ import {
   companyFromDomain,
   e164,
   parseRules,
-  phonesInE164,
+  phonesIn,
   rules,
 } from "@/lib/rules";
 import file from "../../content/rules.json";
@@ -167,49 +167,69 @@ describe("e164", () => {
   });
 });
 
-describe("phonesInE164", () => {
-  test("writes a text's phones in E.164, and leaves its dates and numbers", () => {
+describe("phonesIn", () => {
+  const read = (text: string) => phonesIn(text);
+
+  test("takes a text's phones in E.164, and leaves its dates and numbers", () => {
     expect(
-      phonesInE164("Acme (415) 555-0132, or +351 912 345 678 by 2026-12-30"),
-    ).toBe("Acme +14155550132, or +351912345678 by 2026-12-30");
-    expect(phonesInE164("INV-4471 for 912 345 678")).toBe(
-      "INV-4471 for 912 345 678",
-    );
+      read("Acme (415) 555-0132, or +351 912 345 678 by 2026-12-30"),
+    ).toEqual({
+      phones: ["+14155550132", "+351912345678"],
+      rest: "Acme , or by 2026-12-30",
+    });
+    expect(read("INV-4471 for 912 345 678")).toEqual({
+      phones: [],
+      rest: "INV-4471 for 912 345 678",
+    });
   });
 
   test("leaves digits inside an email or a word", () => {
-    expect(phonesInE164("4155550132@example.com")).toBe(
+    for (const text of [
       "4155550132@example.com",
-    );
-    expect(phonesInE164("ana.4155550132@example.com")).toBe(
       "ana.4155550132@example.com",
-    );
-    expect(phonesInE164("acct4155550132")).toBe("acct4155550132");
-    // A phone's digits that start an email's name stay the email's.
-    expect(phonesInE164("4155550132.sales@example.com")).toBe(
+      "acct4155550132",
+      // A phone's digits that start an email's name stay the email's.
       "4155550132.sales@example.com",
-    );
-    expect(phonesInE164("(415) 555-0132 or 4155550132.ap@x.example")).toBe(
-      "+14155550132 or 4155550132.ap@x.example",
-    );
-    expect(phonesInE164("call 415.555.0132.")).toBe("call +14155550132.");
+    ]) {
+      expect(read(text)).toEqual({ phones: [], rest: text });
+    }
+    expect(read("(415) 555-0132 or 4155550132.ap@x.example")).toEqual({
+      phones: ["+14155550132"],
+      rest: "or 4155550132.ap@x.example",
+    });
+    expect(read("call 415.555.0132.")).toEqual({
+      phones: ["+14155550132"],
+      rest: "call .",
+    });
   });
 
-  test("takes a country's code in brackets with its number", () => {
-    expect(phonesInE164("Rui (+351) 912 345 678")).toBe("Rui +351912345678");
-  });
-
-  test("takes the brackets around a whole phone, and leaves one it didn't open", () => {
-    expect(phonesInE164("Rui (+351 912 345 678)")).toBe("Rui +351912345678");
-    expect(phonesInE164("(call +351 912 345 678)")).toBe(
-      "(call +351912345678)",
-    );
+  test("takes a country's code in brackets, and the brackets around a whole phone", () => {
+    expect(read("Rui (+351) 912 345 678").phones).toEqual(["+351912345678"]);
+    expect(read("Rui (+351 912 345 678)")).toEqual({
+      phones: ["+351912345678"],
+      rest: "Rui",
+    });
+    expect(read("(call +351 912 345 678)")).toEqual({
+      phones: ["+351912345678"],
+      rest: "(call )",
+    });
   });
 
   test("takes an extension with its number, as the stored phone has none", () => {
-    expect(phonesInE164("(415) 555-0132 ext. 42")).toBe("+14155550132");
-    expect(phonesInE164("415 555 0132 x7")).toBe("+14155550132");
-    expect(phonesInE164("+1 (415) 555-0132 ext: 42")).toBe("+14155550132");
+    for (const text of [
+      "(415) 555-0132 ext. 42",
+      "415 555 0132 x7",
+      "+1 (415) 555-0132 ext: 42",
+    ]) {
+      expect(read(text)).toEqual({ phones: ["+14155550132"], rest: "" });
+    }
+  });
+
+  test("leaves a number before a phone its own", () => {
+    expect(read("Studio 54 (415) 555-0132")).toEqual({
+      phones: ["+14155550132"],
+      rest: "Studio 54",
+    });
   });
 });
 

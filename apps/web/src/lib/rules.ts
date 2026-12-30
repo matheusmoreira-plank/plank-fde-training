@@ -162,35 +162,57 @@ export function e164(phone: string): string | undefined {
   return /^[2-9]\d{2}[2-9]\d{6}$/.test(national) ? `+1${national}` : undefined;
 }
 
-// A text's phones in E.164, as the phone rule stores them, so a number
-// typed with spaces, dots, dashes, slashes or brackets, the separators
-// e164 reads, finds the contact: each run of digits and those separators,
-// 7 digits or more, that stands alone, not inside an email or a word, and
-// has an E.164 form. An extension after the number goes with it, as the
-// stored phone has none.
-export function phonesInE164(text: string): string {
-  // An email stays whole, a phone's digits before its @ too, so each is
-  // split off first and the rest read for phones.
-  return text
+// A run of digits and the separators e164 reads (spaces, dots, dashes,
+// slashes and brackets), 7 digits or more, that stands alone, not inside a
+// word, with an extension after it.
+const PHONE_SPAN =
+  /(?<![\w@.+(])\(?\s*\+?\s*\(?\s*\d[\d\s()./-]{5,}\d(?:\s*(?:ext\.?|extension|x|#)\s*[:.]?\s*\d{1,6})?\)?(?![\w@])/gi;
+
+// A span's phone in E.164, and what before it isn't the phone's: a span
+// may begin with a number of its own, as Studio 54 (415) 555-0132, so each
+// tail after a space is tried, longest first. A bracket the phone closes
+// goes with it; one it never opened stays.
+function phoneOf(
+  span: string,
+): { phone: string; before: string; after: string } | undefined {
+  for (let start = 0; start >= 0 && start < span.length;) {
+    const tail = span.slice(start);
+    const phone = e164(tail);
+    if (phone) {
+      const unopened =
+        (tail.match(/\)/g)?.length ?? 0) - (tail.match(/\(/g)?.length ?? 0);
+      return {
+        phone,
+        before: span.slice(0, start),
+        after: ")".repeat(Math.max(0, unopened)),
+      };
+    }
+    const space = span.indexOf(" ", start);
+    start = space === -1 ? -1 : space + 1;
+  }
+  return undefined;
+}
+
+// A text's phones in E.164, as the phone rule stores them, and the text
+// without them, for a search that matches each phone whole and the rest
+// as words. An email stays whole, a phone's digits before its @ too, so
+// each is split off first and the rest read for phones.
+export function phonesIn(text: string): { phones: string[]; rest: string } {
+  const phones: string[] = [];
+  const rest = text
     .split(/(\S*@\S*)/)
     .map((part, index) =>
       index % 2 === 1
         ? part
-        : part.replace(
-            /(?<![\w@.+(])\(?\s*\+?\s*\(?\s*\d[\d\s()./-]{5,}\d(?:\s*(?:ext\.?|extension|x|#)\s*[:.]?\s*\d{1,6})?\)?(?![\w@])/gi,
-            (span) => {
-              const normal = e164(span);
-              if (!normal) return span;
-              // A bracket the phone closes goes with it; one it never
-              // opened stays in the text.
-              const unopened =
-                (span.match(/\)/g)?.length ?? 0) -
-                (span.match(/\(/g)?.length ?? 0);
-              return normal + ")".repeat(Math.max(0, unopened));
-            },
-          ),
+        : part.replace(PHONE_SPAN, (span) => {
+            const found = phoneOf(span);
+            if (!found) return span;
+            phones.push(found.phone);
+            return ` ${found.before} ${found.after} `;
+          }),
     )
     .join("");
+  return { phones, rest: rest.replace(/\s+/g, " ").trim() };
 }
 
 // The labels of a domain that say whose it is: a country's second level,

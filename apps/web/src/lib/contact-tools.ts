@@ -1,8 +1,7 @@
 import { z } from "zod";
 import { findContacts } from "@/lib/contacts";
 import { githubEnabled, githubRepository } from "@/lib/github";
-import { phonesInE164 } from "@/lib/rules";
-import { MAX_TERMS } from "@/lib/tickets";
+import { phonesIn } from "@/lib/rules";
 import { tool } from "@/lib/tool";
 import { sourceOf, WORKBOT } from "@/lib/unified";
 
@@ -29,28 +28,10 @@ export const findContact = tool({
   async run({ words }) {
     const repository = githubEnabled() ? githubRepository() : undefined;
     const sources = repository ? [WORKBOT, sourceOf(repository)] : [WORKBOT];
-    // A phone in the question in the form the contacts store it, and as
-    // typed, for a contact stored before the phone rule that no mapping has
-    // written again: both, each contact once, by name, up to 10.
-    const normal = phonesInE164(words);
-    // A phone typed digit by digit is a word a digit as typed, past what a
-    // search takes: its E.164 form alone is searched then.
-    const typed =
-      normal !== words &&
-      words.split(/\s+/).filter(Boolean).length <= MAX_TERMS;
-    const found = [
-      ...(await findContacts(normal, { sources })),
-      ...(typed ? await findContacts(words, { sources }) : []),
-    ];
-    const contacts = [
-      ...new Map(found.map((entry) => [entry.id, entry])).values(),
-    ]
-      .sort(
-        (a, b) =>
-          a.name.toLowerCase().localeCompare(b.name.toLowerCase()) ||
-          (a.id < b.id ? -1 : 1),
-      )
-      .slice(0, 10);
+    // A phone in the question is matched whole, by its digits, as the
+    // phone rule stores it and as it was stored before; the rest are words.
+    const { phones, rest } = phonesIn(words);
+    const contacts = await findContacts(rest, { sources, phones });
     if (contacts.length === 0) {
       return `No contact holds every word of "${words}".`;
     }

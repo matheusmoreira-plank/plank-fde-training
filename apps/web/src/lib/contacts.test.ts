@@ -599,6 +599,34 @@ describe("find_contact", () => {
     ]);
   });
 
+  test("finds a phone whole, not another holding its parts in another order", async () => {
+    const contact = (key: string, name: string, phone: string) => ({
+      source: WORKBOT,
+      key,
+      name,
+      email: key,
+      phone,
+      company: null,
+      raw: {},
+    });
+    await upsertContacts([
+      contact("ap@brightline-retail.com", "Brightline AP", "(415) 555-0132"),
+      contact("ops@other.example", "Other ops", "+1 555 415 0132"),
+      contact("desk@studio54.example", "Studio 54", "415-555-0132"),
+    ]);
+
+    expect(
+      (await findContact.run({ words: "415 555 0132" })).split("\n"),
+    ).toEqual([
+      "Brightline AP, <ap@brightline-retail.com>, phone +14155550132, at Brightline Retail",
+      "Studio 54, <desk@studio54.example>, phone +14155550132, at Studio54",
+    ]);
+    // A number of the name before the phone stays a word of the search.
+    expect(await findContact.run({ words: "Studio 54 (415) 555-0132" })).toBe(
+      "Studio 54, <desk@studio54.example>, phone +14155550132, at Studio54",
+    );
+  });
+
   test("finds a contact by an email whose name is a phone's digits", async () => {
     await upsertContacts([
       {
