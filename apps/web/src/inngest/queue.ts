@@ -10,12 +10,22 @@ import type { HeldFlag, InboxItem } from "@/lib/inbox-model";
 // it, asks a reviewer when one is needed, and files it. It returns before
 // any model call. When the send fails, the documents no run has claimed
 // are discarded, so none waits for a run that won't come: it gives the
-// ones kept, and why the send failed.
+// ones kept, and why keeping them or the send failed.
 export async function queueDocuments(
   files: readonly ReceivedFile[],
   uploader: string | undefined,
 ): Promise<{ received: InboxItem[]; kept: InboxItem[]; failure?: string }> {
-  const received = await receive(files, uploader);
+  let received: InboxItem[];
+  try {
+    received = await receive(files, uploader);
+  } catch (cause) {
+    // A batch is kept whole or not at all: nothing was kept.
+    return {
+      received: [],
+      kept: [],
+      failure: cause instanceof Error ? cause.message : String(cause),
+    };
+  }
   try {
     // Each event's id is the document's, so a send that is retried starts
     // no second run.

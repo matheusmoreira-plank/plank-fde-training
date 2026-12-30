@@ -4,6 +4,7 @@ import { track } from "@/lib/analytics";
 import { config } from "@/lib/config";
 import { query } from "@/lib/db";
 import { listDocuments } from "@/lib/document-store";
+import * as inbox from "@/lib/inbox";
 import { getItem } from "@/lib/inbox";
 import { listRequests } from "@/lib/requests";
 import { POST } from "./route";
@@ -247,6 +248,26 @@ describe("POST /api/documents", () => {
     ]);
     expect(await listRequests()).toEqual([]);
     expect(track).not.toHaveBeenCalled();
+  });
+
+  test("answers 503 when the inbox can't keep a flagged invoice", async () => {
+    replies = read("invoice", { ...invoice, total: 6200 });
+    const receive = vi
+      .spyOn(inbox, "receive")
+      .mockRejectedValueOnce(new Error("The database is down."));
+
+    const response = await postFile(
+      new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], "invoice-9.pdf", {
+        type: "application/pdf",
+      }),
+    );
+
+    expect(response.status).toBe(503);
+    expect(errorResponse.parse(await response.json()).error).toContain(
+      "WorkBot couldn't keep it for the reviewer: The database is down.",
+    );
+    expect(send).not.toHaveBeenCalled();
+    receive.mockRestore();
   });
 
   test("turns down a flagged invoice sent as text with 409, as the inbox holds files", async () => {
