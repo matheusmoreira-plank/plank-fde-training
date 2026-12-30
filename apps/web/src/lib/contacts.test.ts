@@ -626,6 +626,22 @@ describe("find_contact", () => {
       "Brightline AP, <ap@brightline-retail.com>, phone +14155550132, at Brightline Retail",
       "Studio 54, <desk@studio54.example>, phone +14155550132, at Studio54",
     ]);
+    // A phone's full stop is no word to search for, for a contact with
+    // none in its name, email or company.
+    await upsertContacts([
+      {
+        source: WORKBOT,
+        key: "rita",
+        name: "Rita",
+        email: null,
+        phone: "(212) 555-0175",
+        company: null,
+        raw: {},
+      },
+    ]);
+    expect(await findContact.run({ words: "212.555.0175." })).toBe(
+      "Rita, phone +12125550175",
+    );
     // A number of the name before the phone stays a word of the search.
     expect(await findContact.run({ words: "Studio 54 (415) 555-0132" })).toBe(
       "Studio 54, <desk@studio54.example>, phone +14155550132, at Studio54",

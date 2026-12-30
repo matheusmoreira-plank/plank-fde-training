@@ -175,7 +175,7 @@ describe("phonesIn", () => {
       read("Acme (415) 555-0132, or +351 912 345 678 by 2026-12-30"),
     ).toEqual({
       phones: ["+14155550132", "+351912345678"],
-      rest: "Acme , or by 2026-12-30",
+      rest: "Acme or by 2026-12-30",
     });
     expect(read("INV-4471 for 912 345 678")).toEqual({
       phones: [],
@@ -199,7 +199,7 @@ describe("phonesIn", () => {
     });
     expect(read("call 415.555.0132.")).toEqual({
       phones: ["+14155550132"],
-      rest: "call .",
+      rest: "call",
     });
   });
 
@@ -211,7 +211,7 @@ describe("phonesIn", () => {
     });
     expect(read("(call +351 912 345 678)")).toEqual({
       phones: ["+351912345678"],
-      rest: "(call )",
+      rest: "(call",
     });
   });
 

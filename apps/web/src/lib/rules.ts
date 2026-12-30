@@ -212,7 +212,15 @@ export function phonesIn(text: string): { phones: string[]; rest: string } {
           }),
     )
     .join("");
-  return { phones, rest: rest.replace(/\s+/g, " ").trim() };
+  // Words of punctuation alone, as a phone's full stop or brackets leave,
+  // aren't searched for.
+  return {
+    phones,
+    rest: rest
+      .split(/\s+/)
+      .filter((word) => /[\p{L}\p{N}]/u.test(word))
+      .join(" "),
+  };
 }
 
 // The labels of a domain that say whose it is: a country's second level,
