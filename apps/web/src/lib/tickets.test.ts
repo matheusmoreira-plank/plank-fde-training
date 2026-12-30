@@ -135,12 +135,26 @@ describe("pullTickets", () => {
       state: "open",
       assignee: "rita",
       labels: ["facilities"],
-      team: null,
+      // The team the rules gave it by its title, beside the rule.
+      team: "operations",
       link: linkOf(FAKE_REPOSITORY, 1),
       updatedAt: github.issues[0].updated_at.replace("Z", ".000Z"),
+      applied: [
+        {
+          rule: "route-operations",
+          field: "team",
+          from: null,
+          to: "operations",
+        },
+      ],
+    });
+    // A title that names no team's words keeps none.
+    expect(tickets[0]).toMatchObject({
+      assignee: null,
+      labels: [],
+      team: null,
       applied: [],
     });
-    expect(tickets[0]).toMatchObject({ assignee: null, labels: [] });
   });
 
   test("pulls what changed since the last pull began, a closure included", async () => {
@@ -2030,6 +2044,26 @@ describe("reconcileTickets", () => {
     expect(
       await reconcileTickets(github.connection, FAKE_REPOSITORY),
     ).toMatchObject({ missed: 0 });
+  });
+
+  test("routes a row stored before the rules, and counts it no drift", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // #1 as stored before the rules ran: no team, and no rule beside it.
+    await query(
+      `update tickets set team = null, applied = '[]'::jsonb where key = '1'`,
+    );
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ missed: 0 });
+    expect(
+      (await listTickets()).find((ticket) => ticket.key === "1"),
+    ).toMatchObject({
+      team: "operations",
+      applied: [expect.objectContaining({ rule: "route-operations" })],
+    });
+    expect(await logged()).toEqual([]);
   });
 
   test("counts no drift after Day 27's pull writes a filled row", async () => {
