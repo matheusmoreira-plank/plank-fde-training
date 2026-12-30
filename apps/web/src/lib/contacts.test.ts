@@ -629,6 +629,21 @@ describe("find_contact", () => {
     expect(await findContact.run({ words: "415-555-0132 option 4" })).toBe(
       "Acme line, <line@acme.example>, phone 415-555-0132 option 4, at Acme",
     );
+    // Stored with 2 spaces, it is found as copied.
+    await upsertContacts([
+      {
+        source: WORKBOT,
+        key: "wide@acme.example",
+        name: "Wide line",
+        email: "wide@acme.example",
+        phone: "646  555 0199 option 3",
+        company: "Acme",
+        raw: {},
+      },
+    ]);
+    expect(await findContact.run({ words: "646  555 0199 option 3" })).toBe(
+      "Wide line, <wide@acme.example>, phone 646  555 0199 option 3, at Acme",
+    );
     // Nor is a longer number that ends with its digits.
     await upsertContacts([
       {
