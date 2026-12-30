@@ -137,6 +137,18 @@ describe("e164", () => {
     ]);
   });
 
+  test("reads an extension after a colon, and gives no form to a phone with other text", () => {
+    expect(e164("+1 (415) 555-0132 ext: 42")).toBe("+14155550132");
+    expect(e164("+1 (415) 555-0132 x. 42")).toBe("+14155550132");
+    expect(
+      [
+        "+1 (415) 555-0132 option 4",
+        "+1 415 555 0132, or 0133",
+        "call +1 415",
+      ].map(e164),
+    ).toEqual([undefined, undefined, undefined]);
+  });
+
   test("gives no form to a number that names no country", () => {
     expect(
       ["912 345 678", "0212 345 678", "555-0132", "+12", "+0 123 4567"].map(
@@ -181,6 +193,7 @@ describe("phonesInE164", () => {
   test("takes an extension with its number, as the stored phone has none", () => {
     expect(phonesInE164("(415) 555-0132 ext. 42")).toBe("+14155550132");
     expect(phonesInE164("415 555 0132 x7")).toBe("+14155550132");
+    expect(phonesInE164("+1 (415) 555-0132 ext: 42")).toBe("+14155550132");
   });
 });
 
