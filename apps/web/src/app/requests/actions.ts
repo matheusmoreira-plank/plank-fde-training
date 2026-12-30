@@ -10,7 +10,7 @@ import { modelFor } from "@/lib/routing";
 import { config } from "@/lib/config";
 import { holdForReview } from "@/inngest/queue";
 import { documentName, ingest, InvoiceHeld } from "@/lib/documents";
-import { isFileType } from "@/lib/extract";
+import { isFileType, type Source } from "@/lib/extract";
 import { createRequest } from "@/lib/requests";
 import { TENANTS } from "@/lib/trace-model";
 import { withTrace } from "@/lib/tracing";
@@ -78,20 +78,24 @@ export async function submitDocument(
 
   let filed: Awaited<ReturnType<typeof ingest>>;
   const name = documentName(file.name);
-  const source = {
-    kind: "file" as const,
-    data: new Uint8Array(await file.arrayBuffer()),
-    mediaType: file.type,
-  };
+  // The file as read, for an invoice held for review; a read that fails is
+  // the upload's error.
+  let source: Source | undefined;
   try {
+    const read: Source = {
+      kind: "file",
+      data: new Uint8Array(await file.arrayBuffer()),
+      mediaType: file.type,
+    };
+    source = read;
     filed = await withTrace(
       { tenant: TENANTS.admin, name: "requests/file-document" },
-      () => ingest(source, name, modelFor("extract")),
+      () => ingest(read, name, modelFor("extract")),
     );
   } catch (cause) {
     // An invoice the rules flag waits for a reviewer in the inbox, which
     // the uploader is taken to.
-    if (cause instanceof InvoiceHeld) {
+    if (cause instanceof InvoiceHeld && source) {
       const hold = await holdForReview(source, name, await visitorId(), cause);
       if ("item" in hold) redirect("/admin/inbox");
       return {

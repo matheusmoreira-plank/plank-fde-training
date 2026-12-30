@@ -173,6 +173,18 @@ describe("submitDocument", () => {
     });
   });
 
+  test("says it couldn't read a file whose bytes don't come", async () => {
+    const read = vi
+      .spyOn(File.prototype, "arrayBuffer")
+      .mockRejectedValueOnce(new Error("The upload broke off."));
+
+    expect(await submitDocument({}, upload(pdf()))).toEqual({
+      error: "WorkBot couldn't read invoice-1.pdf: The upload broke off.",
+    });
+    expect(ingest).not.toHaveBeenCalled();
+    read.mockRestore();
+  });
+
   test("keeps an invoice the rules flag in the inbox, then opens the inbox", async () => {
     vi.mocked(ingest).mockRejectedValue(
       new InvoiceHeld(
