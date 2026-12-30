@@ -619,6 +619,19 @@ describe("find_contact", () => {
     expect(await findContact.run({ words: "+1 656 234 5678" })).toBe(
       'No contact holds every word of "+1 656 234 5678".',
     );
+    // And a North American one stored before the rule, with no code, is
+    // no Singapore number.
+    await query(
+      `insert into contacts (id, source, key, name, phone)
+       values ($1, $2, 'na-desk', 'North America desk', '(656) 234-5678')`,
+      [`${WORKBOT}#na-desk`, WORKBOT],
+    );
+    expect(await findContact.run({ words: "+65 6234 5678" })).toBe(
+      "Singapore desk, <sg@other.example>, phone +6562345678, at Other",
+    );
+    expect(await findContact.run({ words: "+1 656 234 5678" })).toBe(
+      "North America desk, phone (656) 234-5678",
+    );
 
     expect(
       (await findContact.run({ words: "415 555 0132" })).split("\n"),

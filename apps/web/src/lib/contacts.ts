@@ -271,21 +271,30 @@ const COLUMNS = `id, source, key, name, email, phone, company, applied,
   to_char(updated_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
     as "updatedAt"`;
 
-// A contact's phone as its digits, without a trailing extension, a trunk 0
-// in brackets or a leading 00, as e164 reads them: a phone stored before
-// the phone rule, as (415) 555-0132, compares with one in E.164.
-const PHONE_DIGITS = `regexp_replace(regexp_replace(regexp_replace(
+// A contact's phone as its digits, without a trailing extension or a
+// trunk 0 in brackets, as e164 reads them.
+const DIGITS = `regexp_replace(regexp_replace(
     regexp_replace(coalesce(phone, ''), '\\(\\s*0\\s*\\)', '', 'g'),
     '\\s*(ext\\.?|extension|x|#)\\s*[:.]?\\s*[0-9]{1,6}\\s*$', '', 'i'),
-  '[^0-9]', '', 'g'), '^00', '')`;
+  '[^0-9]', '', 'g')`;
+
+// Those digits with their country's code, as e164 gives it: one written
+// after a + or 00 keeps it, a North American one of 10 digits takes its 1,
+// and any other names no country, and stays as it is. So a phone stored
+// before the phone rule, as (415) 555-0132, compares with one in E.164,
+// and (656) 234-5678 is North America's, not Singapore's +65 6234 5678.
+const PHONE_DIGITS = `case
+    when coalesce(phone, '') ~ '^\\s*\\(?\\s*00' then regexp_replace(${DIGITS}, '^00', '')
+    when coalesce(phone, '') ~ '^\\s*\\(?\\s*\\+' then ${DIGITS}
+    when ${DIGITS} ~ '^[2-9][0-9]{2}[2-9][0-9]{6}$' then '1' || ${DIGITS}
+    else ${DIGITS} end`;
 
 // The contacts whose name, email, phone or company holds every word, and
 // whose phone is each phone given, in E.164, by name: an exact search, as
 // find_ticket's is, of the given sources, or of every source given none. A
-// phone matches by its digits, a North American one without its 1 too
-// against one stored with no country's code, so one stored before the
-// phone rule is found, and no other phone holding the same digits in
-// another order.
+// phone matches by its digits with its country's code (PHONE_DIGITS), so
+// one stored before the phone rule is found, and no other phone holding
+// the same digits in another order, or another country's.
 export async function findContacts(
   words: string,
   options: {
@@ -305,16 +314,8 @@ export async function findContacts(
   const params: unknown[] = [...patterns];
   const conditions = patterns.length > 0 ? [holdsAll] : [];
   for (const phone of phones) {
-    const digits = phone.replace(/\D/g, "");
-    params.push(digits, phone.startsWith("+1") ? digits.slice(1) : digits);
-    // Without its 1, only a phone stored with no country's code, as
-    // (415) 555-0132: one stored with its own, as +65 6234 5678, is that
-    // country's.
-    conditions.push(
-      `(${PHONE_DIGITS} = $${params.length - 1}
-        or (${PHONE_DIGITS} = $${params.length}
-          and coalesce(phone, '') !~ '^\\s*\\(?\\s*(\\+|00)'))`,
-    );
+    params.push(phone.replace(/\D/g, ""));
+    conditions.push(`${PHONE_DIGITS} = $${params.length}`);
   }
   const rows = await query(
     `select ${COLUMNS} from contacts
