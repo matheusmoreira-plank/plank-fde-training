@@ -122,7 +122,7 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-111 | Ticket tools, once per key                   | M    |        | 27  | Done   |
 | WB-112 | The 3 routes compared, and the decision      | S    |        | 27  | Done   |
 | WB-113 | One shape for tickets and contacts           | M    |        | 28  | Done   |
-| WB-114 | A fresh copy, by 3 paths                     | M    |        | 28  | Todo   |
+| WB-114 | A fresh copy, by 3 paths                     | M    |        | 28  | Done   |
 | WB-115 | Rules before the model                       | M    |        | 28  | Todo   |
 | WB-116 | A cache that states its age                  | S    |        | 28  | Todo   |
 | WB-117 | The data layer written up                    | S    |        | 28  | Todo   |
