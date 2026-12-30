@@ -799,7 +799,7 @@ async function issueNow(
     );
   }
   // The page names the issue it holds, or the answer contradicts itself.
-  const [, owner, repo, pageNumber] = page;
+  const [, owner, repo, kind, pageNumber] = page;
   if (Number(pageNumber) !== issue.number) {
     throw new Error(
       `GitHub's answer for #${number} is #${issue.number} on the page of #${pageNumber}.`,
@@ -820,11 +820,16 @@ async function issueNow(
       `GitHub answered #${number} with #${issue.number}, and named no move.`,
     );
   }
+  // An issue converted into a pull request keeps its number, on a pull
+  // request's page: no longer an issue, it leaves the copy.
+  if (kind?.toLowerCase() === "pull") return undefined;
   return { ...issue, raw };
 }
 
-// An issue's page on GitHub, as a moved issue's answer names its new one.
-const ISSUE_PAGE = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/issues\/(\d+)$/i;
+// An issue's page on GitHub, as a moved issue's answer names its new one,
+// or a pull request's, as an issue converted into one has.
+const ISSUE_PAGE =
+  /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/(issues|pull)\/(\d+)$/i;
 
 async function reconcileHeld(
   mcp: McpConnection,

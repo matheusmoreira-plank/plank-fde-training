@@ -2052,6 +2052,30 @@ describe("reconcileTickets", () => {
     expect(await query(`select key from reconcile_seen`)).toEqual([]);
   });
 
+  test("drops an issue converted into a pull request", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    // #3 left the issue listings, and its page is a pull request's now.
+    github.replace("list_issues", (args) => {
+      const page = github.original.list_issues(args) as {
+        issues: { number: number }[];
+      };
+      return {
+        ...page,
+        issues: page.issues.filter((issue) => issue.number !== 3),
+      };
+    });
+    github.replace("issue_read", (args) => ({
+      ...(github.original.issue_read(args) as object),
+      html_url: "https://github.com/fieldstone/tickets/pull/3",
+    }));
+
+    expect(
+      await reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).toMatchObject({ gone: 1, complete: true });
+    expect((await listTickets()).map((entry) => entry.key)).not.toContain("3");
+  });
+
   test("drops an issue moved to another repository", async () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);
