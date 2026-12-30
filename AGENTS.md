@@ -435,7 +435,11 @@ record)` runs a kind's rules in order, each on the record as the ones
   cascadiamillwork.com gives Cascadiamillwork; the invoice flag reads US
   dollars alone, as another currency needs a rate; and the routing words
   restate what each team owns in `content/customer.json` in a second form,
-  so a team added there needs its rule here too.
+  so a team added there needs its rule here too; and an invoice a path that
+  files at once held, which the inbox files once a reviewer approves it,
+  records no `request_submitted`, as no filing by the inbox does: the event
+  is a visitor's, read from their request, which a workflow's step has
+  none of.
 - **Atomic design.** Components are atoms, molecules, organisms or
   templates under `src/components/`; see File organization. Reuse an
   existing piece before writing a new one. Use `<Button asChild>` around
