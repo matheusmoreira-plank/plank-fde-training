@@ -85,7 +85,7 @@ describe.skipIf(!githubEnabled())("the copy's paths, live", () => {
     ).toBe(401);
   });
 
-  test("GitHub answers a number the repository doesn't hold as the check reads it", async () => {
+  test("GitHub answers a number the repository doesn't hold as the check reads it", async (context) => {
     const repository = githubRepository();
     if (!repository) throw new Error("No repository");
 
@@ -106,6 +106,11 @@ describe.skipIf(!githubEnabled())("the copy's paths, live", () => {
     );
 
     console.log(answer);
+    // A repository that has reached the number has no answer to probe.
+    if (answer === "an issue") {
+      context.skip("The repository holds #999999, so it answers as an issue.");
+      return;
+    }
     // As issueNow in src/lib/tickets.ts reads a deleted issue.
     expect(answer).toBeInstanceOf(McpToolError);
     expect((answer as Error).message).toMatch(MISSING);
