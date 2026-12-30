@@ -1,0 +1,315 @@
+import { describe, expect, test, vi } from "vitest";
+import { customer } from "@/lib/customer";
+import {
+  applyRules,
+  companyFromDomain,
+  e164,
+  flagsIn,
+  parseRules,
+  rules,
+} from "@/lib/rules";
+import file from "../../content/rules.json";
+
+// The deployed table, run on the tests' fixed customer, whose teams the
+// deployed customer's include (vitest.setup.ts).
+const only = (id: string) => rules.filter((entry) => entry.id === id);
+
+const contact = (fields: Record<string, unknown>) => ({
+  name: "Ana Costa",
+  email: null,
+  phone: null,
+  company: null,
+  ...fields,
+});
+
+describe("the rule table", () => {
+  test("holds 6 rules, each id once, each team the customer's", () => {
+    expect(rules.map((entry) => entry.id)).toEqual([
+      "phone-e164",
+      "company-from-email",
+      "route-finance",
+      "route-support",
+      "route-operations",
+      "invoice-over-5000",
+    ]);
+    expect(new Set(rules.map((entry) => entry.id)).size).toBe(rules.length);
+  });
+
+  test("parses on the deployed customer too", async () => {
+    const { customer: deployed } =
+      await vi.importActual<typeof import("@/lib/customer")>("@/lib/customer");
+
+    expect(parseRules(file, deployed)).toHaveLength(6);
+  });
+
+  test("refuses an id named twice, or a team the customer doesn't have", () => {
+    const [first, second] = file.rules;
+
+    expect(() =>
+      parseRules({ rules: [first, { ...second, id: first?.id }] }),
+    ).toThrow(`"phone-e164" names 2 rules; each id names one.`);
+    expect(() =>
+      parseRules({
+        rules: [
+          {
+            ...file.rules[2],
+            then: [{ set: { team: "legal" } }],
+          },
+        ],
+      }),
+    ).toThrow(
+      `"legal" names no team; the teams are ${customer.teams.map((team) => team.id).join(", ")}.`,
+    );
+    expect(() =>
+      parseRules({
+        rules: [
+          {
+            ...file.rules[5],
+            then: [{ flag: { field: "total", for: "legal", reason: "x" } }],
+          },
+        ],
+      }),
+    ).toThrow(`"legal" names no team`);
+    expect(() =>
+      parseRules({
+        rules: [{ ...first, when: [{ field: "phone", matches: "(unclosed" }] }],
+      }),
+    ).toThrow("Not a regular expression.");
+  });
+});
+
+describe("phone-e164", () => {
+  test("writes a phone of 7 digits or more in E.164, and keeps the change", () => {
+    const { record, changes } = applyRules(
+      "contact",
+      contact({ phone: "(415) 555-0132" }),
+      only("phone-e164"),
+    );
+
+    expect(record.phone).toBe("+14155550132");
+    expect(changes).toEqual([
+      {
+        rule: "phone-e164",
+        field: "phone",
+        from: "(415) 555-0132",
+        to: "+14155550132",
+      },
+    ]);
+  });
+
+  test("leaves a phone with no country to read, or one in E.164 already", () => {
+    for (const phone of ["912 345 678", "555-0132", "+351912345678", null]) {
+      expect(
+        applyRules("contact", contact({ phone }), only("phone-e164")).changes,
+      ).toEqual([]);
+    }
+  });
+});
+
+describe("e164", () => {
+  test("keeps a country's code, and reads 10 digits as North American", () => {
+    expect(
+      [
+        "+351 912 345 678",
+        "00351 912 345 678",
+        "(415) 555-0132",
+        "415.555.0132",
+        "1-415-555-0132",
+        "+1 (415) 555-0132 ext. 89",
+        "+44 20 7946 0958",
+      ].map(e164),
+    ).toEqual([
+      "+351912345678",
+      "+351912345678",
+      "+14155550132",
+      "+14155550132",
+      "+14155550132",
+      "+14155550132",
+      "+442079460958",
+    ]);
+  });
+
+  test("gives no form to a number that names no country", () => {
+    expect(
+      ["912 345 678", "0212 345 678", "555-0132", "+12", "+0 123 4567"].map(
+        e164,
+      ),
+    ).toEqual([undefined, undefined, undefined, undefined, undefined]);
+  });
+});
+
+describe("company-from-email", () => {
+  test("gives a contact without a company its email's domain, as a label", () => {
+    const { record, changes } = applyRules(
+      "contact",
+      contact({ email: "billing@brightline-retail.com" }),
+      only("company-from-email"),
+    );
+
+    expect(record.company).toBe("Brightline Retail");
+    expect(changes).toEqual([
+      {
+        rule: "company-from-email",
+        field: "company",
+        from: null,
+        to: "Brightline Retail",
+      },
+    ]);
+  });
+
+  test("keeps a company the record names, and gives none from a mail provider", () => {
+    expect(
+      applyRules(
+        "contact",
+        contact({ email: "ana@acme.example", company: "Acme Supplies" }),
+        only("company-from-email"),
+      ).changes,
+    ).toEqual([]);
+    expect(
+      applyRules(
+        "contact",
+        contact({ email: "ana.costa@gmail.com" }),
+        only("company-from-email"),
+      ).changes,
+    ).toEqual([]);
+  });
+
+  test("reads the domain's own label, past a country's second level", () => {
+    expect(
+      [
+        "ap@cascadiamillwork.com",
+        "ana@billing.acme.co.uk",
+        "rui@mail.sapo.pt",
+        "no-domain",
+      ].map((email) => companyFromDomain(email, ["sapo.pt"])),
+    ).toEqual(["Cascadiamillwork", "Acme", undefined, undefined]);
+  });
+});
+
+describe("the routing rules", () => {
+  const ticket = (fields: Record<string, unknown>) => ({
+    title: "",
+    team: null,
+    ...fields,
+  });
+
+  test("route a ticket without a team by its title's words, each alone", () => {
+    expect(
+      [
+        ["route-finance", "Refund for order 1182 not received"],
+        ["route-support", "Customer can't sign in to the portal"],
+        ["route-operations", "Label printer in the Porto warehouse jams"],
+      ].map(
+        ([id, title]) =>
+          applyRules("ticket", ticket({ title }), only(id ?? "")).record.team,
+      ),
+    ).toEqual(["finance", "support", "operations"]);
+  });
+
+  test("run in order, so the first that matches gives the team", () => {
+    const { record, changes } = applyRules(
+      "ticket",
+      ticket({ title: "Invoice for the Porto warehouse's new printer" }),
+    );
+
+    expect(record.team).toBe("finance");
+    expect(changes).toEqual([
+      { rule: "route-finance", field: "team", from: null, to: "finance" },
+    ]);
+  });
+
+  test("leave a ticket that has a team, and one whose title names none", () => {
+    expect(
+      applyRules("ticket", ticket({ title: "Printer jams", team: "it" }))
+        .changes,
+    ).toEqual([]);
+    expect(
+      applyRules("ticket", ticket({ title: "VPN drops for the support team" }))
+        .changes,
+    ).toEqual([]);
+  });
+
+  test("read whole words, so a word inside another fires nothing", () => {
+    expect(
+      applyRules("ticket", ticket({ title: "Officeholder list is stale" }))
+        .changes,
+    ).toEqual([]);
+  });
+});
+
+describe("invoice-over-5000", () => {
+  const invoice = (fields: Record<string, unknown>) => ({
+    currency: "USD",
+    total: 1200,
+    review: [] as string[],
+    ...fields,
+  });
+
+  test("flags an invoice over $5,000 for review, for finance", () => {
+    const { record, changes } = applyRules(
+      "invoice",
+      invoice({ total: 6200, review: ["due"] }),
+    );
+
+    expect(record.review).toEqual(["due", "total"]);
+    expect(changes).toEqual([
+      {
+        rule: "invoice-over-5000",
+        field: "review",
+        from: ["due"],
+        to: ["due", "total"],
+      },
+    ]);
+    expect(flagsIn(changes)).toEqual([
+      {
+        rule: "invoice-over-5000",
+        field: "total",
+        for: "finance",
+        reason: "over $5,000, which the finance lead approves",
+      },
+    ]);
+  });
+
+  test("leaves one at $5,000 or under, in another currency, or with its total to check already", () => {
+    for (const fields of [
+      { total: 5000 },
+      { total: 9000, currency: "EUR" },
+      { total: 9000, review: ["total"] },
+    ]) {
+      expect(applyRules("invoice", invoice(fields)).changes).toEqual([]);
+    }
+  });
+});
+
+describe("applyRules", () => {
+  test("runs only a kind's rules, and leaves the record it was given as it was", () => {
+    const given = contact({ phone: "(415) 555-0132" });
+
+    const { changes } = applyRules("ticket", given);
+
+    expect(changes).toEqual([]);
+    expect(applyRules("contact", given).record.phone).toBe("+14155550132");
+    expect(given.phone).toBe("(415) 555-0132");
+  });
+
+  test("runs each rule on the record as the ones before it left it", () => {
+    const table = parseRules({
+      rules: [
+        {
+          id: "set-email",
+          on: "contact",
+          description: "An email for the next rule.",
+          when: [{ field: "email", missing: true }],
+          then: [{ set: { email: "ap@northwind-traders.com" } }],
+        },
+        file.rules[1],
+      ],
+    });
+
+    expect(
+      applyRules("contact", contact({}), table).changes.map(
+        (change) => change.rule,
+      ),
+    ).toEqual(["set-email", "company-from-email"]);
+  });
+});

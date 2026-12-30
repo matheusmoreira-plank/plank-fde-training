@@ -1,0 +1,276 @@
+import { z } from "zod";
+import { type Customer, customer } from "@/lib/customer";
+import type { RuleChange } from "@/lib/ticket-model";
+// content/ sits beside src/, outside the @/ alias.
+import file from "../../content/rules.json";
+
+// Rules before the model: what has a right answer, such as a phone's form,
+// a company from an email's domain, a team from a title's words or an
+// invoice a person must see, is an ordered table of conditions and actions
+// in content/rules.json, which runs on a record before the model reads it.
+// Each rule sees the record as the rules before it left it, and every
+// change it makes is kept with the record as its audit (RuleChange): the
+// rule, the field, and the value before and after. A rule that fires and
+// changes nothing writes nothing. The table parses when this module loads,
+// so a wrong one fails at start: an id names one rule, and a team is one of
+// content/customer.json's.
+
+// What a rule runs on: a ticket, a contact, or an invoice's record with the
+// fields to check beside it, as review.
+export const RULE_TARGETS = ["ticket", "contact", "invoice"] as const;
+export type RuleTarget = (typeof RULE_TARGETS)[number];
+
+const field = z.string().min(1);
+
+// A pattern, matched with no regard to case; one that isn't a regular
+// expression fails the parse.
+const pattern = z
+  .string()
+  .min(1)
+  .refine((source) => {
+    try {
+      new RegExp(source, "i");
+      return true;
+    } catch {
+      return false;
+    }
+  }, "Not a regular expression.");
+
+// A field that matches a pattern, is missing (none, or blank), or is a
+// number over a bound.
+const condition = z.union([
+  z.strictObject({ field, matches: pattern }),
+  z.strictObject({ field, missing: z.literal(true) }),
+  z.strictObject({ field, over: z.number() }),
+]);
+
+// Fields set to values; a phone in E.164; a company from an email's domain,
+// unless the domain is one of the mail providers named; and a field flagged
+// for a person, which joins the record's review list, for a team.
+const action = z.union([
+  z.strictObject({ set: z.record(field, z.string()) }),
+  z.strictObject({ normalizePhone: field }),
+  z.strictObject({
+    companyFromEmail: z.strictObject({
+      from: field,
+      to: field,
+      except: z.array(z.string().min(1)).default([]),
+    }),
+  }),
+  z.strictObject({
+    flag: z.strictObject({
+      field,
+      for: z.string().min(1),
+      reason: z.string().min(1),
+    }),
+  }),
+]);
+
+const rule = z.strictObject({
+  id: z
+    .string()
+    .regex(/^[a-z0-9-]+$/, "An id is lowercase letters, digits and hyphens."),
+  on: z.enum(RULE_TARGETS),
+  description: z.string().min(1),
+  when: z.array(condition).min(1),
+  then: z.array(action).min(1),
+});
+export type Rule = z.infer<typeof rule>;
+
+// The teams a rule's actions name: a team it sets, and the one a flag is
+// for.
+function teamsOf(entry: Rule): { team: string; at: number }[] {
+  return entry.then.flatMap((act, at) =>
+    "set" in act && act.set.team !== undefined
+      ? [{ team: act.set.team, at }]
+      : "flag" in act
+        ? [{ team: act.flag.for, at }]
+        : [],
+  );
+}
+
+// Parses a rule table, or throws with every problem in it: an id named
+// twice, or a team the customer doesn't have.
+export function parseRules(input: unknown, of: Customer = customer): Rule[] {
+  const ids = of.teams.map((team) => team.id);
+  const parsed = z
+    .strictObject({ rules: z.array(rule) })
+    .superRefine((table, context) => {
+      const seen = new Set<string>();
+      table.rules.forEach((entry, index) => {
+        if (seen.has(entry.id)) {
+          context.addIssue({
+            code: "custom",
+            path: ["rules", index, "id"],
+            message: `"${entry.id}" names 2 rules; each id names one.`,
+          });
+        }
+        seen.add(entry.id);
+        for (const { team, at } of teamsOf(entry)) {
+          if (!ids.includes(team)) {
+            context.addIssue({
+              code: "custom",
+              path: ["rules", index, "then", at],
+              message: `"${team}" names no team; the teams are ${ids.join(", ")}.`,
+            });
+          }
+        }
+      });
+    })
+    .safeParse(input);
+  if (!parsed.success) {
+    throw new Error(
+      `content/rules.json doesn't parse:\n${z.prettifyError(parsed.error)}`,
+    );
+  }
+  return parsed.data.rules;
+}
+
+// This deployment's rules.
+export const rules: readonly Rule[] = parseRules(file);
+
+// A phone in E.164: a plus sign, the country's code and the number, up to
+// 15 digits. One written with its country's code, after a + or 00, keeps
+// it; one of 10 digits in North America's shape, an area code and an
+// exchange that each start from 2 to 9, is North American, with or without
+// its leading 1. Any other names no country, so it has no E.164 form. An
+// extension after the number isn't part of it.
+export function e164(phone: string): string | undefined {
+  const number = phone.replace(
+    /\s*(?:ext\.?|extension|x|#)\s*\d{1,6}\s*$/i,
+    "",
+  );
+  const digits = number.replace(/\D/g, "");
+  const international = /^\s*(\+|00)/.exec(number);
+  if (international) {
+    const rest = international[1] === "00" ? digits.slice(2) : digits;
+    return rest.length >= 7 && rest.length <= 15 && !rest.startsWith("0")
+      ? `+${rest}`
+      : undefined;
+  }
+  const national =
+    digits.length === 11 && digits.startsWith("1") ? digits.slice(1) : digits;
+  return /^[2-9]\d{2}[2-9]\d{6}$/.test(national) ? `+1${national}` : undefined;
+}
+
+// The labels of a domain that say whose it is: a country's second level,
+// as co.uk or com.br, names no one.
+const SECOND_LEVELS = new Set(["ac", "co", "com", "edu", "gov", "net", "org"]);
+
+// A company's name from an email's domain, as a label, not a name: the
+// domain's own label, its words split at hyphens and capitalized, so
+// billing@brightline-retail.com is Brightline Retail, and
+// cascadiamillwork.com Cascadiamillwork. None for a mail provider's domain,
+// or one of its subdomains.
+export function companyFromDomain(
+  email: string,
+  except: readonly string[] = [],
+): string | undefined {
+  const domain = email.split("@").at(-1)?.trim().toLowerCase();
+  if (!domain || !email.includes("@")) return undefined;
+  if (except.some((name) => domain === name || domain.endsWith(`.${name}`))) {
+    return undefined;
+  }
+  const labels = domain.split(".").filter(Boolean);
+  labels.pop();
+  if (labels.length > 1 && SECOND_LEVELS.has(labels.at(-1) ?? "")) {
+    labels.pop();
+  }
+  const own = labels.at(-1);
+  if (!own) return undefined;
+  const words = own.split(/[-_]+/).filter(Boolean);
+  return words.length > 0
+    ? words.map((word) => word[0].toUpperCase() + word.slice(1)).join(" ")
+    : undefined;
+}
+
+type Condition = z.infer<typeof condition>;
+type Action = z.infer<typeof action>;
+
+function missing(value: unknown): boolean {
+  return (
+    value === null ||
+    value === undefined ||
+    (typeof value === "string" && value.trim() === "")
+  );
+}
+
+function holds(test: Condition, record: Record<string, unknown>): boolean {
+  const value = record[test.field];
+  if ("missing" in test) return missing(value);
+  if ("over" in test) return typeof value === "number" && value > test.over;
+  return (
+    (typeof value === "string" || typeof value === "number") &&
+    new RegExp(test.matches, "i").test(String(value))
+  );
+}
+
+// The fields an action sets, and their new values, on the record as it is.
+function outcome(
+  act: Action,
+  record: Record<string, unknown>,
+): [string, unknown][] {
+  if ("set" in act) return Object.entries(act.set);
+  if ("normalizePhone" in act) {
+    const value = record[act.normalizePhone];
+    const normal = typeof value === "string" ? e164(value) : undefined;
+    return normal ? [[act.normalizePhone, normal]] : [];
+  }
+  if ("companyFromEmail" in act) {
+    const { from, to, except } = act.companyFromEmail;
+    const value = record[from];
+    const company =
+      typeof value === "string" ? companyFromDomain(value, except) : undefined;
+    return company ? [[to, company]] : [];
+  }
+  const review = Array.isArray(record.review) ? record.review : [];
+  return review.includes(act.flag.field)
+    ? []
+    : [["review", [...review, act.flag.field]]];
+}
+
+const same = (a: unknown, b: unknown) =>
+  JSON.stringify(a) === JSON.stringify(b);
+
+// Runs the rules for a kind of record in their order, each on the record
+// as the ones before it left it, and gives the record and each change. A
+// rule fires when all its conditions hold; an action that leaves a field
+// as it was is no change.
+export function applyRules<T extends Record<string, unknown>>(
+  on: RuleTarget,
+  record: T,
+  table: readonly Rule[] = rules,
+): { record: T; changes: RuleChange[] } {
+  let current: Record<string, unknown> = { ...record };
+  const changes: RuleChange[] = [];
+  for (const entry of table) {
+    if (entry.on !== on || !entry.when.every((test) => holds(test, current))) {
+      continue;
+    }
+    for (const act of entry.then) {
+      for (const [name, to] of outcome(act, current)) {
+        const from = current[name] ?? null;
+        if (same(from, to)) continue;
+        changes.push({ rule: entry.id, field: name, from, to });
+        current = { ...current, [name]: to };
+      }
+    }
+  }
+  return { record: current as T, changes };
+}
+
+// What a record's flags are for, from its changes: each flagged field, the
+// team it is for and the rule's reason.
+export function flagsIn(
+  changes: readonly RuleChange[],
+  table: readonly Rule[] = rules,
+): { rule: string; field: string; for: string; reason: string }[] {
+  return changes.flatMap((change) => {
+    const entry = table.find((each) => each.id === change.rule);
+    return (entry?.then ?? []).flatMap((act) =>
+      "flag" in act && change.field === "review"
+        ? [{ rule: change.rule, ...act.flag }]
+        : [],
+    );
+  });
+}
