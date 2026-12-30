@@ -5,6 +5,20 @@ import { asOf, cached, cacheSummary } from "@/lib/cache";
 import { query } from "@/lib/db";
 import { withTrace } from "@/lib/tracing";
 
+// The statements the database fails, as when it can't be reached: those
+// that match, or none.
+const database = vi.hoisted(() => ({ failing: null as RegExp | null }));
+vi.mock("@/lib/db", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/db")>();
+  return {
+    ...actual,
+    query: ((...args: Parameters<typeof actual.query>) =>
+      database.failing?.test(args[0])
+        ? Promise.reject(new Error("The database is unreachable."))
+        : actual.query(...args)) as typeof actual.query,
+  };
+});
+
 const HOUR = 60 * 60_000;
 const page = z.object({ text: z.string() });
 
@@ -39,6 +53,7 @@ const reads = async () =>
   ).map((row) => ({ ...row }));
 
 beforeEach(async () => {
+  database.failing = null;
   await query("delete from cache_entries");
   await query("delete from cache_reads");
 });
@@ -236,6 +251,37 @@ describe("cached", () => {
     expect((await read(fetcher(), "visitor-a", key)).outcome).toBe("hit");
     const [entry] = await query(`select key from cache_entries`);
     expect(entry).toEqual({ key });
+  });
+
+  test("a value jsonb can't hold is still read, and fetched again next time", async () => {
+    const fetch = fetcher("a\u0000b", "a\u0000b");
+
+    const first = await read(fetch);
+    const second = await read(fetch);
+
+    expect(first).toMatchObject({
+      value: { text: "a\u0000b" },
+      outcome: "miss",
+    });
+    expect(second.outcome).toBe("miss");
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  test("with the database down, a read fetches as without a cache", async () => {
+    database.failing = /./;
+
+    const down = await read(fetcher("first"));
+
+    expect(down).toMatchObject({ value: { text: "first" }, outcome: "miss" });
+  });
+
+  test("a read whose log line fails is still served", async () => {
+    await read(fetcher("first"));
+    database.failing = /insert into cache_reads/;
+
+    const hit = await read(fetcher());
+
+    expect(hit).toMatchObject({ value: { text: "first" }, outcome: "hit" });
   });
 
   test("outside any trace, a read fetches and opens no database", async () => {

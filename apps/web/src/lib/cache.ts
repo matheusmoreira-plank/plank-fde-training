@@ -67,14 +67,68 @@ export async function cached<T>(
 ): Promise<Cached<T>> {
   const staleMs = options.staleMs ?? maxAgeMs;
   const tenant = currentTrace()?.tenant;
-  if (tenant === undefined) {
-    const fetchedAt = new Date();
-    return { value: await fetch(), fetchedAt, outcome: "miss" };
-  }
+  if (tenant === undefined) return uncached(fetch);
 
   const digest = createHash("sha256").update(key).digest("hex");
-  // The entry, with what it is worth now, and the refresh of a stale one
-  // claimed in the same statement, so 2 reads can't both claim it.
+  let entry: Entry;
+  try {
+    entry = await look(tenant, digest, maxAgeMs, staleMs);
+  } catch {
+    // A cache that can't be read is no reason to fail the read, which
+    // fetches as it would without one, and logs nothing.
+    return uncached(fetch);
+  }
+  const stored =
+    entry.outcome === "miss" ? undefined : schema.safeParse(entry.value);
+  const outcome = stored?.success ? entry.outcome : "miss";
+  // Nor is a log line that can't be written.
+  await query(
+    `insert into cache_reads (tenant, key, outcome, age_seconds)
+     values ($1, $2, $3, $4)`,
+    [tenant, key, outcome, entry.age],
+  ).catch(() => {});
+
+  const slot: Slot = {
+    tenant,
+    digest,
+    key,
+    fetchedAt: entry.readAt,
+    keepMs: maxAgeMs + staleMs,
+    replaces: entry.fetchedAt,
+  };
+  if (stored?.success && entry.fetchedAt) {
+    const served: Cached<T> = {
+      value: stored.data,
+      fetchedAt: new Date(entry.fetchedAt),
+      outcome,
+    };
+    if (outcome === "stale" && entry.claimed) {
+      served.refreshing = refresh(slot, fetch);
+    }
+    return served;
+  }
+  const value = await fetch();
+  // A value the cache can't keep, such as text with a NUL, which jsonb
+  // refuses, is still the read's, and is fetched again next time.
+  await write(slot, value).catch(() => {});
+  return { value, fetchedAt: new Date(entry.readAt), outcome: "miss" };
+}
+
+async function uncached<T>(fetch: () => Promise<T>): Promise<Cached<T>> {
+  const fetchedAt = new Date();
+  return { value: await fetch(), fetchedAt, outcome: "miss" };
+}
+
+type Entry = z.infer<typeof entryRow>;
+
+// The entry, with what it is worth now, and the refresh of a stale one
+// claimed in the same statement, so 2 reads can't both claim it.
+async function look(
+  tenant: string,
+  digest: string,
+  maxAgeMs: number,
+  staleMs: number,
+): Promise<Entry> {
   const [found] = await query(
     `with entry as (
        select value, fetched_at from cache_entries
@@ -102,38 +156,7 @@ export async function cached<T>(
      from (select 1) one left join entry on true`,
     [tenant, digest, maxAgeMs, staleMs],
   );
-  const entry = entryRow.parse(found);
-  const stored =
-    entry.outcome === "miss" ? undefined : schema.safeParse(entry.value);
-  const outcome = stored?.success ? entry.outcome : "miss";
-  await query(
-    `insert into cache_reads (tenant, key, outcome, age_seconds)
-     values ($1, $2, $3, $4)`,
-    [tenant, key, outcome, entry.age],
-  );
-
-  const slot: Slot = {
-    tenant,
-    digest,
-    key,
-    fetchedAt: entry.readAt,
-    keepMs: maxAgeMs + staleMs,
-    replaces: entry.fetchedAt,
-  };
-  if (stored?.success && entry.fetchedAt) {
-    const served: Cached<T> = {
-      value: stored.data,
-      fetchedAt: new Date(entry.fetchedAt),
-      outcome,
-    };
-    if (outcome === "stale" && entry.claimed) {
-      served.refreshing = refresh(slot, fetch);
-    }
-    return served;
-  }
-  const value = await fetch();
-  await write(slot, value);
-  return { value, fetchedAt: new Date(entry.readAt), outcome: "miss" };
+  return entryRow.parse(found);
 }
 
 type Slot = {
