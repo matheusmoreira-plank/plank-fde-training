@@ -1578,10 +1578,40 @@ describe("reconcileTickets", () => {
     });
   });
 
+  test("takes an author's renamed login, which changes no time", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.replace("list_issues", (args) => {
+      const page = github.original.list_issues(args) as {
+        issues: { user: { login: string } }[];
+      };
+      return {
+        ...page,
+        issues: page.issues.map((issue) => ({
+          ...issue,
+          user: { login: "Fieldstone-Desk" },
+        })),
+      };
+    });
+
+    expect((await pullTickets(github.connection, FAKE_REPOSITORY)).pulled).toBe(
+      3,
+    );
+    const [row] = await query(
+      `select author, raw -> 'user' ->> 'login' as login from tickets
+       where key = '1'`,
+    );
+    expect(row).toEqual({
+      author: "fieldstone-desk",
+      login: "Fieldstone-Desk",
+    });
+  });
+
   test("gives the rows stored before it their assignees from their record", async () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);
     await query(`alter table tickets drop column assignees`);
+    await query(`alter table tickets drop column author`);
     const added = schema.find(
       (statement) =>
         statement.startsWith("do $$") && statement.includes("assignees"),
@@ -1591,11 +1621,11 @@ describe("reconcileTickets", () => {
     await query(added);
 
     expect(
-      await query(`select key, assignees from tickets order by key`),
+      await query(`select key, assignees, author from tickets order by key`),
     ).toEqual([
-      { key: "1", assignees: ["rita"] },
-      { key: "2", assignees: [] },
-      { key: "3", assignees: [] },
+      { key: "1", assignees: ["rita"], author: "fieldstone-bot" },
+      { key: "2", assignees: [], author: "fieldstone-bot" },
+      { key: "3", assignees: [], author: "fieldstone-bot" },
     ]);
     // Listed again, the rows change nothing.
     expect((await pullTickets(github.connection, FAKE_REPOSITORY)).pulled).toBe(

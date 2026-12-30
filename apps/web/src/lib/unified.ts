@@ -192,6 +192,15 @@ export function assigneesIn(raw: unknown): string[] {
     .sort();
 }
 
+// The login of an issue's author, lower-cased, whichever form its record
+// gives it in, for the copy's version check, as a renamed author changes no
+// time; none for a record without one, as a request's.
+export function authorIn(raw: unknown): string | null {
+  const issue = z.looseObject({ user: z.unknown() }).safeParse(raw);
+  const read = issue.success ? login.safeParse(issue.data.user) : undefined;
+  return read?.success && read.data ? read.data.toLowerCase() : null;
+}
+
 // The people on an issue, its author and its assignees, each with its login
 // and its record as the source sent it: a login alone when listed, a user
 // object, with its id and profile, when delivered.

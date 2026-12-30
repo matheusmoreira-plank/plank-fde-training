@@ -525,11 +525,13 @@ export const schema: readonly string[] = [
     body text,
     updated_at timestamptz
   )`,
-  // The logins of a ticket's assignees, lower-cased and sorted, for the
-  // copy's version check, which the shape's first assignee alone can't do
-  // (assigneesIn in src/lib/unified.ts): added once, with each row's taken
-  // from its record, in the order the code sorts them, so the first check
-  // after it finds no change where none was made.
+  // The logins of a ticket's assignees, lower-cased and sorted, and of its
+  // author, lower-cased, for the copy's version check, which the shape's
+  // first assignee alone can't do, as a second assignee or a renamed
+  // author changes no time (assigneesIn and authorIn in
+  // src/lib/unified.ts): added once, with each row's taken from its
+  // record, in the order the code sorts them, so the first check after it
+  // finds no change where none was made.
   `do $$ begin
     -- Under the schema's lock, so 2 starts at once take turns, and the
     -- second finds the column the first added.
@@ -548,6 +550,10 @@ export const schema: readonly string[] = [
             when 'array' then raw -> 'assignees' else '[]'::jsonb end) entry
           where jsonb_typeof(entry) = 'string' or entry ? 'login'
         ) people), '[]'::jsonb);
+      alter table tickets add column author text;
+      update tickets set author = lower(case jsonb_typeof(raw -> 'user')
+        when 'object' then raw -> 'user' ->> 'login'
+        when 'string' then raw ->> 'user' end);
     end if;
   end $$`,
   // A drop and an insert of one ticket take turns on a lock of the
