@@ -47,7 +47,7 @@
         { "field": "team", "missing": true },
         {
           "field": "title",
-          "matches": "\\b(invoices?|payments?|refunds?|budgets?|expenses?|reimburse\\w*|billing|payroll)\\b"
+          "matches": "\\b(invoices?|payments?|refunds?|budgets?|expenses?|reimburse\\w*|billing)\\b"
         }
       ],
       "then": [{ "set": { "team": "finance" } }]

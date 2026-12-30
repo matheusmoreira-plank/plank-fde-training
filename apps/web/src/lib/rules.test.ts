@@ -252,6 +252,13 @@ describe("the routing rules", () => {
     ]);
   });
 
+  test("send no payroll to finance, as the customer gives payroll to People", () => {
+    expect(
+      applyRules("ticket", ticket({ title: "December payroll failed" }))
+        .changes,
+    ).toEqual([]);
+  });
+
   test("leave a ticket that has a team, and one whose title names none", () => {
     expect(
       applyRules("ticket", ticket({ title: "Printer jams", team: "it" }))
