@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { findContacts } from "@/lib/contacts";
 import { githubEnabled, githubRepository } from "@/lib/github";
+import { phonesInE164 } from "@/lib/rules";
 import { tool } from "@/lib/tool";
 import { sourceOf, WORKBOT } from "@/lib/unified";
 
@@ -13,7 +14,7 @@ import { sourceOf, WORKBOT } from "@/lib/unified";
 export const findContact = tool({
   name: "find_contact",
   description:
-    "Finds the people and companies WorkBot knows, the senders of the documents filed as requests and the people on the tickets, whose name, email, phone or company holds every word given, and returns up to 10, each with the email, phone and company known. Call it to find who sent a document, or how to reach a vendor or a person on a ticket. It reads WorkBot's own records, not an address book, so someone WorkBot has never seen isn't there.",
+    "Finds the people and companies WorkBot knows, the senders of the documents filed as requests and the people on the tickets, whose name, email, phone or company holds every word given, and returns up to 10, each with the email, phone and company known. Call it to find who sent a document, or how to reach a vendor or a person on a ticket; a phone can be given in any form. It reads WorkBot's own records, not an address book, so someone WorkBot has never seen isn't there.",
   input: z.object({
     words: z
       .string()
@@ -26,7 +27,8 @@ export const findContact = tool({
   }),
   async run({ words }) {
     const repository = githubEnabled() ? githubRepository() : undefined;
-    const contacts = await findContacts(words, {
+    // A phone in the question in the form the contacts store it.
+    const contacts = await findContacts(phonesInE164(words), {
       sources: repository ? [WORKBOT, sourceOf(repository)] : [WORKBOT],
     });
     if (contacts.length === 0) {

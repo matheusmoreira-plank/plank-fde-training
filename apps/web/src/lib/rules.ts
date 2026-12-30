@@ -153,6 +153,16 @@ export function e164(phone: string): string | undefined {
   return /^[2-9]\d{2}[2-9]\d{6}$/.test(national) ? `+1${national}` : undefined;
 }
 
+// A text's phones in E.164, as the phone rule stores them, so a number
+// typed with spaces, dots, dashes or brackets finds the contact: each run
+// of digits and those separators, 7 digits or more, that has an E.164 form.
+export function phonesInE164(text: string): string {
+  return text.replace(
+    /\+?\(?\d[\d\s().-]{5,}\d/g,
+    (span) => e164(span) ?? span,
+  );
+}
+
 // The labels of a domain that say whose it is: a country's second level,
 // as co.uk or com.br, names no one.
 const SECOND_LEVELS = new Set(["ac", "co", "com", "edu", "gov", "net", "org"]);

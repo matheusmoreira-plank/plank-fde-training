@@ -6,6 +6,7 @@ import {
   e164,
   flagsIn,
   parseRules,
+  phonesInE164,
   rules,
 } from "@/lib/rules";
 import file from "../../content/rules.json";
@@ -135,6 +136,17 @@ describe("e164", () => {
         e164,
       ),
     ).toEqual([undefined, undefined, undefined, undefined, undefined]);
+  });
+});
+
+describe("phonesInE164", () => {
+  test("writes a text's phones in E.164, and leaves its dates and numbers", () => {
+    expect(
+      phonesInE164("Acme (415) 555-0132, or +351 912 345 678 by 2026-12-30"),
+    ).toBe("Acme +14155550132, or +351912345678 by 2026-12-30");
+    expect(phonesInE164("INV-4471 for 912 345 678")).toBe(
+      "INV-4471 for 912 345 678",
+    );
   });
 });
 
