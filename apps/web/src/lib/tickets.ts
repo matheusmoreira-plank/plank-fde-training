@@ -24,7 +24,6 @@ import {
   assigneesIn,
   idOf,
   issueOf,
-  linkOf,
   sourceOf,
   type UnifiedTicket,
   WORKBOT,
