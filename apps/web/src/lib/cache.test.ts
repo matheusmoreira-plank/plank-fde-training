@@ -284,6 +284,33 @@ describe("cached", () => {
     expect(hit).toMatchObject({ value: { text: "first" }, outcome: "hit" });
   });
 
+  test("logs a read's source, not its key, and deletes the lines past a week", async () => {
+    await query(
+      `insert into cache_reads (tenant, source, outcome, age_seconds, read_at)
+       values ('a', 'page', 'hit', 1, now() - interval '8 days'),
+         ('a', 'page', 'hit', 2, now() - interval '6 days')`,
+    );
+
+    await read(fetcher("first"));
+
+    expect(
+      await query(
+        `select source, age_seconds as age from cache_reads order by id`,
+      ),
+    ).toEqual([
+      { source: "page", age: 2 },
+      { source: "page", age: null },
+    ]);
+  });
+
+  test("refuses a key that names no source", async () => {
+    await expect(
+      withTrace({ tenant: "a", name: "chat" }, () =>
+        cached("example.com", HOUR, fetcher("first"), page),
+      ),
+    ).rejects.toThrow("The cache's key example.com names no source.");
+  });
+
   test("outside any trace, a read fetches and opens no database", async () => {
     const fetch = fetcher("first", "second");
 
@@ -298,19 +325,19 @@ describe("cached", () => {
 });
 
 describe("cacheSummary", () => {
-  test("counts the last day's reads of the prefix and the median age served", async () => {
+  test("counts the last day's reads of the source and the median age served", async () => {
     await query(
-      `insert into cache_reads (tenant, key, outcome, age_seconds, read_at)
-       values ('a', 'page:1', 'miss', null, now()),
-         ('a', 'page:1', 'hit', 60, now()),
-         ('b', 'page:2', 'hit', 300, now()),
-         ('a', 'page:1', 'stale', 4000, now()),
-         ('a', 'page:1', 'miss', 9000, now()),
-         ('a', 'page:1', 'hit', 10, now() - interval '25 hours'),
-         ('a', 'other:1', 'hit', 10, now())`,
+      `insert into cache_reads (tenant, source, outcome, age_seconds, read_at)
+       values ('a', 'page', 'miss', null, now()),
+         ('a', 'page', 'hit', 60, now()),
+         ('b', 'page', 'hit', 300, now()),
+         ('a', 'page', 'stale', 4000, now()),
+         ('a', 'page', 'miss', 9000, now()),
+         ('a', 'page', 'hit', 10, now() - interval '25 hours'),
+         ('a', 'other', 'hit', 10, now())`,
     );
 
-    expect(await cacheSummary("page:")).toEqual({
+    expect(await cacheSummary("page")).toEqual({
       reads: 5,
       hits: 2,
       stale: 1,
@@ -323,7 +350,7 @@ describe("cacheSummary", () => {
   test("has no median with no read served from the cache", async () => {
     await read(fetcher("first"));
 
-    expect(await cacheSummary("page:")).toEqual({
+    expect(await cacheSummary("page")).toEqual({
       reads: 1,
       hits: 0,
       stale: 0,

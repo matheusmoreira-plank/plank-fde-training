@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { asOf, cached } from "@/lib/cache";
-import { PAGE_KEY } from "@/lib/cache-model";
+import { PAGE_SOURCE } from "@/lib/cache-model";
 import { calculate } from "@/lib/calculator";
 import { config } from "@/lib/config";
 import { githubConnect, githubEnabled } from "@/lib/github";
@@ -46,7 +46,7 @@ const readUrl = tool({
   }),
   async run({ url }) {
     const { value: page, fetchedAt } = await cached(
-      `${PAGE_KEY}${url}`,
+      `${PAGE_SOURCE}:${url}`,
       PAGE_MAX_AGE_MS,
       () => readPage(url),
       pageSchema,

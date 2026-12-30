@@ -236,7 +236,7 @@ test("the tables resource lists each table with its columns", async () => {
       columns: [
         "id bigint",
         "tenant text",
-        "key text",
+        "source text",
         "outcome text",
         "age_seconds integer",
         "read_at timestamp with time zone",

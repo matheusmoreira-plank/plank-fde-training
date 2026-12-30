@@ -19,15 +19,22 @@ import { currentTrace } from "@/lib/tracing";
 // or with no entry, it is a miss, which waits for the fetch. Each read is
 // logged with its outcome and the age it found, for /admin/tickets. A read
 // outside any withTrace, as in a terminal program that reads one file,
-// opens no database: it fetches, as a miss, and logs nothing.
+// opens no database: it fetches, as a miss, and logs nothing. A key starts
+// with its source and a colon, such as page:https://example.com, and the
+// log keeps only the source.
 
 // How long a stale entry's refresh holds it, so another read doesn't start
 // a second meanwhile; a refresh that fails lets the next read past it try.
 const REFRESH_HOLD = "1 minute";
 
-// The most expired entries a write deletes, so the table keeps no entry
-// long past serving it, and no write waits on a large delete.
+// The most expired entries a write deletes, and log lines a read does, so
+// neither table keeps a row long past its use, and no statement waits on a
+// large delete.
 const PRUNED_PER_WRITE = 100;
+
+// How long the log keeps a read, for the summary's day and a week's look
+// back.
+const READS_KEPT = "7 days";
 
 export type Cached<T> = {
   value: T;
@@ -69,6 +76,9 @@ export async function cached<T>(
   const tenant = currentTrace()?.tenant;
   if (tenant === undefined) return uncached(fetch);
 
+  const colon = key.indexOf(":");
+  if (colon < 1) throw new Error(`The cache's key ${key} names no source.`);
+  const source = key.slice(0, colon);
   const digest = createHash("sha256").update(key).digest("hex");
   let entry: Entry;
   try {
@@ -83,9 +93,15 @@ export async function cached<T>(
   const outcome = stored?.success ? entry.outcome : "miss";
   // Nor is a log line that can't be written.
   await query(
-    `insert into cache_reads (tenant, key, outcome, age_seconds)
+    `with old as (
+       delete from cache_reads where id in (
+         select id from cache_reads
+         where read_at < now() - interval '${READS_KEPT}'
+         limit ${PRUNED_PER_WRITE})
+     )
+     insert into cache_reads (tenant, source, outcome, age_seconds)
      values ($1, $2, $3, $4)`,
-    [tenant, key, outcome, entry.age],
+    [tenant, source, outcome, entry.age],
   ).catch(() => {});
 
   const slot: Slot = {
@@ -243,9 +259,9 @@ export function asOf(fetchedAt: Date, now = new Date()): string {
   return `As of ${day}, ${time} UTC`;
 }
 
-// The last day's reads of the keys that start with prefix, over every
-// tenant: how each ended, and the median age the cache served.
-export async function cacheSummary(prefix: string): Promise<CacheSummary> {
+// The last day's reads of a source, over every tenant: how each ended, and
+// the median age the cache served.
+export async function cacheSummary(source: string): Promise<CacheSummary> {
   const [row] = await query(
     `select count(*)::int as reads,
        count(*) filter (where outcome = 'hit')::int as hits,
@@ -254,8 +270,8 @@ export async function cacheSummary(prefix: string): Promise<CacheSummary> {
        percentile_cont(0.5) within group (order by age_seconds)
          filter (where outcome <> 'miss') as "medianAge"
      from cache_reads
-     where read_at > now() - interval '1 day' and starts_with(key, $1)`,
-    [prefix],
+     where read_at > now() - interval '1 day' and source = $1`,
+    [source],
   );
   return cacheSummarySchema.parse(row);
 }

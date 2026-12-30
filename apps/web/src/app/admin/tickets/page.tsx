@@ -6,7 +6,7 @@ import { CopyFreshness } from "@/components/organisms/copy-freshness";
 import { TicketsTable } from "@/components/organisms/tickets-table";
 import { reconcileNow, syncNow } from "@/app/admin/tickets/actions";
 import { cacheSummary } from "@/lib/cache";
-import { PAGE_KEY } from "@/lib/cache-model";
+import { PAGE_SOURCE } from "@/lib/cache-model";
 import { githubEnabled, githubRepository } from "@/lib/github";
 import { sourceOf, ticketsView } from "@/lib/tickets";
 import { WORKBOT } from "@/lib/unified";
@@ -49,7 +49,7 @@ async function Tickets() {
       sources,
       freshness: repository ? sourceOf(repository) : undefined,
     }),
-    cacheSummary(PAGE_KEY),
+    cacheSummary(PAGE_SOURCE),
   ]);
   return (
     <>

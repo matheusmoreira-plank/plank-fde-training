@@ -718,11 +718,13 @@ export const schema: readonly string[] = [
   `create index if not exists cache_entries_expired
     on cache_entries (stale_until)`,
   // Each read of the cache, as a hit, stale or a miss, with the age of the
-  // entry it found, or null for none.
+  // entry it found, or null for none: its key's source, such as page, and
+  // not the key, as an address can hold what its reader typed. A read
+  // deletes the lines past a week.
   `create table if not exists cache_reads (
     id bigint generated always as identity primary key,
     tenant text not null,
-    key text not null,
+    source text not null,
     outcome text not null check (outcome in ('hit', 'stale', 'miss')),
     age_seconds integer check (age_seconds >= 0),
     read_at timestamptz not null default now()
