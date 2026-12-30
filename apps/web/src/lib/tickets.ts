@@ -324,14 +324,11 @@ const NEWER = `tickets.updated_at < excluded.updated_at
     and ${CHANGED_AT_SAME_TIME})`;
 
 // When a delivered version replaces the stored row: only when it is
-// newer, or at the same time when the row has no record yet. Deliveries of
-// one second can arrive in any order, so 2 of them say nothing of which
-// came last; the next pull, which reads GitHub's current issue, settles
-// it.
-const DELIVERED_NEWER = `tickets.updated_at < excluded.updated_at
-  or (tickets.updated_at = excluded.updated_at
-    and tickets.raw in ('{}'::jsonb, '{"unlisted": true}'::jsonb)
-    and excluded.raw <> tickets.raw)`;
+// newer. Deliveries of one second can arrive in any order, so one of the
+// row's own second says nothing of which came last, a row with no record
+// yet included, whose emptiness also asks the next pull to read every
+// issue; that pull, which reads GitHub's current issue, settles it.
+const DELIVERED_NEWER = `tickets.updated_at < excluded.updated_at`;
 
 // A version's time to the microsecond, as Postgres keeps it and a
 // request's version gives it: Date.parse reads to the millisecond, and the

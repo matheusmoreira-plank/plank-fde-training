@@ -149,6 +149,24 @@ describe("POST /api/webhooks/github", () => {
     expect(await query(`select id from ticket_log`)).toHaveLength(1);
   });
 
+  test("leaves a row with no record yet, of the same second, to the pull", async () => {
+    // As Day 27 stored #164, with no record, at the second of its last edit.
+    await query(
+      `insert into tickets (id, source, key, number, title, state, link,
+         raw, updated_at)
+       values ($1, $2, '164', 164, 'Label printer fixed', 'closed', 'l',
+         '{}', '2026-12-29T10:00:00Z')`,
+      [`${sourceOf(FAKE_REPOSITORY)}#164`, sourceOf(FAKE_REPOSITORY)],
+    );
+
+    // An earlier edit of that second, delivered late.
+    const late = await delivery(event("edited"));
+
+    expect(await late.json()).toEqual({ ticket: "#164", changed: false });
+    const [row] = await query(`select title, raw from tickets`);
+    expect(row).toEqual({ title: "Label printer fixed", raw: {} });
+  });
+
   test("drops a deleted issue's row", async () => {
     await delivery(event("opened"));
 
