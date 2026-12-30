@@ -68,10 +68,12 @@ export const reconcile = inngest.createFunction(
 // One run of the reconciliation on a reader's connection, or what holds
 // the source when a pull does.
 async function reconcileOnce(): Promise<Reconciliation | { busy: string }> {
+  // The budget counts from here, the connection's time in it.
+  const startedAt = Date.now();
   try {
     return await withMcp(
       () => githubConnect({ readOnly: true }),
-      (mcp) => reconcileTickets(mcp),
+      (mcp) => reconcileTickets(mcp, undefined, { startedAt }),
     );
   } catch (error) {
     if (unauthorized(error)) {

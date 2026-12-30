@@ -723,7 +723,13 @@ const MAX_CHECKS = 100;
 export async function reconcileTickets(
   mcp: McpConnection,
   repository: Repository | undefined = githubRepository(),
-  options: { perPage?: number; budgetMs?: number } = {},
+  options: {
+    perPage?: number;
+    budgetMs?: number;
+    // When the work began, as before its connection opened, which the
+    // budget counts from, so the connection's time is in it.
+    startedAt?: number;
+  } = {},
 ): Promise<Reconciliation> {
   if (!repository) {
     throw new Error("No ticketing system: set GITHUB_REPO as owner/name.");
@@ -824,7 +830,7 @@ async function reconcileHeld(
   mcp: McpConnection,
   repository: Repository,
   { source, lease, at }: { source: string; lease: string; at: string },
-  options: { perPage?: number; budgetMs?: number },
+  options: { perPage?: number; budgetMs?: number; startedAt?: number },
 ): Promise<Reconciliation> {
   const [record] = await query(
     `select read_from is not null as filled, reconcile_state as state,
@@ -856,7 +862,8 @@ async function reconcileHeld(
     resumed && stored.backfill !== null ? !stored.backfill : stored.filled;
   let state: ReconcileState = resumed && stored.state ? stored.state : "OPEN";
   let after = resumed ? (stored.after ?? undefined) : undefined;
-  const deadline = Date.now() + (options.budgetMs ?? PULL_BUDGET_MS);
+  const deadline =
+    (options.startedAt ?? Date.now()) + (options.budgetMs ?? PULL_BUDGET_MS);
   // Writes a run's place for the next, and renews the lease.
   const save = async (next: ReconcileState, cursor: string | undefined) => {
     const [saved] = await query(

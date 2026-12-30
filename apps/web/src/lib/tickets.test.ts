@@ -1780,6 +1780,21 @@ describe("reconcileTickets", () => {
     ).toMatchObject({ state: "open" });
   });
 
+  test("counts its budget from when its caller began, a connection's time in it", async () => {
+    const github = fakeGithub({ pageSize: 1 });
+    github.add({ title: "Label printer jams" });
+    github.add({ title: "Lights flicker" });
+
+    // Begun 2 minutes ago, as behind a slow connection: its budget is
+    // spent after the first page.
+    const found = await reconcileTickets(github.connection, FAKE_REPOSITORY, {
+      startedAt: Date.now() - 120_000,
+    });
+
+    expect(found.complete).toBe(false);
+    expect(listCalls(github)).toHaveLength(1);
+  });
+
   test("leaves the rows to check to the next run when under a minute remains", async () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);

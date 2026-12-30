@@ -85,10 +85,12 @@ export async function syncNow(): Promise<ActionButtonState> {
 export async function reconcileNow(): Promise<ActionButtonState> {
   if (!githubEnabled()) return { error: NO_SYSTEM };
   let found: Reconciliation;
+  // The budget counts from here, the connection's time in it.
+  const startedAt = Date.now();
   try {
     found = await withMcp(
       () => githubConnect({ readOnly: true }),
-      (mcp) => reconcileTickets(mcp),
+      (mcp) => reconcileTickets(mcp, undefined, { startedAt }),
     );
   } catch (cause) {
     if (cause instanceof PullRunning) {
