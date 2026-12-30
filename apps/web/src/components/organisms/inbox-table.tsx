@@ -57,7 +57,12 @@ function Answer({
   return (
     <div className="flex flex-col gap-3">
       {item.held.map((flag) => (
-        <p key={`${flag.rule}-${flag.field}`} className="text-sm">
+        // A flag is the rule, its field, its team and its reason, as one
+        // whose reason changed is kept beside the old.
+        <p
+          key={`${flag.rule}-${flag.field}-${flag.for}-${flag.reason}`}
+          className="text-sm"
+        >
           {fieldLabel(flag.field)} is flagged for{" "}
           {TEAM_LABELS[flag.for] ?? flag.for}: {flag.reason}.
         </p>

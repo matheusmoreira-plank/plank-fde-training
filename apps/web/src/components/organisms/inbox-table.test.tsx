@@ -117,6 +117,32 @@ describe("InboxTable", () => {
     );
   });
 
+  test("shows both a flag and its changed reason, side by side", () => {
+    const flag = {
+      rule: "invoice-over-5000",
+      field: "total",
+      for: "finance",
+      reason: "over $5,000, which the finance lead approves",
+    };
+    const html = renderToStaticMarkup(
+      <InboxTable
+        items={[
+          item({
+            status: "awaiting_review",
+            type: "invoice",
+            data: invoice,
+            review: ["total"],
+            held: [{ ...flag, reason: "over $5,000" }, flag],
+          }),
+        ]}
+        review={answer}
+      />,
+    );
+
+    expect(html).toContain("Total is flagged for Finance: over $5,000.");
+    expect(html).toContain("which the finance lead approves.");
+  });
+
   test("puts a review under a document that waits, and the answer once given", () => {
     const waiting = item({
       status: "awaiting_review",
