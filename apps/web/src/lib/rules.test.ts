@@ -87,6 +87,19 @@ describe("the rule table", () => {
     ).toThrow(
       `"invoice-over-5000" changes an invoice, whose rules only flag a field.`,
     );
+    // Only an invoice has a review for a flag to join.
+    expect(() =>
+      parseRules({
+        rules: [
+          {
+            ...file.rules[2],
+            then: [{ flag: { field: "title", for: "finance", reason: "x" } }],
+          },
+        ],
+      }),
+    ).toThrow(
+      `"route-finance" flags a ticket, which has no review; only an invoice's rules flag.`,
+    );
   });
 });
 

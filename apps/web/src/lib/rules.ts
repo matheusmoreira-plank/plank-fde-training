@@ -93,8 +93,8 @@ function teamsOf(entry: Rule): { team: string; at: number }[] {
 }
 
 // Parses a rule table, or throws with every problem in it: an id named
-// twice, a team the customer doesn't have, or an invoice rule that does
-// more than flag.
+// twice, a team the customer doesn't have, an invoice rule that does more
+// than flag, or a flag on anything but an invoice.
 export function parseRules(input: unknown, of: Customer = customer): Rule[] {
   const ids = of.teams.map((team) => team.id);
   const parsed = z
@@ -118,6 +118,19 @@ export function parseRules(input: unknown, of: Customer = customer): Rule[] {
               message: `"${team}" names no team; the teams are ${ids.join(", ")}.`,
             });
           }
+        }
+        // Only an invoice has a review a flag can join: a flag on a ticket
+        // or a contact would be kept as a change no one acts on.
+        if (entry.on !== "invoice") {
+          entry.then.forEach((act, at) => {
+            if ("flag" in act) {
+              context.addIssue({
+                code: "custom",
+                path: ["rules", index, "then", at],
+                message: `"${entry.id}" flags a ${entry.on}, which has no review; only an invoice's rules flag.`,
+              });
+            }
+          });
         }
         // An invoice's rules only flag: the record a reader extracted is
         // the one filed, so a rule that changed it would be read and not
