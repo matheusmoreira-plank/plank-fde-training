@@ -153,6 +153,10 @@ export function e164(phone: string): string | undefined {
   const international = /^\s*\(?\s*(\+|00)/.exec(number);
   if (international) {
     const rest = international[1] === "00" ? digits.slice(2) : digits;
+    // North America's code, 1, takes its 10 digits in their shape alone.
+    if (rest.startsWith("1")) {
+      return /^1[2-9]\d{2}[2-9]\d{6}$/.test(rest) ? `+${rest}` : undefined;
+    }
     return rest.length >= 7 && rest.length <= 15 && !rest.startsWith("0")
       ? `+${rest}`
       : undefined;
@@ -168,28 +172,32 @@ export function e164(phone: string): string | undefined {
 const PHONE_SPAN =
   /(?<![\w@.+(])\(?\s*\+?\s*\(?\s*\d[\d\s().-]{5,}\d(?:\s*(?:ext\.?|extension|x|#)\s*[:.]?\s*\d{1,6})?\)?(?![\w@])/gi;
 
-// A span's phone in E.164, and what before it isn't the phone's: a span
-// may begin with a number of its own, as Studio 54 (415) 555-0132, so each
-// tail after a space is tried, longest first. A bracket the phone closes
-// goes with it; one it never opened stays.
+// A span's phone in E.164, and the words around it that aren't the
+// phone's: a span may hold a number of its own before it or after it, as
+// Studio 54 (415) 555-0132, or (415) 555-0132 54 Studio, so each run of
+// its words is tried, the longest first, from the start. A bracket the
+// phone closes goes with it; one it never opened stays.
 function phoneOf(
   span: string,
 ): { phone: string; typed: string; before: string; after: string } | undefined {
-  for (let start = 0; start >= 0 && start < span.length;) {
-    const tail = span.slice(start);
-    const phone = e164(tail);
-    if (phone) {
+  const words = span.trim().split(/\s+/);
+  for (let length = words.length; length > 0; length -= 1) {
+    for (let start = 0; start + length <= words.length; start += 1) {
+      const typed = words.slice(start, start + length).join(" ");
+      const phone = e164(typed);
+      if (!phone) continue;
       const unopened =
-        (tail.match(/\)/g)?.length ?? 0) - (tail.match(/\(/g)?.length ?? 0);
+        (typed.match(/\)/g)?.length ?? 0) - (typed.match(/\(/g)?.length ?? 0);
       return {
         phone,
-        typed: tail.trim(),
-        before: span.slice(0, start),
-        after: ")".repeat(Math.max(0, unopened)),
+        typed,
+        before: words.slice(0, start).join(" "),
+        after: [
+          ")".repeat(Math.max(0, unopened)),
+          ...words.slice(start + length),
+        ].join(" "),
       };
     }
-    const space = span.indexOf(" ", start);
-    start = space === -1 ? -1 : space + 1;
   }
   return undefined;
 }

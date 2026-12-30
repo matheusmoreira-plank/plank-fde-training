@@ -708,10 +708,16 @@ describe("find_contact", () => {
     expect(await findContact.run({ words: "212.555.0175." })).toBe(
       "Rita, phone +12125550175",
     );
-    // A number of the name before the phone stays a word of the search.
-    expect(await findContact.run({ words: "Studio 54 (415) 555-0132" })).toBe(
-      "Studio 54, <desk@studio54.example>, phone +14155550132, at Studio54",
-    );
+    // A number of the name before or after the phone stays a word of the
+    // search.
+    for (const words of [
+      "Studio 54 (415) 555-0132",
+      "+1 415 555 0132 54 Studio",
+    ]) {
+      expect(await findContact.run({ words })).toBe(
+        "Studio 54, <desk@studio54.example>, phone +14155550132, at Studio54",
+      );
+    }
   });
 
   test("finds a contact by an email whose name is a phone's digits", async () => {

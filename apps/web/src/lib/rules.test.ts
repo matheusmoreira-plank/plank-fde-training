@@ -149,6 +149,12 @@ describe("e164", () => {
     ).toEqual([undefined, undefined, undefined]);
   });
 
+  test("gives North America's code its 10 digits alone", () => {
+    expect(
+      ["+1 415 555 0132 54", "+1 415 555", "+1 015 555 0132"].map(e164),
+    ).toEqual([undefined, undefined, undefined]);
+  });
+
   test("gives no form to a phone with a slash, which may join 2 numbers", () => {
     expect(["+1 415 555 0132 / 0133", "415/555/0132"].map(e164)).toEqual([
       undefined,
@@ -232,10 +238,15 @@ describe("phonesIn", () => {
     }
   });
 
-  test("leaves a number before a phone its own", () => {
+  test("leaves a number before or after a phone its own", () => {
     expect(read("Studio 54 (415) 555-0132")).toMatchObject({
       phones: ["+14155550132"],
       rest: "Studio 54",
+    });
+    expect(read("+1 415 555 0132 54 Studio")).toMatchObject({
+      phones: ["+14155550132"],
+      typed: ["+1 415 555 0132"],
+      rest: "54 Studio",
     });
   });
 });
