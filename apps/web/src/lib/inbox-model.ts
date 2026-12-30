@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { DOCUMENT_KINDS } from "@/lib/document-model";
 import { TEAM_LABELS, TEAMS, type Team } from "@/lib/request-model";
+import { ruleChange } from "@/lib/ticket-model";
 
 // The document inbox and its outbox, as components read them. The queries
 // live in src/lib/inbox.ts and src/lib/notify.ts.
@@ -67,6 +68,9 @@ export const inboxItem = z.object({
   held: z.array(heldFlag),
   // Its round of review, which a reviewer's answer names.
   reviewRound: z.number().int().positive(),
+  // What the invoice rules changed in its record, each round's, as its
+  // audit.
+  applied: z.array(ruleChange),
   requestId: z.uuid().nullable(),
   error: z.string().nullable(),
   waitingSince: z.iso.datetime().nullable(),

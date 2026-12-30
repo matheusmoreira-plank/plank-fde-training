@@ -226,7 +226,11 @@ export const documentApproval = inngest.createFunction(
             .filter((field) => field in extraction.data),
         ]),
       ];
-      await updateItem(id, { review: fields, held: flags });
+      await updateItem(id, {
+        review: fields,
+        held: flags,
+        applied: own.changes,
+      });
       return { review: fields, flags, filed: false };
     });
     let review = ruled.review;
@@ -324,13 +328,18 @@ export const documentApproval = inngest.createFunction(
       // but a flag the correction raised, which no one was shown.
       record = corrected(type, record, decision.corrections);
       const corrections = record;
-      const raised = await step.run(`rules-${round + 1}`, () =>
-        ruled.filed
-          ? []
-          : reviewOf(type, corrections, []).flags.filter(
-              (flag) => !shown.some((kept) => sameFlag(kept, flag)),
-            ),
-      );
+      const raised = await step.run(`rules-${round + 1}`, async () => {
+        if (ruled.filed) return [];
+        const found = reviewOf(type, corrections, []);
+        // Its changes join the record's audit, beside the rounds' before.
+        if (found.changes.length > 0) {
+          const kept = (await getItem(id))?.applied ?? [];
+          await updateItem(id, { applied: [...kept, ...found.changes] });
+        }
+        return found.flags.filter(
+          (flag) => !shown.some((kept) => sameFlag(kept, flag)),
+        );
+      });
       flags = raised;
       review = [
         ...new Set(

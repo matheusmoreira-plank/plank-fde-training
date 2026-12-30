@@ -10,6 +10,7 @@ import {
   inboxItem,
   type ReviewDecision,
 } from "@/lib/inbox-model";
+import type { RuleChange } from "@/lib/ticket-model";
 import {
   type RequestInput,
   requestInput,
@@ -28,7 +29,7 @@ const at = (column: string) =>
 
 // Every column but the bytes, in the shape InboxItem expects.
 const COLUMNS = `id, name, media_type as "mediaType", uploader, status, type,
-  data, confidence, review, held, review_round as "reviewRound",
+  data, confidence, review, held, review_round as "reviewRound", applied,
   request_id as "requestId", error,
   ${at("waiting_since")} as "waitingSince", decision, corrections,
   ${at("review_sent_at")} as "reviewSentAt",
@@ -176,6 +177,7 @@ export type InboxUpdate = {
   confidence?: Record<string, number>;
   review?: readonly string[];
   held?: readonly HeldFlag[];
+  applied?: readonly RuleChange[];
   error?: string;
 };
 
@@ -197,6 +199,7 @@ export async function updateItem(
        review = coalesce($6::text::jsonb, review),
        error = coalesce($7, error),
        held = coalesce($8::text::jsonb, held),
+       applied = coalesce($9::text::jsonb, applied),
        waiting_since = case when $2 = 'awaiting_review' then now()
          else waiting_since end,
        updated_at = now()
@@ -211,6 +214,7 @@ export async function updateItem(
       json(update.review),
       update.error ?? null,
       json(update.held),
+      json(update.applied),
     ],
   );
   return row ? inboxItem.parse(row) : undefined;

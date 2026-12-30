@@ -411,7 +411,8 @@ record)` runs a kind's rules in order, each on the record as the ones
   rewrote; a company a domain gave yields to one a later record names.
   `reviewOf` in `src/lib/documents.ts` runs the invoice rules on what the
   reader extracted, so an invoice over $5,000 waits in `/admin/inbox` for a
-  reviewer, its notice saying why; a correction that raises a flag the
+  reviewer, its notice saying why, and the rules' changes go on its inbox
+  row as its audit (`applied`), each round's; a correction that raises a flag the
   reviewer wasn't shown, as a total corrected past $5,000, asks again before
   the document is filed. The paths that file at once, the upload
   on `/requests` and `/api/documents`, file no such invoice: `ingest`

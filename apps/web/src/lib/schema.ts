@@ -694,4 +694,9 @@ export const schema: readonly string[] = [
   // answer counts only for the round its form showed.
   `alter table inbox add column if not exists review_round integer not null
     default 1`,
+  // The changes the invoice rules made to a document's record, each round's
+  // (src/lib/rules.ts), as its audit: a field they added to the ones to
+  // check, apart from those the reader doubted.
+  `alter table inbox add column if not exists applied jsonb not null
+    default '[]'::jsonb`,
 ];

@@ -13,6 +13,7 @@ const item = (overrides: Partial<InboxItem>): InboxItem => ({
   review: [],
   held: [],
   reviewRound: 1,
+  applied: [],
   requestId: null,
   error: null,
   waitingSince: null,

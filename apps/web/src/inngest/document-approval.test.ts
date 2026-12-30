@@ -276,6 +276,10 @@ describe("the document approval workflow", () => {
     expect(await getItem(item.id)).toMatchObject({
       status: "awaiting_review",
       review: ["total"],
+      // The field the rule added, apart from the reader's doubts.
+      applied: [
+        expect.objectContaining({ field: "review", from: [], to: ["total"] }),
+      ],
     });
     expect(await listRequests()).toEqual([]);
     expect(await outbox()).toEqual([
@@ -418,6 +422,15 @@ describe("the document approval workflow", () => {
       if: `async.data.id == "${item.id}" && async.data.round == 2`,
     });
 
+    // The rules' change of the fields to check is kept as the audit.
+    expect((await getItem(item.id))?.applied).toEqual([
+      {
+        rule: "invoice-over-5000",
+        field: "review",
+        from: [],
+        to: ["total"],
+      },
+    ]);
     expect(await getItem(item.id)).toMatchObject({
       status: "awaiting_review",
       reviewRound: 2,
