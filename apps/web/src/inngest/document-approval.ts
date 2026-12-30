@@ -187,8 +187,12 @@ export const documentApproval = inngest.createFunction(
     // changed while the run waits changes nothing it has asked; the flags
     // and the fields go on the row.
     const ruled = await step.run("rules", async () => {
+      const kept = await getItem(id);
+      // A document filed before the rules came, by a run that replays
+      // now, stays filed: its request stands, and no review reopens it.
+      if (kept?.requestId) return { review: [], flags: [] as Flag[] };
       const own = reviewOf(type, extraction.data, extraction.review);
-      const held = (await getItem(id))?.held ?? [];
+      const held = kept?.held ?? [];
       const flags = [
         ...held,
         ...own.flags.filter(

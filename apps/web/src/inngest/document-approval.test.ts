@@ -8,7 +8,14 @@ import { documentReviewed } from "@/inngest/events";
 import { query } from "@/lib/db";
 import type { Invoice } from "@/lib/document-model";
 import { listDocuments } from "@/lib/document-store";
-import { getItem, receive, recordDecision, updateItem } from "@/lib/inbox";
+import { documentRequest } from "@/lib/documents";
+import {
+  fileRequest,
+  getItem,
+  receive,
+  recordDecision,
+  updateItem,
+} from "@/lib/inbox";
 import { listNotifications } from "@/lib/notify";
 import { listRequests } from "@/lib/requests";
 
@@ -467,6 +474,43 @@ describe("the document approval workflow", () => {
     expect((await outbox()).at(-1)?.message).toBe(
       "invoice-1.pdf needs a review of 1 field: Total. Total is flagged for Finance: over $5,000, which the finance lead approves.",
     );
+  });
+
+  test("leaves filed a document a run filed before the rules came", async () => {
+    const item = await received();
+    // The run filed an invoice of $6,200 before the rules, and replays now
+    // with its last steps to come.
+    const filed = await fileRequest(
+      item.id,
+      documentRequest(
+        { type: "invoice", data: { ...invoice, total: 6200 } },
+        item.name,
+      ),
+    );
+    if (!filed.ok) throw new Error("Not filed");
+
+    const { result } = await engine().execute({
+      events: event(item.id),
+      steps: [
+        { id: "claim", handler: () => true },
+        ...modelSteps([], { total: 6200 }),
+        {
+          id: "file",
+          handler: () => ({
+            id: filed.request.id,
+            title: filed.request.title,
+            team: filed.request.team,
+          }),
+        },
+      ],
+    });
+
+    expect(result).toMatchObject({ status: "stored" });
+    expect(await getItem(item.id)).toMatchObject({ status: "stored" });
+    expect(await listRequests()).toHaveLength(1);
+    expect(
+      (await outbox()).some((note) => note.message.includes("needs a review")),
+    ).toBe(false);
   });
 
   test("files nothing when the reviewer rejects it, or no one answers", async () => {
