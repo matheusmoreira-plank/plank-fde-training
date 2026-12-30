@@ -100,7 +100,7 @@ describe("mapContacts", () => {
       expect.objectContaining({
         key: "ana@brightline-retail.example",
         name: "Ana Costa",
-        phone: "+351 912 345 678",
+        phone: "+351912345678",
       }),
     ]);
   });
@@ -113,7 +113,7 @@ describe("mapContacts", () => {
     await mapContacts();
 
     expect(await findContact.run({ words: "brightline audits" })).toBe(
-      "Ana Costa (Brightline Audits), <ana@brightline.example>",
+      "Ana Costa (Brightline Audits), <ana@brightline.example>, at Brightline",
     );
   });
 
@@ -127,7 +127,7 @@ describe("mapContacts", () => {
       'No contact holds every word of "ana@old.example".',
     );
     expect(await findContact.run({ words: "ana costa" })).toBe(
-      "Ana Costa, <ana@new.example>",
+      "Ana Costa, <ana@new.example>, at New",
     );
   });
 
@@ -344,10 +344,100 @@ describe("upsertContacts", () => {
     expect(await listContacts()).toEqual([
       expect.objectContaining({
         name: "Ana",
-        phone: "+351 912 345 678",
+        phone: "+351912345678",
         company: "X",
       }),
     ]);
+  });
+});
+
+describe("the contact rules", () => {
+  const sender = {
+    source: WORKBOT,
+    key: "ap@brightline-retail.com",
+    name: "Brightline AP",
+    email: "ap@brightline-retail.com",
+    phone: "(415) 555-0132",
+    company: null,
+    raw: {},
+  };
+
+  test("run on a contact's write, each change kept as its audit", async () => {
+    expect(await upsertContacts([sender])).toBe(1);
+
+    expect(await listContacts()).toEqual([
+      expect.objectContaining({
+        phone: "+14155550132",
+        company: "Brightline Retail",
+        applied: [
+          {
+            rule: "phone-e164",
+            field: "phone",
+            from: "(415) 555-0132",
+            to: "+14155550132",
+          },
+          {
+            rule: "company-from-email",
+            field: "company",
+            from: null,
+            to: "Brightline Retail",
+          },
+        ],
+      }),
+    ]);
+    // Seen again, it changes nothing.
+    expect(await upsertContacts([sender])).toBe(0);
+  });
+
+  test("write the rules' phone over the one a row stored before them holds", async () => {
+    await query(
+      `insert into contacts (id, source, key, name, email, phone, company)
+       values ($1, $2, $3, 'Brightline AP', $3, '(415) 555-0132',
+         'Brightline Retail Ltd')`,
+      [`${WORKBOT}#${sender.key}`, WORKBOT, sender.key],
+    );
+
+    expect(await upsertContacts([sender])).toBe(1);
+    expect(await listContacts()).toEqual([
+      expect.objectContaining({
+        phone: "+14155550132",
+        // Its own company stays, and no rule derived one.
+        company: "Brightline Retail Ltd",
+        applied: [expect.objectContaining({ rule: "phone-e164" })],
+      }),
+    ]);
+  });
+
+  test("keep a row's phone of another number, with its own changes", async () => {
+    await upsertContacts([{ ...sender, name: "", phone: "+351 912 345 678" }]);
+
+    // A sighting that names the contact, with another phone: the row takes
+    // the name, and keeps its phone and the changes beside its fields.
+    expect(await upsertContacts([sender])).toBe(1);
+
+    const [stored] = await listContacts();
+    expect(stored?.name).toBe("Brightline AP");
+    expect(stored?.phone).toBe("+351912345678");
+    expect(stored?.applied).toEqual([
+      expect.objectContaining({ rule: "phone-e164", to: "+351912345678" }),
+      expect.objectContaining({ rule: "company-from-email" }),
+    ]);
+  });
+
+  test("take a company a later record names over the one a domain gave", async () => {
+    await upsertContacts([{ ...sender, phone: null }]);
+
+    expect(
+      await upsertContacts([
+        { ...sender, phone: null, company: "Brightline Retail Group" },
+      ]),
+    ).toBe(1);
+    const [stored] = await listContacts();
+    expect(stored?.company).toBe("Brightline Retail Group");
+    // The derived company went, and its change with it.
+    expect(stored?.applied).toEqual([]);
+    // A later sighting with no company keeps the named one.
+    expect(await upsertContacts([{ ...sender, phone: null }])).toBe(0);
   });
 });
 
@@ -391,17 +481,17 @@ describe("find_contact", () => {
 
     expect((await findContact.run({ words: "rita" })).split("\n")).toEqual([
       "rita",
-      "rita, <rita@x.example>",
+      "rita, <rita@x.example>, at X",
     ]);
     // With no repository configured, WorkBot's own alone.
     vi.mocked(githubRepository).mockReturnValueOnce(undefined);
     expect(await findContact.run({ words: "rita" })).toBe(
-      "rita, <rita@x.example>",
+      "rita, <rita@x.example>, at X",
     );
     // And with the repository but no token, as the system is off then.
     vi.mocked(githubEnabled).mockReturnValueOnce(false);
     expect(await findContact.run({ words: "rita" })).toBe(
-      "rita, <rita@x.example>",
+      "rita, <rita@x.example>, at X",
     );
   });
 
@@ -425,7 +515,34 @@ describe("find_contact", () => {
       },
     ]);
 
-    expect(await findContact.run({ words: "ana" })).toBe("<ana@x.example>");
+    expect(await findContact.run({ words: "ana" })).toBe(
+      "<ana@x.example>, at X",
+    );
+  });
+
+  test("finds a contact by a phone typed in another form than the stored one", async () => {
+    await upsertContacts([
+      {
+        source: WORKBOT,
+        key: "ap@brightline-retail.com",
+        name: "Brightline AP",
+        email: "ap@brightline-retail.com",
+        phone: "415.555.0132",
+        company: null,
+        raw: {},
+      },
+    ]);
+
+    for (const words of [
+      "(415) 555-0132",
+      "415 555 0132",
+      "+1 415-555-0132",
+      "1 (415) 555 0132",
+    ]) {
+      expect(await findContact.run({ words })).toBe(
+        "Brightline AP, <ap@brightline-retail.com>, phone +14155550132, at Brightline Retail",
+      );
+    }
   });
 
   test("finds a contact by every word, with its email, phone and company", async () => {

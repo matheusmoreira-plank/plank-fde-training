@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { contact, type Contact } from "@/lib/contact-model";
 import { query } from "@/lib/db";
+import { applyRules } from "@/lib/rules";
 import { IN_SOURCES, sourcesParam, wordsOf } from "@/lib/tickets";
 import {
   fromDocument,
@@ -65,25 +66,67 @@ const FIELDS = (raw: string) =>
 const RICHER = `(contacts.source like 'github:%'
   and ${FIELDS("excluded.raw")} > ${FIELDS("contacts.raw")})`;
 
+// Whether a row's field holds the value a rule gave it, by its audit.
+const RULED = (row: string, field: string) => `exists (
+  select 1 from jsonb_array_elements(${row}.applied) change
+  where change ->> 'field' = '${field}' and change ->> 'to' = ${row}.${field})`;
+
+// Whether a stored row takes the incoming phone: when it has none, or when
+// it holds the very phone a rule rewrote, as a row stored before the
+// rules, or one older code wrote, holds the phone as its document wrote it.
+const PHONE_TAKEN = `(contacts.phone is null or exists (
+  select 1 from jsonb_array_elements(excluded.applied) change
+  where change ->> 'field' = 'phone' and change ->> 'from' = contacts.phone))`;
+
+// Whether it takes the incoming company: when it has none, or when the
+// rules derived its own from a domain and the incoming one names one, as a
+// later invoice names its vendor.
+const COMPANY_TAKEN = `(contacts.company is null or (excluded.company is not null
+  and ${RULED("contacts", "company")} and not ${RULED("excluded", "company")}))`;
+
+// Whether the stored row takes the named field from the incoming one.
+const TAKEN = (field: string) => `case ${field}
+  when 'name' then btrim(contacts.name) = ''
+  when 'email' then contacts.email is null
+  when 'phone' then ${PHONE_TAKEN}
+  when 'company' then ${COMPANY_TAKEN}
+  else false end`;
+
+// The row's audit: each incoming change for a field the row takes, and its
+// own for each field it keeps, so a change stays only beside the value it
+// made.
+const APPLIED = `(select coalesce(jsonb_agg(entry), '[]'::jsonb) from (
+    select taken as entry from jsonb_array_elements(excluded.applied) taken
+    where ${TAKEN("taken ->> 'field'")}
+    union all
+    select kept from jsonb_array_elements(contacts.applied) kept
+    where not ${TAKEN("kept ->> 'field'")}
+  ) audit)`;
+
 // Writes contacts, a new one whole, and a sighting of a stored one only to
 // fill the fields its row lacks, a blank name among them, as a letter
-// with no writer but an email field gives, keeping the rest. Gives the
-// count it wrote.
+// with no writer but an email field gives, keeping the rest. The contact
+// rules run on each first (src/lib/rules.ts), so a phone is in E.164 and a
+// contact without a company takes its email's domain, each change kept in
+// applied. Gives the count it wrote.
 export async function upsertContacts(
   contacts: readonly UnifiedContact[],
 ): Promise<number> {
   if (contacts.length === 0) return 0;
-  const rows = merged(contacts).map((entry) => ({
-    id: idOf(entry),
-    source: entry.source,
-    key: entry.key,
-    name: entry.name,
-    email: entry.email,
-    phone: entry.phone,
-    company: entry.company,
-    raw: entry.raw,
-    applied: [],
-  }));
+  const rows = merged(contacts).map((given) => {
+    const { record: entry, changes } = applyRules("contact", given);
+    return {
+      id: idOf(entry),
+      source: entry.source,
+      key: entry.key,
+      name: entry.name,
+      email: entry.email,
+      phone: entry.phone,
+      company: entry.company,
+      raw: entry.raw,
+      applied: changes,
+    };
+  });
   const [row] = await query(
     `with incoming as (
        select * from jsonb_to_recordset($1::text::jsonb) as t(id text,
@@ -100,14 +143,22 @@ export async function upsertContacts(
          name = case when btrim(contacts.name) = '' then excluded.name
            else contacts.name end,
          email = coalesce(contacts.email, excluded.email),
-         phone = coalesce(contacts.phone, excluded.phone),
-         company = coalesce(contacts.company, excluded.company),
+         phone = case when ${PHONE_TAKEN}
+           then coalesce(excluded.phone, contacts.phone)
+           else contacts.phone end,
+         company = case when ${COMPANY_TAKEN}
+           then coalesce(excluded.company, contacts.company)
+           else contacts.company end,
          raw = case when ${RICHER} then excluded.raw else contacts.raw end,
+         applied = ${APPLIED},
          updated_at = now()
        where (btrim(contacts.name) = '' and btrim(excluded.name) <> '')
          or (contacts.email is null and excluded.email is not null)
          or (contacts.phone is null and excluded.phone is not null)
-         or (contacts.company is null and excluded.company is not null)
+         or (contacts.phone is distinct from excluded.phone
+           and ${PHONE_TAKEN})
+         or (contacts.company is distinct from excluded.company
+           and excluded.company is not null and ${COMPANY_TAKEN})
          or ${RICHER}
        returning id
      )
