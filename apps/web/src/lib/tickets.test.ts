@@ -1657,6 +1657,35 @@ describe("reconcileTickets", () => {
     ).toEqual([{ count: 0 }]);
   });
 
+  test("clears no other chain's keys once its lease is lost", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    await query(
+      `insert into reconcile_seen (source, chain, key)
+       values ($1, 'a-newer-chain', '1')`,
+      [SOURCE],
+    );
+    const actual = await vi.importActual<typeof import("@/lib/db")>("@/lib/db");
+    // The lease lapses and another run takes it just before the clearing.
+    vi.mocked(query).mockImplementation(async (text, params) => {
+      if (text.includes("delete from reconcile_seen")) {
+        await actual.query(`update syncs set lease = 'another'`);
+      }
+      return actual.query(text, params);
+    });
+    try {
+      await expect(
+        reconcileTickets(github.connection, FAKE_REPOSITORY),
+      ).rejects.toThrow("stalled past its lease");
+    } finally {
+      vi.mocked(query).mockImplementation(actual.query);
+    }
+
+    expect(await query(`select chain from reconcile_seen`)).toEqual([
+      { chain: "a-newer-chain" },
+    ]);
+  });
+
   test("finds nothing on a copy that matches", async () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);

@@ -873,11 +873,23 @@ async function reconcileHeld(
   // the page's drift logged under the chain the next run reads on.
   if (!resumed) {
     await save(state, after);
-    // What a chain that never ended saw, as one whose run crashed, goes.
-    await query(
-      `delete from reconcile_seen where source = $1 and chain <> $2`,
-      [source, chain],
+    // What a chain that never ended saw, as one whose run crashed, goes,
+    // while this run holds the lease, so one that stalled past it clears
+    // nothing of the chain that followed.
+    const [cleared] = await query(
+      `with leased as (
+         select source from syncs where source = $1 and lease = $3 for update
+       ),
+       cleared as (
+         delete from reconcile_seen
+         where source = $1 and chain <> $2 and exists (select 1 from leased)
+       )
+       select exists (select 1 from leased) as held`,
+      [source, chain, lease],
     );
+    if (!z.object({ held: z.boolean() }).parse(cleared).held) {
+      throw new LeaseLost(source);
+    }
   }
   let spent = false;
   let listed = 0;
