@@ -1977,6 +1977,33 @@ describe("reconcileTickets", () => {
     expect(await query(`select id from ticket_tombstones`)).toEqual([]);
   });
 
+  test("buries nothing for an answer of another issue in this repository", async () => {
+    const github = seeded();
+    await pullTickets(github.connection, FAKE_REPOSITORY);
+    github.replace("list_issues", (args) => {
+      const page = github.original.list_issues(args) as {
+        issues: { number: number }[];
+      };
+      return {
+        ...page,
+        issues: page.issues.filter((issue) => issue.number !== 3),
+      };
+    });
+    // Asked for #3, GitHub answers #2, with #2's own page.
+    github.replace("issue_read", () => ({
+      ...(github.original.issue_read({
+        method: "get",
+        issue_number: 2,
+      }) as object),
+      html_url: linkOf(FAKE_REPOSITORY, 2),
+    }));
+
+    await expect(
+      reconcileTickets(github.connection, FAKE_REPOSITORY),
+    ).rejects.toThrow("GitHub answered #3 with #2");
+    expect(await query(`select id from ticket_tombstones`)).toEqual([]);
+  });
+
   test("drops and writes nothing for an answer of another number", async () => {
     const github = seeded();
     await pullTickets(github.connection, FAKE_REPOSITORY);

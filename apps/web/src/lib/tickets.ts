@@ -768,12 +768,19 @@ async function issueNow(
     .looseObject({ html_url: z.string().optional() })
     .parse(raw).html_url;
   if (place !== undefined) {
-    if (!ISSUE_PAGE.test(place)) {
+    const page = ISSUE_PAGE.exec(place);
+    if (!page) {
       throw new Error(
         `GitHub's answer for #${number} names no issue's page: "${place}"`,
       );
     }
-    if (place.toLowerCase() !== linkOf(repository, number).toLowerCase()) {
+    // A move is to another repository: in this one, the page is the
+    // issue's own, and another number fails below.
+    const [, owner, repo] = page;
+    if (
+      `${owner}/${repo}`.toLowerCase() !==
+      `${repository.owner}/${repository.repo}`.toLowerCase()
+    ) {
       return undefined;
     }
   }
@@ -788,7 +795,7 @@ async function issueNow(
 }
 
 // An issue's page on GitHub, as a moved issue's answer names its new one.
-const ISSUE_PAGE = /^https:\/\/github\.com\/[^/]+\/[^/]+\/issues\/\d+$/i;
+const ISSUE_PAGE = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/issues\/\d+$/i;
 
 async function reconcileHeld(
   mcp: McpConnection,
