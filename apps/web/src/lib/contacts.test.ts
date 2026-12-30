@@ -688,6 +688,15 @@ describe("find_contact", () => {
     expect(await findContact.run({ words: "(415) 555-0132" })).toBe(
       "Acme AP, <ap@acme.example>, phone (415) 555-0132",
     );
+    // And its extension, after a non-breaking space, is its own.
+    await query(
+      `insert into contacts (id, source, key, name, phone)
+       values ($1, $2, 'line-42', 'Line 42', '(646) 555-0123\u00a0ext.\u00a042')`,
+      [`${WORKBOT}#line-42`, WORKBOT],
+    );
+    expect(await findContact.run({ words: "(646) 555-0123 ext. 7" })).toBe(
+      'No contact holds every word of "(646) 555-0123 ext. 7".',
+    );
     // One stored with a document's spaces is found by plain ones.
     await query(
       `insert into contacts (id, source, key, name, phone)

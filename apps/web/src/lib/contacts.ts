@@ -288,7 +288,7 @@ const CLEAN = `regexp_replace(
 const DIGITS = `regexp_replace(${CLEAN}, '[^0-9]', '', 'g')`;
 
 // A stored phone's extension, as extensionOf reads one, or none.
-const EXTENSION = `substring(coalesce(phone, '')
+const EXTENSION = `substring(${PLAIN}
   from '(?i),?\\s*\\(?\\s*(?:ext\\.?|extension|x|#)\\s*[:.]?\\s*([0-9]{1,6})\\s*\\)?\\s*$')`;
 
 // Those digits with their country's code, as e164 gives it: one written
