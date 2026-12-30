@@ -4,7 +4,6 @@ import {
   applyRules,
   companyFromDomain,
   e164,
-  flagsIn,
   parseRules,
   phonesInE164,
   rules,
@@ -250,6 +249,12 @@ describe("the routing rules", () => {
 });
 
 describe("invoice-over-5000", () => {
+  const FLAG = {
+    rule: "invoice-over-5000",
+    field: "total",
+    for: "finance",
+    reason: "over $5,000, which the finance lead approves",
+  };
   const invoice = (fields: Record<string, unknown>) => ({
     currency: "USD",
     total: 1200,
@@ -258,7 +263,7 @@ describe("invoice-over-5000", () => {
   });
 
   test("flags an invoice over $5,000 for review, for finance", () => {
-    const { record, changes } = applyRules(
+    const { record, changes, flags } = applyRules(
       "invoice",
       invoice({ total: 6200, review: ["due"] }),
     );
@@ -272,24 +277,22 @@ describe("invoice-over-5000", () => {
         to: ["due", "total"],
       },
     ]);
-    expect(flagsIn(changes)).toEqual([
-      {
-        rule: "invoice-over-5000",
-        field: "total",
-        for: "finance",
-        reason: "over $5,000, which the finance lead approves",
-      },
-    ]);
+    expect(flags).toEqual([FLAG]);
   });
 
-  test("leaves one at $5,000 or under, in another currency, or with its total to check already", () => {
-    for (const fields of [
-      { total: 5000 },
-      { total: 9000, currency: "EUR" },
-      { total: 9000, review: ["total"] },
-    ]) {
-      expect(applyRules("invoice", invoice(fields)).changes).toEqual([]);
+  test("leaves one at $5,000 or under, or in another currency", () => {
+    for (const fields of [{ total: 5000 }, { total: 9000, currency: "EUR" }]) {
+      expect(applyRules("invoice", invoice(fields))).toMatchObject({
+        changes: [],
+        flags: [],
+      });
     }
+  });
+
+  test("flags one whose total is to check already, with no change to the list", () => {
+    expect(
+      applyRules("invoice", invoice({ total: 9000, review: ["total"] })),
+    ).toMatchObject({ changes: [], flags: [FLAG] });
   });
 });
 

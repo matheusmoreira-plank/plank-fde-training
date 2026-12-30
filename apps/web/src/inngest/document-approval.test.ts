@@ -261,6 +261,19 @@ describe("the document approval workflow", () => {
     ]);
   });
 
+  test("says why the rules flag a total the reader doubted already", async () => {
+    const item = await received();
+
+    await engine().executeStep("review", {
+      events: event(item.id),
+      steps: modelSteps(["total"], { total: 6200 }),
+    });
+
+    expect((await outbox())[0]?.message).toBe(
+      "invoice-1.pdf needs a review of 1 field: Total. Total is flagged for Finance: over $5,000, which the finance lead approves.",
+    );
+  });
+
   test("files nothing when the reviewer rejects it, or no one answers", async () => {
     const rejected = await received();
     const expired = await received();

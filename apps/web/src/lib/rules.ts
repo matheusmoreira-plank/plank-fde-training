@@ -242,22 +242,28 @@ function outcome(
 const same = (a: unknown, b: unknown) =>
   JSON.stringify(a) === JSON.stringify(b);
 
+// A field a rule flagged for a person: the team it is for, and why.
+export type Flag = { rule: string; field: string; for: string; reason: string };
+
 // Runs the rules for a kind of record in their order, each on the record
 // as the ones before it left it, and gives the record and each change. A
 // rule fires when all its conditions hold; an action that leaves a field
-// as it was is no change.
+// as it was is no change. Each flag a rule raised comes apart, with its
+// team and reason, a field already to check too, which changes nothing.
 export function applyRules<T extends Record<string, unknown>>(
   on: RuleTarget,
   record: T,
   table: readonly Rule[] = rules,
-): { record: T; changes: RuleChange[] } {
+): { record: T; changes: RuleChange[]; flags: Flag[] } {
   let current: Record<string, unknown> = { ...record };
   const changes: RuleChange[] = [];
+  const flags: Flag[] = [];
   for (const entry of table) {
     if (entry.on !== on || !entry.when.every((test) => holds(test, current))) {
       continue;
     }
     for (const act of entry.then) {
+      if ("flag" in act) flags.push({ rule: entry.id, ...act.flag });
       for (const [name, to] of outcome(act, current)) {
         const from = current[name] ?? null;
         if (same(from, to)) continue;
@@ -266,21 +272,5 @@ export function applyRules<T extends Record<string, unknown>>(
       }
     }
   }
-  return { record: current as T, changes };
-}
-
-// What a record's flags are for, from its changes: each flagged field, the
-// team it is for and the rule's reason.
-export function flagsIn(
-  changes: readonly RuleChange[],
-  table: readonly Rule[] = rules,
-): { rule: string; field: string; for: string; reason: string }[] {
-  return changes.flatMap((change) => {
-    const entry = table.find((each) => each.id === change.rule);
-    return (entry?.then ?? []).flatMap((act) =>
-      "flag" in act && change.field === "review"
-        ? [{ rule: change.rule, ...act.flag }]
-        : [],
-    );
-  });
+  return { record: current as T, changes, flags };
 }
