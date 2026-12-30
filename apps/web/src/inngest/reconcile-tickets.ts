@@ -32,7 +32,8 @@ const MAX_RUNS = 20;
 const MAX_READ_ONS = 4;
 
 // How often the scheduled pull runs (src/inngest/sync-tickets.ts), on the
-// quarter hours of UTC, and skips while a run holds the source: after each
+// quarter hours of UTC. It waits for a run that holds the source, but the
+// night's runs follow each other with no gap it can count on: after each
 // of its runs, the night pulls itself when no pull has run since the
 // quarter hour began, so a night, long or not, keeps the copy's 15
 // minutes.

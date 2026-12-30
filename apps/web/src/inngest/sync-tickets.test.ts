@@ -1,4 +1,4 @@
-import { InngestTestEngine } from "@inngest/test";
+import { InngestTestEngine, mockCtx } from "@inngest/test";
 import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { syncTickets } from "@/inngest/sync-tickets";
@@ -31,7 +31,18 @@ beforeEach(async () => {
   vi.mocked(githubConnect).mockReset();
 });
 
-const run = () => new InngestTestEngine({ function: syncTickets }).execute();
+// A run whose waits for the source end at once, or do what the test asks,
+// as in @inngest/test 1.0.0 a sleep doesn't resolve by itself.
+const run = (onWait: () => Promise<unknown> = async () => undefined) =>
+  new InngestTestEngine({ function: syncTickets }).execute({
+    transformCtx: (ctx) => {
+      const mocked = mockCtx(ctx);
+      mocked.step.sleep = vi.fn(async () => {
+        await onWait();
+      }) as never;
+      return mocked;
+    },
+  });
 
 // Another pull holds the source.
 async function held() {
@@ -96,14 +107,32 @@ describe("syncTickets", () => {
     vi.mocked(githubConnect).mockResolvedValue(github.connection);
     await held();
 
-    const { result } = await run();
+    const { result, ctx } = await run();
 
+    // It waited 5 times for the source, which stayed held.
+    expect(ctx.step.sleep).toHaveBeenCalledTimes(5);
     expect(result).toMatchObject({
       pull: {
         skipped: `Another pull of ${sourceOf(FAKE_REPOSITORY)} is running.`,
       },
     });
     expect(await listTickets()).toEqual([]);
+  });
+
+  test("waits for the source a reconciliation holds, then pulls", async () => {
+    const github = fakeGithub();
+    github.add({ title: "Label printer jams" });
+    vi.mocked(githubEnabled).mockReturnValue(true);
+    vi.mocked(githubConnect).mockResolvedValue(github.connection);
+    await held();
+
+    // The reconciliation's run ends while the pull waits.
+    const { result } = await run(() =>
+      query(`update syncs set lease = null, lease_until = null`),
+    );
+
+    expect(result).toMatchObject({ pull: { pulled: 1 } });
+    expect((await listTickets()).map((ticket) => ticket.key)).toEqual(["1"]);
   });
 
   test("fails without retrying when GitHub refuses the token, with WorkBot's own rows mapped", async () => {

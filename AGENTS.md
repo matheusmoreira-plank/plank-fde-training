@@ -590,8 +590,9 @@ its 4 questions are answered with a count or a name.
   nothing new. One pull of a source runs at a time: a pull claims the
   source's lease in `syncs`, renews it after each page and writes only while
   it holds it, and a pull that finds it taken throws `PullRunning`, which
-  Sync now reports and the scheduled run skips; a crashed pull's lease
-  lapses 5 minutes after its last page. A pull reads at most 100 pages, and
+  Sync now reports and the scheduled run waits out, a minute at a time,
+  skipping only past 5; a crashed pull's lease lapses 5 minutes after its
+  last page. A pull reads at most 100 pages, and
   for at most 2 minutes, as a function on Vercel stops at 300 seconds, and
   stops at the page past 16 MB of issues, under the 256 MB a jsonb value
   holds; one stopped records its cursor, for the next to read on from, and
@@ -636,8 +637,8 @@ its 4 questions are answered with a count or a name.
   the closed by name, then every issue changed since the chain began, as
   the pull reads them, under the pull's lease, in runs that each stop at
   their time limit and read on at the next (after each, the night pulls
-  when no pull has run since the quarter hour began, as the scheduled
-  pull skips while a run holds the source), logs each row the copy had
+  when no pull has run since the quarter hour began, as its runs follow
+  each other closer than the scheduled pull's waits), logs each row the copy had
   older or lacked as missed and fixes it, and records each run in
   `reconciliations`. Once every issue is listed, it asks for each row it
   didn't see alone, so an issue closed and reopened between the 2 listings
