@@ -138,12 +138,13 @@ export const rules: readonly Rule[] = parseRules(file);
 // else beside its digits, spaces, dots, dashes and brackets, or a plus sign
 // past its start, has no form either, rather than one made of what it
 // holds: a slash, as in +1 415 555 0132 / 0133, may join 2 numbers.
+// An extension after a phone's number, as ext. 42, x7 or #3.
+const EXTENSION = /\s*(?:ext\.?|extension|x|#)\s*[:.]?\s*(\d{1,6})\s*$/i;
+
 export function e164(phone: string): string | undefined {
   // A trunk 0 in brackets after a country's code, as in +44 (0)20, is
   // dialed only at home.
-  const number = phone
-    .replace(/\(\s*0\s*\)/g, "")
-    .replace(/\s*(?:ext\.?|extension|x|#)\s*[:.]?\s*\d{1,6}\s*$/i, "");
+  const number = phone.replace(/\(\s*0\s*\)/g, "").replace(EXTENSION, "");
   if (/[^\d\s().+-]/.test(number)) return undefined;
   // A plus sign comes once, before the country's code, or the text holds
   // more than one phone.
@@ -303,7 +304,13 @@ function outcome(
   if ("normalizePhone" in act) {
     const value = record[act.normalizePhone];
     const normal = typeof value === "string" ? e164(value) : undefined;
-    return normal ? [[act.normalizePhone, normal]] : [];
+    if (!normal || typeof value !== "string") return [];
+    // An extension, which E.164 has no place for, stays after the number,
+    // so lines on one switchboard stay apart.
+    const extension = EXTENSION.exec(value)?.[1];
+    return [
+      [act.normalizePhone, extension ? `${normal} ext. ${extension}` : normal],
+    ];
   }
   if ("companyFromEmail" in act) {
     const { from, to, except } = act.companyFromEmail;

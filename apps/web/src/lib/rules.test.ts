@@ -101,6 +101,16 @@ describe("phone-e164", () => {
     ]);
   });
 
+  test("keeps a phone's extension after its E.164 form", () => {
+    expect(
+      applyRules(
+        "contact",
+        contact({ phone: "(415) 555-0132 ext. 42" }),
+        only("phone-e164"),
+      ).record.phone,
+    ).toBe("+14155550132 ext. 42");
+  });
+
   test("leaves a phone with no country to read, or one in E.164 already", () => {
     for (const phone of ["912 345 678", "555-0132", "+351912345678", null]) {
       expect(

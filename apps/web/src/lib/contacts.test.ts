@@ -567,6 +567,29 @@ describe("find_contact", () => {
     }
   });
 
+  test("keeps the extension of each line on one switchboard, and finds them all", async () => {
+    const line = (key: string, name: string, phone: string) => ({
+      source: WORKBOT,
+      key,
+      name,
+      email: key,
+      phone,
+      company: "Acme",
+      raw: {},
+    });
+    await upsertContacts([
+      line("ana@acme.example", "Ana Costa", "(415) 555-0132 ext. 42"),
+      line("rui@acme.example", "Rui Lima", "415.555.0132 x7"),
+    ]);
+
+    expect(
+      (await findContact.run({ words: "(415) 555-0132" })).split("\n"),
+    ).toEqual([
+      "Ana Costa, <ana@acme.example>, phone +14155550132 ext. 42, at Acme",
+      "Rui Lima, <rui@acme.example>, phone +14155550132 ext. 7, at Acme",
+    ]);
+  });
+
   test("finds a phone with no E.164 form by its text, and no other by its digits", async () => {
     await upsertContacts([
       {
