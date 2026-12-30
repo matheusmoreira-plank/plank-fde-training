@@ -49,12 +49,21 @@ export const STARTED =
 export async function receive(inbound: Inbound): Promise<Received> {
   const code = linkCommand(inbound.text);
   if (code) {
-    const linked = await redeem(inbound.channel, inbound.address, code);
+    const linked = await redeem(
+      inbound.channel,
+      inbound.address,
+      code,
+      inbound.receivedAt,
+    );
     if (linked) return { kind: "reply", text: LINKED };
-    await recordInbound(inbound.channel, inbound.address);
+    await recordInbound(inbound.channel, inbound.address, inbound.receivedAt);
     return { kind: "reply", text: NOT_LINKED };
   }
-  const sender = await recordInbound(inbound.channel, inbound.address);
+  const sender = await recordInbound(
+    inbound.channel,
+    inbound.address,
+    inbound.receivedAt,
+  );
   const word = inbound.text.trim().toUpperCase();
   if (STOP_WORDS.includes(word)) {
     await setOptedOut(inbound.channel, inbound.address, true);

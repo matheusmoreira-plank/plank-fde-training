@@ -57,5 +57,8 @@ export const channelMessageReceived = eventType("channel/message.received", {
     address: z.string().min(1),
     text: z.string(),
     id: z.string().min(1),
+    // When the webhook took it, which opens WhatsApp's window, whenever the
+    // workflow runs.
+    receivedAt: z.iso.datetime().optional(),
   }),
 });

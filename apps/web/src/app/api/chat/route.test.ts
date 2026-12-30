@@ -143,6 +143,46 @@ describe("/api/chat", () => {
     expect(saved).toHaveLength(4);
   });
 
+  test("POST twice in a row keeps each reply once, as the browser and the server share its id", async () => {
+    visitor.id = crypto.randomUUID();
+    const id = crypto.randomUUID();
+    const first = await post(JSON.stringify({ id, messages: [hello] }));
+    const start = (await first.text())
+      .split("\n\n")
+      .map((event) => event.replace(/^data: /, ""))
+      .find((event) => event.includes('"type":"start"'));
+    const replyId = JSON.parse(start ?? "{}").messageId as string;
+    expect(replyId).toMatch(/^[0-9a-f-]{36}$/);
+    for (const task of pending.splice(0)) await task();
+
+    // The browser sends its copy, with the reply under the id it was given.
+    const second = await post(
+      JSON.stringify({
+        id,
+        messages: [
+          hello,
+          {
+            id: replyId,
+            role: "assistant",
+            parts: [{ type: "text", text: "Hello." }],
+          },
+          { id: "m2", role: "user", parts: [{ type: "text", text: "Thanks" }] },
+        ],
+      }),
+    );
+    await second.text();
+    for (const task of pending.splice(0)) await task();
+
+    const saved = await loadConversation(id, `visitor:${visitor.id}`);
+    expect(saved?.map((message) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+    ]);
+    expect(saved?.[1].id).toBe(replyId);
+  });
+
   test("POST with another person's conversation id neither reads nor overwrites it", async () => {
     const id = crypto.randomUUID();
     await saveConversation(id, "visitor:someone-else", [hello as UIMessage]);

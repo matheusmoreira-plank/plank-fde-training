@@ -65,6 +65,7 @@ describe("/api/webhooks/twilio", () => {
           address: "+15105550142",
           text: "Where is my order?",
           id: "SM123",
+          receivedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
         },
       }),
     );

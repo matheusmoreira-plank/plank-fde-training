@@ -873,6 +873,9 @@ export const schema: readonly string[] = [
     template text,
     error text,
     attempts integer not null default 0,
+    -- A send in flight holds the message until then, so 2 sends at once
+    -- never both reach the provider.
+    sending_until timestamptz,
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now()
   )`,

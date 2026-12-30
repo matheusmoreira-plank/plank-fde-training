@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { linkInvite } from "@/lib/channels";
-import { isConversationId, webPerson } from "@/lib/history";
+import { conversationOwner, isConversationId, webPerson } from "@/lib/history";
 import { errorResponse, linkResponse } from "../types";
 
 // A one-time code that carries this conversation to WhatsApp, SMS or Slack:
@@ -27,6 +27,18 @@ export async function POST(
           "WorkBot needs its cookie to link a conversation: reload the page.",
       }),
       { status: 401 },
+    );
+  }
+  // A conversation kept for someone else, as one a browser held from
+  // before its visitor signed in, can't be carried on by this person.
+  const owner = await conversationOwner(id);
+  if (owner && owner !== person) {
+    return Response.json(
+      errorResponse.parse({
+        error:
+          "This conversation belongs to someone else: start a new one to continue on your phone.",
+      }),
+      { status: 409 },
     );
   }
   return Response.json(linkResponse.parse(await linkInvite(person, id)), {

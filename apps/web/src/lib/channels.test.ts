@@ -53,6 +53,25 @@ describe("linking a sender to a person", () => {
     expect(first.linkedAt).toBeNull();
   });
 
+  test("a message's window opens when it arrived, not when its workflow ran", async () => {
+    await recordInbound("whatsapp", "+15105550142");
+    const late = await recordInbound(
+      "whatsapp",
+      "+15105550142",
+      new Date(Date.now() - 30 * 60 * 60 * 1000).toISOString(),
+    );
+    // The later arrival stands.
+    expect(late.windowOpen).toBe(true);
+
+    await query("delete from channels");
+    const old = await recordInbound(
+      "whatsapp",
+      "+15105550142",
+      new Date(Date.now() - 30 * 60 * 60 * 1000).toISOString(),
+    );
+    expect(old.windowOpen).toBe(false);
+  });
+
   test("reads the link command, and a linked user's role", async () => {
     expect(linkCommand("  link 7kq2m9xa ")).toBe("7KQ2M9XA");
     expect(linkCommand("link me to someone")).toBeUndefined();

@@ -30,6 +30,34 @@ describe("the conversations on the server", () => {
     expect(await loadConversation("not-a-uuid", "visitor:a")).toBeUndefined();
   });
 
+  test("2 turns saved at once both survive, each exchange whole", async () => {
+    const id = crypto.randomUUID();
+    const start = [message("m1", "Hi")];
+    await saveConversation(id, "visitor:a", start);
+
+    // Both turns started from the same copy.
+    await Promise.all([
+      saveConversation(id, "visitor:a", [
+        ...start,
+        message("w1", "Web question"),
+        message("w2", "Web answer"),
+      ]),
+      saveConversation(id, "visitor:a", [
+        ...start,
+        message("s1", "WhatsApp question", "whatsapp"),
+        message("s2", "WhatsApp answer", "whatsapp"),
+      ]),
+    ]);
+
+    const ids = (await loadConversation(id, "visitor:a"))?.map(
+      (each) => each.id,
+    );
+    expect(ids).toHaveLength(5);
+    expect(ids?.[0]).toBe("m1");
+    expect(ids?.indexOf("w2")).toBe((ids?.indexOf("w1") ?? 0) + 1);
+    expect(ids?.indexOf("s2")).toBe((ids?.indexOf("s1") ?? 0) + 1);
+  });
+
   test("a turn starts from the server's copy, then what the browser has that it lacks", () => {
     const stored = [
       message("m1", "Where is my order?"),

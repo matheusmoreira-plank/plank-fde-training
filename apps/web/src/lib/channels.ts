@@ -63,15 +63,20 @@ const COLUMNS = `channel, address, person, conversation,
 export async function recordInbound(
   channel: OutsideChannel,
   address: string,
+  // When the message arrived, so a workflow that runs late opens no later
+  // window; the latest arrival wins.
+  at?: string,
 ): Promise<Sender> {
   const [row] = await query(
     `insert into channels (channel, address, person, conversation,
        last_inbound_at)
-     values ($1, $2, $1 || ':' || $2, gen_random_uuid(), now())
+     values ($1, $2, $1 || ':' || $2, gen_random_uuid(),
+       coalesce($3::timestamptz, now()))
      on conflict (channel, address) do update
-       set last_inbound_at = now()
+       set last_inbound_at = greatest(channels.last_inbound_at,
+         excluded.last_inbound_at)
      returning ${COLUMNS}`,
-    [channel, address],
+    [channel, address, at ?? null],
   );
   return sender.parse(row);
 }
@@ -94,6 +99,7 @@ export async function redeem(
   channel: OutsideChannel,
   address: string,
   code: string,
+  at?: string,
 ): Promise<Sender | undefined> {
   const [row] = await query(
     `with used as (
@@ -103,12 +109,16 @@ export async function redeem(
      )
      insert into channels (channel, address, person, conversation,
        last_inbound_at, linked_at)
-     select $1, $2, person, conversation, now(), now() from used
+     select $1, $2, person, conversation, coalesce($4::timestamptz, now()),
+       now()
+     from used
      on conflict (channel, address) do update
        set person = excluded.person, conversation = excluded.conversation,
-         linked_at = now(), last_inbound_at = now()
+         linked_at = now(),
+         last_inbound_at = greatest(channels.last_inbound_at,
+           excluded.last_inbound_at)
      returning ${COLUMNS}`,
-    [channel, address, hashOf(code)],
+    [channel, address, hashOf(code), at ?? null],
   );
   return row ? sender.parse(row) : undefined;
 }

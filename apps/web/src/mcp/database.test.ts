@@ -487,6 +487,7 @@ test("the tables resource lists each table with its columns", async () => {
         "template text",
         "error text",
         "attempts integer",
+        "sending_until timestamp with time zone",
         "created_at timestamp with time zone",
         "updated_at timestamp with time zone",
         "customer text",

@@ -88,6 +88,10 @@ export async function streamChat(
         stream: withoutCustomParts(result.stream),
         tools: turn.tools,
         originalMessages: turn.conversation,
+        // The reply's id is made here and carried to the browser in the
+        // stream, so the browser's copy and the server's agree on it, and
+        // the next turn's merge doesn't take it for a new message.
+        generateMessageId: () => crypto.randomUUID(),
         sendReasoning: false,
         // A provider error stays in the server log; the page gets a short
         // message. Tool errors are WorkBot's own, written for the model, so
@@ -105,8 +109,10 @@ export async function streamChat(
         // after() runs both when the response is done, so they add nothing
         // to the reply's latency. A reply stopped or failed keeps nothing:
         // the browser keeps its own copy, and its retry runs the turn again.
-        onEnd({ responseMessage, isAborted }) {
-          if (isAborted) return;
+        onEnd({ responseMessage, isAborted, outcome }) {
+          // A reply stopped, or one that failed after some text, keeps
+          // nothing and teaches nothing: the retry starts from the question.
+          if (isAborted || outcome.status !== "completed") return;
           const { save } = options;
           if (save && textOf(responseMessage)) {
             after(() => save([...turn.conversation, responseMessage]));

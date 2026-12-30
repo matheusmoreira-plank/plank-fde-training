@@ -12,7 +12,10 @@ import { createHash } from "node:crypto";
 import { channelTurn, LINKED, NOT_LINKED } from "@/lib/channel-turn";
 import { linkCommand, recordInbound, redeem, roleOf } from "@/lib/channels";
 import { chatState } from "@/lib/chat-state";
+import { learn } from "@/lib/assistant";
 import { config } from "@/lib/config";
+import { listMemories } from "@/lib/memory";
+import { modelFor } from "@/lib/routing";
 import { withTrace } from "@/lib/tracing";
 
 // WorkBot in Slack (Day 32), through the Vercel Chat SDK, which checks
@@ -62,18 +65,33 @@ export async function answerInThread(
   );
   if (reply.tools.length === 0) {
     await thread.post(reply.text);
-    return;
+  } else {
+    await thread.post(
+      Card({
+        title: "WorkBot",
+        children: [
+          CardText(reply.text),
+          Fields(
+            reply.tools.map((name) =>
+              Field({ label: "Tool used", value: name }),
+            ),
+          ),
+        ],
+      }),
+    );
   }
-  await thread.post(
-    Card({
-      title: "WorkBot",
-      children: [
-        CardText(reply.text),
-        Fields(
-          reply.tools.map((name) => Field({ label: "Tool used", value: name })),
-        ),
-      ],
-    }),
+  // The thread's memories, as the web and the workflow keep theirs.
+  await withTrace(
+    { tenant: reply.memoryKey, name: "chat/memory" },
+    async () => {
+      const known = await listMemories(reply.memoryKey);
+      await learn(
+        modelFor("extract"),
+        reply.memoryKey,
+        reply.exchange,
+        known.map((entry) => entry.text),
+      );
+    },
   );
 }
 
@@ -86,6 +104,9 @@ export function slackBot(): Chat | undefined {
     userName: "workbot",
     adapters: { slack: createSlackAdapter({ botToken, signingSecret }) },
     state: chatState(),
+    // A message that arrives while the thread's turn runs waits its turn,
+    // rather than being dropped.
+    concurrency: "queue",
     logger: "warn",
   });
   bot.onNewMention(async (thread, message) => {

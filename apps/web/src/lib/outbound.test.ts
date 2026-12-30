@@ -84,6 +84,23 @@ describe("deliver", () => {
     expect((await queued()).id).toBe(message.id);
   });
 
+  test("2 sends at once reach Twilio once", async () => {
+    const message = await queued();
+    answers.push(accepted("SM-out-1"), accepted("SM-out-2"));
+
+    const results = await Promise.allSettled([
+      deliver(message.id, { fetch: standIn }),
+      deliver(message.id, { fetch: standIn }),
+    ]);
+
+    expect(sent).toHaveLength(1);
+    expect(
+      results.filter((result) => result.status === "fulfilled"),
+    ).toHaveLength(1);
+    const [row] = await query(`select provider_id from outbound`);
+    expect(row.provider_id).toBe("SM-out-1");
+  });
+
   test("retries a 503 and a 429, reports each, and fails for good after the last", async () => {
     const message = await queued();
     for (let attempt = 1; attempt < MAX_SEND_ATTEMPTS; attempt++) {

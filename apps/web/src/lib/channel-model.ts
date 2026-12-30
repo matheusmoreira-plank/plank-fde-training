@@ -29,6 +29,8 @@ export type Inbound = {
   id: string;
   // A Slack thread, which is a conversation of its own.
   thread?: string;
+  // When it arrived, in ISO 8601; now when not given.
+  receivedAt?: string;
 };
 
 // How the model writes on each channel, as one line in its context.
@@ -130,3 +132,18 @@ export type OutboundMessage = z.infer<typeof outboundMessage>;
 // hours after the customer's last message, and only an approved template
 // after that.
 export const WHATSAPP_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+// The conversation a turn starts from: the server's copy, which holds the
+// turns taken on other channels, then each message the browser sent that
+// the copy lacks, in the browser's order, such as the new question, or a
+// turn whose save hasn't landed yet. Taking the server's copy is safe, as
+// the web chat retries only after a failed turn, and a failed turn saves
+// nothing.
+export function mergeConversation(
+  stored: readonly UIMessage[] | undefined,
+  browser: readonly UIMessage[],
+): UIMessage[] {
+  if (!stored || stored.length === 0) return [...browser];
+  const known = new Set(stored.map((message) => message.id));
+  return [...stored, ...browser.filter((message) => !known.has(message.id))];
+}

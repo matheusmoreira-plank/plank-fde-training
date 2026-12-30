@@ -62,6 +62,7 @@ export async function receiveTwilioMessage(
         address: whatsapp ? from.slice("whatsapp:".length) : from,
         text,
         id,
+        receivedAt: new Date().toISOString(),
       },
       { id },
     ),

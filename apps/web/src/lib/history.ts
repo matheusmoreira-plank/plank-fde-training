@@ -5,6 +5,8 @@ import { userOf } from "@/lib/auth";
 import { query } from "@/lib/db";
 import { visitorId } from "@/lib/visitor";
 
+export { mergeConversation } from "@/lib/channel-model";
+
 // The conversations on the server (Day 32), one store behind every channel,
 // so one started on the web can continue on WhatsApp. A history kept in the
 // browser can't be continued from a phone. Each conversation belongs to a
@@ -54,7 +56,10 @@ export async function readConversation(
 
 // Keeps a conversation, guarded in SQL: an update applies only where the
 // stored person is the one saving, so a request that carries someone
-// else's conversation id can't overwrite it. It says whether it saved.
+// else's conversation id can't overwrite it. A save adds the messages the
+// stored copy lacks, by id, in their order, rather than replacing it, so 2
+// turns that ran at once, as on the web and WhatsApp, both survive, each
+// exchange whole after the other. It says whether it saved.
 export async function saveConversation(
   id: string,
   person: string,
@@ -65,7 +70,15 @@ export async function saveConversation(
     `insert into conversations (id, person, messages)
      values ($1, $2, $3::text::jsonb)
      on conflict (id) do update
-       set messages = excluded.messages, updated_at = now()
+       set messages = conversations.messages || coalesce((
+           select jsonb_agg(item order by position)
+           from jsonb_array_elements(excluded.messages)
+             with ordinality as added(item, position)
+           where not exists (
+             select 1 from jsonb_array_elements(conversations.messages) kept
+             where kept ->> 'id' = item ->> 'id')
+         ), '[]'::jsonb),
+         updated_at = now()
        where conversations.person = excluded.person
      returning id`,
     [id, person, JSON.stringify(messages)],
@@ -73,19 +86,15 @@ export async function saveConversation(
   return rows.length > 0;
 }
 
-// The conversation a turn starts from: the server's copy, which holds the
-// turns taken on other channels, then each message the browser sent that
-// the copy lacks, in the browser's order, such as the new question, or a
-// turn whose save hasn't landed yet. Taking the server's copy is safe, as
-// the web chat retries only after a failed turn, and a failed turn saves
-// nothing.
-export function mergeConversation(
-  stored: readonly UIMessage[] | undefined,
-  browser: readonly UIMessage[],
-): UIMessage[] {
-  if (!stored || stored.length === 0) return [...browser];
-  const known = new Set(stored.map((message) => message.id));
-  return [...stored, ...browser.filter((message) => !known.has(message.id))];
+// Who owns a conversation, or undefined for one not kept yet.
+export async function conversationOwner(
+  id: string,
+): Promise<string | undefined> {
+  if (!isConversationId(id)) return undefined;
+  const [row] = await query(`select person from conversations where id = $1`, [
+    id,
+  ]);
+  return row ? String(row.person) : undefined;
 }
 
 // Who a web request is: a signed-in user, else the browser's visitor, or

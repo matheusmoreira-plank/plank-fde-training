@@ -33,7 +33,12 @@ and Slack.
     the browser sent that the copy lacks, and keeps the reply.
   - The save is guarded in SQL: it applies only where the stored person is
     the one saving, so a request with someone else's conversation id
-    overwrites nothing.
+    overwrites nothing. It adds the messages the stored copy lacks, by id,
+    rather than replacing it, so 2 turns at once, as on the web and
+    WhatsApp, both survive, each exchange whole after the other.
+  - A streamed reply's id is made on the server and carried to the browser,
+    so the next turn's merge doesn't take the browser's copy for a new
+    message. A reply that failed or was stopped keeps nothing.
   - The chat page loads the server's copy and labels each message that
     came by another channel.
 - **One person across channels, by proof.** A matching phone number is a
@@ -57,13 +62,15 @@ and Slack.
   - The workflow's steps are receive, turn, queue, send and memory
     (`src/inngest/channel-reply.ts`).
   - `deliver` (`src/lib/outbound.ts`) never sends again a message that has
-    the provider's id. It records a 429, a 5xx or no connection and
+    the provider's id, and claims a message before calling Twilio, so 2
+    sends at once reach Twilio once. It records a 429, a 5xx or no connection and
     retries, up to 4 attempts, and anything else fails for good with
     Twilio's code.
   - `/api/webhooks/twilio/status` records Twilio's word on each message,
     which never goes back from delivered to sent.
 - **WhatsApp's rules.** A customer's message opens a 24-hour window for
-  free-form replies. Outside it, `deliver` sends the approved template
+  free-form replies, from when the webhook received it, not when its
+  workflow ran. Outside it, `deliver` sends the approved template
   (`TWILIO_WHATSAPP_TEMPLATE`) or fails with that reason. STOP,
   UNSUBSCRIBE, CANCEL, END and QUIT silence the address they came from
   until it sends START, on every channel.
@@ -72,7 +79,8 @@ and Slack.
     handler after the response, inside Slack's 3 seconds. It drops
     redeliveries.
   - A mention starts a thread the bot follows, and each message in it
-    continues the thread's conversation. The author's linked account sets
+    continues the thread's conversation. A message that arrives while a
+    turn runs waits its turn (the SDK's queue strategy). The author's linked account sets
     the role. A reply that used tools goes as a card naming them.
   - The SDK's state (`src/lib/chat-state.ts`) is WorkBot's own adapter
     over one table, so it sits under the same row-level security as every

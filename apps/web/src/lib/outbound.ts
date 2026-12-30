@@ -86,7 +86,8 @@ export async function listOutbound(): Promise<OutboundMessage[]> {
 
 async function fail(id: string, reason: string): Promise<never> {
   await query(
-    `update outbound set status = 'failed', error = $2, updated_at = now()
+    `update outbound set status = 'failed', error = $2, sending_until = null,
+       updated_at = now()
      where id = $1 and provider_id is null`,
     [id, reason],
   );
@@ -137,12 +138,21 @@ export async function deliver(
     );
   }
 
-  const [counted] = await query(
-    `update outbound set attempts = attempts + 1, updated_at = now()
-     where id = $1 returning attempts`,
+  // The send claims the message first, in one statement, so a second
+  // deliver at the same moment finds it held and sends nothing. A claim
+  // that a crash left lapses after a minute.
+  const [claimed] = await query(
+    `update outbound set attempts = attempts + 1,
+       sending_until = now() + interval '1 minute', updated_at = now()
+     where id = $1 and provider_id is null and status <> 'failed'
+       and (sending_until is null or sending_until < now())
+     returning attempts`,
     [id],
   );
-  const attempts = Number(counted.attempts);
+  if (!claimed) {
+    throw new SendFailed("another send of this reply is in flight", false);
+  }
+  const attempts = Number(claimed.attempts);
   try {
     const sent = await sendTwilio(
       {
@@ -158,7 +168,7 @@ export async function deliver(
     );
     const [row] = await query(
       `update outbound set provider_id = $2, status = 'accepted',
-         template = $3, error = null, updated_at = now()
+         template = $3, error = null, sending_until = null, updated_at = now()
        where id = $1 and provider_id is null
        returning ${COLUMNS}`,
       [id, sent.sid, template ?? null],
@@ -171,7 +181,9 @@ export async function deliver(
     if (!(cause instanceof TwilioError)) throw cause;
     if (cause.passing && attempts < MAX_SEND_ATTEMPTS) {
       await query(
-        `update outbound set error = $2, updated_at = now() where id = $1`,
+        `update outbound set error = $2, sending_until = null,
+           updated_at = now()
+         where id = $1`,
         [id, `attempt ${attempts}: ${cause.message}`],
       );
       throw new SendFailed(cause.message, false);

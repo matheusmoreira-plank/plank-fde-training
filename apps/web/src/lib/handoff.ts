@@ -67,8 +67,10 @@ export function handOffTool(context: HandOffContext): Tool {
         context.channel === "web"
           ? `in the web chat, conversation ${context.conversation}`
           : `on ${CHANNEL_LABELS[context.channel]}${context.replyTo ? ` to ${context.replyTo}` : ""}`;
-      // The reason is kept whole, and the transcript fills what is left.
-      const head = `Reason: ${reason.trim()}\n\nReply ${where}.\n\nThe conversation, from its start (${context.conversation}):\n`;
+      // Where to reply and the conversation's id come first, so no reason
+      // can push them out; the reason follows whole, as far as the details
+      // hold, and the transcript fills what is left.
+      const head = `Reply ${where}.\nConversation ${context.conversation}.\n\nReason: ${reason.trim()}\n\nThe conversation, from its start:\n`;
       const details = clip(
         `${head}${transcriptOf(context.transcript())}`,
         MAX_DETAILS,

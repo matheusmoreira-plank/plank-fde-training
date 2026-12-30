@@ -57,6 +57,10 @@ describe("/api/conversations/[id]", () => {
     expect((await POST(request("POST"), context("not-a-uuid"))).status).toBe(
       400,
     );
+    // A conversation kept for someone else can't be carried on.
+    const theirs = crypto.randomUUID();
+    await saveConversation(theirs, "visitor:someone-else", []);
+    expect((await POST(request("POST"), context(theirs))).status).toBe(409);
     visitor.id = undefined;
     expect(
       (await POST(request("POST"), context(crypto.randomUUID()))).status,

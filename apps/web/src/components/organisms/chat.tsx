@@ -7,6 +7,7 @@ import { useEffect, useRef } from "react";
 import { Button } from "@/components/atoms/button";
 import { ChatInput } from "@/components/molecules/chat-input";
 import { ChatMessage } from "@/components/organisms/chat-message";
+import { mergeConversation } from "@/lib/channel-model";
 
 const transport = new DefaultChatTransport({ api: "/api/chat" });
 
@@ -105,8 +106,13 @@ export function Chat({
         if (!server || server.every((message) => known.has(message.id))) {
           return;
         }
-        show(server);
-        save?.(server);
+        // Merged by id with what the browser holds now, so a turn whose save
+        // hasn't landed, or a message sent while this loaded, stays.
+        show((current) => {
+          const merged = mergeConversation(server, current);
+          save?.(merged);
+          return merged;
+        });
       })
       .catch(() => {
         // No server copy: the browser's own goes on.
