@@ -644,6 +644,42 @@ describe("pullTickets", () => {
     expect(empty[0]?.count).toBe(0);
   });
 
+  test("logs no lag for a backfill Day 27 stopped, read on once every row has its record", async () => {
+    const github = fakeGithub({ pageSize: 1 });
+    const [first] = ["Label printer jams", "Lights flicker", "VPN drops"].map(
+      (title) => github.add({ title }),
+    );
+    for (let pull = 0; pull < 5; pull += 1) {
+      if ((await pullTickets(github.connection, FAKE_REPOSITORY)).complete) {
+        break;
+      }
+    }
+    // Day 27 stopped a backfill past #1, with no lower bound, and the
+    // rows took their records since, by deliveries; #2 and #3 changed.
+    await query(
+      `update syncs set resume_after = $1, resume_since = null,
+         full_after = null, read_from = null, chain_began = null`,
+      [Buffer.from(`${first?.updated_at}|1`).toString("base64")],
+    );
+    github.edit(2, { title: "Lights flicker in the Tejo room" });
+    github.edit(3, { title: "VPN drops for the support team" });
+    await query(`delete from ticket_log`);
+    github.calls.length = 0;
+
+    for (let pull = 0; pull < 5; pull += 1) {
+      if ((await pullTickets(github.connection, FAKE_REPOSITORY)).complete) {
+        break;
+      }
+    }
+
+    // It read on from the cursor, and wrote both, as a backfill.
+    expect(listCalls(github)[0]?.args).toHaveProperty("after");
+    expect(
+      (await listTickets()).map((ticket) => ticket.title).sort(),
+    ).toContain("VPN drops for the support team");
+    expect(await query(`select key from ticket_log`)).toEqual([]);
+  });
+
   test("reads on from its own checkpoint while Day 27's pull moves the cursor", async () => {
     const github = fakeGithub({ pageSize: 1 });
     const issues = [

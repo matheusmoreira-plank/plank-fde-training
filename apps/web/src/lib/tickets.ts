@@ -641,7 +641,9 @@ async function pullHeld(
      -- Each change's lag, but a chain's that reads every issue, a
      -- backfill, whose issues' age says nothing of the path, and a row
      -- rewritten with no change in GitHub, as a new link or a record
-     -- filled, which no wait for the path made.
+     -- filled, which no wait for the path made. A chain with no lower
+     -- bound reads every issue, as one Day 27 stopped, which reads on
+     -- from its cursor once every row has its record, not as a full one.
      logged as (
        insert into ticket_log (source, key, path, kind, lag_seconds)
        select $1, changed.key, 'pull', 'change',
@@ -649,7 +651,7 @@ async function pullHeld(
        from changed
        join incoming on incoming.id = changed.id
        left join tickets on tickets.id = changed.id
-       where not $7::boolean
+       where $8::boolean
          and (tickets.id is null
            or tickets.updated_at < incoming.updated_at
            or ${ISSUE_CHANGED})
@@ -688,6 +690,7 @@ async function pullHeld(
       lease,
       chainBegan,
       chainFull,
+      since !== undefined,
     ],
   );
   const { pulled } = z
