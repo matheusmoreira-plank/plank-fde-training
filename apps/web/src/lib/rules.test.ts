@@ -220,6 +220,8 @@ describe("phonesIn", () => {
       "4155550132@example.com",
       "ana.4155550132@example.com",
       "acct4155550132",
+      // A login's digits after a hyphen are the login's.
+      "agent-4155550132",
       // A phone's digits that start an email's name stay the email's.
       "4155550132.sales@example.com",
     ]) {
