@@ -11,11 +11,13 @@
 const CATALOG_LOCK = `perform pg_advisory_xact_lock(hashtext('workbot schema'))`;
 
 // The lock a ticket's drop and insert take turns on: one of 256 buckets
-// of its id, so a statement that writes 10,000 issues holds 256 locks at
-// most. Many ids share a bucket, which serializes them for a moment; only
-// a pull and a reconciliation hold many, and their lease keeps them apart,
-// so no 2 statements wait on each other's buckets.
-const TICKET_LOCK = (id: string) => `2028, abs(hashtext(${id})) % 256`;
+// of its id, within its source's own, so a statement that writes 10,000
+// issues holds 256 locks at most. Many ids share a bucket, which
+// serializes them for a moment; within a source only a pull and a
+// reconciliation hold many, and their lease keeps them apart, and 2
+// sources share no bucket, so no 2 statements wait on each other's.
+const TICKET_LOCK = (id: string) =>
+  `hashtext(split_part(${id}, '#', 1)), abs(hashtext(${id})) % 256`;
 
 // A PL/pgSQL function, given its arguments and result and its body,
 // installed under the lock, and replaced only when the body changed, so a
