@@ -211,8 +211,10 @@ function refresh<T>(slot: Slot, fetch: () => Promise<T>): Promise<void> {
 // Stores a fetched value in place of the entry its read found, or of an
 // older one, unless a fetch begun later has stored its own, whatever the
 // clock's resolution: the embedded database's ticks in milliseconds, so 2
-// reads can share a time. It deletes a few entries no read would serve any
-// more too.
+// reads can share a time. The times go in as text, to the microsecond, as
+// a driver that read a timestamptz parameter as a Date would cut them to
+// the millisecond. It deletes a few entries no read would serve any more
+// too.
 async function write<T>(slot: Slot, value: T): Promise<void> {
   await query(
     `with pruned as (
@@ -227,13 +229,13 @@ async function write<T>(slot: Slot, value: T): Promise<void> {
      )
      insert into cache_entries
        (tenant, digest, key, value, fetched_at, stale_until)
-     values ($1, $2, $7, $3::text::jsonb, $4::timestamptz,
-       $4::timestamptz + ${MS("$5")})
+     values ($1, $2, $7, $3::text::jsonb, $4::text::timestamptz,
+       $4::text::timestamptz + ${MS("$5")})
      on conflict (tenant, digest) do update set
        value = excluded.value, fetched_at = excluded.fetched_at,
        stale_until = excluded.stale_until, refreshing_until = null
      where cache_entries.fetched_at < excluded.fetched_at
-       or cache_entries.fetched_at = $6::timestamptz`,
+       or cache_entries.fetched_at = $6::text::timestamptz`,
     [
       slot.tenant,
       slot.digest,
