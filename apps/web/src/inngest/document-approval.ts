@@ -337,16 +337,19 @@ export const documentApproval = inngest.createFunction(
       const later = await step.run(`rules-${round + 1}`, async () => {
         if (ruled.filed) return { flags: [] as Flag[], changes: [] };
         const found = reviewOf(type, corrections, []);
-        // Its changes join the record's audit, after the rounds' before.
-        if (found.changes.length > 0) {
-          await updateItem(id, { applied: [...before, ...found.changes] });
+        const fresh = found.flags.filter(
+          (flag) => !shown.some((kept) => sameFlag(kept, flag)),
+        );
+        // The changes of a rule that raised a flag no one was shown join
+        // the record's audit, after the rounds' before; one already shown
+        // opens no round, and changes nothing the audit keeps.
+        const changes = found.changes.filter((change) =>
+          fresh.some((flag) => flag.rule === change.rule),
+        );
+        if (changes.length > 0) {
+          await updateItem(id, { applied: [...before, ...changes] });
         }
-        return {
-          flags: found.flags.filter(
-            (flag) => !shown.some((kept) => sameFlag(kept, flag)),
-          ),
-          changes: found.changes,
-        };
+        return { flags: fresh, changes };
       });
       audit = [...audit, ...(later.changes as RuleChange[])];
       const raised = later.flags as Flag[];

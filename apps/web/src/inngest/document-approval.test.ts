@@ -636,6 +636,28 @@ describe("the document approval workflow", () => {
     ]);
   });
 
+  test("keeps no change in the audit for a flag the reviewer was shown", async () => {
+    const item = await received();
+
+    // The rules flag $6,200; the reviewer approves it, as shown.
+    const { result } = await engine().execute({
+      events: event(item.id),
+      steps: [
+        { id: "claim", handler: () => true },
+        ...modelSteps([], { total: 6200 }),
+      ],
+      transformCtx: answering({
+        name: "document/reviewed",
+        data: { id: item.id, decision: "approve", corrections: {} },
+      }),
+    });
+
+    expect(result).toMatchObject({ status: "stored" });
+    expect((await getItem(item.id))?.applied).toEqual([
+      expect.objectContaining({ field: "review", to: ["total"] }),
+    ]);
+  });
+
   test("files nothing when the reviewer rejects it, or no one answers", async () => {
     const rejected = await received();
     const expired = await received();
