@@ -395,6 +395,31 @@ its 4 questions are answered with a count or a name.
   change, with the evals run on it. The live suite runs on
   the fixed customer too, as its examples are the first customer's, and
   `pnpm eval` measures the deployed one.
+- **Rules before the model.** What has a right answer is a rule, not a
+  prompt: the ordered table in `content/rules.json`, which
+  `src/lib/rules.ts` parses at load, refusing an id named twice or a team
+  `content/customer.json` doesn't have. A rule's conditions (a field that
+  matches a pattern, is missing, or is over a number) all hold for it to
+  fire, and its actions set fields, write a phone in E.164, give a company
+  from an email's domain or flag a field for a person. `applyRules(on,
+record)` runs a kind's rules in order, each on the record as the ones
+  before it left it, and gives the record and each change, which goes with
+  the record as its audit (`applied`). Every ticket write runs the ticket
+  rules (`rowOf` in `src/lib/tickets.ts`), which route a ticket without a
+  team by its title's words, a body saying too many things; a request has
+  its team. Every contact write runs the contact rules (`upsertContacts`),
+  and a row stored before them takes their phone when it holds the one they
+  rewrote; a company a domain gave yields to one a later record names.
+  `reviewOf` in `src/lib/documents.ts` runs the invoice rules on what the
+  reader extracted, so an invoice over $5,000 waits in `/admin/inbox` for a
+  reviewer, its notice saying why; `find_contact` writes a phone in the
+  question in E.164 before it searches. Known limits: a phone with no
+  country to read, as 912 345 678, stays as written, so a search must type
+  it the same way; a company from a domain is a label, so
+  cascadiamillwork.com gives Cascadiamillwork; the invoice flag reads US
+  dollars alone, as another currency needs a rate; and the routing words
+  restate what each team owns in `content/customer.json` in a second form,
+  so a team added there needs its rule here too.
 - **Atomic design.** Components are atoms, molecules, organisms or
   templates under `src/components/`; see File organization. Reuse an
   existing piece before writing a new one. Use `<Button asChild>` around
