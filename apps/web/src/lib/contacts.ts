@@ -274,8 +274,11 @@ const COLUMNS = `id, source, key, name, email, phone, company, applied,
 // A contact's phone without a trailing extension, or a trunk 0 in brackets
 // right after a country's code, and its digits, as e164 reads them.
 // A stored phone with a document's hyphens, as a non-breaking or an en
-// dash, read as plain ones, as plainHyphens reads them.
-const PLAIN = `translate(coalesce(phone, ''), '\u2010\u2011\u2012\u2013\u2014\u2015\u2212', '-------')`;
+// dash, and its spaces, as a non-breaking or a thin one, read as plain
+// ones, as JavaScript reads them, since Postgres's \s may not take them.
+const PLAIN = `translate(coalesce(phone, ''),
+  '\u2010\u2011\u2012\u2013\u2014\u2015\u2212\u00a0\u2002\u2003\u2007\u2009\u200a\u202f',
+  '-------       ')`;
 
 const CLEAN = `regexp_replace(
     regexp_replace(${PLAIN},

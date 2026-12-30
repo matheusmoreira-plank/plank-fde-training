@@ -688,6 +688,15 @@ describe("find_contact", () => {
     expect(await findContact.run({ words: "(415) 555-0132" })).toBe(
       "Acme AP, <ap@acme.example>, phone (415) 555-0132",
     );
+    // One stored with a document's spaces is found by plain ones.
+    await query(
+      `insert into contacts (id, source, key, name, phone)
+       values ($1, $2, 'spaced', 'Spaced line', '+44\u00a020\u00a07946\u202f0958')`,
+      [`${WORKBOT}#spaced`, WORKBOT],
+    );
+    expect(await findContact.run({ words: "+44 20 7946 0958" })).toContain(
+      "Spaced line",
+    );
     // One stored with a document's hyphen is found by a plain one.
     await query(
       `insert into contacts (id, source, key, name, phone)
