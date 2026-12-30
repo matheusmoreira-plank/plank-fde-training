@@ -5,6 +5,7 @@ import { reconcile } from "@/inngest/reconcile-tickets";
 import { reminders } from "@/inngest/reminders";
 import { syncTickets } from "@/inngest/sync-tickets";
 import { watch } from "@/inngest/watch";
+import { retention } from "@/inngest/retention";
 
 // Inngest's serve route, the one route the SDK writes rather than this
 // repository (see ../AGENTS.md). The engine calls it: GET describes the app,
@@ -12,5 +13,12 @@ import { watch } from "@/inngest/watch";
 // learns of a function only from this list.
 export const { GET, POST, PUT } = serve({
   client: inngest,
-  functions: [documentApproval, reminders, watch, syncTickets, reconcile],
+  functions: [
+    documentApproval,
+    reminders,
+    watch,
+    syncTickets,
+    reconcile,
+    retention,
+  ],
 });
