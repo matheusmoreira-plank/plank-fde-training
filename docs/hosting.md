@@ -71,7 +71,8 @@ and which agreement covers it. WorkBot reaches a model through
 
 The model's bill follows from them: 20,000 turns and 2,000 documents a
 month cost $17 at 1,000 users; 2,000,000 turns and 200,000 documents
-cost $1,700 at 100,000. On the large model, at 20 times the price, the
+cost $1,700 at 100,000. On the large model, at 40 times the list price
+(37 times an answer, as Day 36's game day measured), the
 100,000-user line would be about $34,000. That is why every task stays on
 the small model unless its eval says otherwise (D16).
 
@@ -179,10 +180,18 @@ class, or someone there comes to own a cloud estate.
 Cloud SQL with a standby, and Secret Manager. Inngest is self-hosted in
 the project, and the model is reached under Google's terms.
 
+**What is built today is less** (Day 37's security review): `infra/gcp`
+calls Anthropic's own API with its key, and uses Inngest Cloud's keys,
+whose events carry a channel message's text and the sender's phone. No
+self-hosted engine and no Vertex AI provider are built. Until they are,
+Harbor's patient data needs a BAA with Anthropic and Inngest as well as
+Google, or isn't sent.
+
 1. **Patient data needs a business associate agreement from every
    vendor that touches it.** On the neo-cloud, that is 4 or 5 vendors,
    several of them only on enterprise plans. Google signs one BAA, which
-   covers the services above. Before signing, check each one against
+   would cover the services above once the engine and the model run
+   inside the project, as the decision intends. Before signing, check each one against
    Google's list of HIPAA-covered services: Cloud Run, Cloud SQL, Secret
    Manager, and the model on Vertex AI.
 2. **The bill is close at Harbor's size,** and a standby database, a

@@ -28,6 +28,88 @@ records the decision.
   steps: its platforms configure through their own consoles and
   integrations.
 
+## From an empty project, in order
+
+The one sequence a platform engineer follows, without the vendor present.
+Day 37's delivery test had someone else follow it (`docs/findings.md`).
+Run each command from the repository's root; `TAG` is the commit's short
+hash, `git rev-parse --short HEAD`.
+
+### On a cluster: kind, or a stand-in for an empty account
+
+1. **Install the tools:**
+   - Docker, kind 0.33, kubectl, Helm 4 and Terraform 1.17;
+   - a Postgres for the platform's state, with a database named
+     `workbot_tfstate` (`createdb workbot_tfstate`), or its address in
+     `TF_STATE_CONN`;
+   - the model's key, as `ANTHROPIC_API_KEY` in `apps/web/.env.local`,
+     which `infra/kubernetes/platform.sh` reads into the cluster's Secret.
+2. **Build the images:** `infra/build.sh "$TAG" harbor-dental`. This gives
+   `workbot-web`, `workbot-tools` and `workbot-browser`, and a web image
+   for each customer named.
+3. **Make the cluster and release:** `infra/kubernetes/up.sh "$TAG"`, in
+   about 7 minutes. It makes the cluster, loads the images, applies the
+   platform, releases the shared tenant, and runs its smoke gate. It ends
+   with health through the Gateway at http://localhost:8080/api/health.
+4. **A tenant's own stack:**
+   `kind load docker-image --name workbot "workbot-web-harbor-dental:$TAG"`,
+   then
+   `NAMESPACE=harbor-dental CUSTOMER=harbor-dental VALUES=infra/kubernetes/tenants/harbor-dental.yaml infra/release.sh "$TAG"`.
+   It answers on `harbor.localhost:8080`. It runs no eval gate, as its
+   customer has no eval sets yet, and the release says so.
+5. **The first admin:**
+   `kubectl -n workbot exec deploy/realtime -- node --import tsx cli/users.ts add "<name>" --role admin`,
+   which prints the key once. Sign in at `/sign-in` with it.
+6. **To take it all down:** `infra/kubernetes/down.sh`.
+
+### On Google Cloud: staging in an empty project
+
+1. **Sign in:** `gcloud auth login` and
+   `gcloud auth application-default login`.
+2. **Make the project, and link its billing:**
+   `gcloud projects create "$PROJECT"`, then
+   `gcloud billing projects link "$PROJECT" --billing-account="$BILLING"`.
+3. **Enable what Terraform needs first:**
+   `gcloud services enable serviceusage.googleapis.com cloudresourcemanager.googleapis.com storage.googleapis.com --project="$PROJECT"`.
+   Terraform enables the other 10 itself (`infra/gcp/apis.tf`).
+4. **Make the state's bucket,** the one thing made by hand:
+   `gcloud storage buckets create "gs://$BUCKET" --project="$PROJECT" --location=us-central1 --uniform-bucket-level-access --public-access-prevention`,
+   then turn on its versioning with
+   `gcloud storage buckets update "gs://$BUCKET" --versioning`.
+5. **Apply:** set `project` and `domain` in `infra/gcp/staging.tfvars`,
+   or a copy for a tenant with `tenant` set. Then:
+
+   ```
+   terraform -chdir=infra/gcp init -backend-config="bucket=$BUCKET" -backend-config="prefix=workbot/staging"
+   terraform -chdir=infra/gcp apply -var-file=staging.tfvars -var="billing_account=$BILLING" -var="alert_email=$ON_CALL"
+   ```
+
+   The services start on Google's placeholder image, which passes their
+   probes.
+
+6. **Point the domain:** an A record at the `load_balancer_ip` output.
+   The managed certificate becomes active only once it resolves, in up
+   to an hour.
+7. **Set the secrets' values:**
+   `printf %s "$VALUE" | gcloud secrets versions add workbot-staging-<name> --data-file=-`,
+   for each of `anthropic-api-key`, `realtime-secret`, `secrets-key`,
+   `inngest-event-key` and `inngest-signing-key`. Terraform made each
+   with a placeholder version.
+8. **Build and push the images,** for the cloud's machines, to the
+   `registry` output's address:
+   `PLATFORM=linux/amd64 infra/build.sh "$TAG"`. Then tag each as
+   `<registry>/web:$TAG` and `<registry>/tools:$TAG`, and push them after
+   `gcloud auth configure-docker us-central1-docker.pkg.dev`.
+9. **Release:** `PROJECT="$PROJECT" infra/gcp/release.sh "$TAG" staging`.
+   It migrates, runs the smoke gates (chat, triage and security), then
+   moves both services. Add `TENANT=harbor-dental SMOKE_TASKS=""` for
+   Harbor's stack until its customer has eval sets.
+10. **Check:** `curl https://<domain>/api/health` answers
+    `{"status":"ok",…}` with the tag, once the certificate is active.
+
+Not yet run in a real account: each step was checked against the
+installed tools and the mocked plans, never applied.
+
 ## Terraform
 
 - **State is remote and locked, one per environment:**
@@ -104,6 +186,12 @@ All of it on kind 0.33, with Helm 4.3.3 and Terraform 1.17.3, on
     3. the smoke suite in the cluster, in 121 s;
     4. health through the Gateway: `{"status":"ok","commit":"f92695c","database":"ok"}`,
        and `/realtime` answering 426 from the WebSocket server.
+- **Day 37's delivery test, by someone else:** following the runbook
+  from nothing, the browser couldn't start, as it downloaded Playwright
+  at every start, which Day 36's egress policy refuses. With its own
+  image (`infra/build.sh`), the environment came down in 61 s and back
+  from nothing in 375 s at `36ee9d7`, with the gate passing
+  (`docs/findings.md`).
 - **Every eval gate passed inside the cluster:** chat, extraction,
   triage and security each at 1.00, PASS, $0.22. An earlier release,
   `38a5d99`, scored chat 0.95, extract 1.00, triage 0.94 and security

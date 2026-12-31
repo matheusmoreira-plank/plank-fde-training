@@ -55,8 +55,18 @@ flowchart LR
 - **To the model provider,** for each call: the conversation and the
   tools' results, nothing else, through the egress proxy. Traces keep no
   prompt or reply (`src/lib/tracing.ts`).
+- **To the workflow engine,** Inngest Cloud unless it is self-hosted:
+  each event's data, such as a document's id, and a channel message's
+  text and the sender's phone (`src/inngest/events.ts`). Harbor's
+  decision is a self-hosted engine, which isn't built yet
+  (`docs/hosting.md`).
 - **To the analytics:** events that name records, never a person
   (`src/lib/analytics.tsx`).
+- **For embeddings and search,** when their keys are set: Voyage
+  receives the person's question for the knowledge base's search, and
+  Brave the research agent's queries.
+- **The voice line** uses the browser's own speech recognition, which in
+  Chrome sends the audio to Google (`src/lib/speech.ts`).
 - **Nowhere else, on the cluster:** the proxy refuses every host not on
   its list, and logs every request (`infra/egress`). On Google Cloud,
   the services still reach the internet directly; making the proxy the

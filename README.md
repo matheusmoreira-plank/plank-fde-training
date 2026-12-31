@@ -6,6 +6,20 @@ One repository for the whole course. Day 1 scaffolds it, and every day after
 adds to it: WorkBot, an enterprise workflow platform, grows here week by week.
 There are no per-day folders. The project is the deliverable.
 
+## For a customer's teams
+
+Each role that receives WorkBot starts here. Day 37's usability sessions
+found that every role started at this README and found nothing for
+itself (`docs/findings.md`).
+
+| You are               | Start with                                                                                                                    |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| The platform engineer | [From an empty project, in order](docs/infrastructure.md#from-an-empty-project-in-order), then `docs/release-checklist.md`    |
+| The operations lead   | [`docs/operations.md`](docs/operations.md): the admin pages, and what to do when a document is never filed                    |
+| The security reviewer | [`docs/review.md`](docs/review.md), the one page, then `docs/questionnaire.md`, which says what runs and what is only written |
+| The on-call engineer  | [`docs/operations.md`](docs/operations.md#on-call), then the runbooks in `docs/isolation.md`                                  |
+| The finance manager   | [`docs/hosting.md`](docs/hosting.md#what-it-costs) for the costs, and the budget in `docs/operations.md`                      |
+
 ## How verification works
 
 When you finish a day, open the day's page in the course and press
