@@ -6,10 +6,14 @@ import {
 } from "./types";
 import { authorized } from "@/lib/auth";
 
+const LIST_LIMIT = 100;
+
 export async function GET(request: Request) {
   const caller = await authorized(request, "viewer");
   if (caller instanceof Response) return caller;
-  const requests = await listRequests();
+  // The newest 100: a list of every row grew with the table, to 1.5 MB a
+  // call, and took the API's throughput down with it (docs/isolation.md).
+  const requests = await listRequests({ limit: LIST_LIMIT });
   return Response.json(listRequestsResponse.parse({ requests }));
 }
 

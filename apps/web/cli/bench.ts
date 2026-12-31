@@ -5,8 +5,10 @@ import { TEAMS } from "../src/lib/request-model";
 // `pnpm bench [--url http://localhost:3000] [--workers 4,8,16,32] [--seconds 30] [--all]`:
 // a load test of the requests API on a running deployment (Day 36). At each
 // level, that many workers each create a request and list the requests, in
-// a loop, for --seconds. A level breaks when over 1% of its calls fail or
-// its p95 passes 2 seconds, and the bench stops there, unless --all. Each
+// a loop, for --seconds. A level breaks when over 1% of its calls fail, its
+// p95 passes 2 seconds, or it does fewer calls a second than the level
+// before, as more workers doing less is a resource given out; the bench
+// stops there, unless --all. Each
 // round of the 10-times test runs it once, fixes what broke, and runs it
 // again (docs/isolation.md). It runs as a service user made for the run,
 // with a key it never prints, so it needs the deployment's DATABASE_URL.
@@ -102,6 +104,7 @@ async function main() {
     "| Workers | Calls/s | Creates/s | p50 ms | p95 ms | Failed | KB a list |",
   );
   console.log("| --- | --- | --- | --- | --- | --- | --- |");
+  let previous = 0;
   for (const workers of LEVELS) {
     const calls = await level(workers, key);
     const ms = calls.map((call) => call.ms);
@@ -118,12 +121,16 @@ async function main() {
     console.log(
       `| ${workers} | ${(calls.length / SECONDS).toFixed(1)} | ${(creates.length / SECONDS).toFixed(1)} | ${Math.round(percentile(ms, 0.5))} | ${Math.round(p95)} | ${failed} of ${calls.length} | ${listKb.toFixed(0)} |`,
     );
+    const rate = calls.length / SECONDS;
     const broke =
       failed > calls.length * 0.01
         ? `${failed} of ${calls.length} calls failed`
         : p95 > 2_000
           ? `the p95 reached ${Math.round(p95)} ms`
-          : undefined;
+          : rate < previous
+            ? `more workers did less, ${rate.toFixed(1)} calls/s against ${previous.toFixed(1)}`
+            : undefined;
+    previous = rate;
     if (broke) {
       console.log(`\nBroke at ${workers} workers: ${broke}.`);
       if (!ALL) return;

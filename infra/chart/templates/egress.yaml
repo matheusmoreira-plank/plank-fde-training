@@ -34,6 +34,9 @@ spec:
           readinessProbe:
             tcpSocket: { port: 3128 }
             periodSeconds: 5
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
           volumeMounts:
             - { name: config, mountPath: /etc/squid/squid.conf, subPath: squid.conf }
             - { name: config, mountPath: /etc/squid/allowlist.txt, subPath: allowlist.txt }

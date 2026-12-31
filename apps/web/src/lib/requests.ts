@@ -50,12 +50,17 @@ export async function createRequest(
   return { ok: true, request: parseRow(row) };
 }
 
-export async function listRequests(): Promise<WorkRequest[]> {
+// The newest requests first; with a limit, only that many, as an API
+// that returned every row slowed with the table (Day 36's bench).
+export async function listRequests({ limit }: { limit?: number } = {}): Promise<
+  WorkRequest[]
+> {
   // The list changes between requests, so a page that reads it renders at
   // request time, inside a Suspense boundary.
   await io();
   const rows = await query(
-    `select ${COLUMNS} from requests order by created_at desc, seq desc`,
+    `select ${COLUMNS} from requests order by created_at desc, seq desc${limit === undefined ? "" : " limit $1"}`,
+    limit === undefined ? [] : [limit],
   );
   return rows.map(parseRow);
 }

@@ -36,7 +36,18 @@ helm upgrade --install workbot "$chart" "${helm[@]}" \
   --set-file egress.allowlist="$root/infra/egress/allowlist.txt" \
   --set-file egress.customer="$root/infra/egress/customers/${CUSTOMER:-fieldstone-supply}.txt" \
   ${EXTRA_SET:+--set "$EXTRA_SET"} \
-  --wait --rollback-on-failure --timeout "${TIMEOUT:-5m}"
+  --wait --rollback-on-failure --timeout "${TIMEOUT:-5m}" || {
+  # Helm restores the previous release itself, unless it lost the cluster
+  # meanwhile, as when the API server stops answering: a release left
+  # pending would block every later one, so it is restored here.
+  status=$(helm status workbot "${helm[@]}" -o json 2>/dev/null |
+    python3 -c 'import json,sys; print(json.load(sys.stdin)["info"]["status"])' 2>/dev/null || echo unknown)
+  if [ "${status#pending}" != "$status" ] && [ "$before" -gt 0 ]; then
+    echo "The release was left ${status}: restoring revision ${before}" >&2
+    helm rollback workbot "$before" "${helm[@]}" --wait
+  fi
+  exit 1
+}
 
 if ! helm test workbot "${helm[@]}" --filter name=evals --timeout 15m --logs; then
   echo "The eval smoke suite failed on ${tag}: rolling back to revision ${before}" >&2
