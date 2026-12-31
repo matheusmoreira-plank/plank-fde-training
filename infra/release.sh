@@ -11,13 +11,18 @@
 #      first install, is removed.
 #
 # VALUES names a values file for the environment, such as the app's public
-# address and a managed database, and IMAGE_REPO a registry to pull from.
+# address and a managed database, IMAGE_REPO a registry to pull from, and
+# CUSTOMER the customer whose allowlist the egress proxy takes
+# (infra/egress/customers/, fieldstone-supply by default), and WEB_IMAGE a
+# tenant's own web image in that registry, built with its CUSTOMER, such
+# as web-harbor-dental.
 set -euo pipefail
 
 tag=${1:?usage: release.sh <tag>}
 namespace=${NAMESPACE:-workbot}
 context=${KUBE_CONTEXT:-kind-workbot}
-chart="$(dirname "$0")/chart"
+root=$(cd "$(dirname "$0")/.." && pwd)
+chart="$root/infra/chart"
 helm=(--kube-context "$context" --namespace "$namespace")
 
 # The revision serving now, the one to restore; 0 on a first install.
@@ -27,10 +32,24 @@ before=$(helm history workbot "${helm[@]}" -o json 2>/dev/null |
 echo "Releasing ${tag} over revision ${before}"
 helm upgrade --install workbot "$chart" "${helm[@]}" \
   --set-string image.tag="$tag" \
-  ${IMAGE_REPO:+--set image.web="$IMAGE_REPO/web" --set image.tools="$IMAGE_REPO/tools"} \
+  ${IMAGE_REPO:+--set image.web="$IMAGE_REPO/${WEB_IMAGE:-web}" --set image.tools="$IMAGE_REPO/tools"} \
   ${VALUES:+--values "$VALUES"} \
+  --set-file egress.config="$root/infra/egress/squid.conf" \
+  --set-file egress.allowlist="$root/infra/egress/allowlist.txt" \
+  --set-file egress.customer="$root/infra/egress/customers/${CUSTOMER:-fieldstone-supply}.txt" \
   ${EXTRA_SET:+--set "$EXTRA_SET"} \
-  --wait --rollback-on-failure --timeout "${TIMEOUT:-5m}"
+  --wait --rollback-on-failure --timeout "${TIMEOUT:-5m}" || {
+  # Helm restores the previous release itself, unless it lost the cluster
+  # meanwhile, as when the API server stops answering: a release left
+  # pending would block every later one, so it is restored here.
+  status=$(helm status workbot "${helm[@]}" -o json 2>/dev/null |
+    python3 -c 'import json,sys; print(json.load(sys.stdin)["info"]["status"])' 2>/dev/null || echo unknown)
+  if [ "${status#pending}" != "$status" ] && [ "$before" -gt 0 ]; then
+    echo "The release was left ${status}: restoring revision ${before}" >&2
+    helm rollback workbot "$before" "${helm[@]}" --wait
+  fi
+  exit 1
+}
 
 if ! helm test workbot "${helm[@]}" --filter name=evals --timeout 15m --logs; then
   echo "The eval smoke suite failed on ${tag}: rolling back to revision ${before}" >&2

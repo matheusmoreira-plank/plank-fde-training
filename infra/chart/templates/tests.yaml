@@ -1,5 +1,6 @@
-{{/* helm test: the eval smoke suite of Day 25 inside the cluster, which a release runs after its pods are ready; and the load test of Day 33, run alone with helm test --filter name=load. */}}
-{{- $tests := dict "evals" (list "node" "--import" "tsx" "cli/eval.ts" "--task" "all" "--smoke" "--gate") "load" (list "node" "--import" "tsx" "cli/load.ts" "--url" "http://web:3000" "--minutes" "15") }}
+{{/* helm test: the eval smoke suite of Day 25 inside the cluster, which a release runs after its pods are ready; the load test of Day 33, run alone with helm test --filter name=load; and the bench of Day 36, with --filter name=bench. */}}
+{{- $bench := list "node" "--import" "tsx" "cli/bench.ts" "--url" "http://web:3000" "--workers" .Values.tests.bench.workers "--seconds" (toString .Values.tests.bench.seconds) }}
+{{- $tests := dict "evals" (list "node" "--import" "tsx" "cli/eval.ts" "--task" "all" "--smoke" "--gate") "load" (list "node" "--import" "tsx" "cli/load.ts" "--url" "http://web:3000" "--minutes" "15") "bench" $bench }}
 {{- range $name, $command := $tests }}
 {{- if or (ne $name "evals") $.Values.tests.evals }}
 ---

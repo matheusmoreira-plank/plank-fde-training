@@ -9,6 +9,9 @@ spec:
     - name: http
       protocol: HTTP
       port: {{ .Values.gateway.port }}
+      {{- with .Values.gateway.hostname }}
+      hostname: {{ . }}
+      {{- end }}
       allowedRoutes:
         namespaces: { from: Same }
 ---
@@ -19,6 +22,9 @@ metadata:
 spec:
   parentRefs:
     - name: workbot
+  {{- with .Values.gateway.hostname }}
+  hostnames: [{{ . }}]
+  {{- end }}
   rules:
     - matches:
         - path: { type: PathPrefix, value: /realtime }

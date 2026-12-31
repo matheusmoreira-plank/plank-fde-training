@@ -1,5 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { query } from "@/lib/db";
+import { createRequest } from "@/lib/requests";
 import { GET, POST } from "./route";
 import {
   createRequestResponse,
@@ -53,6 +54,24 @@ describe("/api/requests", () => {
       priority: "normal",
       status: "open",
     });
+  });
+
+  test("GET returns the newest 100 requests, however many are filed", async () => {
+    for (let n = 1; n <= 101; n++) {
+      await createRequest({ title: `Request ${n}`, team: "it" });
+    }
+
+    const { requests } = listRequestsResponse.parse(
+      await (
+        await GET(
+          new Request("http://localhost/api/requests", { headers: auth }),
+        )
+      ).json(),
+    );
+
+    expect(requests).toHaveLength(100);
+    expect(requests[0].title).toBe("Request 101");
+    expect(requests.at(-1)?.title).toBe("Request 2");
   });
 
   test("GET returns filed requests, newest first", async () => {

@@ -36,6 +36,7 @@ import {
   allRoutes,
   modelFor,
   modelOf,
+  routesFor,
   type Route,
 } from "../src/lib/routing";
 import { SYSTEM_PROMPT } from "../src/lib/system-prompt";
@@ -65,7 +66,10 @@ asOperator();
 // that fails, such as on a provider error or a judgment that doesn't parse,
 // measures nothing about the change, so it is left out of the means and
 // listed after the table. Every model runs alone, with no fallback, and its
-// calls land in the traces under eval.
+// calls land in the traces under eval. --fallback, for a game day (Day 36),
+// lets the task's chain hand a failed call on as production does, so a run
+// with OUTAGE set measures what the fallback does to quality and cost; its
+// scores are the chain's, not one model's, so it never records.
 //
 // --gate gives one verdict on the run (src/lib/eval-gate.ts) and ends with
 // its exit code: 0 for PASS, 1 for FAIL, on a hard failure or a mean under
@@ -118,7 +122,7 @@ function fail(message: string): never {
 }
 
 const USAGE =
-  "Usage: pnpm eval [--task chat|extract|triage|all] [--prompt name@version] [--runs n] [--only id|kind|source] [--smoke] [--judge route] [--gate] [--record] [--report file]";
+  "Usage: pnpm eval [--task chat|extract|triage|all] [--prompt name@version] [--runs n] [--only id|kind|source] [--smoke] [--judge route] [--fallback] [--gate] [--record] [--report file]";
 
 function readFlags() {
   try {
@@ -130,6 +134,7 @@ function readFlags() {
         only: { type: "string" },
         smoke: { type: "boolean", default: false },
         judge: { type: "string" },
+        fallback: { type: "boolean", default: false },
         gate: { type: "boolean", default: false },
         record: { type: "boolean", default: false },
         report: { type: "string" },
@@ -170,6 +175,11 @@ if (
 }
 // A recorded run is a whole suite or the whole smoke subset, which later
 // runs compare with: a part of one would pass for the whole.
+if (flags.record && flags.fallback) {
+  fail(
+    "--record keeps one model's scores, and --fallback scores the chain: run them apart.",
+  );
+}
 if (flags.record && flags.only !== undefined) {
   fail(
     "--record keeps the full suite or the smoke subset whole, and --only runs a part of one.",
@@ -293,15 +303,21 @@ async function setUp(task: SuiteTask): Promise<{
   // models it names, and a fallback could have the judge grade itself.
   // The injection eval attacks the chat, so it runs on the chat's route.
   const model = modelFor(task === "security" ? "chat" : task, {
-    fallback: false,
+    fallback: flags.fallback,
   });
   if (task === "chat") {
     const prompt = await chatPrompt();
     const judgeModel = await chatJudge();
-    const self =
-      idOf(model) === idOf(judgeModel)
-        ? " The judge is the model under test, so it grades its own answers: read its scores beside its reasons, or pass --judge with another route."
-        : "";
+    // With --fallback, any model of the chat's route may answer, as the
+    // game day's outage sent every answer to the large one.
+    const answering = flags.fallback
+      ? routesFor("chat").map((route) => modelOf(route).id)
+      : [idOf(model)];
+    const self = answering.includes(idOf(judgeModel))
+      ? flags.fallback
+        ? " The judge is one of the models the chain can hand a call to, so it may grade its own answers: read its scores beside its reasons, or pass --judge with another route."
+        : " The judge is the model under test, so it grades its own answers: read its scores beside its reasons, or pass --judge with another route."
+      : "";
     return {
       model,
       context: {
@@ -309,7 +325,7 @@ async function setUp(task: SuiteTask): Promise<{
         name: "eval/answer",
         prompt: prompt.label,
       },
-      about: `The chat answers on ${idOf(model)} with ${prompt.label}, judged by ${idOf(judgeModel)}.${self}`,
+      about: `The chat answers on ${idOf(model)}${flags.fallback ? ", handing a failed call on down its route," : ""} with ${prompt.label}, judged by ${idOf(judgeModel)}.${self}`,
       judge: idOf(judgeModel),
     };
   }

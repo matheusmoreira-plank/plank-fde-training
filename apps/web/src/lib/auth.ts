@@ -68,15 +68,25 @@ export async function revokeKey(keyId: string): Promise<boolean> {
   return rows.length > 0;
 }
 
-// The user a live key names, marking the key used.
+// The user a live key names, marking the key used at most once a minute:
+// marking it on every call made every call by one key wait on its row's
+// lock, which capped an integration's calls however many replicas served
+// them (Day 36's bench).
 async function userByKey(
   key: string,
 ): Promise<{ user: User; keyId: string } | null> {
   const [row] = await query(
-    `update keys set used_at = now()
-     from users
-     where keys.hash = $1 and keys.revoked_at is null and users.id = keys.user_id
-     returning keys.id as "keyId", users.id, users.name, users.kind, users.role`,
+    `with found as (
+       select keys.id as "keyId", keys.used_at, users.id, users.name,
+              users.kind, users.role
+       from keys join users on users.id = keys.user_id
+       where keys.hash = $1 and keys.revoked_at is null
+     ), marked as (
+       update keys set used_at = now() from found
+       where keys.id = found."keyId"
+         and (keys.used_at is null or keys.used_at < now() - interval '1 minute')
+     )
+     select "keyId", id, name, kind, role from found`,
     [hash(key)],
   );
   if (!row) return null;

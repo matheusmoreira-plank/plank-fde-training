@@ -363,3 +363,79 @@ describe("boundary", () => {
     }
   });
 });
+
+describe("boundary through an egress proxy", () => {
+  // A stand-in for Squid: it tunnels to portal.example.com alone, answering
+  // inside the tunnel itself, refuses every other host with 403, and
+  // forwards plain requests by their full address.
+  let egress: Server;
+  let address: string;
+  const seen: string[] = [];
+
+  beforeAll(async () => {
+    egress = createServer((incoming, outgoing) => {
+      seen.push(`GET ${incoming.url}`);
+      outgoing.end("through the proxy");
+    });
+    egress.on("connect", (incoming, socket) => {
+      seen.push(`CONNECT ${incoming.url}`);
+      if (incoming.url !== "portal.example.com:443") {
+        socket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
+        return;
+      }
+      socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+      socket.once("data", () =>
+        socket.end(
+          "HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\ninside",
+        ),
+      );
+    });
+    address = await listen(egress);
+  });
+
+  afterAll(async () => {
+    await new Promise((done) => egress.close(done));
+  });
+
+  test("tunnels a public host through the proxy, which can still refuse it", async () => {
+    const proxy = await boundary(`http://${start}/portal`, {
+      resolve,
+      proxy: `http://${address}`,
+    });
+    try {
+      const allowed = await tunnel(proxy, "portal.example.com:443");
+      const refused = await tunnel(proxy, "cdn.example.net:443");
+      const home = await tunnel(proxy, start);
+
+      expect(allowed).toMatchObject({ status: 200 });
+      expect(allowed.body).toContain("inside");
+      expect(refused.status).toBe(403);
+      // The start site, on this machine, connects as named.
+      expect(home.body).toContain("portal /inside");
+      expect(seen).toEqual([
+        "CONNECT portal.example.com:443",
+        "CONNECT cdn.example.net:443",
+      ]);
+    } finally {
+      await proxy.close();
+    }
+  });
+
+  test("sends a plain request to the proxy by its full address, after its own check", async () => {
+    seen.length = 0;
+    const proxy = await boundary(`http://${start}/portal`, {
+      resolve,
+      proxy: `http://${address}`,
+    });
+    try {
+      const page = await get(proxy, "http://portal.example.com/invoices");
+      const intranet = await get(proxy, "http://intranet.example.com/");
+
+      expect(page).toMatchObject({ status: 200, body: "through the proxy" });
+      expect(intranet.status).toBe(403);
+      expect(seen).toEqual(["GET http://portal.example.com/invoices"]);
+    } finally {
+      await proxy.close();
+    }
+  });
+});

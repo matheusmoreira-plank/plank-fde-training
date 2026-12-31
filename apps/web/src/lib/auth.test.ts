@@ -41,6 +41,35 @@ describe("keys", () => {
     expect(await as(first.key)).toBeNull();
     expect((await as(second.key))?.role).toBe("agent");
   });
+  test("marks a key used at most once a minute, so its calls never wait on its row", async () => {
+    const user = await createUser({
+      name: "Bench",
+      role: "agent",
+      kind: "service",
+    });
+    const { id, key } = await issueKey(user.id);
+    const as = () => userOf(new Headers({ authorization: `Bearer ${key}` }));
+    const usedAt = async () =>
+      String(
+        (await query(`select used_at from keys where id = $1`, [id]))[0]
+          .used_at,
+      );
+
+    expect((await as())?.id).toBe(user.id);
+    const first = await usedAt();
+    expect(first).not.toBe("null");
+    // Within the minute, the call reads the key and writes nothing.
+    expect((await as())?.id).toBe(user.id);
+    expect(await usedAt()).toBe(first);
+    // A minute on, it marks the key again.
+    await query(
+      `update keys set used_at = now() - interval '2 minutes' where id = $1`,
+      [id],
+    );
+    const stale = await usedAt();
+    expect((await as())?.id).toBe(user.id);
+    expect(await usedAt()).not.toBe(stale);
+  });
 });
 
 describe("sessions", () => {
