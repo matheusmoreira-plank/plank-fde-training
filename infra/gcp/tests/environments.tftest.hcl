@@ -274,6 +274,24 @@ run "harbor_dental" {
   }
 }
 
+run "apis_enabled_first" {
+  command = plan
+
+  variables {
+    project     = "workbot-staging"
+    environment = "staging"
+    domain      = "staging.workbot.example"
+  }
+
+  assert {
+    condition = alltrue([
+      for api in ["sqladmin.googleapis.com", "cloudkms.googleapis.com", "secretmanager.googleapis.com", "run.googleapis.com", "billingbudgets.googleapis.com", "monitoring.googleapis.com"] :
+      contains(keys(google_project_service.api), api)
+    ])
+    error_message = "An empty project gets every API the stack uses, from Terraform."
+  }
+}
+
 run "unknown_environment_refused" {
   command = plan
 

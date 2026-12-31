@@ -32,7 +32,7 @@ before=$(helm history workbot "${helm[@]}" -o json 2>/dev/null |
 echo "Releasing ${tag} over revision ${before}"
 helm upgrade --install workbot "$chart" "${helm[@]}" \
   --set-string image.tag="$tag" \
-  ${IMAGE_REPO:+--set image.web="$IMAGE_REPO/${WEB_IMAGE:-web}" --set image.tools="$IMAGE_REPO/tools"} \
+  ${IMAGE_REPO:+--set image.web="$IMAGE_REPO/${WEB_IMAGE:-web}" --set image.tools="$IMAGE_REPO/tools" --set image.browser="$IMAGE_REPO/browser"} \
   ${VALUES:+--values "$VALUES"} \
   --set-file egress.config="$root/infra/egress/squid.conf" \
   --set-file egress.allowlist="$root/infra/egress/allowlist.txt" \
@@ -61,4 +61,11 @@ if ! helm test workbot "${helm[@]}" --filter name=evals --timeout 15m --logs; th
   fi
   exit 1
 fi
-echo "Released ${tag}"
+if helm get hooks workbot "${helm[@]}" 2>/dev/null | grep -q "name: evals$"; then
+  echo "Released ${tag}"
+else
+  # A release with no eval suite, as a tenant without eval sets of its
+  # own, passed nothing but its health: it says so, rather than
+  # "Released".
+  echo "Released ${tag} with no eval gate: tests.evals is off, so only its health was checked" >&2
+fi

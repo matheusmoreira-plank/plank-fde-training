@@ -62,3 +62,14 @@ ENV APP_ENV=production COMMIT_SHA=${COMMIT_SHA} CUSTOMER=${CUSTOMER}
 WORKDIR /repo/apps/web
 USER node
 CMD ["node", "--import", "tsx", "cli/realtime.ts"]
+
+# Playwright's browser server (Day 37), with Playwright installed here, at
+# build: started with npx, it downloaded Playwright at every start, which
+# the egress policy of Day 36 rightly refuses, so a fresh cluster's
+# browser never started. Pinned to package.json's playwright-core, as the
+# 2 must share a major and minor version.
+FROM mcr.microsoft.com/playwright:v1.66.1-noble AS browser
+RUN npm install -g playwright@1.66.1 && playwright --version
+USER pwuser
+EXPOSE 3000
+CMD ["playwright", "run-server", "--port", "3000", "--host", "0.0.0.0"]

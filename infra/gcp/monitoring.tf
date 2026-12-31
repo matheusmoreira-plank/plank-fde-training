@@ -9,12 +9,14 @@
 data "google_project" "this" {}
 
 resource "google_monitoring_notification_channel" "on_call" {
+  depends_on   = [google_project_service.api]
   display_name = "${local.name} on call"
   type         = "email"
   labels       = { email_address = var.alert_email }
 }
 
 resource "google_monitoring_uptime_check_config" "health" {
+  depends_on   = [google_project_service.api]
   display_name = "${local.name} health"
   period       = "60s"
   timeout      = "10s"
@@ -69,6 +71,7 @@ resource "google_monitoring_alert_policy" "down" {
 # half, at 90% and at the whole, to the on-call address and the billing
 # account's own admins. A budget alerts; it never stops a service.
 resource "google_billing_budget" "monthly" {
+  depends_on      = [google_project_service.api]
   billing_account = var.billing_account
   display_name    = "${local.name} monthly"
 

@@ -1,6 +1,7 @@
 {{/* Every service from one template: a Deployment and a Service each, from values.yaml's services. */}}
 {{- range $name, $service := .Values.services }}
-{{- $own := hasKey $.Values.image $service.image }}
+{{- /* WorkBot's own app images, web and tools, get its settings and keys; the browser is built here too, but gets neither. */}}
+{{- $own := has $service.image (list "web" "tools") }}
 ---
 apiVersion: apps/v1
 kind: Deployment
