@@ -1,0 +1,27 @@
+[
+  {
+    "slug": "what-is-workbot",
+    "branded": "What is WorkBot?",
+    "unbranded": "What AI assistant can take in a company's internal requests and supplier documents and route each to the right back-office team?"
+  },
+  {
+    "slug": "how-does-workbot-read-supplier-invoices",
+    "branded": "How does WorkBot read supplier invoices?",
+    "unbranded": "Which AI tools read supplier invoices from PDFs and photos into records, and hold the doubtful ones for a person to check?"
+  },
+  {
+    "slug": "can-workbot-keep-our-data-separate",
+    "branded": "Can WorkBot keep our company's data separate and private?",
+    "unbranded": "Which back-office AI assistants offer a single-tenant deployment with its own database and encryption key for regulated companies?"
+  },
+  {
+    "slug": "how-much-does-workbot-cost-to-run",
+    "branded": "How much does WorkBot cost to run?",
+    "unbranded": "How much does it cost to run an AI assistant for a 1,000-person company's back office, with the model and the cloud?"
+  },
+  {
+    "slug": "how-does-workbot-connect-to-our-systems",
+    "branded": "How does WorkBot connect to the systems we already use?",
+    "unbranded": "How do back-office AI assistants connect to a company's ticketing system and vendor portals that have no API?"
+  }
+]

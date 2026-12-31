@@ -1,4 +1,5 @@
 import { serve } from "inngest/next";
+import { aeoWatch } from "@/inngest/aeo-watch";
 import { inngest } from "@/inngest/client";
 import { channelReply } from "@/inngest/channel-reply";
 import { deliverEventsJob } from "@/inngest/deliver-events";
@@ -24,5 +25,6 @@ export const { GET, POST, PUT } = serve({
     retention,
     channelReply,
     deliverEventsJob,
+    aeoWatch,
   ],
 });
