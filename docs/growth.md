@@ -86,18 +86,20 @@ WorkBot, and as a buyer asks with no name
   found, with their reasons. The code computes the scores.
 - **The pilot, in `content/growth/accounts.json`:** 25 accounts, in 25
   states.
-  - **16 qualify:** an employee count within the range, on a page read.
-    The other 9 have no count any researcher could read, or, for one,
-    550 employees.
-  - **13 of the 16 are kept,** and 1, Western Building Center (MT),
+  - **15 qualify:** an employee count within the range, on a page read.
+    The other 10 have no count any researcher could read, or a count
+    over 500: HPM's 550, and Koopman's "over 500", kept as 501, the
+    least it means.
+  - **12 of the 15 are kept,** and 1, Western Building Center (MT),
     scores 10 of 10.
-  - **3 are held back:** Mitchell Lumber, as no acquisition search was
-    run; Wilson Lumber, as manufacturing is a large part of its
-    business; and Builders Supply, as no acquisition search was run.
+  - **3 are held back:** Mitchell Lumber and Builders Supply, as no
+    acquisition search was run, and Wilson Lumber, as manufacturing is a
+    large part of its business.
 - **The review:** Claude read every row's evidence and notes, standing
   in for a person, and marked each so (`by: "stand-in"`).
   - **The spot-check:** 4 quotes, checked on their live pages, were all
-    there.
+    there. A review by Codex then found Koopman qualified on "over 500"
+    employees stored as 500, which the list now keeps as 501.
   - **What a person still does:** check each quote on its page before
     outreach. The agents' fetches pass a page through a model, so a
     quote may differ from the page in its words.
@@ -110,16 +112,15 @@ WorkBot, and as a buyer asks with no name
 | 1    | Western Building Center                 | MT    | 10    |
 | 2    | Bloedorns                               | WY    | 9     |
 | 3    | Kirchner Building Centers               | IL    | 8     |
-| 3    | Koopman Lumber                          | MA    | 8     |
 | 3    | McCray Lumber & Millwork                | KS    | 8     |
 | 3    | Zuern Building Products & Design Center | WI    | 8     |
-| 7    | Cardinal Home Center                    | VA    | 7     |
-| 7    | Kuiken Brothers                         | NJ    | 7     |
-| 7    | The Building Center                     | NC    | 7     |
-| 7    | Viking Lumber                           | ME    | 7     |
-| 7    | Woodson Lumber                          | TX    | 7     |
-| 12   | Tague Lumber                            | PA    | 6     |
-| 13   | Huskey Building Supply                  | TN    | 5     |
+| 6    | Cardinal Home Center                    | VA    | 7     |
+| 6    | Kuiken Brothers                         | NJ    | 7     |
+| 6    | The Building Center                     | NC    | 7     |
+| 6    | Viking Lumber                           | ME    | 7     |
+| 6    | Woodson Lumber                          | TX    | 7     |
+| 11   | Tague Lumber                            | PA    | 6     |
+| 12   | Huskey Building Supply                  | TN    | 5     |
 
 ## Outreach within the rules
 
@@ -157,8 +158,10 @@ WorkBot, and as a buyer asks with no name
   key signs each message.
 - **A DMARC policy:** Google's sender guidelines ask every sender for SPF
   or DKIM, and a bulk sender to Gmail for all 3.
-- **A real sender and postal address,** and the unsubscribe secret:
-  `OUTREACH_SENDER`, `OUTREACH_POSTAL_ADDRESS` and `UNSUBSCRIBE_SECRET`.
+- **A real sender and postal address,** the unsubscribe secret, and the
+  app at a public https:// address for the one-click link:
+  `OUTREACH_SENDER`, `OUTREACH_POSTAL_ADDRESS`, `UNSUBSCRIBE_SECRET` and
+  `APP_URL`. Without any of the 4, no message is made.
 - **A provider to send through,** whose bounces and complaints add to
   `suppressions`: not built yet.
 
@@ -168,7 +171,7 @@ WorkBot, and as a buyer asks with no name
 | -------------------- | --------------------------------------------- | ----------------------------------------------------------------- |
 | Citations            | 0 of 10, on one assistant                     | The site has no public address; 2 more assistants need their keys |
 | The AEO checklist    | 9 of 9 checks pass, in CI                     |                                                                   |
-| The target list      | 25 accounts in 25 states: 16 qualify, 13 kept |                                                                   |
+| The target list      | 25 accounts in 25 states: 15 qualify, 12 kept |                                                                   |
 | Replies and meetings | Not measured: nothing sent                    | The sending domain's records and a real sender come first         |
 
 ## The next iteration

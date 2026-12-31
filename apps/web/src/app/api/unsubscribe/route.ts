@@ -1,8 +1,23 @@
-import { suppress, unsubscribePage, verifyUnsubscribe } from "@/lib/outreach";
+import {
+  suppress,
+  unsubscribePage,
+  unsubscribeReady,
+  verifyUnsubscribe,
+} from "@/lib/outreach";
 import { errorResponse, unsubscribeQuery, unsubscribeResponse } from "./types";
 
 // A recipient's opt-out (Day 38). No session: the token is the proof, an
 // HMAC of the address, so a forged one is refused.
+
+function unavailable() {
+  return Response.json(
+    errorResponse.parse({
+      error: "Unsubscribing isn't available right now. Try again later.",
+      errors: {},
+    }),
+    { status: 503 },
+  );
+}
 
 function refused() {
   return Response.json(
@@ -25,6 +40,7 @@ function addressOf(request: Request): string | null {
 // looks unsubscribes no one.
 // It reads the request's address, so it runs per request.
 export async function GET(request: Request) {
+  if (!unsubscribeReady()) return unavailable();
   if (!addressOf(request)) return refused();
   return new Response(unsubscribePage(new URL(request.url)), {
     headers: { "content-type": "text/html; charset=utf-8" },
@@ -32,6 +48,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  if (!unsubscribeReady()) return unavailable();
   const address = addressOf(request);
   if (!address) return refused();
   await suppress(address, "unsubscribed");

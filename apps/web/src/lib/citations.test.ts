@@ -44,6 +44,19 @@ describe("isOurs", () => {
     ).toBe(true);
     expect(isOurs("https://workbot-site.vercel.app/", site)).toBe(false);
     expect(isOurs("https://github.com/someone-else/workbot", site)).toBe(false);
+    // Another repository whose name starts the same isn't WorkBot's.
+    expect(
+      isOurs(
+        "https://github.com/matheusmoreira-plank/plank-fde-training-archive",
+        site,
+      ),
+    ).toBe(false);
+    expect(
+      isOurs(
+        "https://github.com/matheusmoreira-plank/plank-fde-training/",
+        site,
+      ),
+    ).toBe(true);
     expect(isOurs("not a url", site)).toBe(false);
     // With no site address yet, only the repository counts.
     expect(isOurs("https://workbot.example/", undefined)).toBe(false);
@@ -95,6 +108,32 @@ describe("askAndKeep", () => {
     expect(await citationRuns()).toMatchObject([
       { run: "run-1", asked: 2, cited: 1, failed: 0 },
     ]);
+  });
+
+  test("asks nothing again on a retried step: the run's row is found and returned", async () => {
+    let asks = 0;
+    const counting: Assistant = {
+      name: "fake",
+      ask: async () => {
+        asks++;
+        return { model: "fake-model", text: "One.", sources: [] };
+      },
+    };
+    const first = await askAndKeep(
+      "run-3",
+      counting,
+      BUYER_QUESTIONS[0],
+      "branded",
+    );
+    const again = await askAndKeep(
+      "run-3",
+      counting,
+      BUYER_QUESTIONS[0],
+      "branded",
+    );
+    expect(again.id).toBe(first.id);
+    expect(asks).toBe(1);
+    expect(await citationRuns()).toMatchObject([{ run: "run-3", asked: 1 }]);
   });
 
   test("keeps a question whose asking failed, with its error, so the run's count says what was asked", async () => {

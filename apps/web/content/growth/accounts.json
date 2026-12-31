@@ -459,7 +459,7 @@
         }
       },
       "employees": {
-        "value": 500,
+        "value": 501,
         "evidence": {
           "url": "https://koopmanlumber.com/about/careers/",
           "quote": "As a company with over 500 employees, new opportunities are always emerging."
@@ -502,10 +502,10 @@
         }
       }
     },
-    "notes": "Whitinsville, MA; over 500 employees, the top of the range. It buys other dealers and runs a truss and components plant. A back-office opening seen elsewhere had expired.",
+    "notes": "Over 500 employees, by its own page, so above the range; kept as 501, the least that \"over 500\" means. Whitinsville, MA; over 500 employees, the top of the range. It buys other dealers and runs a truss and components plant. A back-office opening seen elsewhere had expired.",
     "review": {
-      "kept": true,
-      "reason": "Evidence read; check each quote on its live page before outreach.",
+      "kept": false,
+      "reason": "Over the size range: its page says over 500 employees.",
       "by": "stand-in"
     }
   },

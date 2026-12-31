@@ -994,10 +994,13 @@ export const schema: readonly string[] = [
     created_at timestamptz not null default now()
   )`,
   `create index if not exists citations_run on citations (run, created_at)`,
+  `create unique index if not exists citations_once
+    on citations (run, assistant, slug, form)`,
   // The addresses outreach never writes to again (Day 38,
   // src/lib/outreach.ts): every send checks here first.
   `create table if not exists suppressions (
-    address text primary key,
+    id uuid primary key default gen_random_uuid(),
+    address text not null,
     reason text not null check (reason in ('unsubscribed', 'bounced',
       'complained')),
     created_at timestamptz not null default now()

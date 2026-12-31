@@ -46,6 +46,18 @@ test("GET shows a button and suppresses no one, as a mail scanner's look must no
   expect(await isSuppressed("info@cedarridge.example")).toBe(false);
 });
 
+test("answers 503, not 400, when the server has no secret to check a link with", async () => {
+  const token = unsubscribeToken("info@cedarridge.example", SECRET);
+  config.outreach.unsubscribeSecret = undefined;
+  for (const response of [
+    await POST(new Request(link(token), { method: "POST" })),
+    await GET(new Request(link(token))),
+  ]) {
+    expect(response.status).toBe(503);
+    errorResponse.parse(await response.json());
+  }
+});
+
 test("a forged token is refused with 400, and suppresses no one", async () => {
   const real = unsubscribeToken("info@cedarridge.example", SECRET);
   const forged = `${Buffer.from("someone@other.example").toString("base64url")}.${real.split(".")[1]}`;

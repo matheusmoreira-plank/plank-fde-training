@@ -4,7 +4,7 @@ import { z } from "zod";
 import questionsFile from "../../content/growth/questions.json";
 import { config } from "@/lib/config";
 import { query } from "@/lib/db";
-import { modelFor } from "@/lib/routing";
+import { aiModel, modelOf, routesFor } from "@/lib/routing";
 import { TENANTS } from "@/lib/trace-model";
 import { withTrace } from "@/lib/tracing";
 
@@ -39,14 +39,29 @@ export type Assistant = {
   ask(question: string): Promise<Asked>;
 };
 
-// Claude, on the research task's first route alone, with Anthropic's web
+// The research task's first Anthropic route: the measurement asks Claude,
+// with Anthropic's own search tool, so a route override that names another
+// provider for research never answers under Claude's name.
+function anthropicResearchModel(): LanguageModel {
+  const route = routesFor("research")
+    .map(modelOf)
+    .find((each) => each.provider === "anthropic");
+  if (!route) {
+    throw new Error(
+      "The research task has no Anthropic route, so Claude can't be asked.",
+    );
+  }
+  return aiModel(route.provider, route.id);
+}
+
+// Claude, on the research task's first Anthropic route alone, with Anthropic's web
 // search tool, which runs on Anthropic's side: a fallback to another
 // provider would drop the tool, so there is none.
 export function claude(model?: LanguageModel): Assistant {
   return {
     name: "claude",
     async ask(question) {
-      const used = model ?? modelFor("research", { fallback: false });
+      const used = model ?? anthropicResearchModel();
       const tools: ToolSet = {
         web_search: anthropic.tools.webSearch_20250305({ maxUses: 3 }),
       };
@@ -78,9 +93,13 @@ export function isOurs(url: string, siteUrl = config.siteUrl): boolean {
     return false;
   }
   const site = siteUrl ? new URL(siteUrl).host : undefined;
+  // The repository itself or a page under it, never another whose name
+  // starts the same.
+  const path = `${parsed.host}${parsed.pathname}`.replace(/\/+$/, "");
   return (
     (site !== undefined && parsed.host === site) ||
-    `${parsed.host}${parsed.pathname}`.startsWith(REPOSITORY)
+    path === REPOSITORY ||
+    path.startsWith(`${REPOSITORY}/`)
   );
 }
 
@@ -118,6 +137,13 @@ export async function askAndKeep(
   question: BuyerQuestion,
   form: Form,
 ): Promise<CitationRow> {
+  // A retried step finds its row and asks nothing again.
+  const [kept] = await query(
+    `select ${COLUMNS} from citations
+     where run = $1 and assistant = $2 and slug = $3 and form = $4`,
+    [run, assistant.name, question.slug, form],
+  );
+  if (kept) return citationRow.parse(kept);
   const text = question[form];
   let asked: Asked | undefined;
   let error: string | null = null;
@@ -140,6 +166,7 @@ export async function askAndKeep(
     `insert into citations (run, assistant, model, slug, form, question, ours,
        sources, opening, error)
      values ($1, $2, $3, $4, $5, $6, $7, $8::text::jsonb, $9, $10)
+     on conflict (run, assistant, slug, form) do update set run = excluded.run
      returning ${COLUMNS}`,
     [
       run,

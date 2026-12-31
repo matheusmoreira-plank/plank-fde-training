@@ -152,9 +152,9 @@ async function Growth() {
           Outreach
         </h2>
         <p className="text-sm">
-          {outreach.configured
+          {outreach.missing.length === 0
             ? "Ready to send once the sending domain's SPF, DKIM and DMARC records are in place."
-            : "Not configured: no message is made without a sender, a postal address and the unsubscribe secret."}{" "}
+            : `Not configured: no message is made without ${outreach.missing.join(", ")}.`}{" "}
           Sent {outreach.sent}, replies {outreach.replies}, meetings{" "}
           {outreach.meetings}, unsubscribed or suppressed {outreach.suppressed}.
         </p>

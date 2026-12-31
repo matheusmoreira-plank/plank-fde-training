@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { Account } from "@/lib/accounts";
 import { config } from "@/lib/config";
-import { query } from "@/lib/db";
+import { query, withCustomer } from "@/lib/db";
 import {
   dueFor,
   messageFor,
@@ -54,6 +54,7 @@ export const dealer: Account = {
 };
 
 const original = { ...config.outreach };
+const originalAppUrl = config.appUrl;
 
 beforeEach(async () => {
   Object.assign(config.outreach, {
@@ -61,11 +62,13 @@ beforeEach(async () => {
     postalAddress: "100 Main Street, Suite 2, Portland, OR 97204, USA",
     unsubscribeSecret: SECRET,
   });
+  config.appUrl = "https://workbot.example";
   await query("delete from suppressions");
 });
 
 afterEach(() => {
   Object.assign(config.outreach, original);
+  config.appUrl = originalAppUrl;
 });
 
 describe("every message", () => {
@@ -88,6 +91,20 @@ describe("every message", () => {
     expect(first.text).toContain(
       "4 locations (https://cedarridge.example/locations)",
     );
+  });
+
+  test("can't be made with an opt-out a recipient can't reach, as on localhost or plain http", () => {
+    for (const address of [
+      "http://localhost:3000",
+      "http://workbot.example",
+      "https://localhost:3000",
+    ]) {
+      config.appUrl = address;
+      expect(
+        () => messageFor(dealer, 1, "info@cedarridge.example"),
+        address,
+      ).toThrow(OutreachNotConfigured);
+    }
   });
 
   test("can't be made without a sender, a postal address or the signing secret", () => {
@@ -140,6 +157,17 @@ describe("the sequence", () => {
 
   test("owes nothing after a reply", () => {
     expect(nextStep(thread(1, at(1)), at(4), false)).toBeNull();
+  });
+
+  test("keeps each customer's unsubscribe, though 2 share an address", async () => {
+    await suppress("info@cedarridge.example", "unsubscribed");
+    await withCustomer("harbor-dental", () =>
+      suppress("info@cedarridge.example", "unsubscribed"),
+    );
+    expect(await dueFor(thread(1), at(4))).toBeNull();
+    expect(
+      await withCustomer("harbor-dental", () => dueFor(thread(1), at(4))),
+    ).toBeNull();
   });
 
   test("owes nothing to an address that unsubscribed, checked against the suppressions first", async () => {

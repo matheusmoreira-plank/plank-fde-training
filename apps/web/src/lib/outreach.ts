@@ -38,20 +38,35 @@ type Settings = {
   appUrl: string;
 };
 
+// What outreach still needs before a message can be made: the sender,
+// the postal address, the signing secret, and an HTTPS address of its own
+// for the opt-out, as RFC 8058's one-click link must be one, and a
+// recipient can't reach localhost.
+export function outreachMissing(): string[] {
+  return [
+    !config.outreach.sender && "OUTREACH_SENDER",
+    !config.outreach.postalAddress && "OUTREACH_POSTAL_ADDRESS",
+    !config.outreach.unsubscribeSecret && "UNSUBSCRIBE_SECRET",
+    !/^https:\/\/(?!localhost\b|127\.)/.test(config.appUrl) &&
+      "APP_URL, at a public https:// address",
+  ].filter((name): name is string => Boolean(name));
+}
+
 function settings(): Required<Settings> {
-  const given: Settings = {
-    sender: config.outreach.sender,
-    postalAddress: config.outreach.postalAddress,
-    secret: config.outreach.unsubscribeSecret,
+  const missing = outreachMissing();
+  if (missing.length > 0) throw new OutreachNotConfigured(missing);
+  return {
+    sender: config.outreach.sender as string,
+    postalAddress: config.outreach.postalAddress as string,
+    secret: config.outreach.unsubscribeSecret as string,
     appUrl: config.appUrl,
   };
-  const missing = [
-    !given.sender && "OUTREACH_SENDER",
-    !given.postalAddress && "OUTREACH_POSTAL_ADDRESS",
-    !given.secret && "UNSUBSCRIBE_SECRET",
-  ].filter((name): name is string => Boolean(name));
-  if (missing.length > 0) throw new OutreachNotConfigured(missing);
-  return given as Required<Settings>;
+}
+
+// Whether an unsubscribe link can be checked at all: without the secret,
+// every link fails, which is the server's, not the link's.
+export function unsubscribeReady(): boolean {
+  return Boolean(config.outreach.unsubscribeSecret);
 }
 
 // The unsubscribe link's token: the address and its HMAC, so a link can't
@@ -197,9 +212,13 @@ export async function suppress(
   address: string,
   reason: "unsubscribed" | "bounced" | "complained",
 ): Promise<void> {
+  // An address is suppressed per customer, as its rows are kept apart:
+  // the check reads this customer's rows alone, so another customer's
+  // suppression of the same address never hides this one.
   await query(
-    `insert into suppressions (address, reason) values ($1, $2)
-     on conflict (address) do nothing`,
+    `insert into suppressions (address, reason)
+     select $1, $2
+     where not exists (select 1 from suppressions where address = $1)`,
     [address.toLowerCase(), reason],
   );
 }
