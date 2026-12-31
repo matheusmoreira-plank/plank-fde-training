@@ -120,8 +120,10 @@ const guardedAgent = new Agent({ connect: { lookup: guardedLookup } });
 // With an egress proxy (Day 36), the proxy resolves the name and connects,
 // so each address is checked here first, as guardedLookup would at the
 // connection, and the proxy's allowlist decides the rest.
+// A plain HTTP page is forwarded by its full address, as the proxy
+// tunnels port 443 alone; HTTPS still tunnels.
 const egress = config.egressProxy
-  ? new ProxyAgent(config.egressProxy)
+  ? new ProxyAgent({ uri: config.egressProxy, proxyTunnel: false })
   : undefined;
 
 function checkPublic(hostname: string): Promise<void> {

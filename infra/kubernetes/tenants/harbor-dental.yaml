@@ -5,7 +5,8 @@
 #   NAMESPACE=harbor-dental CUSTOMER=harbor-dental VALUES=infra/kubernetes/tenants/harbor-dental.yaml infra/release.sh <tag>
 #
 # Its web image is built with CUSTOMER=harbor-dental, as a tenant is a build,
-# and it answers on a host of its own.
+# and it answers on a host of its own. From a registry, the release takes
+# that image as WEB_IMAGE=web-harbor-dental beside IMAGE_REPO.
 
 image:
   web: workbot-web-harbor-dental

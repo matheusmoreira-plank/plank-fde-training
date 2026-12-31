@@ -263,6 +263,14 @@ answers' traces give each model's calls, latency and cost.
 
 ## Open items
 
+- **A database made before Day 36 isn't under the key:** Cloud SQL
+  takes its key only when an instance is made. Such an environment sets
+  `database_key = false` until it moves: export, a new instance under the
+  key, import, then the cutover.
+- **A managed database is reached around the proxy:** the proxy carries
+  HTTP alone. `egress.direct` names its address and port, and nothing
+  else goes around.
+
 - **On Google Cloud, the proxy isn't the only way out.** The services
   send private ranges through the VPC and reach the internet directly.
   Making it so needs all their traffic through the VPC, and Squid on a VM

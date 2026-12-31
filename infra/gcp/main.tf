@@ -163,7 +163,10 @@ resource "google_sql_database_instance" "this" {
   database_version    = "POSTGRES_17"
   region              = var.region
   deletion_protection = local.env.deletion_protection
-  encryption_key_name = google_kms_crypto_key.data.id
+  # Cloud SQL takes its key only when an instance is made, so an
+  # environment made before Day 36 sets database_key = false until it moves
+  # to a new instance under the key (docs/isolation.md).
+  encryption_key_name = var.database_key ? google_kms_crypto_key.data.id : null
   depends_on          = [google_service_networking_connection.sql, google_kms_crypto_key_iam_member.agent]
 
   settings {

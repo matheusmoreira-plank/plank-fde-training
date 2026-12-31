@@ -36,6 +36,7 @@ import {
   allRoutes,
   modelFor,
   modelOf,
+  routesFor,
   type Route,
 } from "../src/lib/routing";
 import { SYSTEM_PROMPT } from "../src/lib/system-prompt";
@@ -307,10 +308,16 @@ async function setUp(task: SuiteTask): Promise<{
   if (task === "chat") {
     const prompt = await chatPrompt();
     const judgeModel = await chatJudge();
-    const self =
-      idOf(model) === idOf(judgeModel)
-        ? " The judge is the model under test, so it grades its own answers: read its scores beside its reasons, or pass --judge with another route."
-        : "";
+    // With --fallback, any model of the chat's route may answer, as the
+    // game day's outage sent every answer to the large one.
+    const answering = flags.fallback
+      ? routesFor("chat").map((route) => modelOf(route).id)
+      : [idOf(model)];
+    const self = answering.includes(idOf(judgeModel))
+      ? flags.fallback
+        ? " The judge is one of the models the chain can hand a call to, so it may grade its own answers: read its scores beside its reasons, or pass --judge with another route."
+        : " The judge is the model under test, so it grades its own answers: read its scores beside its reasons, or pass --judge with another route."
+      : "";
     return {
       model,
       context: {

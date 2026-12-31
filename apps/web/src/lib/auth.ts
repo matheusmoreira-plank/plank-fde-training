@@ -84,7 +84,7 @@ async function userByKey(
      ), marked as (
        update keys set used_at = now() from found
        where keys.id = found."keyId"
-         and (found.used_at is null or found.used_at < now() - interval '1 minute')
+         and (keys.used_at is null or keys.used_at < now() - interval '1 minute')
      )
      select "keyId", id, name, kind, role from found`,
     [hash(key)],

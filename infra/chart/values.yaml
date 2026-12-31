@@ -98,6 +98,10 @@ egress:
   config: ""
   allowlist: ""
   customer: ""
+  # Destinations reached around the proxy, which carries HTTP alone: a
+  # managed database's address and port, such as
+  # [{ cidr: 10.20.0.3/32, port: 5432 }], with postgres.enabled false.
+  direct: []
 
 # One web replica per 20 documents still waiting to be read, from 1 to 4.
 # The web tier is the worker, as Inngest calls it for each step, and

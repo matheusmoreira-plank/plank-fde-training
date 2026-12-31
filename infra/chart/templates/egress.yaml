@@ -76,4 +76,11 @@ spec:
       ports:
         - { port: 53, protocol: UDP }
         - { port: 53, protocol: TCP }
+    {{- range .Values.egress.direct }}
+    # A destination the proxy can't carry, such as a managed database.
+    - to:
+        - ipBlock: { cidr: {{ .cidr }} }
+      ports:
+        - { port: {{ .port }}, protocol: TCP }
+    {{- end }}
 {{- end }}

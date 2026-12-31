@@ -27,6 +27,12 @@ variable "db_password_version" {
   description = "Bump to rotate the database password"
 }
 
+variable "database_key" {
+  type        = bool
+  default     = true
+  description = "Encrypt the database under the environment's key; false only for an instance made before Day 36, until it moves"
+}
+
 variable "tenant" {
   type        = string
   default     = ""

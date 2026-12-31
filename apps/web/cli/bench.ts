@@ -54,8 +54,12 @@ async function timed(
   }
 }
 
-async function level(workers: number, key: string): Promise<Call[]> {
+async function level(
+  workers: number,
+  key: string,
+): Promise<{ calls: Call[]; seconds: number }> {
   const calls: Call[] = [];
+  const began = performance.now();
   const until = Date.now() + SECONDS * 1000;
   const headers = {
     authorization: `Bearer ${key}`,
@@ -87,7 +91,9 @@ async function level(workers: number, key: string): Promise<Call[]> {
       }
     }),
   );
-  return calls;
+  // A level runs past its seconds by its last calls, so its rates are
+  // over the time it took.
+  return { calls, seconds: (performance.now() - began) / 1000 };
 }
 
 async function main() {
@@ -106,7 +112,7 @@ async function main() {
   console.log("| --- | --- | --- | --- | --- | --- | --- |");
   let previous = 0;
   for (const workers of LEVELS) {
-    const calls = await level(workers, key);
+    const { calls, seconds } = await level(workers, key);
     const ms = calls.map((call) => call.ms);
     const failed = calls.filter((call) => !call.ok).length;
     const creates = calls.filter((call) => call.kind === "create" && call.ok);
@@ -118,10 +124,10 @@ async function main() {
           lists.length /
           1024;
     const p95 = percentile(ms, 0.95);
+    const rate = calls.length / seconds;
     console.log(
-      `| ${workers} | ${(calls.length / SECONDS).toFixed(1)} | ${(creates.length / SECONDS).toFixed(1)} | ${Math.round(percentile(ms, 0.5))} | ${Math.round(p95)} | ${failed} of ${calls.length} | ${listKb.toFixed(0)} |`,
+      `| ${workers} | ${rate.toFixed(1)} | ${(creates.length / seconds).toFixed(1)} | ${Math.round(percentile(ms, 0.5))} | ${Math.round(p95)} | ${failed} of ${calls.length} | ${listKb.toFixed(0)} |`,
     );
-    const rate = calls.length / SECONDS;
     const broke =
       failed > calls.length * 0.01
         ? `${failed} of ${calls.length} calls failed`

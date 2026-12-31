@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # infra/gcp/release.sh <tag> <environment>: releases a tag on Cloud Run
+# (TENANT=harbor-dental for a tenant's own stack)
 # (Day 35). The images were built and pushed once per commit, as
 # <registry>/web:<tag> and <registry>/tools:<tag>, and promotion is the same
 # tag released to staging and then production, unchanged.
@@ -18,7 +19,9 @@ tag=${1:?usage: release.sh <tag> <environment>}
 environment=${2:?usage: release.sh <tag> <environment>}
 project=${PROJECT:?set PROJECT}
 region=${REGION:-us-central1}
-name="workbot-${environment}"
+# A tenant's stack is named for it, as in Terraform (TENANT, such as
+# harbor-dental), and its images are built with CUSTOMER set to it.
+name="${TENANT:-workbot}-${environment}"
 registry="${region}-docker.pkg.dev/${project}/${name}"
 run=(--project="$project" --region="$region")
 

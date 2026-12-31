@@ -13,7 +13,9 @@
 # VALUES names a values file for the environment, such as the app's public
 # address and a managed database, IMAGE_REPO a registry to pull from, and
 # CUSTOMER the customer whose allowlist the egress proxy takes
-# (infra/egress/customers/, fieldstone-supply by default).
+# (infra/egress/customers/, fieldstone-supply by default), and WEB_IMAGE a
+# tenant's own web image in that registry, built with its CUSTOMER, such
+# as web-harbor-dental.
 set -euo pipefail
 
 tag=${1:?usage: release.sh <tag>}
@@ -30,7 +32,7 @@ before=$(helm history workbot "${helm[@]}" -o json 2>/dev/null |
 echo "Releasing ${tag} over revision ${before}"
 helm upgrade --install workbot "$chart" "${helm[@]}" \
   --set-string image.tag="$tag" \
-  ${IMAGE_REPO:+--set image.web="$IMAGE_REPO/web" --set image.tools="$IMAGE_REPO/tools"} \
+  ${IMAGE_REPO:+--set image.web="$IMAGE_REPO/${WEB_IMAGE:-web}" --set image.tools="$IMAGE_REPO/tools"} \
   ${VALUES:+--values "$VALUES"} \
   --set-file egress.config="$root/infra/egress/squid.conf" \
   --set-file egress.allowlist="$root/infra/egress/allowlist.txt" \
