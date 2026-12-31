@@ -82,6 +82,14 @@ async function Consumers() {
   );
 }
 
+// A reason in words for a document's run alone: a channel's or a
+// consumer's error isn't about a file.
+function reasonOf(letter: { source: string; error: string }) {
+  return letter.source === "document-approval"
+    ? plainReason(letter.error)
+    : undefined;
+}
+
 async function Letters() {
   const [{ outstanding, sentBack }, user] = await Promise.all([
     listDeadLetters(),
@@ -124,8 +132,8 @@ async function Letters() {
                   )}
                 </TableCell>
                 <TableCell className="max-w-80 text-xs break-words">
-                  {plainReason(letter.error) ?? letter.error}
-                  {plainReason(letter.error) && (
+                  {reasonOf(letter) ?? letter.error}
+                  {reasonOf(letter) && (
                     <p className="text-muted-foreground">{letter.error}</p>
                   )}
                 </TableCell>

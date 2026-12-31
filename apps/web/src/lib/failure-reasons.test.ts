@@ -19,5 +19,12 @@ describe("plainReason", () => {
       ),
     ).toBeUndefined();
     expect(plainReason("Something else broke")).toBeUndefined();
+    // A number in WorkBot's own error is no status code.
+    expect(
+      plainReason(
+        "The document's text is 500,529 characters, and WorkBot reads up to 200,000 without cutting it.",
+      ),
+    ).toBeUndefined();
+    expect(plainReason("Provider answered status 503")).toMatch(/busy or down/);
   });
 });

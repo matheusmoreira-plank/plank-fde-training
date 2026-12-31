@@ -18,7 +18,10 @@ const REASONS: { match: RegExp; reason: string }[] = [
       "The image couldn't be read. Ask the sender for a clearer copy, or a PDF, and upload it on the inbox.",
   },
   {
-    match: /\b(429|529|5\d\d)\b|rate limit|overloaded|too many requests/i,
+    // By the provider's words or a status code named as one, never a bare
+    // number: "500,000 characters" is WorkBot's own error, not an outage.
+    match:
+      /rate.?limit|overloaded|too many requests|service unavailable|bad gateway|internal server error|(status|http|code)[ :=]*(429|5\d\d)\b/i,
     reason:
       "The model provider was busy or down when it was read. Send it back once the provider answers again; the file itself may be fine.",
   },

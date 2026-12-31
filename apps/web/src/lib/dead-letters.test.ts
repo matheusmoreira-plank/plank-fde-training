@@ -48,6 +48,31 @@ describe("a document that was never filed", () => {
     expect(row.uploaderName).toBe("Supplier mailbox");
   });
 
+  test("a document uploaded on the inbox names the signed-in user, not the browser's visitor", async () => {
+    const [person] = await query(
+      `insert into users (name, role, kind)
+       values ('Ana Reviewer', 'agent', 'person') returning id`,
+    );
+    await receive(
+      [
+        {
+          name: "scan.png",
+          mediaType: "image/png",
+          bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+        },
+      ],
+      "visitor-7f3a",
+      undefined,
+      String(person.id),
+    );
+
+    const [row] = await listInbox();
+    expect(row).toMatchObject({
+      uploader: "visitor-7f3a",
+      uploaderName: "Ana Reviewer",
+    });
+  });
+
   test("a letter that isn't a document's, or whose owner is no user, names neither", async () => {
     await recordDeadLetter({
       source: "channel-reply",

@@ -416,7 +416,8 @@ resource "google_compute_url_map" "this" {
 }
 
 resource "google_compute_managed_ssl_certificate" "this" {
-  name = local.name
+  depends_on = [google_project_service.api]
+  name       = local.name
   managed {
     domains = [var.domain]
   }
@@ -429,7 +430,8 @@ resource "google_compute_target_https_proxy" "this" {
 }
 
 resource "google_compute_global_address" "lb" {
-  name = "${local.name}-lb"
+  depends_on = [google_project_service.api]
+  name       = "${local.name}-lb"
 }
 
 resource "google_compute_global_forwarding_rule" "https" {

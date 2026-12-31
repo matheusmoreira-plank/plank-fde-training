@@ -29,7 +29,9 @@ const at = (column: string) =>
 
 // Every column but the bytes, in the shape InboxItem expects.
 const COLUMNS = `id, name, media_type as "mediaType", uploader,
-  (select users.name from users where users.id::text = inbox.uploader)
+  coalesce(
+    (select users.name from users where users.id::text = inbox.uploaded_by),
+    (select users.name from users where users.id::text = inbox.uploader))
     as "uploaderName", status, type,
   data, confidence, review, held, review_round as "reviewRound", applied,
   request_id as "requestId", error,
@@ -68,9 +70,11 @@ export async function receive(
   uploader: string | undefined,
   // Each document's id, given before the insert, or one of the database's.
   ids: readonly string[] = files.map(() => crypto.randomUUID()),
+  // The signed-in user who uploaded them, when the uploader is a visitor.
+  uploadedBy?: string,
 ): Promise<InboxItem[]> {
   if (files.length === 0) return [];
-  const params: unknown[] = [uploader ?? null];
+  const params: unknown[] = [uploader ?? null, uploadedBy ?? null];
   const values = files.map((file, index) => {
     params.push(
       ids[index],
@@ -85,13 +89,13 @@ export async function receive(
       JSON.stringify(file.applied ?? []),
     );
     const n = params.length;
-    return `($${n - 9}::uuid, $${n - 8}, $${n - 7}, $${n - 6}::bytea, $1,
+    return `($${n - 9}::uuid, $${n - 8}, $${n - 7}, $${n - 6}::bytea, $1, $2,
       $${n - 5}::text::jsonb, $${n - 4}, $${n - 3}::text::jsonb,
       $${n - 2}::text::jsonb, $${n - 1}::text::jsonb, $${n}::text::jsonb)`;
   });
   const rows = await query(
-    `insert into inbox (id, name, media_type, bytes, uploader, held, type,
-       data, confidence, review, applied)
+    `insert into inbox (id, name, media_type, bytes, uploader, uploaded_by,
+       held, type, data, confidence, review, applied)
      values ${values.join(", ")}
      returning ${COLUMNS}`,
     params,

@@ -29,7 +29,7 @@ export async function uploadDocuments(
   _state: FileUploadState,
   formData: FormData,
 ): Promise<FileUploadState> {
-  await requireUser("agent");
+  const user = await requireUser("agent");
   const files = formData
     .getAll("documents")
     .filter((value): value is File => value instanceof File)
@@ -64,7 +64,7 @@ export async function uploadDocuments(
     kept,
     failure,
     unsure,
-  } = await queueDocuments(read, await visitorId());
+  } = await queueDocuments(read, await visitorId(), user.id);
   if (failure !== undefined) {
     if (unsure) {
       refresh();

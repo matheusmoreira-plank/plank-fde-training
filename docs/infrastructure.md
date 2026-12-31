@@ -91,14 +91,13 @@ hash, `git rev-parse --short HEAD`.
    The managed certificate becomes active only once it resolves, in up
    to an hour.
 7. **Set the secrets' values:**
-   `printf %s "$VALUE" | gcloud secrets versions add workbot-staging-<name> --data-file=-`,
+   `printf %s "$VALUE" | gcloud secrets versions add "<stack>-<name>" --data-file=- --project="$PROJECT"`, where the stack is `workbot-staging`, or the tenant's, such as `harbor-dental-staging`,
    for each of `anthropic-api-key`, `realtime-secret`, `secrets-key`,
    `inngest-event-key` and `inngest-signing-key`. Terraform made each
    with a placeholder version.
 8. **Build and push the images,** for the cloud's machines, to the
    `registry` output's address:
-   `PLATFORM=linux/amd64 infra/build.sh "$TAG"`. Then tag each as
-   `<registry>/web:$TAG` and `<registry>/tools:$TAG`, and push them after
+   `PLATFORM=linux/amd64 infra/build.sh "$TAG"`, with the tenant's customer for its stack, such as `harbor-dental`. Then tag `workbot-web:$TAG`, or the tenant's `workbot-web-harbor-dental:$TAG`, as `<registry>/web:$TAG`, and `workbot-tools:$TAG` as `<registry>/tools:$TAG`, and push them after
    `gcloud auth configure-docker us-central1-docker.pkg.dev`.
 9. **Release:** `PROJECT="$PROJECT" infra/gcp/release.sh "$TAG" staging`.
    It migrates, runs the smoke gates (chat, triage and security), then
