@@ -17,6 +17,7 @@ import { reviewFields } from "@/lib/corrections";
 import { DOCUMENT_KIND_LABELS, fieldLabel } from "@/lib/document-model";
 import { type InboxItem, REVIEW_DAYS } from "@/lib/inbox-model";
 import { TEAM_LABELS } from "@/lib/request-model";
+import { plainReason } from "@/lib/failure-reasons";
 
 export type InboxTableProps = {
   items: readonly InboxItem[];
@@ -122,10 +123,30 @@ export function InboxTable({ items, review }: InboxTableProps) {
                 )}
                 <p className="text-sm text-muted-foreground">
                   {item.type ? DOCUMENT_KIND_LABELS[item.type] : "Not read yet"}
+                  {item.uploaderName ? ` · from ${item.uploaderName}` : ""}
                 </p>
                 {item.error && (
-                  <p className="text-sm break-words text-destructive">
-                    {item.error}
+                  <>
+                    <p className="text-sm break-words text-destructive">
+                      {plainReason(item.error) ?? item.error}
+                    </p>
+                    {plainReason(item.error) && (
+                      <p className="text-xs break-words text-muted-foreground">
+                        {item.error}
+                      </p>
+                    )}
+                  </>
+                )}
+                {item.status === "failed" && (
+                  <p className="text-xs text-muted-foreground">
+                    Its run is kept on{" "}
+                    <Link
+                      href="/admin/jobs"
+                      className="underline underline-offset-4"
+                    >
+                      Jobs
+                    </Link>
+                    , to send back once the cause is fixed.
                   </p>
                 )}
               </TableCell>

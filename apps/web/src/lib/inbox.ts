@@ -28,7 +28,9 @@ const at = (column: string) =>
   `to_char(${column} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 
 // Every column but the bytes, in the shape InboxItem expects.
-const COLUMNS = `id, name, media_type as "mediaType", uploader, status, type,
+const COLUMNS = `id, name, media_type as "mediaType", uploader,
+  (select users.name from users where users.id::text = inbox.uploader)
+    as "uploaderName", status, type,
   data, confidence, review, held, review_round as "reviewRound", applied,
   request_id as "requestId", error,
   ${at("waiting_since")} as "waitingSince", decision, corrections,

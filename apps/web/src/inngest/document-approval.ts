@@ -164,6 +164,21 @@ function sameFlag(a: Flag, b: Flag): boolean {
   );
 }
 
+// The dead letter a failed run leaves: the event it ran on, whose
+// data.id is the inbox row's id, which /admin/jobs reads back to name the
+// document, and its sender as the owner.
+export function letterFor(
+  received: { name: string; data?: { id?: string; sender?: string | null } },
+  error: Error,
+) {
+  return {
+    source: "document-approval",
+    owner: received.data?.sender ?? null,
+    event: { name: received.name, data: received.data ?? {} },
+    error: error.message,
+  };
+}
+
 export const documentApproval = inngest.createFunction(
   {
     id: "document-approval",
@@ -184,12 +199,7 @@ export const documentApproval = inngest.createFunction(
     onFailure: async ({ event, error }) => {
       const received = event.data.event;
       await markFailed(received.data.id, error);
-      await recordDeadLetter({
-        source: "document-approval",
-        owner: received.data.sender ?? null,
-        event: { name: received.name, data: received.data },
-        error: error.message,
-      });
+      await recordDeadLetter(letterFor(received, error));
     },
   },
   async ({ event, step, runId }) => {

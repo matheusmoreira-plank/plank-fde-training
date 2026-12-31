@@ -59,6 +59,9 @@ export const inboxItem = z.object({
   mediaType: z.string(),
   // The visitor who uploaded it (src/lib/visitor.ts), when known.
   uploader: z.string().nullable(),
+  // The uploader's name, when the uploader is a signed-in user or a
+  // service, such as a supplier mailbox (Day 37).
+  uploaderName: z.string().nullable().optional(),
   status: z.enum(INBOX_STATUSES),
   type: z.enum(DOCUMENT_KINDS).nullable(),
   data: z.record(z.string(), z.unknown()).nullable(),

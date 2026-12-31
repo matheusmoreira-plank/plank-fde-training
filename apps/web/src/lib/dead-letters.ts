@@ -13,6 +13,13 @@ export const deadLetter = z.object({
   id: z.uuid(),
   source: z.string(),
   owner: z.string().nullable(),
+  // Who the owner is, by name, when the owner is a user (Day 37): a bare
+  // id sent the operations lead to another page to find the sender.
+  ownerName: z.string().nullable(),
+  // The document a document run failed on, by its name, read from the
+  // stored event's data.id, where the failure handler keeps the inbox
+  // row's id.
+  document: z.string().nullable(),
   event: z.record(z.string(), z.unknown()),
   error: z.string(),
   createdAt: z.iso.datetime(),
@@ -21,7 +28,13 @@ export const deadLetter = z.object({
 });
 export type DeadLetter = z.infer<typeof deadLetter>;
 
-const COLUMNS = `id, source, owner, event, error,
+const COLUMNS = `id, source, owner,
+  (select users.name from users
+    where users.id::text = dead_letters.owner) as "ownerName",
+  (select inbox.name from inbox
+    where dead_letters.source = 'document-approval'
+      and inbox.id::text = dead_letters.event->'data'->>'id') as "document",
+  event, error,
   to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
     as "createdAt",
   to_char(sent_back_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
