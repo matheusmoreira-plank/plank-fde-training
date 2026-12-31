@@ -107,6 +107,9 @@ scaling:
   min: 1
   max: 4
   perReplica: 20
+  # And a replica more when the web pods' CPU passes this share of what
+  # they request.
+  cpuPercent: 70
 
 tests:
   # The eval smoke suite of Day 25, as helm test: about 20 cents a run.

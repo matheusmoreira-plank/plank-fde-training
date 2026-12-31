@@ -124,6 +124,19 @@ resource "terraform_data" "gateway_class" {
   }
 }
 
+# The pods' CPU, which KEDA's CPU trigger reads (Day 36's bench: scaled on
+# the queue alone, one web replica took every request). kind's kubelets
+# serve their metrics on self-signed certificates.
+resource "helm_release" "metrics_server" {
+  name       = "metrics-server"
+  repository = "https://kubernetes-sigs.github.io/metrics-server/"
+  chart      = "metrics-server"
+  namespace  = "kube-system"
+  values = [yamlencode({
+    args = ["--kubelet-insecure-tls"]
+  })]
+}
+
 resource "helm_release" "keda" {
   name             = "keda"
   repository       = "https://kedacore.github.io/charts"
