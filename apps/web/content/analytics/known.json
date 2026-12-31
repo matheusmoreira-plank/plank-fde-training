@@ -1,0 +1,14 @@
+[
+  {
+    "question": "How many people are in the data, across both tenants?",
+    "sql": "select count(*) from people"
+  },
+  {
+    "question": "How many chats were there in September 2026, across both tenants?",
+    "sql": "select sum(events) from activity where kind = 'chat' and day >= date '2026-09-01' and day < date '2026-10-01'"
+  },
+  {
+    "question": "What was Harbor Dental's model spend per active person in November 2026, in dollars?",
+    "sql": "select round(sum(dollars) / count(distinct person), 4) from activity where tenant = 'harbor-dental' and day >= date '2026-11-01' and day < date '2026-12-01'"
+  }
+]

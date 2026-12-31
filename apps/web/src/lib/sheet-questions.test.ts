@@ -93,7 +93,7 @@ describe("ask", () => {
         columns: [],
         rows: [],
         more: false,
-        error: "Only a SELECT runs here: the sheet can be read, never changed.",
+        error: "Only a SELECT runs here: the data can be read, never changed.",
       },
       {
         sql: expect.stringContaining("group by 1"),

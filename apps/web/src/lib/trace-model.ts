@@ -16,6 +16,8 @@ export const TENANTS = {
   routes: "routes",
   // The growth work (Day 38): the answer engines' citations.
   growth: "growth",
+  // The analytics' analyst (Day 39), in the terminal.
+  analytics: "analytics",
 } as const;
 
 // One model call. dollars come from the model's price when it ran; ms is null

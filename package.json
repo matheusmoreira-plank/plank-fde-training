@@ -31,6 +31,7 @@
     "load": "pnpm --silent --filter web load",
     "bench": "pnpm --silent --filter web bench",
     "aeo": "pnpm --silent --filter web aeo",
+    "analytics": "pnpm --silent --filter web analytics",
     "check:aeo": "vitest run --project site",
     "eval": "pnpm --silent -C apps/web eval",
     "routes": "pnpm --silent --filter web routes",
