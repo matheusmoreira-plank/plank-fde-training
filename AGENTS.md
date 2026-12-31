@@ -138,7 +138,9 @@ viewer|agent|admin [--service]` prints the first key once, so the first
   scanned invoice through the inbox, a spreadsheet question in SQL, the
   scoreboard and the jobs page. It drives the running app and Inngest's
   dev server on one database, signs in with the admin's key the file
-  holds, and writes `demo.mp4` and `captions.md`; it costs a few cents
+  holds, and writes `demo.mp4` and `captions.md`; it costs a few cents.
+  Chrome's recording needs Playwright's own ffmpeg, which
+  `pnpm --filter web exec playwright-core install ffmpeg` downloads once
 - `pnpm bench [--url http://localhost:3000] [--workers 4,8,16,32] [--seconds 30] [--all]`:
   a load test of the requests API on a running deployment
   (`apps/web/cli/bench.ts`): at each level, that many workers create and
