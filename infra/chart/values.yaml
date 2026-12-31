@@ -108,6 +108,10 @@ scaling:
 tests:
   # The eval smoke suite of Day 25, as helm test: about 20 cents a run.
   evals: true
+  # Settings for the suite alone, applied after the release's own: a tenant
+  # without eval sets of its own sets CUSTOMER to the first customer's,
+  # whose teams its cases name (Day 40).
+  evalsEnv: {}
   # The bench of Day 36, as helm test --filter name=bench: its levels of
   # workers, and the seconds each runs.
   bench:

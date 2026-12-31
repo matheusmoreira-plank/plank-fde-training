@@ -27,5 +27,11 @@ scaling:
   max: 2
 
 tests:
-  # The eval sets are the first customer's, so its release runs none.
-  evals: false
+  # Its customer has no eval sets of its own yet, so the release's smoke
+  # suite runs the first customer's, as Fieldstone, whose teams the triage
+  # cases name, with Harbor's own chat route, the large model first, so
+  # the gate measures the models Harbor runs on (Day 40).
+  evals: true
+  evalsEnv:
+    CUSTOMER: fieldstone-supply
+    ROUTES: chat=anthropic/large
