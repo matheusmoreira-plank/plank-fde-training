@@ -49,6 +49,7 @@ locals {
       deletion_protection = false
       web_min             = 0
       web_max             = 4
+      monthly_budget      = 100
     }
     production = {
       db_tier             = "db-custom-2-7680"
@@ -56,6 +57,8 @@ locals {
       deletion_protection = true
       web_min             = 1
       web_max             = 20
+      # Day 34's estimate for Google Cloud at 1,000 users is $294 a month.
+      monthly_budget = 400
     }
   }
   env = local.settings[var.environment]

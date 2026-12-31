@@ -1,6 +1,6 @@
 # A release (Day 35, docs/infrastructure.md): a v* tag builds the 2 images
 # once, tagged by the commit, and runs the release script of each connected
-# target: Cloud Run when Google Cloud is connected (the 5 variables of
+# target: Cloud Run when Google Cloud is connected (the 7 variables of
 # infra.yml), and a cluster when IMAGE_REPO and CLUSTER_VALUES are set. Each
 # script migrates first, runs the smoke suite, and rolls back on failure.
 # Promotion is the same images released again to the next environment.

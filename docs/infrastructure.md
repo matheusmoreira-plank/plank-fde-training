@@ -147,10 +147,11 @@ All of it on kind 0.33, with Helm 4.3.3 and Terraform 1.17.3, on
   - It formats and validates each root, runs the mocked tests where a
     root has them, and lints and renders the chart. None of it needs an
     account.
-  - Once Google Cloud is connected by 5 repository variables
+  - Once Google Cloud is connected by 7 repository variables
     (`GCP_PROJECT`, `GCP_WORKLOAD_IDENTITY_PROVIDER`,
-    `GCP_SERVICE_ACCOUNT`, `TF_STATE_BUCKET` and `GCP_DOMAIN`, the app's
-    host), the pull request also posts the real plan.
+    `GCP_SERVICE_ACCOUNT`, `TF_STATE_BUCKET`, `GCP_DOMAIN`, the app's host,
+    `GCP_BILLING_ACCOUNT` and `GCP_ALERT_EMAIL`, for the budget and the
+    alerts), the pull request also posts the real plan.
   - A merge applies it in the `production` environment, which waits for a
     reviewer.
   - It signs in through workload identity federation, so no cloud key is

@@ -42,3 +42,19 @@ variable "tenant" {
     error_message = "A tenant is up to 14 lowercase letters and hyphens, so its names fit Google Cloud's limits."
   }
 }
+
+variable "billing_account" {
+  type        = string
+  description = "The billing account the project's budget is set on, such as 012345-6789AB-CDEF01"
+}
+
+variable "alert_email" {
+  type        = string
+  description = "Where the uptime and budget alerts go: the on-call engineer's address or list"
+}
+
+variable "monthly_budget" {
+  type        = number
+  default     = null
+  description = "The project's monthly budget in US dollars, set by finance; without it, the environment's default (staging $100, production $400)"
+}
