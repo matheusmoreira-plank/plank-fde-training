@@ -648,3 +648,37 @@ New decisions go at the end with the next number.
     release.
 - **To reverse:** Day 34's steps in `docs/deploy.md` still deploy by
   hand, and `infra/` can be dropped without touching the app.
+
+## D27. One way out, a key per environment, and a stack apart on request
+
+- **Status:** active, since 2026-12-31 (Day 36).
+- **Decided:** a regulated customer's deployment is hardened in layers
+  ([`docs/isolation.md`](../../docs/isolation.md)):
+  - **The network:** 3 tiers, with no public database. Every call out
+    goes through one egress proxy, Squid, which allowlists the product's
+    hosts and the customer's own and logs every request.
+  - **The keys:** a KMS key per environment, rotated every 90 days, with
+    the database and every secret under it and every read logged.
+  - **The tenancy:** shared infrastructure with row-level security for
+    most customers. A stack of its own is one variable more:
+    `harbor-dental.tfvars` on Google Cloud, a namespace with its own
+    Postgres behind a network policy on a cluster.
+  - **Capacity** is measured, not assumed: `pnpm bench` doubles the load
+    to the first bottleneck, one fix a round.
+- **Why:** the cluster showed every layer holding:
+  - The proxy refused what wasn't listed, and the policy dropped a call
+    around it.
+  - The shared namespace couldn't reach Harbor's database, while
+    Harbor's own pod could.
+  - Three fixes took the API from 280 calls a second to 2,470: a capped
+    list, a CPU trigger, and a key marked used once a minute.
+  - The rehearsed outage kept quality at 37 times the cost.
+- **Costs:**
+  - **A tenant apart is a second stack:** its pods, its upgrades and,
+    on Google Cloud, its own bill.
+  - **Every host the agent reads must be listed,** customer by customer.
+  - **On Google Cloud, the proxy isn't the only way out yet.**
+  - **The cluster's Secrets aren't under a KMS.**
+- **To reverse:** set `egress.enabled=false` and drop `tenant` from a
+  variable file. The keys can't go back, as Cloud SQL's encryption is
+  set when the instance is made.

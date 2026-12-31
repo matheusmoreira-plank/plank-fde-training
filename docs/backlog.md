@@ -166,6 +166,12 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-155 | Scaling on the queue                           | S    |        | 35  | Done    |
 | WB-156 | A hardened VM                                  | S    |        | 35  | Done    |
 | WB-157 | The pipeline for infrastructure and releases   | S    |        | 35  | Done    |
+| WB-158 | One way out, through an egress proxy           | M    |        | 36  | Done    |
+| WB-159 | A key per environment, and its audit           | S    |        | 36  | Done    |
+| WB-160 | A stack for one customer                       | M    |        | 36  | Done    |
+| WB-161 | Capacity for 10 times the load                 | M    |        | 36  | Done    |
+| WB-162 | Runbooks and a game day                        | S    |        | 36  | Done    |
+| WB-163 | The security questionnaire                     | S    |        | 36  | Done    |
 
 ## Acceptance criteria
 
@@ -1812,3 +1818,50 @@ knowledge:index` rebuilds it.
   releases them.
 - `docs/infrastructure.md` and D26, with the environment destroyed and
   recreated from nothing, timed.
+
+### WB-158 One way out, through an egress proxy
+
+- `infra/egress`: Squid with the product's allowlist and each customer's,
+  refusing the rest with 403 and logging every request; the chart's
+  egress service, `HTTPS_PROXY` with `NODE_USE_ENV_PROXY=1`, the page
+  reads and the browser's boundary through it, and a network policy that
+  leaves no other route.
+- Checks: from a pod, an allowed host answers through the proxy, another
+  is refused with 403, both are logged, and a direct connection times out.
+
+### WB-159 A key per environment, and its audit
+
+- `infra/gcp`: a KMS key per environment, rotated every 90 days, the
+  database and every secret under it, `SECRETS_KEY` among them, Secret
+  Manager's and KMS's data-access logs on, and Private Google Access.
+- Tests: `terraform test` checks the rotation, the encryption and both
+  logs in every environment.
+
+### WB-160 A stack for one customer
+
+- `infra/gcp/harbor-dental.tfvars` and the `tenant` variable; on the
+  cluster, a namespace per tenant with its own Secrets and Postgres behind
+  a network policy, with moved blocks for Day 35's state.
+- Checks: Harbor's stack answers on its own host, and the shared
+  namespace can't reach its database while its own pods can.
+
+### WB-161 Capacity for 10 times the load
+
+- A capacity table for 10,000 users, and `pnpm bench`, run to the first
+  bottleneck and past it: the capped list, the CPU trigger, and a key
+  marked used once a minute.
+- Checks: each round names what broke and what fixed it, with the numbers
+  before and after.
+
+### WB-162 Runbooks and a game day
+
+- Runbooks for a provider outage, a runaway tenant import and a looping
+  worker, and `pnpm eval --fallback`.
+- Checks: the small model's outage, rehearsed, shows the fallback's
+  quality, cost and latency.
+
+### WB-163 The security questionnaire
+
+- `docs/questionnaire.md`: the 20 most common questions, each answered
+  for WorkBot as built, with where to check it, and HIPAA's technical
+  safeguards.

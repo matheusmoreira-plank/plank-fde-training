@@ -114,7 +114,23 @@ viewer|agent|admin [--service]` prints the first key once, so the first
   `infra/azure` are Terraform roots for Cloud Run and a hardened VM, each
   with `terraform test` on mocked providers, and `infra.yml` and
   `release.yml` run them once an account is connected
-  (`docs/infrastructure.md`, D26)
+  (`docs/infrastructure.md`, D26). From Day 36, the platform makes a
+  namespace per tenant (`infra/kubernetes/tenant`), and every release runs
+  the egress proxy (`infra/egress`), Squid, as the one way out: a host
+  WorkBot calls goes in `infra/egress/allowlist.txt`, and a host a
+  customer asks the agent to read in `infra/egress/customers/<id>.txt`.
+  `NAMESPACE`, `CUSTOMER` and `VALUES` release a tenant's own stack, such
+  as `infra/kubernetes/tenants/harbor-dental.yaml`, and
+  `infra/gcp/harbor-dental.tfvars` makes its project (`docs/isolation.md`,
+  D27)
+- `pnpm bench [--url http://localhost:3000] [--workers 4,8,16,32] [--seconds 30] [--all]`:
+  a load test of the requests API on a running deployment
+  (`apps/web/cli/bench.ts`): at each level, that many workers create and
+  list requests for `--seconds`, and a level breaks on over 1% failed, a
+  p95 past 2 s, or fewer calls a second than the level before. It needs
+  the deployment's `DATABASE_URL`, for its service user; on the cluster it
+  runs as `helm test workbot --filter name=bench`. Its rounds and the
+  capacity table are in `docs/isolation.md` (D27)
 - `pnpm realtime`: the WebSocket server for live calls
   (`apps/web/cli/realtime.ts`, `src/lib/realtime.ts`), on `PORT` (3301 by
   default), with Postgres's LISTEN and NOTIFY as the backplane, so several
@@ -380,7 +396,10 @@ puts the assistant on SMS, WhatsApp and Slack, with what going live needs
 (D23), `docs/execution.md` gives every operation its kind, request,
 stream, job or workflow, where it runs, and the serverless limits (D24),
 and `docs/hosting.md` and `docs/deploy.md` say where WorkBot runs on each
-cloud, what it costs, and how to deploy it (D25).
+cloud, what it costs, and how to deploy it (D25), `docs/infrastructure.md`
+how it is built as code on 3 targets (D26), and `docs/isolation.md` how a
+regulated customer's deployment is kept apart, its capacity, runbooks and
+game day (D27), with `docs/questionnaire.md` answering a vendor review.
 `docs/agentic-development.md` is how the 3 coding
 agents work on the repository, from issue to merged pull request.
 `docs/design/` holds designs for other companies' systems,
