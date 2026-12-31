@@ -1,0 +1,1422 @@
+[
+  {
+    "id": "cardinal-home-center",
+    "name": "Cardinal Home Center",
+    "website": "https://cardinalhomecenter.com",
+    "state": "VA",
+    "facts": {
+      "independentDealer": {
+        "value": true,
+        "evidence": {
+          "url": "https://cardinalhomecenter.com/why-cardinal/",
+          "quote": "Locally owned and family-operated, we offer top brands and expert service across Central Virginia and the Shenandoah Valley."
+        }
+      },
+      "employees": {
+        "value": 140,
+        "evidence": {
+          "url": "https://cardinalhomecenter.com/job-opportunities/",
+          "quote": "Cardinal Home Center employs approximately 140 people across six Virginia locations."
+        }
+      },
+      "locations": {
+        "value": 6,
+        "evidence": {
+          "url": "https://cardinalhomecenter.com/job-opportunities/",
+          "quote": "Cardinal Home Center employs approximately 140 people across six Virginia locations."
+        }
+      },
+      "contractorCredit": {
+        "value": true,
+        "evidence": {
+          "url": "https://cardinalhomecenter.com/cash-charge-accounts/",
+          "quote": "Designed for contractors and homeowners managing multiple projects with monthly billing."
+        }
+      },
+      "onlineAccounts": {
+        "value": true,
+        "evidence": {
+          "url": "https://cardinalhomecenter.com/cash-charge-accounts/",
+          "quote": "Download invoices and account statements"
+        }
+      },
+      "hiringBackOffice": null,
+      "delivery": {
+        "value": true,
+        "evidence": {
+          "url": "https://cardinalhomecenter.com/delivery-services/",
+          "quote": "Cardinal Home Center delivers the materials you need directly to your home or job site."
+        }
+      },
+      "buyingGroup": null
+    },
+    "notes": "Net 30 charge accounts. Its job feed lists only an inventory controller and an outside sales role, so no back-office opening. It buys other dealers. No buying group found.",
+    "review": {
+      "kept": true,
+      "reason": "Evidence read; check each quote on its live page before outreach.",
+      "by": "stand-in"
+    }
+  },
+  {
+    "id": "the-building-center",
+    "name": "The Building Center, Inc.",
+    "website": "https://www.tbcinc.us",
+    "state": "NC",
+    "facts": {
+      "independentDealer": {
+        "value": true,
+        "evidence": {
+          "url": "https://workforcenow.adp.com/mascsr/default/careercenter/public/events/staffing/v1/job-requisitions/9201597234790_5?cid=3f7d4fa2-fd81-44e3-b885-e4c19fa0d608&ccId=19000101_000001&lang=en_US&locale=en_US",
+          "quote": "Nearly five decades later, we remain family-owned and family-driven, guided by the same commitment we started with:"
+        }
+      },
+      "employees": {
+        "value": 500,
+        "evidence": {
+          "url": "https://topworkplaces.com/company/the-building-center/charlotte/",
+          "quote": "500 US Employees"
+        }
+      },
+      "locations": {
+        "value": 14,
+        "evidence": {
+          "url": "https://www.tbcinc.us/",
+          "quote": "Now serving 14 locations."
+        }
+      },
+      "contractorCredit": {
+        "value": true,
+        "evidence": {
+          "url": "https://tbcinc.us/pineville/",
+          "quote": "Business Application"
+        }
+      },
+      "onlineAccounts": null,
+      "hiringBackOffice": {
+        "value": true,
+        "evidence": {
+          "url": "https://workforcenow.adp.com/mascsr/default/careercenter/public/events/staffing/v1/job-requisitions/9201597234790_5?cid=3f7d4fa2-fd81-44e3-b885-e4c19fa0d608&ccId=19000101_000001&lang=en_US&locale=en_US",
+          "quote": "Staff Accountant I"
+        }
+      },
+      "delivery": {
+        "value": true,
+        "evidence": {
+          "url": "https://workforcenow.adp.com/mascsr/default/careercenter/public/events/staffing/v1/job-requisitions/9201600938450_6?cid=3f7d4fa2-fd81-44e3-b885-e4c19fa0d608&ccId=19000101_000001&lang=en_US&locale=en_US",
+          "quote": "Delivers complete, accurate, and on-time deliveries to the company's customers."
+        }
+      },
+      "buyingGroup": null
+    },
+    "notes": "Pineville, NC, founded 1977; at 500 employees, the top of the range. Its 14 locations include 3 truss plants and millwork and door shops. Its customer portal failed its certificate check, so online accounts is unknown. It buys other dealers.",
+    "review": {
+      "kept": true,
+      "reason": "Evidence read; check each quote on its live page before outreach.",
+      "by": "stand-in"
+    }
+  },
+  {
+    "id": "cole-lumber-company",
+    "name": "Cole Lumber Company, Inc.",
+    "website": "https://www.colelumber.com",
+    "state": "KY",
+    "facts": {
+      "independentDealer": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.colelumber.com/about-us",
+          "quote": "Originally founded as Cole Lumber and Supply Company, we became 100% employee-owned through an Employee Stock Ownership Plan (ESOP) in 1988."
+        }
+      },
+      "employees": null,
+      "locations": {
+        "value": 10,
+        "evidence": {
+          "url": "https://www.colelumber.com/about-us",
+          "quote": "a growing network of locations, including Paducah, Princeton, Benton, Madisonville, Murray, Scottsville, Auburn, Bowling Green, Franklin, and Portland, Tennessee."
+        }
+      },
+      "contractorCredit": {
+        "value": true,
+        "evidence": {
+          "url": "https://connect.colelumber.com/apply/credit/",
+          "quote": "Contractor, commercial, industrial, and business accounts."
+        }
+      },
+      "onlineAccounts": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.colelumber.com/resources",
+          "quote": "Access your account, invoices, and order history online."
+        }
+      },
+      "hiringBackOffice": null,
+      "delivery": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.colelumber.com/resources",
+          "quote": "Buying materials for your building project, but don't have an effective way to haul them? No problem, we deliver."
+        }
+      },
+      "buyingGroup": {
+        "value": "Lumbermens Merchandising Corporation (LMC)",
+        "evidence": {
+          "url": "https://www.lmc.net/News/Cole-Lumber-Celebrates-80-Years",
+          "quote": "Cole Lumber has been an LMC Dealer since 2003"
+        }
+      }
+    },
+    "notes": "Scottsville, KY; 100% employee-owned since 1988. 9 locations in Kentucky and 1 in Tennessee. No employee count found; the careers page lists no openings.",
+    "review": {
+      "kept": true,
+      "reason": "Evidence read; check each quote on its live page before outreach.",
+      "by": "stand-in"
+    }
+  },
+  {
+    "id": "wilson-lumber-company",
+    "name": "Wilson Lumber Company",
+    "website": "https://www.wilsonlumber.net",
+    "state": "AL",
+    "facts": {
+      "independentDealer": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.wilsonlumber.net",
+          "quote": "We are family-owned and operated in Huntsville, Alabama, since 1949, supplying home builders with high-quality lumber, millwork and building materials."
+        }
+      },
+      "employees": {
+        "value": 225,
+        "evidence": {
+          "url": "https://wilsonlumber.net/careers",
+          "quote": "225 Employees"
+        }
+      },
+      "locations": {
+        "value": 2,
+        "evidence": {
+          "url": "https://wilsonlumber.net/contact",
+          "quote": "Wilson Lumber | West Nashville - Lumberyard"
+        }
+      },
+      "contractorCredit": {
+        "value": true,
+        "evidence": {
+          "url": "https://wilsonlumber.net/resources",
+          "quote": "Commercial Credit Application"
+        }
+      },
+      "onlineAccounts": null,
+      "hiringBackOffice": null,
+      "delivery": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.wilsonlumber.net",
+          "quote": "Fleet of 52 delivery vehicles"
+        }
+      },
+      "buyingGroup": {
+        "value": "Lumbermens Merchandising Corporation (LMC)",
+        "evidence": {
+          "url": "https://www.lmc.net/News/Wilson-Lumber-s-Faith-Centric-Mission-and-Action",
+          "quote": "Wilson Lumber has been an LMC Dealer since 2023"
+        }
+      }
+    },
+    "notes": "Huntsville, AL. Sources disagree on its headcount: 225, over 200, over 300, about 365. 2 lumberyards beside 4 millwork and truss plants, so manufacturing is a large part of the business. Only sales roles are posted.",
+    "review": {
+      "kept": false,
+      "reason": "Manufacturing is a large part of the business: 2 lumberyards beside 4 millwork and truss plants, and its headcount varies 225 to 365 by page.",
+      "by": "stand-in"
+    }
+  },
+  {
+    "id": "huskey-building-supply",
+    "name": "Huskey Building Supply",
+    "website": "https://www.huskeytruss.com",
+    "state": "TN",
+    "facts": {
+      "independentDealer": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.huskeytruss.com/",
+          "quote": "Huskey Building Supply has been family owned and operated since 1945"
+        }
+      },
+      "employees": {
+        "value": 300,
+        "evidence": {
+          "url": "https://www.huskeytruss.com/",
+          "quote": "Our 300 team members truly care and will be happy to help fit you with exactly what you need"
+        }
+      },
+      "locations": {
+        "value": 3,
+        "evidence": {
+          "url": "https://www.huskeytruss.com/Home/Location",
+          "quote": "Franklin – Lewisburg"
+        }
+      },
+      "contractorCredit": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.huskeytruss.com/documents",
+          "quote": "Credit Application"
+        }
+      },
+      "onlineAccounts": null,
+      "hiringBackOffice": null,
+      "delivery": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.huskeytruss.com/",
+          "quote": "HC1 Delivery 75-mile radius • photo proof"
+        }
+      },
+      "buyingGroup": null
+    },
+    "notes": "Franklin, TN. It makes trusses and panels in its own plant, a major line. 3 locations on its locations page. No current openings; no portal or buying group found.",
+    "review": {
+      "kept": true,
+      "reason": "Evidence read; check each quote on its live page before outreach.",
+      "by": "stand-in"
+    }
+  },
+  {
+    "id": "kuiken-brothers",
+    "name": "Kuiken Brothers Company, Inc.",
+    "website": "https://www.kuikenbrothers.com",
+    "state": "NJ",
+    "facts": {
+      "independentDealer": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.kuikenbrothers.com/?p=28973",
+          "quote": "As a family-owned company serving the building community since 1912"
+        }
+      },
+      "employees": {
+        "value": 300,
+        "evidence": {
+          "url": "https://www.kuikenbrothers.com/about-us/",
+          "quote": "With more than 300 employees and locations across New Jersey and New York"
+        }
+      },
+      "locations": {
+        "value": 11,
+        "evidence": {
+          "url": "https://www.kuikenbrothers.com/find-a-store/",
+          "quote": "11 LOCATIONS IN NEW JERSEY & NEW YORK."
+        }
+      },
+      "contractorCredit": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.kuikenbrothers.com/contact-us/open-account/builders-remodelers/",
+          "quote": "Credit Account Application (open a line of credit)"
+        }
+      },
+      "onlineAccounts": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.kuikenbrothers.com/contact-us/open-account/",
+          "quote": "Download copies of invoices and statements"
+        }
+      },
+      "hiringBackOffice": null,
+      "delivery": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.kuikenbrothers.com/about-us/services/delivery-capabilities/",
+          "quote": "Our fleet of 80+ trucks includes truck mounted, 4-way moffett forklifts which ensures your material is delivered professionally, where you need it."
+        }
+      },
+      "buyingGroup": null
+    },
+    "notes": "It buys other dealers: Paramus Building Supply in August 2026 took it to 11 locations. The careers page lists sales and yard roles only. No buying group found.",
+    "review": {
+      "kept": true,
+      "reason": "Evidence read; check each quote on its live page before outreach.",
+      "by": "stand-in"
+    }
+  },
+  {
+    "id": "rk-miles",
+    "name": "rk MILES, Inc.",
+    "website": "https://www.rkmiles.com",
+    "state": "VT",
+    "facts": {
+      "independentDealer": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.rkmiles.com/who-we-are/",
+          "quote": "As a fourth-generation, family-owned company, we understand the importance of our role as an employer"
+        }
+      },
+      "employees": null,
+      "locations": {
+        "value": 10,
+        "evidence": {
+          "url": "https://www.rkmiles.com/who-we-are/",
+          "quote": "Now with 10 locations and the fourth generation stepping into a leadership role"
+        }
+      },
+      "contractorCredit": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.rkmiles.com/contractor-customers/",
+          "quote": "Apply for a credit account at rk MILES, for business or personal use."
+        }
+      },
+      "onlineAccounts": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.rkmiles.com/contractor-customers/",
+          "quote": "Access your account online bill pay account here."
+        }
+      },
+      "hiringBackOffice": null,
+      "delivery": null,
+      "buyingGroup": null
+    },
+    "notes": "Manchester Center, VT; bought Varney & Smith Lumber in 2026 and stays family-owned. 7 locations in VT, 1 in NH, 2 in MA, and a components plant. No employee count found on a page read.",
+    "review": {
+      "kept": true,
+      "reason": "Evidence read; check each quote on its live page before outreach.",
+      "by": "stand-in"
+    }
+  },
+  {
+    "id": "viking-lumber",
+    "name": "Viking Lumber",
+    "website": "https://www.vikinglumber.com",
+    "state": "ME",
+    "facts": {
+      "independentDealer": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.vikinglumber.com/",
+          "quote": "Family-owned and operated since 1945"
+        }
+      },
+      "employees": {
+        "value": 194,
+        "evidence": {
+          "url": "https://bangordailynews.com/2012/10/26/business/viking-lumber-grew-survived-through-relationships/",
+          "quote": "The tight housing market led Viking to cut the pay and hours of its employees, who now number 194."
+        }
+      },
+      "locations": {
+        "value": 11,
+        "evidence": {
+          "url": "https://www.vikinglumber.com/open-positions/",
+          "quote": "Family-Owned, Full-Service, Lumber & Building Supply Yard With 11 Convenient Locations."
+        }
+      },
+      "contractorCredit": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.vikinglumber.com/accounts-and-e-bills/",
+          "quote": "Viking offers both business and personal accounts to make your shopping easy."
+        }
+      },
+      "onlineAccounts": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.vikinglumber.com/accounts-and-e-bills/",
+          "quote": "allows you to access your account information at any time to see your balance, orders, invoices, credits"
+        }
+      },
+      "hiringBackOffice": null,
+      "delivery": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.vikinglumber.com/",
+          "quote": "We offer free delivery within reason within two business days."
+        }
+      },
+      "buyingGroup": null
+    },
+    "notes": "Belfast, ME. Its employee count is from a 2012 article, when it had 9 yards, so it is old. Its job openings are on a board that didn't load.",
+    "review": {
+      "kept": true,
+      "reason": "Evidence read; check each quote on its live page before outreach.",
+      "by": "stand-in"
+    }
+  },
+  {
+    "id": "koopman-lumber",
+    "name": "Koopman Lumber",
+    "website": "https://koopmanlumber.com",
+    "state": "MA",
+    "facts": {
+      "independentDealer": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.koopmanlumber.com/",
+          "quote": "Family Owned Since 1939. Trusted by Builders Across New England."
+        }
+      },
+      "employees": {
+        "value": 501,
+        "evidence": {
+          "url": "https://koopmanlumber.com/about/careers/",
+          "quote": "As a company with over 500 employees, new opportunities are always emerging."
+        }
+      },
+      "locations": {
+        "value": 15,
+        "evidence": {
+          "url": "https://www.koopmanlumber.com/",
+          "quote": "With 15 locations, including two distribution centers, we can deliver the materials you need when you need them."
+        }
+      },
+      "contractorCredit": {
+        "value": true,
+        "evidence": {
+          "url": "https://koopmanlumber.com/services/account-services/",
+          "quote": "Apply for a house account with payment terms that fit your business needs and cash flow."
+        }
+      },
+      "onlineAccounts": {
+        "value": true,
+        "evidence": {
+          "url": "https://koopmanlumber.com/services/account-services/",
+          "quote": "View statements, manage invoices, and track purchase history anytime, anywhere."
+        }
+      },
+      "hiringBackOffice": null,
+      "delivery": {
+        "value": true,
+        "evidence": {
+          "url": "https://koopmanlumber.com/services/builder-services/delivery-services/",
+          "quote": "Our fleet delivers materials on time and in full, with GPS tracking and professional drivers to keep your job site running smoothly."
+        }
+      },
+      "buyingGroup": {
+        "value": "Lumbermens Merchandising Corporation (LMC)",
+        "evidence": {
+          "url": "https://lmc.net/News/Koopman-Lumber-to-Acquire-Lyon-Billard",
+          "quote": "Koopman Lumber has been an LMC Dealer since 1984"
+        }
+      }
+    },
+    "notes": "Over 500 employees, by its own page, so above the range; kept as 501, the least that \"over 500\" means. Whitinsville, MA; over 500 employees, the top of the range. It buys other dealers and runs a truss and components plant. A back-office opening seen elsewhere had expired.",
+    "review": {
+      "kept": false,
+      "reason": "Over the size range: its page says over 500 employees.",
+      "by": "stand-in"
+    }
+  },
+  {
+    "id": "tague-lumber",
+    "name": "Tague Lumber",
+    "website": "https://www.taguelumber.com",
+    "state": "PA",
+    "facts": {
+      "independentDealer": {
+        "value": true,
+        "evidence": {
+          "url": "https://talents.vaia.com/companies/tague-lumber/",
+          "quote": "Tague Lumber is a family-owned building materials supplier based in Pennsylvania, with operations in Phoenixville, PA, among other locations."
+        }
+      },
+      "employees": {
+        "value": 350,
+        "evidence": {
+          "url": "https://talents.vaia.com/companies/tague-lumber/",
+          "quote": "Number of employees 200-500"
+        }
+      },
+      "locations": {
+        "value": 5,
+        "evidence": {
+          "url": "https://www.taguelumber.com/careers/",
+          "quote": "five locations and two showrooms serving Metropolitan Philadelphia and surrounding areas."
+        }
+      },
+      "contractorCredit": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.taguelumber.com/services/credit-services-tague-lumber/",
+          "quote": "we will send you a confirmation letter outlining your business credit account or cash account"
+        }
+      },
+      "onlineAccounts": null,
+      "hiringBackOffice": null,
+      "delivery": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.taguelumber.com/services/delivery-services/",
+          "quote": "experienced drivers and yard teams ensure your materials arrive in excellent condition and on schedule."
+        }
+      },
+      "buyingGroup": {
+        "value": "Lumbermens Merchandising Corporation (LMC)",
+        "evidence": {
+          "url": "https://www.lmc.net/News/LMC-Dealer-Tague-Lumber-has-a-Proud-Legacy",
+          "quote": "Tague Lumber, based in Philadelphia, has been an LMC Dealer since 1992"
+        }
+      }
+    },
+    "notes": "Philadelphia, PA; five generations of the family. Its employee count is the middle of a profile site's 200-500 range. Its accounting postings had expired.",
+    "review": {
+      "kept": true,
+      "reason": "Evidence read; check each quote on its live page before outreach.",
+      "by": "stand-in"
+    }
+  },
+  {
+    "id": "zuern-building-products",
+    "name": "Zuern Building Products & Design Center",
+    "website": "https://www.zuerns.com",
+    "state": "WI",
+    "facts": {
+      "independentDealer": {
+        "value": true,
+        "evidence": {
+          "url": "https://builtin.com/company/zuern-building-products-design-center",
+          "quote": "Zuern Building Products & Design Center is a family-owned and operated independent supplier of lumber and building materials based in Wisconsin."
+        }
+      },
+      "employees": {
+        "value": 295,
+        "evidence": {
+          "url": "https://topworkplaces.com/company/zuern-building-products/",
+          "quote": "295 US Employees"
+        }
+      },
+      "locations": {
+        "value": 10,
+        "evidence": {
+          "url": "https://www.milwaukeemag.com/zuern-building-products-design-center-face-of-building-materials-and-delivery-specialties/",
+          "quote": "10 WISCONSIN LOCATIONS"
+        }
+      },
+      "contractorCredit": {
+        "value": true,
+        "evidence": {
+          "url": "https://builtin.com/job/zuern-slinger-accounts-receivable-analyst/12332197",
+          "quote": "Set up new accounts and check credit."
+        }
+      },
+      "onlineAccounts": null,
+      "hiringBackOffice": {
+        "value": true,
+        "evidence": {
+          "url": "https://builtin.com/job/zuern-slinger-accounts-receivable-analyst/12332197",
+          "quote": "Accounts Receivable Analyst"
+        }
+      },
+      "delivery": {
+        "value": true,
+        "evidence": {
+          "url": "https://lmc.net/News/LMC-Honors-Zuern-Building-Products-as-2025-ProDeal",
+          "quote": "Their design staff can help plan projects, create product lists, and coordinate on-site delivery."
+        }
+      },
+      "buyingGroup": {
+        "value": "Lumbermens Merchandising Corporation (LMC)",
+        "evidence": {
+          "url": "https://www.lmc.net/News/Zuern-Building-Products-Expands-to-the-Fox-Valley",
+          "quote": "Zuern Building Products has been an LMC Dealer since 1984"
+        }
+      }
+    },
+    "notes": "Slinger, WI. Its own site refused the fetch, so its facts come from other pages. It buys other dealers. Its locations count is a heading in an undated magazine piece.",
+    "review": {
+      "kept": true,
+      "reason": "Evidence read; check each quote on its live page before outreach.",
+      "by": "stand-in"
+    }
+  },
+  {
+    "id": "kirchner-building-centers",
+    "name": "Kirchner Building Centers",
+    "website": "https://www.kirchnerbuildingcenters.com",
+    "state": "IL",
+    "facts": {
+      "independentDealer": {
+        "value": true,
+        "evidence": {
+          "url": "https://talents.vaia.com/companies/kirchner-building-centers/marshall/cdl-delivery-driver-lumber-yard-building-materials-279987086/",
+          "quote": "We are a family-owned lumberyard dedicated to providing quality building materials, exceptional customer service, and a welcoming community atmosphere."
+        }
+      },
+      "employees": {
+        "value": 300,
+        "evidence": {
+          "url": "https://talents.vaia.com/companies/kirchner-building-centers/",
+          "quote": "100-500"
+        }
+      },
+      "locations": {
+        "value": 17,
+        "evidence": {
+          "url": "https://www.kirchnerbuildingcenters.com/locations",
+          "quote": "Kirchner Building Centers - Princeton, IN"
+        }
+      },
+      "contractorCredit": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.kirchnerbuildingcenters.com/",
+          "quote": "Apply today to see if you qualify for our credit program!"
+        }
+      },
+      "onlineAccounts": null,
+      "hiringBackOffice": {
+        "value": true,
+        "evidence": {
+          "url": "https://talents.vaia.com/companies/kirchner-building-centers/newton/administrative-assistant-bookkeeper-240261010/",
+          "quote": "Administrative Assistant / Bookkeeper"
+        }
+      },
+      "delivery": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.kirchnerbuildingcenters.com/about",
+          "quote": "All our locations offer quick, dependable delivery with the appropriate equipment to handle the job."
+        }
+      },
+      "buyingGroup": {
+        "value": "Lumbermens Merchandising Corporation (LMC)",
+        "evidence": {
+          "url": "https://www.kirchnerbuildingcenters.com/",
+          "quote": "LMC, Together We Build"
+        }
+      }
+    },
+    "notes": "Founded 1906; 17 yards in IL, IN and KY. Its employee count is the middle of a job board's 100-500 range. Its buying group is a partner link on the home page, not a stated membership.",
+    "review": {
+      "kept": true,
+      "reason": "Evidence read; check each quote on its live page before outreach.",
+      "by": "stand-in"
+    }
+  },
+  {
+    "id": "mentor-lumber-and-supply",
+    "name": "Mentor Lumber & Supply Co.",
+    "website": "https://www.mentorlumber.com",
+    "state": "OH",
+    "facts": {
+      "independentDealer": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.mentorlumber.com/about_us/history.php",
+          "quote": "In 1963, the current ownership acquired Mentor Lumber and established a full service lumber yard with the values and goals we have today."
+        }
+      },
+      "employees": null,
+      "locations": {
+        "value": 2,
+        "evidence": {
+          "url": "https://www.mentorlumber.com/services/delivery.php",
+          "quote": "With 2 full service locations, we cover all of NE Ohio and beyond."
+        }
+      },
+      "contractorCredit": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.mentorlumber.com/services/credit.php",
+          "quote": "Mentor Lumber offers qualified contractors, businesses and homeowners credit accounts (net 10th terms) to simplify your record keeping and purchasing experience."
+        }
+      },
+      "onlineAccounts": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.mentorlumber.com/services/credit.php",
+          "quote": "Make payments on your account"
+        }
+      },
+      "hiringBackOffice": null,
+      "delivery": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.mentorlumber.com/services/delivery.php",
+          "quote": "Our fleet of lift trucks allow us to place your material in a convenient location on the job site."
+        }
+      },
+      "buyingGroup": {
+        "value": "Lumbermens Merchandising Corporation (LMC)",
+        "evidence": {
+          "url": "https://lmc.net/News/Mentor-Lumber-and-Supply-Celebrates-Centennial-Ann",
+          "quote": "An LMC Dealer of 27 years, Mentor Lumber and Supply reaches 100 years in business!"
+        }
+      }
+    },
+    "notes": "Founded 1922; the same owners since 1963, and an LMC dealer, so independent by inference. No employee count could be read.",
+    "review": {
+      "kept": true,
+      "reason": "Evidence read; check each quote on its live page before outreach.",
+      "by": "stand-in"
+    }
+  },
+  {
+    "id": "morsches-builders-mart",
+    "name": "Morsches Builders Mart",
+    "website": "https://www.morschesbuildersmart.com",
+    "state": "IN",
+    "facts": {
+      "independentDealer": {
+        "value": true,
+        "evidence": {
+          "url": "https://lmc.net/News/Morsches-Builders-Mart-Builds-on-its-154-year-Lega",
+          "quote": "There are family-owned businesses and there are businesses that feel like family. For Morsches Builders Mart, it's a little bit of both."
+        }
+      },
+      "employees": null,
+      "locations": {
+        "value": 5,
+        "evidence": {
+          "url": "https://www.morschesbuildersmart.com/about",
+          "quote": "With five locations and the best trained staff available, we service the professional contractor as well as the serious do-it-yourselfer."
+        }
+      },
+      "contractorCredit": null,
+      "onlineAccounts": null,
+      "hiringBackOffice": null,
+      "delivery": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.morschesbuildersmart.com/about",
+          "quote": "We offer free estimates, and low cost or free delivery service all over Northern Indiana."
+        }
+      },
+      "buyingGroup": {
+        "value": "Lumbermens Merchandising Corporation (LMC)",
+        "evidence": {
+          "url": "https://lmc.net/News/Morsches-Builders-Mart-Builds-on-its-154-year-Lega",
+          "quote": "Morsches Builders Mart has been an LMC Dealer since 2019"
+        }
+      }
+    },
+    "notes": "Columbia City, IN; founded 1871. No credit application on its site, and its account portal refused the fetch. No employee count could be read.",
+    "review": {
+      "kept": true,
+      "reason": "Evidence read; check each quote on its live page before outreach.",
+      "by": "stand-in"
+    }
+  },
+  {
+    "id": "beisser-lumber",
+    "name": "Beisser Lumber Company",
+    "website": "https://beisserlumber.com",
+    "state": "IA",
+    "facts": {
+      "independentDealer": {
+        "value": true,
+        "evidence": {
+          "url": "https://beisserlumber.com/",
+          "quote": "We have been a locally owned family business since we started in 1953."
+        }
+      },
+      "employees": null,
+      "locations": {
+        "value": 3,
+        "evidence": {
+          "url": "https://beisserlumber.com/",
+          "quote": "We have 3 locations across Iowa"
+        }
+      },
+      "contractorCredit": {
+        "value": true,
+        "evidence": {
+          "url": "https://beisserlumber.com/",
+          "quote": "Credit Application"
+        }
+      },
+      "onlineAccounts": null,
+      "hiringBackOffice": null,
+      "delivery": {
+        "value": true,
+        "evidence": {
+          "url": "https://beisserlumber.com/",
+          "quote": "With 3 strategic locations across Iowa, we will make sure you get your delivery in a timely manner."
+        }
+      },
+      "buyingGroup": null
+    },
+    "notes": "3 Iowa locations. Its credit application is a menu link to a third-party form that didn't load. No employee count could be read, and no buying group found.",
+    "review": {
+      "kept": true,
+      "reason": "Evidence read; check each quote on its live page before outreach.",
+      "by": "stand-in"
+    }
+  },
+  {
+    "id": "woodson-lumber",
+    "name": "Woodson Lumber Company",
+    "website": "https://www.woodsonlumber.com",
+    "state": "TX",
+    "facts": {
+      "independentDealer": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.woodsonlumber.com/",
+          "quote": "Woodson Lumber is a family-owned lumber yard, hardware store, and building materials supplier"
+        }
+      },
+      "employees": {
+        "value": 125,
+        "evidence": {
+          "url": "https://builtin.com/company/woodson-lumber-company",
+          "quote": "125 Total Employees"
+        }
+      },
+      "locations": {
+        "value": 7,
+        "evidence": {
+          "url": "https://www.woodsonlumber.com/history",
+          "quote": "The addition of the Buffalo yard brings us to our current seven locations, which service much of central Texas."
+        }
+      },
+      "contractorCredit": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.woodsonlumber.com/credit",
+          "quote": "Download the desired credit application, print it out, and fill in the required information."
+        }
+      },
+      "onlineAccounts": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.woodsonlumber.com/credit",
+          "quote": "24/7 Online access to your account with Woodson WebTrack. Browse open orders, invoices, credits, and statements at your convenience."
+        }
+      },
+      "hiringBackOffice": null,
+      "delivery": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.woodsonlumber.com/service-area",
+          "quote": "With Woodson Lumber's fleet we deliver directly to your jobsite or home."
+        }
+      },
+      "buyingGroup": null
+    },
+    "notes": "Caldwell, TX. Separate consumer and business credit applications. Its jobs portal loads by JavaScript, so no title could be confirmed.",
+    "review": {
+      "kept": true,
+      "reason": "Evidence read; check each quote on its live page before outreach.",
+      "by": "stand-in"
+    }
+  },
+  {
+    "id": "hughes-lumber",
+    "name": "Hughes Lumber",
+    "website": "https://hugheslumber.net",
+    "state": "OK",
+    "facts": {
+      "independentDealer": {
+        "value": true,
+        "evidence": {
+          "url": "https://hugheslumber.net/",
+          "quote": "We are the full-service, family-owned lumber yard that has worked with Oklahomans since 1925."
+        }
+      },
+      "employees": null,
+      "locations": {
+        "value": 7,
+        "evidence": {
+          "url": "https://hugheslumber.net/",
+          "quote": "Visit one of our seven locations across Oklahoma."
+        }
+      },
+      "contractorCredit": {
+        "value": true,
+        "evidence": {
+          "url": "https://hugheslumber.net/credit/",
+          "quote": "We provide commercial credit accounts and related services to our customers."
+        }
+      },
+      "onlineAccounts": null,
+      "hiringBackOffice": null,
+      "delivery": {
+        "value": true,
+        "evidence": {
+          "url": "https://hugheslumber.net/delivery/",
+          "quote": "Our local store provides professional delivery for everything we carry, including special orders."
+        }
+      },
+      "buyingGroup": null
+    },
+    "notes": "7 yards in Oklahoma. Directories give inconsistent headcounts, none read, so employees is unknown. Its open jobs include no back-office role.",
+    "review": {
+      "kept": true,
+      "reason": "Evidence read; check each quote on its live page before outreach.",
+      "by": "stand-in"
+    }
+  },
+  {
+    "id": "mccray-lumber-and-millwork",
+    "name": "McCray Lumber & Millwork",
+    "website": "https://mccraylumber.com",
+    "state": "KS",
+    "facts": {
+      "independentDealer": {
+        "value": true,
+        "evidence": {
+          "url": "https://mccraylumber.com/about/",
+          "quote": "Locally and family owned, McCray proudly reflects nearly 80 years"
+        }
+      },
+      "employees": {
+        "value": 225,
+        "evidence": {
+          "url": "https://www.bc.com/?p=13361",
+          "quote": "at 225 employees and doing the business we do"
+        }
+      },
+      "locations": {
+        "value": 6,
+        "evidence": {
+          "url": "https://mccraylumber.com/locations/",
+          "quote": "With six McCray Lumber & Millwork locations across the Kansas City Metro, Lawrence and Topeka, we are ready to help."
+        }
+      },
+      "contractorCredit": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.mccraylumber.com/",
+          "quote": "Credit Application"
+        }
+      },
+      "onlineAccounts": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.mccraylumber.com/",
+          "quote": "Customer Portal"
+        }
+      },
+      "hiringBackOffice": null,
+      "delivery": {
+        "value": true,
+        "evidence": {
+          "url": "https://mccraylumber.com/services/",
+          "quote": "With the largest fleet of delivery vehicles in the KC region, featuring 60+ vehicles all equipped with the latest in GPS tracking technology"
+        }
+      },
+      "buyingGroup": {
+        "value": "Lumbermens Merchandising Corporation (LMC)",
+        "evidence": {
+          "url": "https://www.lmc.net/News/McCray-Lumber-Millwork-Big-Math-in-Small-Numbers",
+          "quote": "McCray Lumber has been an LMC Dealer since 2018"
+        }
+      }
+    },
+    "notes": "5 locations in Kansas and 1 in Missouri; it runs millwork production. Its credit and portal evidence is link text in the site's header, and the portal refused the fetch.",
+    "review": {
+      "kept": true,
+      "reason": "Evidence read; check each quote on its live page before outreach.",
+      "by": "stand-in"
+    }
+  },
+  {
+    "id": "builders-supply-co",
+    "name": "Builders Supply Co.",
+    "website": "https://builderssupplyco.com",
+    "state": "NE",
+    "facts": {
+      "independentDealer": {
+        "value": true,
+        "evidence": {
+          "url": "https://builderssupplyco.com/about/values",
+          "quote": "Builders Supply is the Midwest's largest independently owned lumberyard, owned 100% by its employees."
+        }
+      },
+      "employees": {
+        "value": 250,
+        "evidence": {
+          "url": "https://builderssupplyco.com/about/values",
+          "quote": "Today, more than 250 employees aim to provide solid support for Omaha-area builders, renovators, and homeowners."
+        }
+      },
+      "locations": {
+        "value": 1,
+        "evidence": {
+          "url": "https://builderssupplyco.com/contact/",
+          "quote": "5701 South 72nd Street Omaha, NE 68127 US"
+        }
+      },
+      "contractorCredit": {
+        "value": true,
+        "evidence": {
+          "url": "https://builderssupplyco.com/services/credit/",
+          "quote": "Simplify your projects and jobs by setting up a credit account."
+        }
+      },
+      "onlineAccounts": {
+        "value": true,
+        "evidence": {
+          "url": "https://customer.gosuppli.com/builderssupplyco/auth/login",
+          "quote": "Access your account and manage your purchases with Suppli's Customer Portal."
+        }
+      },
+      "hiringBackOffice": null,
+      "delivery": {
+        "value": true,
+        "evidence": {
+          "url": "https://builderssupplyco.com/services/delivery/",
+          "quote": "Our experienced team of drivers will deliver to your job site promptly and in perfect condition."
+        }
+      },
+      "buyingGroup": null
+    },
+    "notes": "Omaha, NE; 100% employee-owned since 2004. One yard and home center, with a wall-panel plant as a side line. The researcher's search budget ran out before an acquisition search.",
+    "review": {
+      "kept": false,
+      "reason": "No acquisition search was run; check it is still independent.",
+      "by": "stand-in"
+    }
+  },
+  {
+    "id": "lumber1-home-center",
+    "name": "Lumber1 Home Center",
+    "website": "https://lumber1.com",
+    "state": "AR",
+    "facts": {
+      "independentDealer": {
+        "value": true,
+        "evidence": {
+          "url": "https://lumber1.com/",
+          "quote": "Now with two generations of the family working together, our focus is making Lumber1 Home Center the first name Arkansans think of"
+        }
+      },
+      "employees": null,
+      "locations": {
+        "value": 3,
+        "evidence": {
+          "url": "https://lumber1.com/",
+          "quote": "Lumber1 has locations in Stuttgart, Mayflower and – coming in March 2024 – Little Rock."
+        }
+      },
+      "contractorCredit": {
+        "value": true,
+        "evidence": {
+          "url": "https://lumber1.com/builders-contractors",
+          "quote": "Lumber1 offers fast ordering and pickup, commercial credit, job site delivery, product sourcing, and dedicated support to builders and contractors."
+        }
+      },
+      "onlineAccounts": null,
+      "hiringBackOffice": null,
+      "delivery": {
+        "value": true,
+        "evidence": {
+          "url": "https://lumber1.com/services-2",
+          "quote": "We'll come to you! Delivery is available on residential and commercial building materials."
+        }
+      },
+      "buyingGroup": null
+    },
+    "notes": "3 stores in Arkansas. No employee count could be read. A search said one store is an Ace Hardware cooperative member, not confirmed.",
+    "review": {
+      "kept": true,
+      "reason": "Evidence read; check each quote on its live page before outreach.",
+      "by": "stand-in"
+    }
+  },
+  {
+    "id": "western-building-center",
+    "name": "Western Building Center",
+    "website": "https://www.westernbuildingcenter.com",
+    "state": "MT",
+    "facts": {
+      "independentDealer": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.westernbuildingcenter.com/about/",
+          "quote": "Locally Owned & Operated Since 1946"
+        }
+      },
+      "employees": {
+        "value": 300,
+        "evidence": {
+          "url": "https://www.westernbuildingcenter.com/careers/",
+          "quote": "Over 10% of our more than 300 employees have worked with us for 20 years or more!"
+        }
+      },
+      "locations": {
+        "value": 13,
+        "evidence": {
+          "url": "https://www.westernbuildingcenter.com/locations/",
+          "quote": "13 locations across Montana and Idaho."
+        }
+      },
+      "contractorCredit": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.westernbuildingcenter.com/contractors/",
+          "quote": "House Accounts with 30-day terms. Apply online or open an account at your nearest store."
+        }
+      },
+      "onlineAccounts": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.westernbuildingcenter.com/contractors/",
+          "quote": "Make a Payment"
+        }
+      },
+      "hiringBackOffice": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.westernbuildingcenter.com/careers/apply/?job=a114be71-7b9e-4c0b-bf81-791364a8b311",
+          "quote": "Accounts Receivable Specialist full-time"
+        }
+      },
+      "delivery": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.westernbuildingcenter.com/locations/",
+          "quote": "Flatbed, boom truck, and Moffett delivery to your jobsite."
+        }
+      },
+      "buyingGroup": {
+        "value": "Do it Best",
+        "evidence": {
+          "url": "https://www.westernbuildingcenter.com/about/",
+          "quote": "Western Building Center is a member of the Do it Best dealer cooperative, combining national buying power with locally owned, personal service."
+        }
+      }
+    },
+    "notes": "Kalispell, MT; 13 locations in Montana and Idaho, with a components plant. Its online accounts evidence is a bill-pay link's label; the portal refused the fetch.",
+    "review": {
+      "kept": true,
+      "reason": "Evidence read; check each quote on its live page before outreach.",
+      "by": "stand-in"
+    }
+  },
+  {
+    "id": "bloedorns",
+    "name": "Bloedorns",
+    "website": "https://bloedorns.com",
+    "state": "WY",
+    "facts": {
+      "independentDealer": {
+        "value": true,
+        "evidence": {
+          "url": "https://bloedorns.com/this-is-bloedorns",
+          "quote": "empowering our employee-owners through transparency and trust"
+        }
+      },
+      "employees": {
+        "value": 400,
+        "evidence": {
+          "url": "https://bloedorns.com/locations",
+          "quote": "With over 400 associates, 23 retail stores, and three truss-manufacturing plants across Colorado, Montana, Nebraska, and Wyoming, we are well-equipped to meet your needs."
+        }
+      },
+      "locations": {
+        "value": 23,
+        "evidence": {
+          "url": "https://bloedorns.com/locations",
+          "quote": "With over 400 associates, 23 retail stores, and three truss-manufacturing plants across Colorado, Montana, Nebraska, and Wyoming"
+        }
+      },
+      "contractorCredit": {
+        "value": true,
+        "evidence": {
+          "url": "https://bloedorns.com/online-portal",
+          "quote": "We offer tailored credit and charge accounts designed to simplify both procurement and accounting for your projects."
+        }
+      },
+      "onlineAccounts": {
+        "value": true,
+        "evidence": {
+          "url": "https://bloedorns.com/online-portal",
+          "quote": "Access important documents such as invoices, credit notes, and statements, ensuring you have all necessary information at your fingertips."
+        }
+      },
+      "hiringBackOffice": {
+        "value": true,
+        "evidence": {
+          "url": "https://bloedorns.com/employment/administrative-specialist",
+          "quote": "Inventory/Administrative Specialist-Laramie"
+        }
+      },
+      "delivery": {
+        "value": true,
+        "evidence": {
+          "url": "https://bloedorns.com/jobsite-delivery-and-material-pickup",
+          "quote": "Our delivery options are tailored to meet the unique demands of your construction schedules."
+        }
+      },
+      "buyingGroup": null
+    },
+    "notes": "Torrington, WY; employee-owned, by its own page. 23 stores and 3 truss plants in 4 states. It buys other dealers. The hiring evidence is an office role with bookkeeping and purchasing duties.",
+    "review": {
+      "kept": true,
+      "reason": "Evidence read; check each quote on its live page before outreach.",
+      "by": "stand-in"
+    }
+  },
+  {
+    "id": "burton-lumber",
+    "name": "Burton Lumber & Hardware Co.",
+    "website": "https://burtonlumber.com",
+    "state": "UT",
+    "facts": {
+      "independentDealer": {
+        "value": true,
+        "evidence": {
+          "url": "https://burtonlumber.com/",
+          "quote": "Burton Lumber is a family-owned building material dealer with a rich history."
+        }
+      },
+      "employees": null,
+      "locations": {
+        "value": 7,
+        "evidence": {
+          "url": "https://burtonlumber.com/locations/",
+          "quote": "the largest locally owned Lumberyard in Utah with 7 Retail Lumberyard Locations"
+        }
+      },
+      "contractorCredit": {
+        "value": true,
+        "evidence": {
+          "url": "https://burtonlumber.com/credit-applications/",
+          "quote": "to have our Contractor or Home builder credit application sent to you."
+        }
+      },
+      "onlineAccounts": null,
+      "hiringBackOffice": null,
+      "delivery": {
+        "value": true,
+        "evidence": {
+          "url": "https://burtonlumber.com/",
+          "quote": "Every Location has Full Delivery Capability from One Ton Pickups to full Semi-Loads; including Forklift delivery."
+        }
+      },
+      "buyingGroup": null
+    },
+    "notes": "Salt Lake City; it also runs truss plants and a door shop. No employee count could be read. The researcher's search budget ran out before an acquisition search.",
+    "review": {
+      "kept": false,
+      "reason": "No acquisition search was run, and no employee count; check both.",
+      "by": "stand-in"
+    }
+  },
+  {
+    "id": "hpm-building-supply",
+    "name": "HPM Building Supply",
+    "website": "https://www.hpmhawaii.com",
+    "state": "HI",
+    "facts": {
+      "independentDealer": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.hpmhawaii.com/",
+          "quote": "HPM is 100% employee-owned!"
+        }
+      },
+      "employees": {
+        "value": 550,
+        "evidence": {
+          "url": "https://www.hpmhawaii.com/our-story",
+          "quote": "550+ Owner-Employees"
+        }
+      },
+      "locations": {
+        "value": 19,
+        "evidence": {
+          "url": "https://www.hpmhawaii.com/our-story",
+          "quote": "19 Locations in Hawai'i + Washington"
+        }
+      },
+      "contractorCredit": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.hpmhawaii.com/accounts",
+          "quote": "HPM offers cash accounts, deposit accounts, and charge accounts to provide professionals with the ability to easily track purchases by project."
+        }
+      },
+      "onlineAccounts": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.hpmhawaii.com/pro-services",
+          "quote": "Track your orders by job, make payments, and more from the convenience of your phone or computer."
+        }
+      },
+      "hiringBackOffice": null,
+      "delivery": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.hpmhawaii.com/pro-services",
+          "quote": "Request direct delivery to job sites — and get it fast with HPM's Hot Shot Delivery Service."
+        }
+      },
+      "buyingGroup": null
+    },
+    "notes": "Hilo, HI; employee-owned since 1977. 550+ employees, over the range. Its 19 locations include design centers, a truss plant and 2 Washington sites.",
+    "review": {
+      "kept": false,
+      "reason": "Over the size range, at 550+ employees.",
+      "by": "stand-in"
+    }
+  },
+  {
+    "id": "mitchell-lumber-co",
+    "name": "Mitchell Lumber Co.",
+    "website": "https://www.mitchelllumber.com",
+    "state": "WA",
+    "facts": {
+      "independentDealer": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.mitchelllumber.com/",
+          "quote": "Proud to be family owned and operated since 1971."
+        }
+      },
+      "employees": {
+        "value": 90,
+        "evidence": {
+          "url": "https://globalwood.org/news/2025/news_20250909.htm",
+          "quote": "approximately 90 employees, almost evenly split 30/30/30 across the branches."
+        }
+      },
+      "locations": {
+        "value": 3,
+        "evidence": {
+          "url": "https://globalwood.org/news/2025/news_20250909.htm",
+          "quote": "Between its three yards"
+        }
+      },
+      "contractorCredit": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.mitchelllumber.com/pages/account-applications-forms",
+          "quote": "Business Credit Account Application"
+        }
+      },
+      "onlineAccounts": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.mitchelllumber.com/pages/online-payments",
+          "quote": "Customers can easily pay order deposits, pay invoices, and pay statements using credit cards or ACH transfers"
+        }
+      },
+      "hiringBackOffice": null,
+      "delivery": {
+        "value": true,
+        "evidence": {
+          "url": "https://www.mitchelllumber.com/",
+          "quote": "Stop By or Give Us a Call to Take Advantage of Delivery!"
+        }
+      },
+      "buyingGroup": {
+        "value": "Lumbermens Merchandising Corporation (LMC)",
+        "evidence": {
+          "url": "https://lmc.net/News/Mitchell-Lumber-Co-Named-an-LBM-Journal-2024-Deale",
+          "quote": "Mitchell Lumber Co has been an LMC Dealer since 2022."
+        }
+      }
+    },
+    "notes": "Belfair, WA; 2 of its 3 yards are in Juneau, AK, bought in August 2025. The researcher's search budget ran out before an acquisition search.",
+    "review": {
+      "kept": false,
+      "reason": "No acquisition search was run; check it is still independent.",
+      "by": "stand-in"
+    }
+  }
+]

@@ -42,6 +42,18 @@ export const config = {
   // in place of the machine's Chrome, which no container or function has
   // (src/lib/browser.ts).
   browserUrl: process.env.BROWSER_URL || undefined,
+  // The public site's address (apps/site), whose pages count as WorkBot's
+  // when an answer engine cites them (src/lib/citations.ts); the
+  // repository counts too, with or without it.
+  siteUrl: process.env.SITE_URL || undefined,
+  // Outreach (src/lib/outreach.ts): the sender and postal address every
+  // message carries, and the secret its unsubscribe links are signed with.
+  // Without all 3, no message is made.
+  outreach: {
+    sender: process.env.OUTREACH_SENDER || undefined,
+    postalAddress: process.env.OUTREACH_POSTAL_ADDRESS || undefined,
+    unsubscribeSecret: process.env.UNSUBSCRIBE_SECRET || undefined,
+  },
   // The egress proxy every call out of the deployment goes through (Day 36,
   // infra/egress), such as http://egress:3128: Node's own fetch reads it
   // itself once NODE_USE_ENV_PROXY=1 is set, and the pages WorkBot reads

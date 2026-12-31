@@ -713,3 +713,40 @@ New decisions go at the end with the next number.
     check them.
 - **To reverse:** stop running the sessions; nothing in the product
   depends on them.
+
+## D29. Growth measured and kept within the rules, in code
+
+- **Status:** active, since 2026-12-31 (Day 38).
+- **Decided:** WorkBot finds its customers in 3 ways, each held by code
+  rather than by care ([`docs/growth.md`](../../docs/growth.md)):
+  - **The public site is built for answer engines.**
+    - The 5 buyer questions live in one file, `apps/site/src/site.ts`,
+      and every page, the sitemap, `robots.txt`, `llms.txt` and the
+      structured data are made from it.
+    - Each answer opens with one phrase for the entity, as other
+      products share the name.
+    - `pnpm check:aeo` fails a regression in CI.
+  - **Citations are measured, not assumed.** Every Monday, each
+    assistant is asked the questions with its search on, as they name
+    WorkBot and as a buyer asks with no name, and what it cites is kept.
+  - **Targets and outreach are code:**
+    - an account's score is computed from facts that each carry a page
+      and a quote, and an unknown fact scores nothing;
+    - no email is made without its sender, a postal address and a
+      signed one-click unsubscribe;
+    - every send checks the suppressions first;
+    - LinkedIn and Instagram get drafts for a person to send, never
+      automation.
+- **Why:**
+  - The baseline was 0 of 10: the site has no public address yet, and
+    the answers named other products called WorkBot.
+  - The rules of commercial email, and the platforms' terms, can't be
+    trusted to care, so the code refuses what breaks them.
+- **Costs:**
+  - **A run of the measurement costs about 30 cents.** Most of it is
+    the web searches, which the traces don't price.
+  - **The target list needs a person** to check its evidence.
+  - **Nothing is sent** until a sending domain has its SPF, DKIM and
+    DMARC records and a real sender.
+- **To reverse:** stop the Monday job and remove the outreach module;
+  the site's pages stand on their own.

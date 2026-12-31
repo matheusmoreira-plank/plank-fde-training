@@ -47,7 +47,9 @@
         "apps/web/**",
         "!apps/web/.next/**",
         "!apps/web/.data/**",
-        "!apps/web/.inngest/**"
+        "!apps/web/.inngest/**",
+        "apps/site/src/**",
+        "apps/site/vitest.config.mts"
       ]
     },
     "//#build": {

@@ -138,6 +138,19 @@ viewer|agent|admin [--service]` prints the first key once, so the first
   the deployment's `DATABASE_URL`, for its service user; on the cluster it
   runs as `helm test workbot --filter name=bench`. Its rounds and the
   capacity table are in `docs/isolation.md` (D27)
+- `pnpm aeo`: one run of the citation measurement (`apps/web/cli/aeo.ts`,
+  `src/lib/citations.ts`), which the Monday job `aeo-watch` runs too: each
+  assistant asked the 5 buyer questions (`content/growth/questions.json`,
+  the site's, in its words) with its web search on, as they name WorkBot
+  and with no name, each answer's sources kept in `citations`, and
+  WorkBot cited when its site (`SITE_URL`) or repository is among them.
+  Claude is the one assistant with a key; a run costs about 30 cents,
+  mostly the searches, which the traces don't price. `pnpm check:aeo` runs
+  the public site's AEO checklist (`apps/site/src/aeo.test.tsx`), which
+  `pnpm test` runs too. The target list's criteria are code
+  (`src/lib/accounts.ts`), and outreach (`src/lib/outreach.ts`) makes no
+  message without its sender, postal address and signed unsubscribe;
+  `/admin/growth` shows all 3 (`docs/growth.md`, D29)
 - `pnpm realtime`: the WebSocket server for live calls
   (`apps/web/cli/realtime.ts`, `src/lib/realtime.ts`), on `PORT` (3301 by
   default), with Postgres's LISTEN and NOTIFY as the backplane, so several

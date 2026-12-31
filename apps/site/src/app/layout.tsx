@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { SiteFooter } from "@/footer";
+import { site } from "@/site";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -13,9 +15,11 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "WorkBot",
-  description:
-    "The assistant for operations, finance, support, people and IT: requests, policies and one place to work from.",
+  metadataBase: new URL(site.origin),
+  title: site.name,
+  description: site.description,
+  alternates: { canonical: "/" },
+  authors: [{ name: site.author.name, url: site.author.url }],
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -24,7 +28,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col">
+        {children}
+        <SiteFooter />
+      </body>
     </html>
   );
 }
