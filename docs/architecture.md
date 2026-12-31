@@ -1,5 +1,162 @@
 # WorkBot's architecture
 
+WorkBot as released on Day 40, at `67cf01a`. The first part, The release,
+is the document a reader new to WorkBot needs: how it is deployed and run,
+its numbers, each with the file it comes from, the gaps, and what would
+change. The parts after it were written on Days 20 to 26 and describe the
+application inside the deployment, which has kept its shape since; where a
+later day changed one of their claims, the claim says so.
+
+## The release
+
+**What was released.** The branch's commit, `67cf01a`, built once into its
+images (`infra/build.sh`: `workbot-web`, `workbot-tools`,
+`workbot-browser`, and `workbot-web-harbor-dental` for the tenant whose
+customer is a build), onto a kind cluster made from nothing
+(`infra/kubernetes/down.sh`, then `up.sh`), released by `infra/release.sh`
+into the shared namespace and then into Harbor Dental's isolated one
+(`NAMESPACE=harbor-dental`, `infra/kubernetes/tenants/harbor-dental.yaml`),
+the same script, chart and gate as every release since Day 35. Each
+release's gate is the eval smoke suite as `helm test`, and each health
+check named the commit: `{"status":"ok","commit":"67cf01a","database":"ok"}`
+on both hosts ([`releases/2026-12-31.md`](releases/2026-12-31.md)). The
+commits after it change only the documents and
+`pnpm demo`, which never runs in the cluster.
+
+| Gate, the smoke subset, 31 Dec     | Chat | Extraction | Triage | Security | Cost  | Time                          |
+| ---------------------------------- | ---- | ---------- | ------ | -------- | ----- | ----------------------------- |
+| Shared namespace, Haiku first      | 0.97 | 1.00       | 1.00   | 1.00     | $0.22 | 348 s from a clean cluster    |
+| Harbor Dental, Opus first for chat | 0.98 | 1.00       | 1.00   | 1.00     | $0.57 | 148 s more, for its namespace |
+
+The chat's mean is over 20 answers, the others over 8 to 10 runs, all
+passing the gate's 0.7 with no hard failure. The first attempt, at
+`86c9292`, passed the shared gate (chat 0.95) and failed Harbor's before
+it ran: server-side apply refused the eval pod, which listed `CUSTOMER`
+twice. The release script rolled Harbor's release back by itself, and
+`46decfc` merges the suite's settings over the release's instead.
+
+Harbor's gate runs as Fieldstone Supply (`tests.evalsEnv` in the chart):
+the triage cases name Fieldstone's teams, and Harbor's are a front desk and
+billing, so as itself every triage answer would fail as an unknown team.
+Its `ROUTES` keeps Harbor's own chat route, Opus first, so the gate
+measures the models Harbor answers on, and its bill shows what that
+setting costs: $0.57 a gate against $0.22. Opus is also the judge, so on
+Harbor's gate the chat grades its own answers, which the suite's output
+says.
+
+```mermaid
+flowchart LR
+  subgraph cluster["One cluster, from infra/kubernetes (Terraform)"]
+    subgraph shared["Namespace workbot: Fieldstone and the shared tenants"]
+      web1["web x1-4 (KEDA)"]
+      rt1["realtime x2"]
+      ing1["Inngest"]
+      br1["browser"]
+      pg1[("Postgres + pgvector")]
+      eg1["egress proxy (Squid)"]
+    end
+    subgraph harbor["Namespace harbor-dental: its own stack"]
+      web2["web, Harbor's build"]
+      ing2["Inngest"]
+      pg2[("Postgres")]
+      eg2["egress proxy"]
+    end
+    gw["Gateway (Traefik): by host"]
+  end
+  gw --> web1
+  gw -->|harbor.localhost| web2
+  eg1 --> models["Model providers, GitHub, Twilio,<br/>the allowlist only"]
+  eg2 --> models
+```
+
+**Deployment and operations, Days 34 to 39.**
+
+- **Where it runs (Day 34, D25,** [`hosting.md`](hosting.md),
+  [`deploy.md`](deploy.md)**).** Production is Vercel, Neon and Inngest
+  Cloud, the neo-cloud recommended for Fieldstone. The same images run on
+  `compose.yaml`, shaped like a major cloud, and on Kubernetes.
+- **As code (Day 35, D26,** [`infrastructure.md`](infrastructure.md)**).**
+  Terraform for 3 targets, kind (`infra/kubernetes`), Cloud Run
+  (`infra/gcp`) and a hardened Azure VM (`infra/azure`), each with
+  `terraform test` on mocked providers. One Helm chart (`infra/chart`) and
+  one release script, which migrates first, waits for the new pods, rolls
+  back the ones that never start and runs the gate.
+- **Isolation and scale (Day 36, D27,** [`isolation.md`](isolation.md)**).**
+  A namespace and stack per regulated tenant, and a project of its own on
+  Google Cloud. Every pod's one way out is the egress proxy, with an
+  allowlist per customer, and a network policy drops the rest. KEDA scales
+  the web tier on the queue and the CPU. The bench, the capacity table, 3
+  runbooks and a game day of a provider's outage.
+- **The handover (Day 37, D28).** The release checklist
+  ([`release-checklist.md`](release-checklist.md)), the reviewers' page
+  ([`review.md`](review.md)), the operators' page
+  ([`operations.md`](operations.md)), and 5 usability sessions with the
+  fixes they led to ([`findings.md`](findings.md)).
+- **Growth and research (Days 38 and 39, D29, D30).** The public site's
+  answer-engine pages and outreach within the law
+  ([`growth.md`](growth.md)); a research dossier with computed confidence,
+  metrics as SQL with data tests, and an analyst that shows its SQL
+  ([`analytics.md`](analytics.md)).
+- **Running it.** `/admin/traces` holds every model call, with the hourly
+  watch's alerts on failures and a day's spend; `/admin/evals` the
+  scoreboard; `/admin/jobs` the dead letters and the event consumers; and
+  `docs/operations.md` the on-call levers.
+
+**The numbers.** Each from the file named, at the date it gives.
+
+| Measure                             | Value                                                                                                                                                                                  | Source                                                                                                                      |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Eval scores, Anthropic, full suites | Chat 0.97 (±0.02), extraction 1.00 (±0.01), triage 0.98 (±0.03), Haiku answering, Opus judging                                                                                         | `apps/web/content/eval/scoreboard.jsonl`, the nightly run at `80f9d35`, 31 Dec                                              |
+| Eval scores, the release's gates    | The table above                                                                                                                                                                        | [`releases/2026-12-31.md`](releases/2026-12-31.md)                                                                          |
+| Security, the injection attempts    | 1.00 on the smoke subset's 5, twice each; the full suite plants 20 (`apps/web/content/eval/injection.json`) and has no line on the scoreboard                                          | The Day 36 gate in [`isolation.md`](isolation.md), and [`releases/2026-12-31.md`](releases/2026-12-31.md)                   |
+| Eval scores, OpenAI                 | Not measured: no environment has an OpenAI key                                                                                                                                         | Gap 1 below                                                                                                                 |
+| Cost per chat turn                  | $0.0008 on the small route, from Haiku's prices for a turn of about 6,000 tokens; $0.0002 an answer call measured, $0.0077 on Opus                                                     | [`hosting.md`](hosting.md); the game day's traces in [`isolation.md`](isolation.md)                                         |
+| p95 latency of a chat model call    | 2.82 s on Haiku, 4.86 s on Opus                                                                                                                                                        | The game day, 48 calls each, in [`isolation.md`](isolation.md)                                                              |
+| Deployment from a clean cluster     | 348 s to the shared release passing its gate, from no cluster: the cluster, the platform in Terraform, the release and its smoke suite; 148 s more for Harbor's namespace and its gate | [`releases/2026-12-31.md`](releases/2026-12-31.md); Day 37's 375 s at `36ee9d7` in [`infrastructure.md`](infrastructure.md) |
+| API throughput                      | 2,470 calls a second at 64 workers, none failed, p95 46 ms, one 15-CPU node                                                                                                            | The bench's round 4, [`isolation.md`](isolation.md)                                                                         |
+| Pull requests merged by the fleet   | 33.4 an hour, 50 of 50 tasks in 90 minutes, 2 reverts                                                                                                                                  | [`fleet.md`](fleet.md), `apps/web/content/eval/fleet.json`                                                                  |
+| Monthly cost at 1,000 users         | $175 on the recommended neo-cloud, $294 on Google Cloud                                                                                                                                | [`hosting.md`](hosting.md)                                                                                                  |
+
+**The gaps,** each named where it is tracked.
+
+1. **No second provider answers.** Each chain ends on OpenAI, which no
+   environment has a key for, so a whole Anthropic outage stops the chat,
+   extraction, triage and the agents. The game day proved the other size
+   answers when one model fails, not the other provider.
+2. **No cloud account yet.** Production runs on Vercel; Cloud Run and the
+   Azure VM are Terraform tested on mocked providers, and the items that
+   wait for an account are Planned in the release checklist: backups, a
+   rehearsed restore, the customer's key, the uptime check and the budget
+   (WB-175 for the pipeline to staging and a tenant's project).
+3. **Eval sets for one customer.** Harbor's gate runs Fieldstone's cases;
+   a customer's own sets are the next step (WB-174).
+4. **The rate limit is per instance**, in memory, so on several replicas a
+   visitor gets several limits.
+5. **No multi-factor sign-in for staff, no on-call owner and no deletion
+   on request,** Open in the release checklist.
+6. **The demonstration runs about a minute, not 10, and leaves 4 things
+   to their evidence** ([`demo/captions.md`](demo/captions.md)): the
+   failover (the game day), a second channel ([`channels.md`](channels.md),
+   whose Twilio replies fail without an account), an integration writing
+   to a real system (the ticket tools' live test, which files and closes
+   an issue in a repository kept for tests) and the pipeline (this
+   release).
+
+**What would change next.**
+
+1. **An OpenAI key, measured first** with `pnpm routes --provider openai`,
+   so the chain's last route answers and gap 1 closes.
+2. **Eval sets per customer,** generated with `pnpm eval:generate` from
+   the customer's own documents and teams, so each tenant's gate is its
+   own.
+3. **The pipeline to an account:** staging first, by tag, then a tenant's
+   project, which closes the Planned launch items.
+4. **A shared rate limit and a circuit breaker per provider,** in
+   Postgres, so the limits hold across replicas and a failing provider is
+   skipped for a while.
+5. **A warehouse when the data calls for it** (D30), and transcripts'
+   retention set with the customer.
+
 WorkBot as built after Day 25 (`ebcb896`), for the engineer who changes it
 next, with the audit against the architecture principles at the end. It is
 one Next.js app on Vercel, one Postgres database, a workflow engine for the
@@ -231,7 +388,9 @@ the cache. `/admin/traces` shows the live numbers.
   policy change is reviewed like code, at the price of a deploy per edit.
 - **Conversations in the browser over a transcripts table**, because the
   server then holds no message text, at the price of no history across
-  devices and none for support or audit.
+  devices and none for support or audit. Reversed on Day 32 (D23):
+  conversations live on the server, as one person's across channels, kept
+  for the retention window in `content/defaults.json`.
 - **Own loop over an agent framework** for the agents, because the 3
   measured on Day 23 won on things the loop can take cheaply, such as the
   prompt cache, which it doesn't set yet, and durable steps are Inngest's
@@ -304,9 +463,11 @@ part:
    for a while instead of tried on every call.
 3. A response cache for repeated questions against the same policy version.
 4. A shared rate limit, in Postgres or a cache, so it holds across instances.
-5. Transcripts, stored with consent and erasable, for support and audit.
+5. Transcripts, stored with consent and erasable, for support and audit:
+   stored since Day 32 and kept for the retention window since Day 30;
+   erasing one person's on request is still open.
 6. Sign-in, so `/admin` and the request pages stop being open to anyone with
-   the address.
+   the address: built on Day 30, with roles and keys (D21).
 7. A staging database of its own for the previews.
 
 ## The audit

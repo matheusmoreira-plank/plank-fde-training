@@ -783,3 +783,33 @@ New decisions go at the end with the next number.
   - **A warehouse, when it comes, is one more system to run.**
 - **To reverse:** delete the metric files and the analyst. The dossier
   stands on its own page.
+
+## D31. A release is the routine, gated as the customer its evals were written for
+
+- **Status:** active, since 2026-12-31 (Day 40).
+- **Decided:** the final release runs as every release since Day 35:
+  - **One path:** images built once per commit, a cluster made from code,
+    one chart and `infra/release.sh`, into the shared namespace and a
+    tenant's own, each gated by the eval smoke suite as `helm test`, each
+    health check naming the commit.
+  - **A tenant without eval sets of its own** runs the first customer's,
+    as that customer (`tests.evalsEnv`), with its own routes, so the gate
+    measures the models it answers on.
+  - **Every number in the architecture document names its file,** and
+    every gap is named, with what would close it.
+  - **The demonstration drives the running app** (`pnpm demo`), and names
+    where each thing it leaves out is proven rather than staging it.
+- **Why:**
+  - A release that runs a process already tested many times has nothing
+    new to fail on.
+  - As itself, Harbor's gate would fail every triage case on an unknown
+    team, which says nothing about the release.
+- **Costs:**
+  - **Harbor's gate measures Fieldstone's questions,** not its own, until
+    WB-174 gives it eval sets.
+  - **Its chat on Opus first** made its gate $0.57, against $0.22 on the
+    small route, and Opus judges its own answers there.
+  - **The recording is short of the 10 minutes asked:** 4 items are left
+    to their evidence.
+- **To reverse:** set `tests.evals: false` in the tenant's values, as
+  before Day 40.

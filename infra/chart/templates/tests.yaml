@@ -20,7 +20,12 @@ spec:
       imagePullPolicy: {{ $.Values.image.pullPolicy }}
       command: {{ toJson $command }}
       env:
-        {{- include "workbot.env" $ | nindent 8 }}
+        {{- $values := $.Values }}
+        {{- if eq $name "evals" }}
+        {{- /* The suite's own settings replace the release's of the same name, as server-side apply refuses a name listed twice: a tenant whose customer has no eval sets runs the first customer's, as CUSTOMER, keeping its own routes through ROUTES (Day 40). */}}
+        {{- $values = merge (dict "env" (merge (deepCopy $.Values.tests.evalsEnv) (deepCopy $.Values.env))) (deepCopy $.Values) }}
+        {{- end }}
+        {{- include "workbot.env" (dict "Values" $values) | nindent 8 }}
         # The cluster touches nothing outside itself.
         - { name: POSTHOG_KEY, value: "" }
       securityContext:

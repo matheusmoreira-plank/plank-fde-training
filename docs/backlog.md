@@ -195,6 +195,9 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-184 | An analytics stack sized to the data                | S    |        | 39  | Done    |
 | WB-185 | Metrics as SQL with data tests                      | S    |        | 39  | Done    |
 | WB-186 | An analyst that shows its SQL                       | M    |        | 39  | Done    |
+| WB-187 | The release into the isolated tenant, gated         | S    |        | 40  | Done    |
+| WB-188 | The architecture document at the release            | S    |        | 40  | Done    |
+| WB-189 | A recorded demonstration, captioned                 | S    |        | 40  | Done    |
 
 ## Acceptance criteria
 
@@ -2035,3 +2038,26 @@ knowledge:index` rebuilds it.
   and dollar limits, the definitions in its instructions; `pnpm analytics
 check` on 3 known answers, and the weekly summary for a person.
 - Checks: 3 of 3 known answers match, each with its SQL.
+
+### WB-187 The release into the isolated tenant, gated
+
+- The merged commit's images, a cluster made from nothing, and
+  `infra/release.sh` into the shared namespace and Harbor Dental's; Harbor's
+  smoke suite runs as Fieldstone, whose teams its cases name, with Harbor's
+  own chat route (`tests.evalsEnv` in the chart).
+- Checks: every gate passes, and each health check names the commit.
+
+### WB-188 The architecture document at the release
+
+- `docs/architecture.md` opens with the release: deployment and operations
+  from Days 34 to 39, the numbers each with its source, the gaps and what
+  would change.
+- Checks: every number names its file, and every gap is named.
+
+### WB-189 A recorded demonstration, captioned
+
+- `pnpm demo` (`apps/web/cli/demo.ts`) drives the running app in Chrome,
+  scene by scene, with a caption drawn on each, and writes
+  `docs/demo/demo.mp4` and `docs/demo/captions.md`.
+- Checks: each scene waits for what the app itself shows, and what the
+  recording leaves out is named with where it is proven.
