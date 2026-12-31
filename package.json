@@ -30,6 +30,7 @@
     "realtime": "pnpm --silent --filter web realtime",
     "load": "pnpm --silent --filter web load",
     "bench": "pnpm --silent --filter web bench",
+    "check:aeo": "vitest run --project site",
     "eval": "pnpm --silent -C apps/web eval",
     "routes": "pnpm --silent --filter web routes",
     "eval:generate": "pnpm --silent --filter web eval:generate",
