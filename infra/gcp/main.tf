@@ -136,6 +136,10 @@ resource "google_compute_subnetwork" "this" {
   network       = google_compute_network.this.id
   region        = var.region
   ip_cidr_range = "10.10.0.0/24"
+  # Google's APIs, such as Secret Manager and KMS, on Google's own network:
+  # its counterpart of a VPC endpoint, so those calls never cross the
+  # internet.
+  private_ip_google_access = true
 }
 
 resource "google_compute_global_address" "sql" {

@@ -318,7 +318,7 @@ async function setUp(task: SuiteTask): Promise<{
         name: "eval/answer",
         prompt: prompt.label,
       },
-      about: `The chat answers on ${idOf(model)} with ${prompt.label}, judged by ${idOf(judgeModel)}.${self}`,
+      about: `The chat answers on ${idOf(model)}${flags.fallback ? ", handing a failed call on down its route," : ""} with ${prompt.label}, judged by ${idOf(judgeModel)}.${self}`,
       judge: idOf(judgeModel),
     };
   }

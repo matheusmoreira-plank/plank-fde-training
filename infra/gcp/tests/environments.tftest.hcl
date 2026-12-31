@@ -82,6 +82,11 @@ run "staging" {
   }
 
   assert {
+    condition     = google_compute_subnetwork.this.private_ip_google_access == true
+    error_message = "Google's APIs are reached on Google's network, not the internet."
+  }
+
+  assert {
     condition     = google_kms_crypto_key.data.rotation_period == "7776000s"
     error_message = "The environment's key rotates every 90 days."
   }
@@ -140,6 +145,11 @@ run "production" {
   assert {
     condition     = module.web.settings.min_instances == 1 && module.realtime.settings.cpu_idle == false
     error_message = "Production keeps a web instance warm, and the realtime server's CPU allocated."
+  }
+
+  assert {
+    condition     = google_compute_subnetwork.this.private_ip_google_access == true
+    error_message = "Google's APIs are reached on Google's network, not the internet."
   }
 
   assert {
