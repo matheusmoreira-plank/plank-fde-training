@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { dossier } from "@/research";
 import { pageOf, questions, site } from "@/site";
 
 // The sitemap from src/site.ts (Day 38), each page with the date its
@@ -10,5 +11,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
       url: pageOf(question),
       lastModified: question.updated,
     })),
+    { url: `${site.origin}/research`, lastModified: dossier.updated },
   ];
 }

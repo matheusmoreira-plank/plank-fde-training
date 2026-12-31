@@ -65,6 +65,7 @@ describe("retrievable", () => {
     expect(entries.map((entry) => entry.url)).toEqual([
       site.origin,
       ...questions.map(pageOf),
+      `${site.origin}/research`,
     ]);
     for (const question of questions) {
       const entry = entries.find((each) => each.url === pageOf(question));

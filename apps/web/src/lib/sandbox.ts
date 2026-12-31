@@ -87,30 +87,47 @@ const json = (value: unknown): QueryValue =>
     ? value
     : JSON.stringify(value);
 
+// One sheet, as the table sheet.
 export async function withSandbox<T>(
   table: Table,
   fn: (sandbox: Sandbox) => Promise<T>,
-  { seconds = QUERY_SECONDS }: { seconds?: number } = {},
+  options: { seconds?: number; maxRows?: number } = {},
+): Promise<T> {
+  return withTables([{ name: "sheet", table }], fn, options);
+}
+
+// Any tables, each under its name (Day 39: the analytics' dataset), in the
+// same locked sandbox: no files, no network, one SELECT at a time. A model
+// reads at most MAX_ROWS; the operator's report reads more (maxRows).
+export async function withTables<T>(
+  tables: readonly { name: string; table: Table }[],
+  fn: (sandbox: Sandbox) => Promise<T>,
+  {
+    seconds = QUERY_SECONDS,
+    maxRows = MAX_ROWS,
+  }: { seconds?: number; maxRows?: number } = {},
 ): Promise<T> {
   const instance = await DuckDBInstance.create(":memory:", SETTINGS);
   try {
-    // The sheet, loaded through the appender, DuckDB's bulk insert.
+    // Each table, loaded through the appender, DuckDB's bulk insert.
     const loader = await instance.connect();
     let reserved: Set<string>;
     try {
-      await loader.run(
-        `create table sheet (${table.columns
-          .map((column) => `${quoted(column.name)} ${column.type}`)
-          .join(", ")})`,
-      );
-      const appender = await loader.createAppender("sheet");
-      for (const row of table.rows) {
-        table.columns.forEach((column, index) =>
-          append(appender, column.type, row[index] ?? null),
+      for (const { name, table } of tables) {
+        await loader.run(
+          `create table ${quoted(name)} (${table.columns
+            .map((column) => `${quoted(column.name)} ${column.type}`)
+            .join(", ")})`,
         );
-        appender.endRow();
+        const appender = await loader.createAppender(name);
+        for (const row of table.rows) {
+          table.columns.forEach((column, index) =>
+            append(appender, column.type, row[index] ?? null),
+          );
+          appender.endRow();
+        }
+        appender.closeSync();
       }
-      appender.closeSync();
       const keywords = await loader.runAndReadAll(
         `select keyword_name from duckdb_keywords()
          where keyword_category = 'reserved'`,
@@ -139,17 +156,17 @@ export async function withSandbox<T>(
         const prepared = await statements.prepare(0);
         if (prepared.statementType !== StatementType.SELECT) {
           throw new QueryRefused(
-            "Only a SELECT runs here: the sheet can be read, never changed.",
+            "Only a SELECT runs here: the data can be read, never changed.",
           );
         }
-        const reader = await prepared.streamAndReadUntil(MAX_ROWS + 1);
+        const reader = await prepared.streamAndReadUntil(maxRows + 1);
         const rows = reader
           .getRowsJson()
           .map((row) => row.map((value) => json(value)));
         return {
           columns: reader.columnNames(),
-          rows: rows.slice(0, MAX_ROWS),
-          more: rows.length > MAX_ROWS,
+          rows: rows.slice(0, maxRows),
+          more: rows.length > maxRows,
         };
       } catch (error) {
         if (late) {

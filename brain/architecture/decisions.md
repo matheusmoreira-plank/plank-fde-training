@@ -750,3 +750,36 @@ New decisions go at the end with the next number.
     DMARC records and a real sender.
 - **To reverse:** stop the Monday job and remove the outreach module;
   the site's pages stand on their own.
+
+## D30. Numbers a person can check: sources, definitions and shown SQL
+
+- **Status:** active, since 2026-12-31 (Day 39).
+- **Decided:** every number WorkBot publishes about its market or itself
+  carries its own check ([`docs/analytics.md`](../../docs/analytics.md)):
+  - **The research dossier** (`/research` on the public site, and its
+    dataset):
+    - every claim with the sources that make it and a quote from each;
+    - a confidence label computed in code from those sources, never
+      typed;
+    - the weakest finding named as such.
+  - **The metrics** are defined once, as SQL files with data tests that
+    must return no rows. The report, the analyst and the tests read the
+    same files.
+  - **The analytics run where the data's size calls for them:** today,
+    Day 31's locked DuckDB sandbox. ClickHouse, Metabase and Hex come
+    when the volume or a reader who isn't an engineer does.
+  - **The analyst answers only in SQL it shows,** read-only and limited,
+    checked against known answers. Its weekly summary goes to a person
+    before anyone else.
+- **Why:**
+  - The analyst matched 3 of 3 known answers, each with its query.
+  - The dossier's labels can be recomputed by anyone from its dataset.
+- **Costs:**
+  - **The dataset is synthetic** until production has enough use to
+    measure.
+  - **An agent's research is only as good as its sources:** pages that
+    block automated reading leave claims on search excerpts, which the
+    labels hold back.
+  - **A warehouse, when it comes, is one more system to run.**
+- **To reverse:** delete the metric files and the analyst. The dossier
+  stands on its own page.
