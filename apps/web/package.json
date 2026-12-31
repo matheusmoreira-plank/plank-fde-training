@@ -26,6 +26,7 @@
     "channels": "node --env-file-if-exists=.env.local --import tsx cli/channels.ts",
     "realtime": "node --env-file-if-exists=.env.local --import tsx cli/realtime.ts",
     "load": "node --env-file-if-exists=.env.local --import tsx cli/load.ts",
+    "bench": "node --env-file-if-exists=.env.local --import tsx cli/bench.ts",
     "eval": "node --env-file-if-exists=.env.local --import tsx cli/eval.ts",
     "routes": "node --env-file-if-exists=.env.local --import tsx cli/routes.ts",
     "eval:generate": "node --env-file-if-exists=.env.local --import tsx cli/eval-generate.ts",

@@ -86,6 +86,18 @@ gateway:
   className: traefik
   # Traefik's entry point for plain HTTP, which kind maps to the host's 8080.
   port: 8000
+  # A tenant of its own answers on its own host, such as harbor.localhost;
+  # without one, the release answers on any.
+  hostname: ""
+
+# The egress proxy (infra/egress), the one way out: release.sh passes its
+# configuration and allowlists with --set-file.
+egress:
+  enabled: true
+  image: ubuntu/squid@sha256:6a097f68bae708cedbabd6188d68c7e2e7a38cedd05a176e1cc0ba29e3bbe029
+  config: ""
+  allowlist: ""
+  customer: ""
 
 # One web replica per 20 documents still waiting to be read, from 1 to 4.
 # The web tier is the worker, as Inngest calls it for each step, and
@@ -99,3 +111,8 @@ scaling:
 tests:
   # The eval smoke suite of Day 25, as helm test: about 20 cents a run.
   evals: true
+  # The bench of Day 36, as helm test --filter name=bench: its levels of
+  # workers, and the seconds each runs.
+  bench:
+    workers: "4,8,16,32"
+    seconds: 30

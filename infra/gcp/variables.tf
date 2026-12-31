@@ -26,3 +26,13 @@ variable "db_password_version" {
   default     = 1
   description = "Bump to rotate the database password"
 }
+
+variable "tenant" {
+  type        = string
+  default     = ""
+  description = "A customer whose stack stands apart, such as harbor-dental; empty for the shared deployment"
+  validation {
+    condition     = can(regex("^([a-z][a-z-]{0,13})?$", var.tenant))
+    error_message = "A tenant is up to 14 lowercase letters and hyphens, so its names fit Google Cloud's limits."
+  }
+}

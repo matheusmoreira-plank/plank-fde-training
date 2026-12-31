@@ -13,17 +13,29 @@
 # the account owner adds each value outside it. The database password is
 # ephemeral, written through write-only arguments, so no plan and no state
 # holds it.
+#
+# Day 36: each environment has a KMS key of its own, rotated every 90
+# days, which encrypts the database and every secret, and the reads of
+# both are logged. A tenant that needs its stack apart, as Harbor Dental
+# does, is the same root with tenant set, in a project of its own
+# (harbor-dental.tfvars).
 
 terraform {
   required_version = ">= 1.11"
   required_providers {
-    google = { source = "hashicorp/google", version = "~> 8.12" }
-    random = { source = "hashicorp/random", version = "~> 3.9" }
+    google      = { source = "hashicorp/google", version = "~> 8.12" }
+    google-beta = { source = "hashicorp/google-beta", version = "~> 8.12" }
+    random      = { source = "hashicorp/random", version = "~> 3.9" }
   }
   backend "gcs" {}
 }
 
 provider "google" {
+  project = var.project
+  region  = var.region
+}
+
+provider "google-beta" {
   project = var.project
   region  = var.region
 }
@@ -46,9 +58,11 @@ locals {
       web_max             = 20
     }
   }
-  env    = local.settings[var.environment]
-  name   = "workbot-${var.environment}"
-  labels = { app = "workbot", env = var.environment, tier = "app" }
+  env = local.settings[var.environment]
+  # The shared deployment is workbot-<environment>; a tenant's stack is
+  # named for its tenant, in its own project.
+  name   = var.tenant == "" ? "workbot-${var.environment}" : "${var.tenant}-${var.environment}"
+  labels = { app = "workbot", env = var.environment, tier = "app", tenant = var.tenant == "" ? "shared" : var.tenant }
   # The secrets the services read; Terraform makes them empty, except the
   # database's address, which it writes itself.
   api_secrets = [
@@ -56,7 +70,59 @@ locals {
     "realtime-secret",
     "inngest-event-key",
     "inngest-signing-key",
+    # The key that seals a person's integration tokens (Day 30), a secret
+    # under the environment's key like the rest.
+    "secrets-key",
   ]
+}
+
+# The environment's key: it never leaves KMS, and encrypts the keys that
+# encrypt the data, envelope encryption, for the database and every
+# secret. A key can't be deleted, only its versions destroyed, so a
+# rotation keeps the old versions to decrypt what they encrypted.
+resource "google_kms_key_ring" "this" {
+  name     = local.name
+  location = var.region
+}
+
+resource "google_kms_crypto_key" "data" {
+  name            = "${local.name}-data"
+  key_ring        = google_kms_key_ring.this.id
+  purpose         = "ENCRYPT_DECRYPT"
+  rotation_period = "7776000s" # 90 days
+  labels          = local.labels
+}
+
+# Cloud SQL and Secret Manager encrypt with the key as their own service
+# agents, which exist once asked for.
+resource "google_project_service_identity" "agent" {
+  provider = google-beta
+  for_each = toset(["sqladmin.googleapis.com", "secretmanager.googleapis.com"])
+  service  = each.value
+}
+
+resource "google_kms_crypto_key_iam_member" "agent" {
+  for_each      = google_project_service_identity.agent
+  crypto_key_id = google_kms_crypto_key.data.id
+  role          = "roles/cloudkms.cryptoKeyEncrypterDecrypter"
+  member        = "serviceAccount:${each.value.email}"
+}
+
+# Who read which secret, and who used the key, and when: data-access logs
+# are off by default, so both services' are turned on.
+resource "google_project_iam_audit_config" "reads" {
+  for_each = toset(["secretmanager.googleapis.com", "cloudkms.googleapis.com"])
+  project  = var.project
+  service  = each.value
+  audit_log_config {
+    log_type = "ADMIN_READ"
+  }
+  audit_log_config {
+    log_type = "DATA_READ"
+  }
+  audit_log_config {
+    log_type = "DATA_WRITE"
+  }
 }
 
 # The network, and a private range for Cloud SQL.
@@ -93,7 +159,8 @@ resource "google_sql_database_instance" "this" {
   database_version    = "POSTGRES_17"
   region              = var.region
   deletion_protection = local.env.deletion_protection
-  depends_on          = [google_service_networking_connection.sql]
+  encryption_key_name = google_kms_crypto_key.data.id
+  depends_on          = [google_service_networking_connection.sql, google_kms_crypto_key_iam_member.agent]
 
   settings {
     edition                     = "ENTERPRISE"
@@ -137,9 +204,18 @@ resource "google_sql_user" "workbot" {
 resource "google_secret_manager_secret" "database_url" {
   secret_id = "${local.name}-database-url"
   labels    = local.labels
+  # In the environment's region alone, under its key.
   replication {
-    auto {}
+    user_managed {
+      replicas {
+        location = var.region
+        customer_managed_encryption {
+          kms_key_name = google_kms_crypto_key.data.id
+        }
+      }
+    }
   }
+  depends_on = [google_kms_crypto_key_iam_member.agent]
 }
 
 resource "google_secret_manager_secret_version" "database_url" {
@@ -154,9 +230,18 @@ resource "google_secret_manager_secret" "api" {
   for_each  = toset(local.api_secrets)
   secret_id = "${local.name}-${each.value}"
   labels    = local.labels
+  # In the environment's region alone, under its key.
   replication {
-    auto {}
+    user_managed {
+      replicas {
+        location = var.region
+        customer_managed_encryption {
+          kms_key_name = google_kms_crypto_key.data.id
+        }
+      }
+    }
   }
+  depends_on = [google_kms_crypto_key_iam_member.agent]
 }
 
 # Each API secret starts with a placeholder version, as Cloud Run resolves
@@ -228,6 +313,7 @@ module "web" {
     REALTIME_URL = "wss://${var.domain}/realtime"
   }
   secrets = merge(local.secret_env, {
+    SECRETS_KEY       = google_secret_manager_secret.api["secrets-key"].secret_id
     ANTHROPIC_API_KEY = google_secret_manager_secret.api["anthropic-api-key"].secret_id
   })
 }

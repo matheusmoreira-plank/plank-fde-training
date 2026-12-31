@@ -1,0 +1,30 @@
+# Harbor Dental's stack on the cluster (Day 36), released into its own
+# namespace, which holds its own Secrets and Postgres behind a network
+# policy (infra/kubernetes/tenant):
+#
+#   NAMESPACE=harbor-dental CUSTOMER=harbor-dental VALUES=infra/kubernetes/tenants/harbor-dental.yaml infra/release.sh <tag>
+#
+# Its web image is built with CUSTOMER=harbor-dental, as a tenant is a build,
+# and it answers on a host of its own.
+
+image:
+  web: workbot-web-harbor-dental
+
+gateway:
+  hostname: harbor.localhost
+
+env:
+  CUSTOMER: harbor-dental
+  APP_URL: http://harbor.localhost:8080
+  REALTIME_URL: ws://harbor.localhost:8080/realtime
+
+services:
+  realtime:
+    replicas: 1
+
+scaling:
+  max: 2
+
+tests:
+  # The eval sets are the first customer's, so its release runs none.
+  evals: false

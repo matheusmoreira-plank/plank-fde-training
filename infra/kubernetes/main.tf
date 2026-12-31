@@ -1,6 +1,6 @@
 # The cluster's platform for WorkBot (Day 35): the Gateway API's resource
-# types, Traefik to serve them, KEDA to scale on the queue, the namespace,
-# and the keys' Secret. The app on top is the Helm chart in infra/chart,
+# types, Traefik to serve them, KEDA to scale on the queue, and a namespace
+# per tenant with its Secrets and network policy. The app on top is the Helm chart in infra/chart,
 # released by infra/release.sh, so the platform and the app change on
 # their own schedules. Its state lives in Postgres outside the cluster,
 # locked:
@@ -25,9 +25,15 @@ variable "kube_context" {
   default = "kind-workbot"
 }
 
-variable "namespace" {
-  type    = string
-  default = "workbot"
+# The namespaces, one per tenant: workbot, the shared one, and a tenant
+# that needs its stack apart, such as Harbor Dental's.
+variable "tenants" {
+  type    = list(string)
+  default = ["workbot", "harbor-dental"]
+  validation {
+    condition     = contains(var.tenants, "workbot")
+    error_message = "The shared tenant, workbot, stays."
+  }
 }
 
 variable "gateway_api_version" {
@@ -126,58 +132,34 @@ resource "helm_release" "keda" {
   create_namespace = true
 }
 
-resource "kubernetes_namespace_v1" "workbot" {
-  metadata {
-    name = var.namespace
-  }
+# Each tenant has a namespace of its own (infra/kubernetes/tenant), with
+# its Secrets and, from the chart, its own Postgres: the shared deployment
+# for most customers, and one for each that needs its stack apart (Day 36).
+module "tenant" {
+  source            = "./tenant"
+  for_each          = toset(var.tenants)
+  name              = each.value
+  anthropic_api_key = var.anthropic_api_key
+  keys_revision     = var.keys_revision
+  database_revision = var.database_revision
 }
 
-ephemeral "random_password" "postgres" {
-  length  = 32
-  special = false
+# Day 35's namespace and Secrets, now the shared tenant's, keep their state.
+moved {
+  from = kubernetes_namespace_v1.workbot
+  to   = module.tenant["workbot"].kubernetes_namespace_v1.this
 }
 
-ephemeral "random_password" "realtime" {
-  length  = 32
-  special = false
+moved {
+  from = kubernetes_secret_v1.keys
+  to   = module.tenant["workbot"].kubernetes_secret_v1.keys
 }
 
-ephemeral "random_bytes" "inngest_event" {
-  length = 32
+moved {
+  from = kubernetes_secret_v1.database
+  to   = module.tenant["workbot"].kubernetes_secret_v1.database
 }
 
-ephemeral "random_bytes" "inngest_signing" {
-  length = 32
-}
-
-resource "kubernetes_secret_v1" "keys" {
-  metadata {
-    name      = "workbot-keys"
-    namespace = kubernetes_namespace_v1.workbot.metadata[0].name
-  }
-  data_wo = {
-    ANTHROPIC_API_KEY   = var.anthropic_api_key
-    REALTIME_SECRET     = ephemeral.random_password.realtime.result
-    INNGEST_EVENT_KEY   = ephemeral.random_bytes.inngest_event.hex
-    INNGEST_SIGNING_KEY = ephemeral.random_bytes.inngest_signing.hex
-  }
-  data_wo_revision = var.keys_revision
-}
-
-# The chart's own Postgres's password, apart from the keys: Postgres applies
-# it only when it makes its data directory, so a new one needs the
-# database's password changed with it, or its volume made anew.
-resource "kubernetes_secret_v1" "database" {
-  metadata {
-    name      = "workbot-database"
-    namespace = kubernetes_namespace_v1.workbot.metadata[0].name
-  }
-  data_wo = {
-    POSTGRES_PASSWORD = ephemeral.random_password.postgres.result
-  }
-  data_wo_revision = var.database_revision
-}
-
-output "namespace" {
-  value = kubernetes_namespace_v1.workbot.metadata[0].name
+output "namespaces" {
+  value = [for tenant in module.tenant : tenant.namespace]
 }
