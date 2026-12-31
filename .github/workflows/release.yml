@@ -1,6 +1,6 @@
 # A release (Day 35, docs/infrastructure.md): a v* tag builds the 2 images
 # once, tagged by the commit, and runs the release script of each connected
-# target: Cloud Run when Google Cloud is connected (the 5 variables of
+# target: Cloud Run when Google Cloud is connected (the 7 variables of
 # infra.yml), and a cluster when IMAGE_REPO and CLUSTER_VALUES are set. Each
 # script migrates first, runs the smoke suite, and rolls back on failure.
 # Promotion is the same images released again to the next environment.
@@ -65,7 +65,7 @@ jobs:
       - name: Build and push the images, by the commit
         run: |
           tag=$(git rev-parse --short HEAD)
-          for target in web tools; do
+          for target in web tools browser; do
             docker build --target "$target" --build-arg COMMIT_SHA="$tag" -t "${{ vars.IMAGE_REPO }}/$target:$tag" .
             docker push "${{ vars.IMAGE_REPO }}/$target:$tag"
           done

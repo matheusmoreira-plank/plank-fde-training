@@ -48,11 +48,17 @@ echo "Migrating with ${tag}"
 job "${name}-migrate" --import,tsx,cli/migrate.ts
 
 # Extraction's cases render their invoices in a browser, which Cloud Run
-# has none of, so its gate runs on the cluster and in CI.
-for task in chat triage security; do
+# has none of, so its gate runs on the cluster and in CI. A tenant whose
+# customer has no eval sets of its own, as Harbor Dental's today, sets
+# SMOKE_TASKS="": the first customer's cases name teams it doesn't have,
+# so its gate would only ever be INCONCLUSIVE. The release then says it
+# ran no gate.
+tasks=${SMOKE_TASKS-chat triage security}
+for task in $tasks; do
   echo "Running the ${task} smoke suite with ${tag}"
   job "${name}-smoke" --import,tsx,cli/eval.ts,--task,"$task",--smoke,--gate
 done
+[ -n "$tasks" ] || echo "No eval gate: SMOKE_TASKS is empty, so only the services' health will be checked" >&2
 
 web_before=$(previous "${name}-web")
 realtime_before=$(previous "${name}-realtime")

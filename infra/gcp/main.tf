@@ -7,7 +7,9 @@
 # hand before Terraform runs:
 #
 #   terraform init -backend-config=bucket=<state bucket> -backend-config=prefix=workbot/staging
-#   terraform plan -var-file=staging.tfvars
+#   terraform plan -var-file=staging.tfvars -var=billing_account=<id> -var=alert_email=<address>
+#
+# From an empty project, the whole sequence is in docs/infrastructure.md.
 #
 # No API key passes through Terraform: it makes their secrets empty, and
 # the account owner adds each value outside it. The database password is
@@ -33,6 +35,10 @@ terraform {
 provider "google" {
   project = var.project
   region  = var.region
+  # The budget's API and others are billed to this project's quota, not
+  # the signed-in user's, which an empty project's owner may lack.
+  user_project_override = true
+  billing_project       = var.project
 }
 
 provider "google-beta" {
@@ -49,6 +55,7 @@ locals {
       deletion_protection = false
       web_min             = 0
       web_max             = 4
+      monthly_budget      = 100
     }
     production = {
       db_tier             = "db-custom-2-7680"
@@ -56,6 +63,8 @@ locals {
       deletion_protection = true
       web_min             = 1
       web_max             = 20
+      # Day 34's estimate for Google Cloud at 1,000 users is $294 a month.
+      monthly_budget = 400
     }
   }
   env = local.settings[var.environment]
@@ -81,8 +90,9 @@ locals {
 # secret. A key can't be deleted, only its versions destroyed, so a
 # rotation keeps the old versions to decrypt what they encrypted.
 resource "google_kms_key_ring" "this" {
-  name     = local.name
-  location = var.region
+  depends_on = [google_project_service.api]
+  name       = local.name
+  location   = var.region
 }
 
 resource "google_kms_crypto_key" "data" {
@@ -96,9 +106,10 @@ resource "google_kms_crypto_key" "data" {
 # Cloud SQL and Secret Manager encrypt with the key as their own service
 # agents, which exist once asked for.
 resource "google_project_service_identity" "agent" {
-  provider = google-beta
-  for_each = toset(["sqladmin.googleapis.com", "secretmanager.googleapis.com"])
-  service  = each.value
+  depends_on = [google_project_service.api]
+  provider   = google-beta
+  for_each   = toset(["sqladmin.googleapis.com", "secretmanager.googleapis.com"])
+  service    = each.value
 }
 
 resource "google_kms_crypto_key_iam_member" "agent" {
@@ -111,9 +122,10 @@ resource "google_kms_crypto_key_iam_member" "agent" {
 # Who read which secret, and who used the key, and when: data-access logs
 # are off by default, so both services' are turned on.
 resource "google_project_iam_audit_config" "reads" {
-  for_each = toset(["secretmanager.googleapis.com", "cloudkms.googleapis.com"])
-  project  = var.project
-  service  = each.value
+  depends_on = [google_project_service.api]
+  for_each   = toset(["secretmanager.googleapis.com", "cloudkms.googleapis.com"])
+  project    = var.project
+  service    = each.value
   audit_log_config {
     log_type = "ADMIN_READ"
   }
@@ -127,6 +139,7 @@ resource "google_project_iam_audit_config" "reads" {
 
 # The network, and a private range for Cloud SQL.
 resource "google_compute_network" "this" {
+  depends_on              = [google_project_service.api]
   name                    = local.name
   auto_create_subnetworks = false
 }
@@ -222,7 +235,7 @@ resource "google_secret_manager_secret" "database_url" {
       }
     }
   }
-  depends_on = [google_kms_crypto_key_iam_member.agent]
+  depends_on = [google_project_service.api, google_kms_crypto_key_iam_member.agent]
 }
 
 resource "google_secret_manager_secret_version" "database_url" {
@@ -248,7 +261,7 @@ resource "google_secret_manager_secret" "api" {
       }
     }
   }
-  depends_on = [google_kms_crypto_key_iam_member.agent]
+  depends_on = [google_project_service.api, google_kms_crypto_key_iam_member.agent]
 }
 
 # Each API secret starts with a placeholder version, as Cloud Run resolves
@@ -264,6 +277,7 @@ resource "google_secret_manager_secret_version" "placeholder" {
 
 # One identity for the services: it reads their secrets and nothing else.
 resource "google_service_account" "run" {
+  depends_on   = [google_project_service.api]
   account_id   = "${local.name}-run"
   display_name = "WorkBot ${var.environment} services"
 }
@@ -276,6 +290,7 @@ resource "google_secret_manager_secret_iam_member" "read" {
 }
 
 resource "google_artifact_registry_repository" "images" {
+  depends_on    = [google_project_service.api]
   repository_id = local.name
   location      = var.region
   format        = "DOCKER"
@@ -296,6 +311,7 @@ module "web" {
   # A revision starts only once every secret it reads has a version and
   # the services' identity may read it.
   depends_on = [
+    google_project_service.api,
     google_secret_manager_secret_version.database_url,
     google_secret_manager_secret_version.placeholder,
     google_secret_manager_secret_iam_member.read,
@@ -330,6 +346,7 @@ module "realtime" {
   # A revision starts only once every secret it reads has a version and
   # the services' identity may read it.
   depends_on = [
+    google_project_service.api,
     google_secret_manager_secret_version.database_url,
     google_secret_manager_secret_version.placeholder,
     google_secret_manager_secret_iam_member.read,
@@ -399,7 +416,8 @@ resource "google_compute_url_map" "this" {
 }
 
 resource "google_compute_managed_ssl_certificate" "this" {
-  name = local.name
+  depends_on = [google_project_service.api]
+  name       = local.name
   managed {
     domains = [var.domain]
   }
@@ -412,7 +430,8 @@ resource "google_compute_target_https_proxy" "this" {
 }
 
 resource "google_compute_global_address" "lb" {
-  name = "${local.name}-lb"
+  depends_on = [google_project_service.api]
+  name       = "${local.name}-lb"
 }
 
 resource "google_compute_global_forwarding_rule" "https" {

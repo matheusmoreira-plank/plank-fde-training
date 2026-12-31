@@ -135,6 +135,13 @@ On 30 Dec 2026, `docker compose up -d --build` on one laptop, from commit
 
 ## Google Cloud: Cloud Run, Cloud SQL and Secret Manager
 
+From Day 35, Terraform makes all of this (`infra/gcp`), and the one
+ordered sequence from an empty project is in
+[`docs/infrastructure.md`](infrastructure.md), From an empty project. The
+steps below are Day 34's by hand, kept for what each resource is: their
+names differ from Terraform's, which names a stack `<tenant or
+workbot>-<environment>`, its registry included.
+
 The commands were checked against Google Cloud SDK 586.0.0. Set the names
 once:
 

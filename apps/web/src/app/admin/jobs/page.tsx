@@ -15,6 +15,7 @@ import { permits } from "@/lib/auth-model";
 import { listDeadLetters } from "@/lib/dead-letters";
 import { consumerPositions } from "@/lib/events";
 import { Guarded } from "@/lib/guard";
+import { plainReason } from "@/lib/failure-reasons";
 
 export const metadata: Metadata = { title: "Jobs" };
 
@@ -81,6 +82,14 @@ async function Consumers() {
   );
 }
 
+// A reason in words for a document's run alone: a channel's or a
+// consumer's error isn't about a file.
+function reasonOf(letter: { source: string; error: string }) {
+  return letter.source === "document-approval"
+    ? plainReason(letter.error)
+    : undefined;
+}
+
 async function Letters() {
   const [{ outstanding, sentBack }, user] = await Promise.all([
     listDeadLetters(),
@@ -101,7 +110,7 @@ async function Letters() {
             <TableRow>
               <TableHead>Source</TableHead>
               <TableHead>Owner</TableHead>
-              <TableHead>Error</TableHead>
+              <TableHead>Why</TableHead>
               <TableHead>When</TableHead>
               <TableHead />
             </TableRow>
@@ -109,14 +118,24 @@ async function Letters() {
           <TableBody>
             {letters.map((letter) => (
               <TableRow key={letter.id}>
-                <TableCell className="font-mono text-xs">
-                  {letter.source}
+                <TableCell className="text-xs">
+                  <span className="font-mono">{letter.source}</span>
+                  {letter.document && (
+                    <p className="font-medium break-words">{letter.document}</p>
+                  )}
                 </TableCell>
-                <TableCell className="font-mono text-xs">
-                  {letter.owner ?? "unknown"}
+                <TableCell className="text-xs">
+                  {letter.ownerName ?? (
+                    <span className="font-mono">
+                      {letter.owner ?? "unknown"}
+                    </span>
+                  )}
                 </TableCell>
                 <TableCell className="max-w-80 text-xs break-words">
-                  {letter.error}
+                  {reasonOf(letter) ?? letter.error}
+                  {reasonOf(letter) && (
+                    <p className="text-muted-foreground">{letter.error}</p>
+                  )}
                 </TableCell>
                 <TableCell>{at(letter.createdAt)}</TableCell>
                 <TableCell>

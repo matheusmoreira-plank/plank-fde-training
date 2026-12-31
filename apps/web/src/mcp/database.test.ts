@@ -448,6 +448,7 @@ test("the tables resource lists each table with its columns", async () => {
         "held jsonb",
         "review_round integer",
         "applied jsonb",
+        "uploaded_by text",
         "customer text",
       ],
     },

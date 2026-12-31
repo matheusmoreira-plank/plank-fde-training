@@ -682,3 +682,34 @@ New decisions go at the end with the next number.
 - **To reverse:** set `egress.enabled=false` and drop `tenant` from a
   variable file. The keys can't go back, as Cloud SQL's encryption is
   set when the instance is made.
+
+## D28. The handover is tested on the people who receive it
+
+- **Status:** active, since 2026-12-31 (Day 37).
+- **Decided:** before a customer takes WorkBot over, someone who didn't
+  write the documents follows them. That is one session per role that
+  receives it: the platform engineer who deploys it, the operations
+  lead, the security reviewer, the on-call engineer and the finance
+  manager.
+  - **The plan:** the sessions run from `docs/research.md`.
+  - **The findings:** each finding goes to the documents, the
+    configuration or the code, in `docs/findings.md`.
+  - **The top 3 ship the same day,** and the rest go to the backlog.
+  - **Each control is marked as it is:** it runs, it is written but not
+    applied, or it isn't built.
+- **Why:**
+  - **The deployment broke from nothing:** the delivery test, run by
+    someone else, found that a fresh cluster's browser could never
+    start, which Day 36's release had hidden.
+  - **No role had a way in:** every role started at a README that had
+    nothing for it.
+  - **The documents said more than was built:** the security reviewer
+    found answers that called written controls running.
+- **Costs:**
+  - **Agents aren't the customer's people:** they show where the
+    documents fall short, not what real people need, nor how common
+    each problem is.
+  - **Every round takes a day,** and its fixes need the next round to
+    check them.
+- **To reverse:** stop running the sessions; nothing in the product
+  depends on them.

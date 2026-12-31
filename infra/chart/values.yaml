@@ -5,6 +5,7 @@
 image:
   web: workbot-web
   tools: workbot-tools
+  browser: workbot-browser
   tag: local
   pullPolicy: IfNotPresent
 
@@ -62,20 +63,9 @@ services:
     resources:
       requests: { cpu: 100m, memory: 256Mi }
   browser:
-    # Pinned to package.json's playwright-core, as the 2 must share a major
-    # and minor version.
-    image: mcr.microsoft.com/playwright:v1.66.1-noble
-    command:
-      [
-        "npx",
-        "-y",
-        "playwright@1.66.1",
-        "run-server",
-        "--port",
-        "3000",
-        "--host",
-        "0.0.0.0",
-      ]
+    # The Dockerfile's browser target, with Playwright installed at build,
+    # as the egress policy leaves nothing to download it from at start.
+    image: browser
     port: 3000
     replicas: 1
     root: true

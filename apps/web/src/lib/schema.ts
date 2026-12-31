@@ -974,6 +974,9 @@ export const schema: readonly string[] = [
   )`,
   `create index if not exists stream_parts_conversation
     on stream_parts (conversation, created_at)`,
+  // The signed-in user who uploaded a document on the inbox (Day 37),
+  // beside the visitor its run tells, so the inbox and Jobs name them.
+  `alter table inbox add column if not exists uploaded_by text`,
 ];
 
 // Every table's customer, kept apart by Postgres (Day 30), applied by the

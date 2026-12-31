@@ -104,6 +104,13 @@ viewer|agent|admin [--service]` prints the first key once, so the first
   `cli/load.ts --url http://web:3000`. `docs/deploy.md` has the steps for a
   real account, and `docs/hosting.md` the costs and the recommendations
   (D25)
+- `infra/build.sh <tag> [customer...]`: build the images under the names
+  the scripts load and pull: `workbot-web`, `workbot-tools`,
+  `workbot-browser` (Playwright installed at build, as the egress policy
+  leaves nothing to download it from), and a web image per customer
+  named, such as `workbot-web-harbor-dental`. `PLATFORM=linux/amd64`
+  builds for a cloud's machines. The ordered sequence from an empty
+  project, on kind and on Google Cloud, is in `docs/infrastructure.md`
 - `infra/kubernetes/up.sh <tag>` and `down.sh`: make or destroy a whole
   environment on kind, from nothing: the cluster, the platform in
   Terraform (`infra/kubernetes`, state in the Postgres
@@ -399,7 +406,14 @@ and `docs/hosting.md` and `docs/deploy.md` say where WorkBot runs on each
 cloud, what it costs, and how to deploy it (D25), `docs/infrastructure.md`
 how it is built as code on 3 targets (D26), and `docs/isolation.md` how a
 regulated customer's deployment is kept apart, its capacity, runbooks and
-game day (D27), with `docs/questionnaire.md` answering a vendor review.
+game day (D27), with `docs/questionnaire.md` answering a vendor review,
+each answer marked as running, written or not built. For the customer's
+teams (D28): `docs/release-checklist.md` marks each launch item done,
+planned or open; `docs/review.md` is the one page for security reviewers;
+`docs/operations.md` is for the people who run it (the admin pages, a
+document never filed, the on-call levers, the budget); and
+`docs/research.md` and `docs/findings.md` are the handover's usability
+sessions and what they found.
 `docs/agentic-development.md` is how the 3 coding
 agents work on the repository, from issue to merged pull request.
 `docs/design/` holds designs for other companies' systems,

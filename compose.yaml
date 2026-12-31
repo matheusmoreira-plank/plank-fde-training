@@ -121,18 +121,11 @@ services:
   # Playwright's browser server, pinned to package.json's playwright-core,
   # as the 2 must share a major and minor version. No port reaches the host.
   browser:
-    image: mcr.microsoft.com/playwright:v1.66.1-noble
-    command:
-      [
-        "npx",
-        "-y",
-        "playwright@1.66.1",
-        "run-server",
-        "--port",
-        "3000",
-        "--host",
-        "0.0.0.0",
-      ]
+    # The Dockerfile's browser target, as on the cluster.
+    image: workbot-browser:${COMMIT_SHA:-local}
+    build:
+      context: .
+      target: browser
     init: true
 
   # The operator's commands, from the tools image: the evals, the load test.

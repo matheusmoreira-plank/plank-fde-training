@@ -16,6 +16,8 @@ import type { RuleChange } from "@/lib/ticket-model";
 export async function queueDocuments(
   files: readonly ReceivedFile[],
   uploader: string | undefined,
+  // The signed-in user, when the uploader is a visitor, as on the inbox.
+  uploadedBy?: string,
 ): Promise<{
   received: InboxItem[];
   kept: InboxItem[];
@@ -40,7 +42,7 @@ export async function queueDocuments(
     );
   let received: InboxItem[];
   try {
-    received = await receive(files, uploader, ids);
+    received = await receive(files, uploader, ids, uploadedBy);
   } catch (cause) {
     // A batch is kept whole or not at all, but an insert whose answer was
     // lost may have been kept: which can't be told. Its runs are started
