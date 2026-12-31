@@ -1,0 +1,3 @@
+# The pages Fieldstone Supply asked the agent to read, one host a line.
+# The legacy invoice portal and the suppliers' pages the scraper reads go
+# here as each is asked for; none yet.

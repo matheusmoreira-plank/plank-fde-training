@@ -1,0 +1,21 @@
+# The hosts WorkBot itself calls (Day 36), one a line; a leading dot covers
+# the domain's subdomains. A host a customer wants the agent to read goes in
+# that customer's file in customers/, not here.
+
+# The models: Anthropic, OpenAI, and Voyage's embeddings.
+api.anthropic.com
+api.openai.com
+api.voyageai.com
+# The research agent's web search.
+api.search.brave.com
+# The analytics.
+.posthog.com
+# The ticketing system, through GitHub's MCP server.
+api.github.com
+api.githubcopilot.com
+# The workflow engine, on Inngest Cloud.
+.inngest.com
+inn.gs
+# The channels: Twilio for SMS and WhatsApp, and Slack.
+api.twilio.com
+slack.com

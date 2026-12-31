@@ -1,0 +1,3 @@
+# The pages Harbor Dental asked the agent to read, one host a line. Its
+# patient data stays inside, so none: the agent reads only the knowledge
+# base.

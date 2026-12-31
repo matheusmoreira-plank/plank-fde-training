@@ -1,0 +1,76 @@
+{{/* The egress proxy (Day 36, infra/egress): Squid with the product's allowlist and the customer's, which a release passes in with --set-file. A network policy makes it the namespace's one way out: every other pod reaches its own namespace and the cluster's DNS, and nothing else. */}}
+{{- if .Values.egress.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: egress
+data:
+  squid.conf: {{ required "pass infra/egress/squid.conf with --set-file egress.config" .Values.egress.config | quote }}
+  allowlist.txt: {{ required "pass infra/egress/allowlist.txt with --set-file egress.allowlist" .Values.egress.allowlist | quote }}
+  customer.txt: {{ .Values.egress.customer | default "" | quote }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: egress
+  labels: { app.kubernetes.io/name: egress, app.kubernetes.io/part-of: workbot }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: egress }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: egress, app.kubernetes.io/part-of: workbot }
+      annotations:
+        # A new allowlist restarts the proxy, which reads it at start.
+        checksum/config: {{ printf "%s%s%s" .Values.egress.config .Values.egress.allowlist (.Values.egress.customer | default "") | sha256sum }}
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: squid
+          image: {{ .Values.egress.image }}
+          ports:
+            - containerPort: 3128
+          readinessProbe:
+            tcpSocket: { port: 3128 }
+            periodSeconds: 5
+          volumeMounts:
+            - { name: config, mountPath: /etc/squid/squid.conf, subPath: squid.conf }
+            - { name: config, mountPath: /etc/squid/allowlist.txt, subPath: allowlist.txt }
+            - { name: config, mountPath: /etc/squid/customer.txt, subPath: customer.txt }
+            - { name: logs, mountPath: /var/log/squid }
+            - { name: spool, mountPath: /var/spool/squid }
+      volumes:
+        - name: config
+          configMap: { name: egress }
+        - { name: logs, emptyDir: {} }
+        - { name: spool, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: egress
+spec:
+  selector: { app.kubernetes.io/name: egress }
+  ports:
+    - { port: 3128, targetPort: 3128 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: egress-only-through-the-proxy
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app.kubernetes.io/name, operator: NotIn, values: [egress] }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: {}
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+      ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+{{- end }}

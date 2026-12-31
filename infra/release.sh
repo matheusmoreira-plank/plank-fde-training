@@ -11,13 +11,16 @@
 #      first install, is removed.
 #
 # VALUES names a values file for the environment, such as the app's public
-# address and a managed database, and IMAGE_REPO a registry to pull from.
+# address and a managed database, IMAGE_REPO a registry to pull from, and
+# CUSTOMER the customer whose allowlist the egress proxy takes
+# (infra/egress/customers/, fieldstone-supply by default).
 set -euo pipefail
 
 tag=${1:?usage: release.sh <tag>}
 namespace=${NAMESPACE:-workbot}
 context=${KUBE_CONTEXT:-kind-workbot}
-chart="$(dirname "$0")/chart"
+root=$(cd "$(dirname "$0")/.." && pwd)
+chart="$root/infra/chart"
 helm=(--kube-context "$context" --namespace "$namespace")
 
 # The revision serving now, the one to restore; 0 on a first install.
@@ -29,6 +32,9 @@ helm upgrade --install workbot "$chart" "${helm[@]}" \
   --set-string image.tag="$tag" \
   ${IMAGE_REPO:+--set image.web="$IMAGE_REPO/web" --set image.tools="$IMAGE_REPO/tools"} \
   ${VALUES:+--values "$VALUES"} \
+  --set-file egress.config="$root/infra/egress/squid.conf" \
+  --set-file egress.allowlist="$root/infra/egress/allowlist.txt" \
+  --set-file egress.customer="$root/infra/egress/customers/${CUSTOMER:-fieldstone-supply}.txt" \
   ${EXTRA_SET:+--set "$EXTRA_SET"} \
   --wait --rollback-on-failure --timeout "${TIMEOUT:-5m}"
 

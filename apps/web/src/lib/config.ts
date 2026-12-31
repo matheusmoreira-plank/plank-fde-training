@@ -42,6 +42,11 @@ export const config = {
   // in place of the machine's Chrome, which no container or function has
   // (src/lib/browser.ts).
   browserUrl: process.env.BROWSER_URL || undefined,
+  // The egress proxy every call out of the deployment goes through (Day 36,
+  // infra/egress), such as http://egress:3128: Node's own fetch reads it
+  // itself once NODE_USE_ENV_PROXY=1 is set, and the pages WorkBot reads
+  // and the browser agent's boundary send their traffic through it too.
+  egressProxy: process.env.HTTPS_PROXY || process.env.https_proxy || undefined,
   // The parent domain the session cookie covers, such as workbot.example,
   // when the realtime server has a host of its own; without it, the cookie
   // goes back only to the host that set it.

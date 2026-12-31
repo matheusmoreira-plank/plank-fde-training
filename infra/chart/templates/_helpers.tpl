@@ -30,6 +30,15 @@
 {{- end }}
 - name: COMMIT_SHA
   value: {{ .Values.image.tag | quote }}
+{{- if .Values.egress.enabled }}
+{{/* Every call out goes through the egress proxy: Node's fetch reads HTTPS_PROXY once NODE_USE_ENV_PROXY is set, and the cluster's own names go direct. */}}
+- name: HTTPS_PROXY
+  value: http://egress:3128
+- name: NODE_USE_ENV_PROXY
+  value: "1"
+- name: NO_PROXY
+  value: localhost,127.0.0.1,.svc,.cluster.local,web,realtime,inngest,browser,postgres,egress
+{{- end }}
 {{- range $name, $value := .Values.env }}
 - name: {{ $name }}
   value: {{ $value | quote }}

@@ -1,7 +1,8 @@
 import { lookup, type LookupAddress, type LookupOptions } from "node:dns";
 import { BlockList, isIP } from "node:net";
-import { Agent, fetch as undiciFetch } from "undici";
+import { Agent, ProxyAgent, fetch as undiciFetch } from "undici";
 import { z } from "zod";
+import { config } from "@/lib/config";
 
 // What the model reads from the web: one page as text, or a list of search
 // results. A URL comes from the model, so the page reader refuses anything
@@ -116,6 +117,21 @@ export function guardedLookup(
 
 const guardedAgent = new Agent({ connect: { lookup: guardedLookup } });
 
+// With an egress proxy (Day 36), the proxy resolves the name and connects,
+// so each address is checked here first, as guardedLookup would at the
+// connection, and the proxy's allowlist decides the rest.
+const egress = config.egressProxy
+  ? new ProxyAgent(config.egressProxy)
+  : undefined;
+
+function checkPublic(hostname: string): Promise<void> {
+  return new Promise((resolve, reject) =>
+    guardedLookup(hostname, { all: true }, (error) =>
+      error ? reject(error) : resolve(),
+    ),
+  );
+}
+
 export type Fetch = (
   url: URL,
   init: {
@@ -125,11 +141,13 @@ export type Fetch = (
   },
 ) => Promise<Response>;
 
-const guardedFetch: Fetch = (url, init) =>
-  undiciFetch(url, {
+const guardedFetch: Fetch = async (url, init) => {
+  if (egress) await checkPublic(url.hostname.replace(/^\[|\]$/g, ""));
+  return undiciFetch(url, {
     ...init,
-    dispatcher: guardedAgent,
+    dispatcher: egress ?? guardedAgent,
   }) as unknown as Promise<Response>;
+};
 
 export type Page = { url: string; title: string; text: string };
 

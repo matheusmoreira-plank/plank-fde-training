@@ -13,6 +13,7 @@ import {
   type Socket,
 } from "node:net";
 import { pipeline } from "node:stream";
+import { config } from "@/lib/config";
 import { checkUrl, guardedLookup, isBlockedAddress } from "@/lib/web";
 
 // Where a browser agent may go. Pages are untrusted: text on a page can tell
@@ -113,15 +114,54 @@ function forwardable(headers: IncomingHttpHeaders): IncomingHttpHeaders {
 
 const BLOCKED = "Blocked: this address is outside the browser's bounds.";
 
+// A tunnel to host:port through the egress proxy (Day 36): CONNECT, then
+// the proxy's answer, which must be 200, as the proxy refuses a host off
+// its allowlist with 403.
+function tunnelThrough(
+  proxy: URL,
+  target: string,
+  ready: (socket: Socket) => void,
+  refused: () => void,
+): Socket {
+  const socket = connect(
+    { host: proxy.hostname, port: Number(proxy.port || 80) },
+    () => socket.write(`CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n\r\n`),
+  );
+  let reply = Buffer.alloc(0);
+  const read = (chunk: Buffer) => {
+    reply = Buffer.concat([reply, chunk]);
+    const end = reply.indexOf("\r\n\r\n");
+    if (end < 0) return;
+    socket.off("data", read);
+    socket.pause();
+    if (!/^HTTP\/1\.[01] 200/.test(reply.subarray(0, end).toString())) {
+      socket.destroy();
+      refused();
+      return;
+    }
+    const rest = reply.subarray(end + 4);
+    if (rest.length > 0) socket.unshift(rest);
+    ready(socket);
+  };
+  socket.on("data", read);
+  return socket;
+}
+
 // A proxy on 127.0.0.1 that forwards only what bounds(start) allows: plain
 // HTTP requests by their full address, and tunnels (HTTPS and WebSockets) by
 // host and port. The start site connects as named; every other address is
 // resolved through guardedLookup, which refuses a private address at the
-// moment of connecting.
+// moment of connecting. With an egress proxy (Day 36), every address but
+// the start site's goes on through it, so its allowlist and its log see the
+// browser's traffic too.
 export async function boundary(
   start: string,
-  options: { resolve?: Resolve; lookup?: LookupFunction } = {},
+  options: { resolve?: Resolve; lookup?: LookupFunction; proxy?: string } = {},
 ): Promise<Boundary> {
+  const egress =
+    (options.proxy ?? config.egressProxy)
+      ? new URL((options.proxy ?? config.egressProxy) as string)
+      : undefined;
   const allowed = bounds(start, options.resolve);
   const home = new URL(start);
   const homeHost = home.protocol === "file:" ? "" : hostAndPort(home);
@@ -146,14 +186,18 @@ export async function boundary(
       response.writeHead(403, { "content-type": "text/plain" }).end(BLOCKED);
       return;
     }
+    const proxied = egress && hostAndPort(target) !== homeHost;
     const upstream = forward(
       {
-        host: target.hostname.replace(/^\[|\]$/g, ""),
-        port: target.port || 80,
+        host: proxied
+          ? egress.hostname
+          : target.hostname.replace(/^\[|\]$/g, ""),
+        port: proxied ? egress.port || 80 : target.port || 80,
         method: request.method,
-        path: `${target.pathname}${target.search}`,
+        // A proxy takes the full address.
+        path: proxied ? target.href : `${target.pathname}${target.search}`,
         headers: forwardable(request.headers),
-        lookup: lookupFor(hostAndPort(target)),
+        lookup: proxied ? undefined : lookupFor(hostAndPort(target)),
       },
       (answer) => {
         response.writeHead(answer.statusCode ?? 502, answer.headers);
@@ -187,15 +231,25 @@ export async function boundary(
       client.end("HTTP/1.1 403 Forbidden\r\n\r\n");
       return;
     }
-    const upstream = connect(
-      { host: match[1], port: Number(match[2]), lookup: lookupFor(target) },
-      () => {
-        client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
-        if (head.length > 0) upstream.write(head);
-        upstream.pipe(client);
-        client.pipe(upstream);
-      },
-    );
+    const open = (upstream: Socket) => {
+      client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+      if (head.length > 0) upstream.write(head);
+      upstream.pipe(client);
+      client.pipe(upstream);
+    };
+    const upstream =
+      egress && target !== homeHost
+        ? tunnelThrough(egress, target, open, () =>
+            client.end("HTTP/1.1 403 Forbidden\r\n\r\n"),
+          )
+        : connect(
+            {
+              host: match[1],
+              port: Number(match[2]),
+              lookup: lookupFor(target),
+            },
+            () => open(upstream),
+          );
     upstream.on("error", () => client.end("HTTP/1.1 502 Bad Gateway\r\n\r\n"));
     client.on("close", () => upstream.destroy());
   });

@@ -56,8 +56,8 @@ jobs:
       - uses: azure/setup-helm@v4
         with:
           version: v4.3.3
-      - run: helm lint infra/chart
-      - run: helm template workbot infra/chart --namespace workbot > /dev/null
+      - run: helm lint infra/chart --set-file egress.config=infra/egress/squid.conf --set-file egress.allowlist=infra/egress/allowlist.txt
+      - run: helm template workbot infra/chart --namespace workbot --set-file egress.config=infra/egress/squid.conf --set-file egress.allowlist=infra/egress/allowlist.txt > /dev/null
 
   plan:
     if: github.event_name == 'pull_request' && vars.GCP_PROJECT != ''
