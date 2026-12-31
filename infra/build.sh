@@ -21,7 +21,8 @@ build() {
   local target=$1 image=$2
   shift 2
   echo "Building ${image}:${tag}"
-  docker build "${platform[@]}" --target "$target" --build-arg COMMIT_SHA="$tag" "$@" -t "${image}:${tag}" "$root"
+  # The empty array is written so, as bash 3.2, macOS's, calls it unbound.
+  docker build ${platform[@]+"${platform[@]}"} --target "$target" --build-arg COMMIT_SHA="$tag" "$@" -t "${image}:${tag}" "$root"
 }
 
 build web workbot-web
