@@ -186,6 +186,11 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-175 | The pipeline for staging and a tenant's project     | S    |        | 37  | Open    |
 | WB-176 | Dead letters' redaction and retention               | S    |        | 37  | Open    |
 | WB-177 | A security incident and breach runbook              | S    |        | 37  | Open    |
+| WB-178 | The site built for answer engines                   | M    |        | 38  | Done    |
+| WB-179 | Citations, measured weekly                          | S    |        | 38  | Done    |
+| WB-180 | A target list from criteria in code                 | M    |        | 38  | Done    |
+| WB-181 | Outreach within the rules                           | M    |        | 38  | Done    |
+| WB-182 | The growth report                                   | S    |        | 38  | Done    |
 
 ## Acceptance criteria
 
@@ -1959,3 +1964,40 @@ knowledge:index` rebuilds it.
 
 - Who decides, who is told and by when, and how a tenant's data is
   checked after an incident.
+
+### WB-178 The site built for answer engines
+
+- `apps/site/src/site.ts` holds the 5 buyer questions and their answers,
+  and makes a page each, `robots.txt`, the sitemap, `llms.txt` and the
+  JSON-LD graphs, with the author and date on every page.
+- Tests: `pnpm check:aeo`, in `pnpm check`, fails on a regression.
+
+### WB-179 Citations, measured weekly
+
+- `pnpm aeo` and the Monday job `aeo-watch` ask each assistant each
+  question, as it names WorkBot and with no name, and keep the sources in
+  `citations`.
+- Checks: the baseline is recorded, with what was cited in the site's
+  place.
+
+### WB-180 A target list from criteria in code
+
+- `src/lib/accounts.ts`: an account's facts, each with its page and a
+  quote, and the criteria with their points; the pilot list in
+  `content/growth/accounts.json`, built by an agent and reviewed.
+- Tests: every score recomputes from its evidence, and an unknown fact
+  scores nothing.
+
+### WB-181 Outreach within the rules
+
+- `src/lib/outreach.ts`: 3 emails that stop at a reply, each with its
+  sender, a postal address and a signed one-click unsubscribe;
+  `/api/unsubscribe` and `suppressions`; LinkedIn and Instagram drafts
+  for a person to send; `/admin/growth`.
+- Tests: the opt-out in every message, a forged link refused, and no
+  email due after a reply or an unsubscribe.
+
+### WB-182 The growth report
+
+- `docs/growth.md`: what was measured, what wasn't and why, and what the
+  next iteration changes.

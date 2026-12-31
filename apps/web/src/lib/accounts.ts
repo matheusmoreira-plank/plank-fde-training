@@ -36,8 +36,15 @@ export const account = z.object({
     buyingGroup: fact(z.string().min(1)),
   }),
   notes: z.string(),
-  // What a person's review decided, and why when it held an account back.
-  review: z.object({ kept: z.boolean(), reason: z.string() }).optional(),
+  // What the review decided, why, and who reviewed: a person, or a model
+  // standing in for one, never passed off as a person's.
+  review: z
+    .object({
+      kept: z.boolean(),
+      reason: z.string(),
+      by: z.enum(["person", "stand-in"]),
+    })
+    .optional(),
 });
 export type Account = z.infer<typeof account>;
 export type Facts = Account["facts"];

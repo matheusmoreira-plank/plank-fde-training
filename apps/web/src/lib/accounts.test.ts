@@ -81,7 +81,7 @@ describe("score", () => {
       dealer({ delivery: { value: true, evidence: proof("d") } }, "Beta"),
       {
         ...dealer({ locations: { value: 5, evidence: proof("l") } }, "Held"),
-        review: { kept: false, reason: "Acquired this year." },
+        review: { kept: false, reason: "Acquired this year.", by: "person" },
       },
       dealer({ delivery: { value: true, evidence: proof("d") } }, "Alpha"),
     ]);
