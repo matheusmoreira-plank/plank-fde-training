@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, test } from "vitest";
 import { actingAs } from "@/lib/acting";
@@ -18,6 +19,8 @@ import {
   withDataset,
 } from "@/lib/semantic-layer";
 import { dataset, hash, PEOPLE } from "@/lib/analytics-data";
+
+const CONTENT = join(import.meta.dirname, "../../content/analytics");
 
 type GenerateResult = Awaited<ReturnType<MockLanguageModelV4["doGenerate"]>>;
 
@@ -110,7 +113,7 @@ describe("the semantic layer", () => {
     // Joined after the day it was active: the test returns that row.
     const broken = expand(
       readFileSync(
-        "content/analytics/tests/nobody-active-before-joining.sql",
+        join(CONTENT, "tests/nobody-active-before-joining.sql"),
         "utf8",
       ),
     ).replace(
@@ -136,7 +139,7 @@ describe("the known answers", () => {
   test("come from hand-written SQL on the dataset", async () => {
     const known = knownAnswer
       .array()
-      .parse(JSON.parse(readFileSync("content/analytics/known.json", "utf8")));
+      .parse(JSON.parse(readFileSync(join(CONTENT, "known.json"), "utf8")));
     expect(known).toHaveLength(3);
     expect(await expectedOf(known[0])).toBe(300);
     for (const each of known) {

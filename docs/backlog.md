@@ -191,6 +191,10 @@ Put the ticket id in the commit subject, such as `(WB-6)`, never in code.
 | WB-180 | A target list from criteria in code                 | M    |        | 38  | Done    |
 | WB-181 | Outreach within the rules                           | M    |        | 38  | Done    |
 | WB-182 | The growth report                                   | S    |        | 38  | Done    |
+| WB-183 | A research dossier on the market                    | M    |        | 39  | Done    |
+| WB-184 | An analytics stack sized to the data                | S    |        | 39  | Done    |
+| WB-185 | Metrics as SQL with data tests                      | S    |        | 39  | Done    |
+| WB-186 | An analyst that shows its SQL                       | M    |        | 39  | Done    |
 
 ## Acceptance criteria
 
@@ -2001,3 +2005,33 @@ knowledge:index` rebuilds it.
 
 - `docs/growth.md`: what was measured, what wasn't and why, and what the
   next iteration changes.
+
+### WB-183 A research dossier on the market
+
+- How independent building-supply dealers take contractors' orders and
+  handle supplier invoices, with what software and at what cost: claims
+  extracted by research agents from 50+ sources, cross-checked, each with
+  a confidence computed from its sources, published at `/research` with
+  its dataset at `/research/dossier.json`.
+- Checks: every claim shows its sources and its label, and the dossier
+  names its weakest finding.
+
+### WB-184 An analytics stack sized to the data
+
+- DuckDB in memory, Day 31's locked sandbox loading any tables, over a
+  synthetic dataset a hash of person and day decides; what would make
+  ClickHouse, Metabase and Hex worth running (`docs/analytics.md`).
+
+### WB-185 Metrics as SQL with data tests
+
+- 5 metrics in `content/analytics/metrics`, each titled by its first
+  line, and 5 data tests in `content/analytics/tests` that must return no
+  rows; `pnpm analytics report` and `test`.
+- Tests: the data tests pass, and a broken row fails one.
+
+### WB-186 An analyst that shows its SQL
+
+- `src/lib/analysis.ts`: one read-only tool of at most 50 rows, row, step
+  and dollar limits, the definitions in its instructions; `pnpm analytics
+check` on 3 known answers, and the weekly summary for a person.
+- Checks: 3 of 3 known answers match, each with its SQL.

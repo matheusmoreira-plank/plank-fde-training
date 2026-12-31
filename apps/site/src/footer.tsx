@@ -18,6 +18,10 @@ export function SiteFooter() {
       <a href="/llms.txt" className="underline underline-offset-4">
         /llms.txt
       </a>
+      . The market research behind it is at{" "}
+      <a href="/research" className="underline underline-offset-4">
+        /research
+      </a>
       .
     </footer>
   );

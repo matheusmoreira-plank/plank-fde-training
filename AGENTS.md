@@ -151,6 +151,21 @@ viewer|agent|admin [--service]` prints the first key once, so the first
   (`src/lib/accounts.ts`), and outreach (`src/lib/outreach.ts`) makes no
   message without its sender, postal address and signed unsubscribe;
   `/admin/growth` shows all 3 (`docs/growth.md`, D29)
+- `pnpm analytics report [--summary] | test | check | ask "<question>"`:
+  the semantic layer (`apps/web/cli/analytics.ts`,
+  `src/lib/semantic-layer.ts`): 5 metrics as SQL in
+  `content/analytics/metrics`, each titled by its first line, and data
+  tests in `content/analytics/tests`, each a query that must return no
+  rows and may name a metric as `{{its-name}}`, over a synthetic dataset
+  of 2 tenants (`src/lib/analytics-data.ts`, a hash of person and day per
+  value, so the same rows every run) in Day 31's locked DuckDB sandbox.
+  `check` asks the analyst (`src/lib/analysis.ts`, on the analyze route,
+  one read-only query tool of at most 50 rows) the 3 questions in
+  `content/analytics/known.json` and compares each with its hand-written
+  SQL; `report --summary` ends with its 4 sentences, a draft for a person.
+  The public site's `/research` is the market dossier, its labels
+  computed from each claim's sources (`apps/site/src/research.ts`)
+  (`docs/analytics.md`, D30)
 - `pnpm realtime`: the WebSocket server for live calls
   (`apps/web/cli/realtime.ts`, `src/lib/realtime.ts`), on `PORT` (3301 by
   default), with Postgres's LISTEN and NOTIFY as the backplane, so several

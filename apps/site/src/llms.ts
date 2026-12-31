@@ -1,3 +1,4 @@
+import { dossier } from "@/research";
 import { pageOf, questions, site, sourceUrl } from "@/site";
 
 // The site as plain text for language models (Day 38), from src/site.ts,
@@ -26,5 +27,12 @@ export function llmsText(): string {
     `By ${site.author.name} (${site.author.url}). Updated ${site.updated}. Source: ${site.repository}`,
     "",
     ...pages.flatMap((page) => [page, ""]),
+    `## Research: ${dossier.question}`,
+    "",
+    dossier.summary,
+    "",
+    `- Page: ${site.origin}/research`,
+    `- Dataset: ${site.origin}/research/dossier.json (${dossier.license})`,
+    "",
   ].join("\n");
 }
