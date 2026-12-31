@@ -118,6 +118,7 @@ test("schema returns the columns and constraints of each table", async () => {
     "channels",
     "chat_state",
     "chunks",
+    "citations",
     "contacts",
     "conversations",
     "credentials",
@@ -144,6 +145,7 @@ test("schema returns the columns and constraints of each table", async () => {
     "sessions",
     "sheets",
     "stream_parts",
+    "suppressions",
     "syncs",
     "ticket_log",
     "ticket_tombstones",
@@ -222,7 +224,7 @@ describe("describe-table", () => {
 
     expect(result.isError).toBe(true);
     expect(result.text).toContain(
-      "Tables: cache_entries, cache_reads, channels, chat_state, chunks, contacts, conversations, credentials, dead_letters, documents, event_attempts, event_offsets, events, filings, inbox, keys, link_codes, locations, memories, notes, notifications, outbound, prompts, reconcile_seen, reconciliations, recordings, reports, requests, sessions, sheets, stream_parts, syncs, ticket_log, ticket_tombstones, tickets, traces, users, vendors.",
+      "Tables: cache_entries, cache_reads, channels, chat_state, chunks, citations, contacts, conversations, credentials, dead_letters, documents, event_attempts, event_offsets, events, filings, inbox, keys, link_codes, locations, memories, notes, notifications, outbound, prompts, reconcile_seen, reconciliations, recordings, reports, requests, sessions, sheets, stream_parts, suppressions, syncs, ticket_log, ticket_tombstones, tickets, traces, users, vendors.",
     );
     expect(await query("select count(*)::int as count from requests")).toEqual([
       { count: 3 },
@@ -301,6 +303,24 @@ test("the tables resource lists each table with its columns", async () => {
         "search tsvector",
         "embedding USER-DEFINED",
         "model text",
+        "customer text",
+      ],
+    },
+    {
+      name: "citations",
+      columns: [
+        "id uuid",
+        "run text",
+        "assistant text",
+        "model text",
+        "slug text",
+        "form text",
+        "question text",
+        "ours boolean",
+        "sources jsonb",
+        "opening text",
+        "error text",
+        "created_at timestamp with time zone",
         "customer text",
       ],
     },
@@ -652,6 +672,15 @@ test("the tables resource lists each table with its columns", async () => {
         "seq integer",
         "chunk text",
         "done boolean",
+        "created_at timestamp with time zone",
+        "customer text",
+      ],
+    },
+    {
+      name: "suppressions",
+      columns: [
+        "address text",
+        "reason text",
         "created_at timestamp with time zone",
         "customer text",
       ],

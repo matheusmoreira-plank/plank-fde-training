@@ -977,6 +977,31 @@ export const schema: readonly string[] = [
   // The signed-in user who uploaded a document on the inbox (Day 37),
   // beside the visitor its run tells, so the inbox and Jobs name them.
   `alter table inbox add column if not exists uploaded_by text`,
+  // What the answer engines cite for each buyer question (Day 38,
+  // src/lib/citations.ts): a row per assistant, question and form, per run.
+  `create table if not exists citations (
+    id uuid primary key default gen_random_uuid(),
+    run text not null,
+    assistant text not null,
+    model text not null,
+    slug text not null,
+    form text not null check (form in ('branded', 'unbranded')),
+    question text not null,
+    ours boolean not null,
+    sources jsonb not null default '[]'::jsonb,
+    opening text not null default '',
+    error text,
+    created_at timestamptz not null default now()
+  )`,
+  `create index if not exists citations_run on citations (run, created_at)`,
+  // The addresses outreach never writes to again (Day 38,
+  // src/lib/outreach.ts): every send checks here first.
+  `create table if not exists suppressions (
+    address text primary key,
+    reason text not null check (reason in ('unsubscribed', 'bounced',
+      'complained')),
+    created_at timestamptz not null default now()
+  )`,
 ];
 
 // Every table's customer, kept apart by Postgres (Day 30), applied by the
