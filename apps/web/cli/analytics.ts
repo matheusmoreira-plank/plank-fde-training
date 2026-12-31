@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { asOperator } from "../src/lib/acting";
 import {
+  type Analysis,
   analyze,
+  answered,
   expectedOf,
   knownAnswer,
   matches,
@@ -50,6 +52,20 @@ function printQueries(
   }
 }
 
+// A run that stopped at a limit, or gave no figure from a query that
+// succeeded, is no answer: it says so, keeps its queries, and fails.
+function present(analysis: Analysis) {
+  if (answered(analysis)) {
+    console.log(analysis.answer);
+  } else {
+    console.log(
+      `No answer: the analyst ${analysis.stopped === "answered" ? "gave no figure from a query that succeeded" : `stopped at its ${analysis.stopped} limit`}.${analysis.answer ? `\nIts text, not to be used: ${analysis.answer}` : ""}`,
+    );
+    process.exitCode = 1;
+  }
+  printQueries(analysis.queries);
+}
+
 async function report(summary: boolean) {
   await withDataset(
     async (sandbox) => {
@@ -66,8 +82,7 @@ async function report(summary: boolean) {
     console.log(
       "\n## The week in 4 sentences: a draft, for a person to review before it goes anywhere\n",
     );
-    console.log(analysis.answer);
-    printQueries(analysis.queries);
+    present(analysis);
   }
 }
 
@@ -108,8 +123,7 @@ async function ask(question: string) {
   const analysis = await traced("analytics/ask", () =>
     analyze(question, model()),
   );
-  console.log(analysis.answer);
-  printQueries(analysis.queries);
+  present(analysis);
 }
 
 const commands: Record<string, () => Promise<void>> = {

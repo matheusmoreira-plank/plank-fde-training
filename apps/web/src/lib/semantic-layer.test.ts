@@ -158,6 +158,11 @@ describe("the known answers", () => {
     expect(figureOf("It was $0.42 each.\nAnswer: $0.42")).toBe(0.42);
     expect(figureOf("Answer: 1,234")).toBe(1234);
     expect(figureOf("No line here.")).toBeNull();
+    // A corrected answer is scored by its last line alone.
+    expect(
+      figureOf("Answer: 300\nCorrection: I miscounted.\nAnswer: 301"),
+    ).toBe(301);
+    expect(figureOf("Answer: 300\nThen something else.")).toBeNull();
   });
 });
 

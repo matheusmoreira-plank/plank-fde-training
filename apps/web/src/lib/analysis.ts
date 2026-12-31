@@ -23,7 +23,10 @@ export const ANALYST_LIMITS: AgentLimits = {
 
 const MAX_ERROR = 600;
 
-function instructions(): string {
+const ANSWER =
+  'Answer in 1 to 3 sentences, with the figure as your query returned it, and end with one line that is only "Answer: " and the figure, as a number, with no unit or comma.';
+
+function instructions(answer = ANSWER): string {
   return `You answer a question about WorkBot's use from its analytics dataset, in DuckDB. Every figure you give comes from a query you ran with the query tool: never from memory, an estimate or the definitions' wording.
 
 The tables:
@@ -35,7 +38,7 @@ ${metrics()
   .map((metric) => `\n## ${metric.title}\n${metric.meaning}\n${metric.sql}`)
   .join("\n")}
 
-Run one SELECT at a time. It returns at most 50 rows, so aggregate in SQL. Then answer in 1 to 3 sentences, with the figure as your query returned it, and end with one line that is only "Answer: " and the figure, as a number, with no unit or comma.`;
+Run one SELECT at a time. It returns at most 50 rows, so aggregate in SQL. Then: ${answer}`;
 }
 
 export function analystTool(sandbox: Sandbox, log: AskedQuery[]): Tool {
@@ -74,21 +77,36 @@ export type Analysis = {
   dollars: number;
 };
 
+// The figure on the answer's last line, and only there, so a corrected
+// answer is scored by its last figure.
 export function figureOf(answer: string): number | null {
-  const match = /Answer:\s*\$?(-?[\d,]*\.?\d+)\s*$/im.exec(answer.trim());
+  const last = answer
+    .trim()
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .at(-1);
+  const match = last ? /^Answer:\s*\$?(-?[\d,]*\.?\d+)$/i.exec(last) : null;
   return match ? Number(match[1].replace(/,/g, "")) : null;
+}
+
+// Whether a run gave an answer to present: it finished, ran a query that
+// succeeded, and ended with its figure.
+export function answered(analysis: Analysis): boolean {
+  return analysis.stopped === "answered" && analysis.figure !== null;
 }
 
 export async function analyze(
   question: string,
   model: LanguageModel,
   limits: AgentLimits = ANALYST_LIMITS,
+  answer = ANSWER,
 ): Promise<Analysis> {
   return withDataset(async (sandbox) => {
     const queries: AskedQuery[] = [];
     const run = await runAgent({
       model,
-      system: instructions(),
+      system: instructions(answer),
       task: `The question: ${question}`,
       tools: [analystTool(sandbox, queries)],
       limits,
@@ -140,8 +158,9 @@ export async function summarize(
   limits: AgentLimits = ANALYST_LIMITS,
 ): Promise<Analysis> {
   return analyze(
-    "Summarize WorkBot's use for its weekly report in exactly 4 sentences: the latest week's active people by tenant against the week before, how retention holds for the newest cohorts, what people use most, and the model spend per active person in the latest month. Query each figure. For the last line, give the latest week's active people across both tenants.",
+    "Summarize WorkBot's use for its weekly report: the latest week's active people by tenant against the week before, how retention holds for the newest cohorts, what people use most, and the model spend per active person in the latest month. Query each figure.",
     model,
     limits,
+    'Write exactly 4 sentences, one for each of those, each figure as your query returned it, then end with one line that is only "Answer: " and the latest week\'s active people across both tenants, as a number.',
   );
 }

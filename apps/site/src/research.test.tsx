@@ -61,6 +61,23 @@ describe("the confidence rule", () => {
     expect(confidenceOf(claim(["survey"]), sources)).toBe("high");
   });
 
+  test("takes a survey's method only when it gives its sample, and doesn't say it's missing", () => {
+    const surveys = [
+      source("stated", "survey", "IOFM", {
+        method: "Benchmark survey of 200-plus AP departments",
+      }),
+      source("unstated", "survey", "Ardent", {
+        method: "Introduces the report; sample size not stated",
+      }),
+      source("none", "survey", "Panorama", {
+        method: "Press release; method not in the release",
+      }),
+    ];
+    expect(confidenceOf(claim(["stated"]), surveys)).toBe("high");
+    expect(confidenceOf(claim(["unstated"]), surveys)).toBe("medium");
+    expect(confidenceOf(claim(["none"]), surveys)).toBe("medium");
+  });
+
   test("is medium for one credible source, as 2 articles by one publisher are", () => {
     expect(confidenceOf(claim(["press-1"]), sources)).toBe("medium");
     expect(confidenceOf(claim(["press-1", "press-3"]), sources)).toBe("medium");

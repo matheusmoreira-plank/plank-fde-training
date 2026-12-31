@@ -78,6 +78,18 @@ export function publisherKey(publisher: string): string {
     .slice(0, 2)
     .join(" ");
 }
+// Whether a survey states its method: a sample, as a number, and no word
+// that the method or the sample is missing, as "sample size not stated".
+export function statesMethod(method: string | null): boolean {
+  return (
+    method !== null &&
+    /\d/.test(method) &&
+    !/\b(not stated|not given|not in the|no further method|not confirmed|unconfirmed)\b/i.test(
+      method,
+    )
+  );
+}
+
 const ORDER: Confidence[] = ["low", "medium", "high"];
 
 export function confidenceOf(
@@ -92,7 +104,7 @@ export function confidenceOf(
     credible.map((source) => publisherKey(source.publisher)),
   );
   const surveyed = credible.some(
-    (source) => source.kind === "survey" && source.method !== null,
+    (source) => source.kind === "survey" && statesMethod(source.method),
   );
   const label: Confidence =
     publishers.size >= 2 || surveyed
