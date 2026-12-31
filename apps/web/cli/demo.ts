@@ -1,16 +1,10 @@
 import { execFile } from "node:child_process";
-import {
-  mkdir,
-  readFile,
-  readdir,
-  rename,
-  rm,
-  writeFile,
-} from "node:fs/promises";
+import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import ffmpegStatic from "ffmpeg-static";
-import { chromium, type Page } from "playwright-core";
+import { chromium, type Locator, type Page } from "playwright-core";
 import { exportWorkbook, salesOrders } from "../src/lib/sales-export";
 
 // `pnpm demo --key-file <file> [--url http://localhost:3100] [--out ../../docs/demo]`
@@ -20,7 +14,9 @@ import { exportWorkbook, salesOrders } from "../src/lib/sales-export";
 // workflow engine, and waits for what the app itself shows. It needs the
 // app and Inngest's dev server running on one database, and an admin's key
 // in a file, which it reads and never prints. It writes demo.mp4 and
-// captions.md, each scene's caption with its time.
+// captions.md, each scene's caption with its time. Chrome's recording needs
+// Playwright's own ffmpeg, which `pnpm --filter web exec playwright-core
+// install ffmpeg` downloads once; ffmpeg-static then makes the MP4.
 
 const flags = process.argv.slice(2);
 const flag = (name: string, fallback?: string) => {
@@ -42,8 +38,15 @@ let started = 0;
 
 // The caption, drawn on the page as a band at its foot, so the recording
 // carries it.
+let shown = "";
 async function caption(page: Page, text: string) {
   scenes.push({ at: (Date.now() - started) / 1000, caption: text });
+  shown = text;
+  await draw(page);
+}
+
+// Draws the scene's caption again, as a load of the page clears it.
+async function draw(page: Page) {
   await page.evaluate((words) => {
     document.getElementById("demo-caption")?.remove();
     const band = document.createElement("div");
@@ -61,48 +64,60 @@ async function caption(page: Page, text: string) {
       zIndex: "2147483647",
     });
     document.body.appendChild(band);
-  }, text);
+  }, shown);
 }
 
 const hold = (page: Page, ms: number) => page.waitForTimeout(ms);
 
-// Waits for text on the page, reloading between looks, as the inbox's rows
-// change between requests.
-async function untilText(
+// Waits for one part of the page to read as done, reloading between looks,
+// as the inbox's rows change between requests, and fails on a failure.
+async function until(
   page: Page,
-  pattern: RegExp,
+  part: Locator,
+  done: RegExp,
+  failed: RegExp,
   seconds: number,
-  reload = false,
 ) {
   const deadline = Date.now() + seconds * 1000;
   while (Date.now() < deadline) {
-    const text = await page.locator("body").innerText();
-    if (pattern.test(text)) return;
-    if (reload) await page.reload();
-    await page.waitForTimeout(3_000);
+    const text = (await part.count()) ? await part.first().innerText() : "";
+    if (failed.test(text)) throw new Error(`The page showed: ${text}`);
+    if (done.test(text)) return;
+    // The table streams in after the page's shell, so it is read again only
+    // once it is back.
+    await page.reload();
+    await draw(page);
+    await part
+      .first()
+      .waitFor({ timeout: 10_000 })
+      .catch(() => undefined);
+    await page.waitForTimeout(2_000);
   }
-  throw new Error(`The page never showed ${pattern}.`);
+  throw new Error(`The page never showed ${done}.`);
 }
 
 async function ask(page: Page, question: string) {
   const box = page.getByRole("textbox", { name: /^Message / });
   await box.fill(question);
   await page.getByRole("button", { name: "Send" }).click();
-  // The reply is done when the thinking indicator is gone and the input is
-  // free again.
-  await page.waitForTimeout(1_500);
-  await page.waitForFunction(
-    () => !document.querySelector('[aria-label$=" is thinking"]'),
-    undefined,
-    { timeout: 90_000 },
-  );
+  // Stop stands in Send's place until the reply has streamed to its end.
+  await page
+    .getByRole("button", { name: "Stop" })
+    .waitFor({ timeout: 10_000 })
+    .catch(() => undefined);
+  await page
+    .getByRole("button", { name: "Send" })
+    .waitFor({ timeout: 120_000 });
+  if (await page.getByRole("button", { name: "Try again" }).count())
+    throw new Error("The chat showed an error instead of a reply.");
 }
 
 async function main() {
   const key = (await readFile(KEY_FILE as string, "utf8")).trim();
-  const work = path.join(OUT, ".work");
-  await rm(work, { recursive: true, force: true });
-  await mkdir(work, { recursive: true });
+  // A folder of this run's own, removed whatever happens.
+  const work = await mkdtemp(path.join(tmpdir(), "workbot-demo-"));
+  // Named for this run, so its row is told apart from an earlier run's.
+  const scanName = `scanned-invoice-${new Date().toISOString().slice(0, 16).replace(/\D/g, "")}.png`;
 
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   try {
@@ -114,7 +129,7 @@ async function main() {
     await printer.setContent(
       await readFile("content/eval/documents/invoice-3.html", "utf8"),
     );
-    const scan = path.join(work, "scanned-invoice.png");
+    const scan = path.join(work, scanName);
     await printer.screenshot({ path: scan, fullPage: true });
     await printer.close();
     const workbook = path.join(work, "orders-2026.xlsx");
@@ -167,12 +182,16 @@ async function main() {
     // The upload submits on its input's change, once the page is live.
     await page.waitForLoadState("networkidle");
     await page.locator('input[name="documents"]').setInputFiles(scan);
-    await untilText(page, /scanned-invoice\.png/, 30);
-    await untilText(
+    // Its row appears once the upload is saved, and only then is a reload
+    // safe.
+    const row = page.getByRole("row").filter({ hasText: scanName });
+    await row.waitFor({ timeout: 60_000 });
+    await until(
       page,
-      /Waiting for a reviewer|Filed|Stored|Awaiting review/i,
-      120,
-      true,
+      row,
+      /Filed|Needs review/,
+      /Failed|Rejected|Expired/,
+      150,
     );
     await caption(
       page,
@@ -189,18 +208,16 @@ async function main() {
     // The upload submits on its input's change, once the page is live.
     await page.waitForLoadState("networkidle");
     await page.locator('input[name="sheet"]').setInputFiles(workbook);
-    await untilText(page, /orders-2026/i, 60, true);
-    await page
-      .getByRole("link", { name: /orders-2026/i })
-      .first()
-      .click();
+    // A saved workbook's upload goes on to its own page.
+    await page.waitForURL(/\/admin\/sheets\/[^/?]+$/, { timeout: 60_000 });
+    await draw(page);
     await page
       .locator('[name="question"]')
       .fill(
         "Which region brought in the most revenue in December 2026, and how much?",
       );
     await page.getByRole("button", { name: "Ask" }).click();
-    await untilText(page, /select/i, 120);
+    await page.getByText(/queries? behind it/i).waitFor({ timeout: 120_000 });
     await caption(
       page,
       "5. The answer, with every query it ran and the rows each returned, so a person can check the figure.",
@@ -225,7 +242,7 @@ async function main() {
 
     await caption(
       page,
-      "Not shown here, and where each is proven: a provider's failover (docs/isolation.md, the game day), a second channel (docs/channels.md), and a change shipped through the pipeline (this release, docs/architecture.md).",
+      "Not shown here, and where each is proven: a provider's failover (docs/isolation.md, the game day), a second channel (docs/channels.md), an integration writing to a real system (the ticket tools' live test), and a change shipped through the pipeline (docs/releases/2026-12-31.md).",
     );
     await hold(page, 7_000);
 
@@ -275,18 +292,16 @@ async function main() {
         "| An integration acting on a real system | Not recorded: the ticket tools' live test files an issue in a repository kept for tests, comments on it and closes it (`pnpm test:live`, `docs/integrations.md`) |",
         "| A provider failover | Not recorded: the game day in `docs/isolation.md`, the small model down and Opus answering |",
         "| A security control holding | Scene 2, the prompt injection; scene 3, the sign-in by key |",
-        "| A change shipped through the pipeline | Not recorded: the release in `docs/architecture.md`, The release, from a clean cluster through its gates |",
+        "| A change shipped through the pipeline | Not recorded: the release in `docs/architecture.md`, The release, from a clean cluster through its gates, with its log in `docs/releases/2026-12-31.md` |",
         "",
       ].join("\n"),
     );
     console.log(
       `Recorded ${Math.round(seconds)} s, ${scenes.length} captions, into ${OUT}.`,
     );
-    for (const file of await readdir(work))
-      await rm(path.join(work, file), { force: true });
-    await rm(work, { recursive: true, force: true });
   } finally {
     await browser.close();
+    await rm(work, { recursive: true, force: true });
   }
 }
 
